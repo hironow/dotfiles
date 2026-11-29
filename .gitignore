@@ -112,6 +112,7 @@ tools/simple-server/simple-server
 tools/simple-server/simple-server.exe
 /output/ca-doctor/
 /output/brotli-doctor/
+/output/crypto-doctor/
 /output/kernel-doctor/
 /output/run-hidden/
 
