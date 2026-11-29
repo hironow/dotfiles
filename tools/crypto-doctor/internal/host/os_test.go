@@ -39,7 +39,7 @@ func fakeBin(t *testing.T, log string, scripts map[string]string) {
 	}
 	dir := t.TempDir()
 	for name, body := range scripts {
-		script := "#!/bin/sh\necho \"" + name + " $* | GNUPGHOME=$GNUPGHOME GOTOOLCHAIN=$GOTOOLCHAIN LC_ALL=$LC_ALL\" >> '" + log + "'\n" + body + "\n"
+		script := "#!/bin/sh\necho \"" + name + " $* | GNUPGHOME=$GNUPGHOME GOTOOLCHAIN=$GOTOOLCHAIN LC_ALL=$LC_ALL SSH_AUTH_SOCK=$SSH_AUTH_SOCK\" >> '" + log + "'\n" + body + "\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}

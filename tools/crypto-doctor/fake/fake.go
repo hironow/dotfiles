@@ -25,9 +25,16 @@ type Inspector struct {
 	// SystemConfigUnknown makes SystemSSHConfig return "" (not known here).
 	SystemConfigUnknown bool
 	Cmds                map[host.Cmd]string
+	CmdErrs             map[host.Cmd]error // a command that fails (an exit status, a timeout)
 	// Go is what GoToolchain returns; "" with no GoErr means no go on PATH.
-	Go          string
-	GoErr       error
+	Go     string
+	GoErr  error
+	Distro string // WSL_DISTRO_NAME
+	// Certs and CertsErr are what PersonalCertificates returns; CertsAsked
+	// records that it was called.
+	Certs       [][]byte
+	CertsErr    error
+	CertsAsked  bool
 	Keyring     string
 	KeyringErr  error
 	Reads       []Read
@@ -88,6 +95,9 @@ func (f *Inspector) ReadHead(path string, limit int) ([]byte, error) {
 
 func (f *Inspector) Run(_ context.Context, c host.Cmd) (string, error) {
 	f.RanCommands = append(f.RanCommands, c)
+	if err := f.CmdErrs[c]; err != nil {
+		return "", err
+	}
 	out, ok := f.Cmds[c]
 	if !ok {
 		return "", host.ErrNotFound
@@ -103,6 +113,13 @@ func (f *Inspector) GoToolchain() (string, error) {
 		return "", host.ErrNotFound
 	}
 	return f.Go, nil
+}
+
+func (f *Inspector) WSLDistro() string { return f.Distro }
+
+func (f *Inspector) PersonalCertificates() ([][]byte, error) {
+	f.CertsAsked = true
+	return f.Certs, f.CertsErr
 }
 
 func (f *Inspector) PublicKeyring(context.Context) (string, error) {

@@ -97,7 +97,25 @@ var argv = map[Cmd][]string{
 	OpenSSLListKEM: {"openssl", "list", "-kem-algorithms"},
 	OpenSSLVersion: {"openssl", "version"},
 	GPGVersion:     {"gpg", "--version"},
+	SSHAgentList:   {"ssh-add", "-L"},
 }
+
+// sshAddProgram is the ssh-add native Windows runs: the system OpenSSH's,
+// which reaches the Windows agent through its named pipe, when it is there.
+// The ssh-add of Git for Windows (MSYS) reads only SSH_AUTH_SOCK.
+func sshAddProgram(systemRoot string) string {
+	if !filepath.IsAbs(systemRoot) {
+		return "ssh-add" // a relative path would be read from the working directory
+	}
+	exe := filepath.Join(systemRoot, "System32", "OpenSSH", "ssh-add.exe")
+	if _, err := os.Stat(exe); err == nil { //nolint:gosec // G703: a fixed name under SystemRoot, which is trusted as PATH is; only its existence is read here.
+		return exe
+	}
+	return "ssh-add"
+}
+
+// WSLDistro is WSL_DISTRO_NAME.
+func (o OS) WSLDistro() string { return os.Getenv("WSL_DISTRO_NAME") }
 
 // GoToolchain reads the version from the build record of the go on PATH and
 // runs nothing. Opening the file follows a symlink (Homebrew, /usr/bin/go). A
@@ -175,6 +193,9 @@ func (o OS) Run(ctx context.Context, c Cmd) (string, error) {
 		return "", fmt.Errorf("command %d is not allowed", c)
 	}
 	env := o.env()
+	if c == SSHAgentList {
+		return o.agentList(ctx, args)
+	}
 	if c == GPGVersion {
 		// gpg reads and creates its home even for --version on some builds;
 		// give it an empty one that is removed afterwards.
@@ -189,6 +210,31 @@ func (o OS) Run(ctx context.Context, c Cmd) (string, error) {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && args[0] == "git" && exit.ExitCode() == 1 {
 		return "", nil // git config --get: no such key
+	}
+	return out, err
+}
+
+// agentList runs ssh-add -L, the only command given the agent's socket, and
+// says what its exit status means: 2 reached no agent, 1 listed no key.
+func (o OS) agentList(ctx context.Context, args []string) (string, error) {
+	args = append([]string(nil), args...)
+	if runtime.GOOS == "windows" {
+		args[0] = sshAddProgram(os.Getenv("SystemRoot"))
+	}
+	var env []string
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+		env = o.env("SSH_AUTH_SOCK=" + sock)
+	} else {
+		env = o.env()
+	}
+	out, err := o.run(ctx, args, env)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		switch exit.ExitCode() {
+		case 1:
+			return "", ErrAgentEmpty
+		case 2:
+			return "", ErrNoAgent
+		}
 	}
 	return out, err
 }

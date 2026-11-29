@@ -79,7 +79,9 @@ the replacements as advice only.
 
 usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <dir>]
 
-  --home <dir>  scan another home directory (default: the current user's)
+  --home <dir>  scan another home directory (default: the current user's);
+                ssh and GnuPG are still judged with this machine's tools, so
+                from WSL run the doctor in a Windows shell for the Windows side
   --json        print the findings as JSON
   --probe       also make one TLS handshake with each of github.com,
                 raw.githubusercontent.com and storage.googleapis.com (uses the
@@ -114,8 +116,20 @@ What it reads:
   - The key exchange ssh offers first (ssh -F none -G localhost: the built-in
     defaults, reading no config file and connecting nowhere) and the ones it
     supports (ssh -Q kex).
+  - The public keys an ssh agent holds (ssh-add -L, the only command given
+    SSH_AUTH_SOCK; on Windows the system OpenSSH's ssh-add, which reaches the
+    Windows agent). A key is named by its fingerprint, never by its comment.
+    INFO only: where the agent gets a key (~/.ssh, a password manager, the
+    OS keychain) is not known, so a new key would not clear it.
   - git config --get of commit.gpgsign, gpg.format and user.signingkey, and
     the GnuPG public keyring.
+  - On Windows, the certificate store CurrentUser\My, through the Windows API
+    (no process): opened read-only and only if it exists, so nothing is
+    created; no private key is opened. A certificate is named by the start of
+    its thumbprint, never by its subject. INFO only: the issuer decides the
+    key type.
+  - On Linux, WSL_DISTRO_NAME and /proc/sys/kernel/osrelease, to say that the
+    Windows side is not scanned from WSL.
   - Tools on PATH: whether openssl lists ML-KEM, the version of gpg (in an
     empty temporary GNUPGHOME), and the version of go. go is never run: even
     go version writes Go's telemetry counters. Its version is read from the

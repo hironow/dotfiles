@@ -24,6 +24,8 @@ const (
 	Self   Managed = iota // a key of this machine's operator
 	Remote                // a key of someone else (an authorized_keys entry)
 	Vendor                // a vendor or OS key (a host key, a root CA)
+	Agent                 // a key an ssh agent holds; where the agent gets it is not known
+	Issued                // a certificate a CA issued; the issuer decides its key type
 )
 
 // Asset is one thing found on the machine. Where is already redacted ("~").
@@ -84,6 +86,14 @@ func Classify(a Asset) Finding {
 		if a.Bits > 0 && a.Bits < 2048 {
 			weak = " under 2048 bits: weak even with no break."
 		}
+		switch a.Managed {
+		case Agent:
+			// A new key in ~/.ssh does not remove this one from the agent, so
+			// the line would not clear: INFO, not WARN.
+			return Finding{"INFO", name, where + ": " + impact + weak + " The ssh agent holds it and may get it from ~/.ssh, a password manager or the OS keychain: replace it there with an ed25519 key (fixes an RSA-only break). It does not survive a quantum computer: no post-quantum SSH signature key is deployable yet." + hndl}
+		case Issued:
+			return Finding{"INFO", name, where + ": " + impact + weak + " Its issuer decides the key type: if the issuer allows, get an ECDSA P-256 certificate instead (fixes an RSA-only break). It does not survive a quantum computer: no post-quantum certificate is in general use yet." + hndl}
+		}
 		return Finding{"WARN", name, where + ": " + impact + weak + " " + replaceRSA(a) + hndl}
 	case isEllipticCurve(a.Algo):
 		impact := "if RSA alone is broken: holds; against a quantum computer: broken. "
@@ -92,6 +102,8 @@ func Classify(a Asset) Finding {
 			return Finding{"INFO", name, where + ": " + impact + "Not yours to replace; the owner of the key moves when their tools offer a post-quantum form." + hndl}
 		case Vendor:
 			return Finding{"INFO", name, where + ": " + impact + "A vendor or OS key: track the vendor's migration; nothing to change here." + hndl}
+		case Issued:
+			return Finding{"INFO", name, where + ": " + impact + "No post-quantum certificate is in general use yet; keep it and track the issuer." + hndl}
 		}
 		return Finding{"INFO", name, where + ": " + impact + noPQYet(a) + hndl}
 	default:
