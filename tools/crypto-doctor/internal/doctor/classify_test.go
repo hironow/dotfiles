@@ -55,6 +55,18 @@ func TestClassify(t *testing.T) {
 			[]string{"harvest now, decrypt later"},
 		},
 		{
+			"an ECC key of a vendor is tracked, not kept by us",
+			Asset{Source: "tls-cert", Where: "example.com", Algo: "ECDSA", Kind: Signature, Managed: Vendor},
+			"INFO",
+			[]string{"if RSA alone is broken: holds", "against a quantum computer: broken", "vendor"},
+		},
+		{
+			"an own ECDH GnuPG encryption key gets a Kyber subkey",
+			Asset{Source: "gpg-key", Where: "key 0xBBBB2222", Algo: "ECDH", Kind: Encryption, Managed: Self},
+			"INFO",
+			[]string{"ECC+Kyber", "crypto-tool-gnupg"},
+		},
+		{
 			"a hybrid key exchange is fine",
 			Asset{Source: "ssh-kex", Where: "ssh -Q kex", Algo: "mlkem768x25519-sha256", Kind: KeyExchange, Managed: Self},
 			"OK",

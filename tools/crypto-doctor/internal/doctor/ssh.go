@@ -90,9 +90,11 @@ func tilde(home, path string) string {
 // CollectSSH reads ~/.ssh and asks the local ssh what it offers.
 func CollectSSH(ctx context.Context, in host.Inspector) []Finding {
 	dir := path.Join(in.Home(), ".ssh")
+	k := readKex(ctx, in)
+	tail := append(sshConfigFindings(in, k), kexFinding(k))
 	names, err := in.ReadDir(dir)
 	if err != nil {
-		return []Finding{{"INFO", "crypto-ssh", "no ~/.ssh on this machine; no SSH keys to assess."}}
+		return append([]Finding{{"INFO", "crypto-ssh", "no ~/.ssh on this machine; no SSH keys to assess."}}, tail...)
 	}
 	has := map[string]bool{}
 	for _, n := range names {
@@ -118,7 +120,7 @@ func CollectSSH(ctx context.Context, in host.Inspector) []Finding {
 			}
 		}
 	}
-	return append(out, kexFinding(ctx, in))
+	return append(out, tail...)
 }
 
 func isKnownFile(n string) bool {
@@ -204,19 +206,15 @@ func tail(d string) string {
 	return d
 }
 
-func kexFinding(ctx context.Context, in host.Inspector) Finding {
-	out, err := in.Run(ctx, host.SSHQueryKex)
-	if err != nil {
+func kexFinding(k sshKex) Finding {
+	if k.defaults == nil {
 		return Finding{"INFO", "crypto-ssh-kex", "ssh is not available here; the key exchange it offers is not assessed."}
 	}
-	var hybrid []string
-	for _, l := range strings.Fields(out) {
-		if isPostQuantum(l) {
-			hybrid = append(hybrid, l)
-		}
+	if len(k.defaults) > 0 && isPostQuantum(k.defaults[0]) {
+		return Classify(Asset{Source: "ssh-kex", Where: "ssh default key exchange", Algo: k.defaults[0], Kind: KeyExchange, Managed: Self})
 	}
-	if len(hybrid) == 0 {
-		return Finding{"INFO", "crypto-ssh-kex", "ssh -Q kex: no post-quantum hybrid key exchange offered. Update OpenSSH (a hybrid mlkem768x25519-sha256 is offered by recent releases); this is where harvest now, decrypt later is closed."}
+	if best := k.bestHybrid(); best != "" {
+		return Finding{"INFO", "crypto-ssh-kex", "this ssh supports " + best + " but not by default; the crypto-ssh-config line says what to write."}
 	}
-	return Classify(Asset{Source: "ssh-kex", Where: "ssh -Q kex", Algo: hybrid[0], Kind: KeyExchange, Managed: Self})
+	return Finding{"INFO", "crypto-ssh-kex", "this ssh offers no post-quantum hybrid key exchange; update OpenSSH (9.0 and later use one by default). This is where harvest now, decrypt later is closed."}
 }

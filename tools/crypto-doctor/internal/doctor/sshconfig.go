@@ -1,0 +1,291 @@
+package doctor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/hironow/dotfiles/tools/crypto-doctor/internal/host"
+)
+
+// sshKex is what the local ssh offers: its built-in default key exchanges in
+// preference order (ssh -F none -G, which reads no file and connects nowhere)
+// and every key exchange it supports (ssh -Q kex, in no particular order).
+// The server takes the first algorithm of the client's list that it also
+// supports, so what matters is whether the first one is a hybrid.
+type sshKex struct {
+	defaults  []string // nil when ssh is not available
+	supported []string
+}
+
+func readKex(ctx context.Context, in host.Inspector) sshKex {
+	var k sshKex
+	if out, err := in.Run(ctx, host.SSHDefaultKex); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "kexalgorithms "); ok {
+				k.defaults = strings.Split(strings.TrimSpace(v), ",")
+			}
+		}
+	}
+	if out, err := in.Run(ctx, host.SSHQueryKex); err == nil {
+		k.supported = strings.Fields(out)
+	}
+	return k
+}
+
+// bestHybrid is the hybrid to recommend: the one OpenSSH uses by default
+// since 10.0 if this ssh has it, otherwise the older sntrup761 one.
+func (k sshKex) bestHybrid() string {
+	for _, want := range []string{"mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"} {
+		if slices.Contains(k.supported, want) {
+			return want
+		}
+	}
+	return ""
+}
+
+func matchesAny(patterns []string, name string) bool {
+	for _, p := range patterns {
+		if ok, _ := path.Match(strings.TrimSpace(p), name); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// effective is the list ssh offers for a KexAlgorithms value: + appends to the
+// defaults, ^ puts its algorithms first, - removes those its patterns match,
+// and any other value replaces the defaults.
+func effective(value string, defaults []string) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return defaults
+	}
+	items := strings.Split(value[1:], ",")
+	switch value[0] {
+	case '+':
+		out := slices.Clone(defaults)
+		for _, a := range items {
+			if a = strings.TrimSpace(a); !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+		return out
+	case '^':
+		var out []string
+		for _, a := range items {
+			out = append(out, strings.TrimSpace(a))
+		}
+		for _, d := range defaults {
+			if !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+		return out
+	case '-':
+		var out []string
+		for _, d := range defaults {
+			if !matchesAny(items, d) {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	var out []string
+	for _, a := range strings.Split(value, ",") {
+		out = append(out, strings.TrimSpace(a))
+	}
+	return out
+}
+
+// maxIncludeDepth is how deep Include is followed; ssh itself stops at 16.
+const maxIncludeDepth = 8
+
+// cfgLine is one setting line and the file it came from.
+type cfgLine struct {
+	key, value, file string
+	reset            bool // the start of the system file: back to the top level
+}
+
+// configReader reads the ssh_config files the way ssh does, splicing each
+// Include in place. It reads only; what it cannot read is recorded, with the
+// position in the stream, so a later verdict knows whether it mattered.
+type configReader struct {
+	in    host.Inspector
+	lines []cfgLine
+	// unread[i] is why something was not read just before lines[i].
+	unread map[int][]string
+}
+
+func (r *configReader) skip(why string) {
+	r.unread[len(r.lines)] = append(r.unread[len(r.lines)], why)
+}
+
+func (r *configReader) read(file, base string, depth int) {
+	where := tilde(r.in.Home(), file)
+	if depth > maxIncludeDepth {
+		r.skip(where + fmt.Sprintf(" (Include nested more than %d deep)", maxIncludeDepth))
+		return
+	}
+	b, err := r.in.ReadHead(file, host.MaxHead)
+	if errors.Is(err, host.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		r.skip(where + " (" + err.Error() + ")")
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, _ := strings.Cut(strings.Replace(line, "=", " ", 1), " ")
+		key, value = strings.ToLower(key), strings.TrimSpace(value)
+		if key == "include" {
+			for _, pattern := range strings.Fields(value) {
+				r.include(pattern, base, depth)
+			}
+			continue
+		}
+		r.lines = append(r.lines, cfgLine{key: key, value: value, file: file})
+	}
+	if len(b) >= host.MaxHead {
+		r.skip(fmt.Sprintf("%s after its first %d KiB", where, host.MaxHead>>10))
+	}
+}
+
+// include resolves one Include pattern: ~/ is the home, a relative path is
+// under base (~/.ssh for the user's file, the system file's directory for
+// the system's), and a wildcard is matched in the last element only.
+func (r *configReader) include(pattern, base string, depth int) {
+	full := strings.ReplaceAll(pattern, `\`, "/")
+	switch {
+	case strings.HasPrefix(full, "~/"):
+		full = path.Join(r.in.Home(), full[2:])
+	case strings.HasPrefix(full, "/"), len(full) > 2 && full[1] == ':':
+	default:
+		full = path.Join(base, full)
+	}
+	dir, name := path.Split(full)
+	if strings.ContainsAny(dir, "*?[") {
+		r.skip("Include " + pattern + " (a wildcard in a directory)")
+		return
+	}
+	if !strings.ContainsAny(name, "*?[") {
+		r.read(full, base, depth+1)
+		return
+	}
+	names, err := r.in.ReadDir(path.Clean(dir))
+	if errors.Is(err, host.ErrNotFound) {
+		return // ssh ignores an Include that matches nothing
+	}
+	if err != nil {
+		r.skip("Include " + pattern + " (" + err.Error() + ")")
+		return
+	}
+	for _, n := range names {
+		if ok, _ := path.Match(name, n); ok {
+			r.read(path.Join(dir, n), base, depth+1)
+		}
+	}
+}
+
+// sshConfig is what ssh would take for KexAlgorithms: the first value it
+// finds for every host (before any Host or Match line, or under "Host *" or
+// "Match all"), where it came from, what was not read before it, and the
+// host-specific values that take effect.
+type sshConfig struct {
+	hasGlobal   bool
+	value, from string
+	unread      []string
+	specific    []string
+}
+
+func judgeLines(r *configReader) sshConfig {
+	var c sshConfig
+	global, label, blockSet := true, "", false
+	for i := 0; i <= len(r.lines); i++ {
+		if !c.hasGlobal {
+			c.unread = append(c.unread, r.unread[i]...)
+		}
+		if i == len(r.lines) {
+			break
+		}
+		l := r.lines[i]
+		if l.reset {
+			global, blockSet = true, false
+			continue
+		}
+		switch l.key {
+		case "host":
+			global, blockSet, label = l.value == "*", false, "Host "+l.value
+		case "match":
+			global, blockSet, label = strings.EqualFold(l.value, "all"), false, "Match "+l.value
+		case "kexalgorithms":
+			switch {
+			case c.hasGlobal:
+				// ssh already has a value for every host: this one takes no effect.
+			case global:
+				c.hasGlobal, c.value, c.from = true, l.value, l.file
+			case !blockSet:
+				blockSet = true
+				c.specific = append(c.specific, label+": KexAlgorithms "+l.value)
+			}
+		}
+	}
+	return c
+}
+
+// sshConfigFindings judges the key exchange ssh offers first, from the user's
+// file, the system file and their Includes, in the order ssh reads them. The
+// verdict is on ~/.ssh/config, the file the operator writes to fix it, and it
+// is given even when that file does not exist.
+func sshConfigFindings(in host.Inspector, k sshKex) []Finding {
+	user := path.Join(in.Home(), ".ssh", "config")
+	system := in.SystemSSHConfig()
+	r := &configReader{in: in, unread: map[int][]string{}}
+	r.read(user, path.Join(in.Home(), ".ssh"), 0)
+	r.lines = append(r.lines, cfgLine{reset: true})
+	r.read(system, path.Dir(system), 0)
+	c := judgeLines(r)
+	out := []Finding{judge(tilde(in.Home(), user), c, k, in.Home())}
+	if len(c.specific) > 0 {
+		out = append(out, Finding{"INFO", "crypto-ssh-config", tilde(in.Home(), user) + ": " + strings.Join(c.specific, "; ") + ". These apply to those hosts only; check that each one still needs it."})
+	}
+	return out
+}
+
+func judge(where string, c sshConfig, k sshKex, home string) Finding {
+	if k.defaults == nil {
+		return Finding{"INFO", "crypto-ssh-config", where + ": ssh is not available here, so the key exchange it would offer is not assessed."}
+	}
+	offered, setting := k.defaults, "the built-in default list"
+	if c.hasGlobal {
+		offered = effective(c.value, k.defaults)
+		setting = "`KexAlgorithms " + c.value + "` in " + tilde(home, c.from)
+	}
+	first := ""
+	if len(offered) > 0 {
+		first = offered[0]
+	}
+	// ADR-0066 D2: what is not checked is never OK, nor a WARN that may be wrong.
+	if len(c.unread) > 0 {
+		return Finding{"INFO", "crypto-ssh-config", where + ": with " + setting + " ssh would offer " + first + " first, but " + strings.Join(c.unread, ", ") + " was not read before it, so the setting in effect is not checked."}
+	}
+	if isPostQuantum(first) {
+		return Finding{"OK", "crypto-ssh-config", where + ": ssh offers " + first + " first (" + setting + "): a post-quantum hybrid key exchange."}
+	}
+	best := k.bestHybrid()
+	if best == "" {
+		return Finding{"INFO", "crypto-ssh-config", where + ": ssh offers " + first + " first and this ssh has no post-quantum hybrid key exchange: update OpenSSH (9.0 and later use one by default). The key exchange is what harvest now, decrypt later records."}
+	}
+	fix := "add `KexAlgorithms ^" + best + "` above every Host block in ~/.ssh/config"
+	if c.hasGlobal && strings.HasSuffix(c.from, "/.ssh/config") {
+		fix = "change that line so that " + best + " comes first"
+	}
+	return Finding{"WARN", "crypto-ssh-config", where + ": ssh offers " + first + " first (" + setting + "), not a post-quantum hybrid; " + fix + ". The key exchange is what harvest now, decrypt later records."}
+}

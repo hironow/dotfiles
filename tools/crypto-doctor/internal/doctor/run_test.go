@@ -7,7 +7,7 @@ import (
 )
 
 func TestRunStartsWithThePremiseAndEndsWithWhatIsNotCovered(t *testing.T) {
-	fs := Run(context.Background(), machine(t))
+	fs := Run(context.Background(), machine(t), nil, Embedded().Checked)
 	if len(fs) < 3 {
 		t.Fatalf("too few findings: %+v", fs)
 	}
@@ -24,7 +24,7 @@ func TestRunStartsWithThePremiseAndEndsWithWhatIsNotCovered(t *testing.T) {
 }
 
 func TestRunReportsEveryCollector(t *testing.T) {
-	fs := Run(context.Background(), gpgMachine())
+	fs := Run(context.Background(), gpgMachine(), nil, Embedded().Checked)
 	names := map[string]bool{}
 	for _, f := range fs {
 		names[f.Name] = true

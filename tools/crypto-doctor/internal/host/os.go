@@ -34,6 +34,13 @@ func (o OS) GOOS() string { return runtime.GOOS }
 // that form on every OS, and the methods below turn them into the OS's own.
 func (o OS) Home() string { return filepath.ToSlash(o.HomeDir) }
 
+func (o OS) SystemSSHConfig() string {
+	if runtime.GOOS == "windows" {
+		return filepath.ToSlash(filepath.Join(os.Getenv("ProgramData"), "ssh", "ssh_config"))
+	}
+	return "/etc/ssh/ssh_config"
+}
+
 func (o OS) ReadDir(path string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.FromSlash(path))
 	if err != nil {
@@ -73,10 +80,15 @@ func notFound(err error) error {
 
 // argv is the whole list of commands the doctor can run. Nothing here writes.
 var argv = map[Cmd][]string{
-	SSHQueryKex:   {"ssh", "-Q", "kex"},
-	GitSigningKey: {"git", "config", "--get", "user.signingkey"},
-	GitGPGSign:    {"git", "config", "--get", "commit.gpgsign"},
-	GitGPGFormat:  {"git", "config", "--get", "gpg.format"},
+	SSHQueryKex:    {"ssh", "-Q", "kex"},
+	SSHDefaultKex:  {"ssh", "-F", "none", "-G", "localhost"},
+	GitSigningKey:  {"git", "config", "--get", "user.signingkey"},
+	GitGPGSign:     {"git", "config", "--get", "commit.gpgsign"},
+	GitGPGFormat:   {"git", "config", "--get", "gpg.format"},
+	OpenSSLListKEM: {"openssl", "list", "-kem-algorithms"},
+	OpenSSLVersion: {"openssl", "version"},
+	GoVersion:      {"go", "version"},
+	GPGVersion:     {"gpg", "--version"},
 }
 
 func (o OS) env(extra ...string) []string {
@@ -137,7 +149,18 @@ func (o OS) Run(ctx context.Context, c Cmd) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("command %d is not allowed", c)
 	}
-	out, err := o.run(ctx, args, o.env())
+	env := o.env()
+	if c == GPGVersion {
+		// gpg reads and creates its home even for --version on some builds;
+		// give it an empty one that is removed afterwards.
+		tmp, err := os.MkdirTemp("", "cd-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(tmp)
+		env = o.env("GNUPGHOME=" + tmp)
+	}
+	out, err := o.run(ctx, args, env)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && args[0] == "git" && exit.ExitCode() == 1 {
 		return "", nil // git config --get: no such key

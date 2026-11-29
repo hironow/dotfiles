@@ -50,7 +50,7 @@ func machine(t *testing.T) *fake.Inspector {
 			"/home/u/.ssh/authorized_keys": rsaPub(t, 2048) + "\n" + ed25519Pub + "\n" + "command=\"x\" " + rsaPub(t, 2048) + "\n",
 			"/home/u/.ssh/known_hosts":     "github.com " + rsaPub(t, 3072) + "\n|1|abc|def " + ed25519Pub + "\n",
 		},
-		Cmds: map[host.Cmd]string{host.SSHQueryKex: "curve25519-sha256\nmlkem768x25519-sha256\n"},
+		Cmds: map[host.Cmd]string{host.SSHQueryKex: supported10, host.SSHDefaultKex: defaults10},
 	}
 }
 
@@ -97,7 +97,8 @@ func TestCollectSSHKexCapability(t *testing.T) {
 		t.Errorf("a client with a hybrid key exchange is not reported OK: %+v", fs)
 	}
 	m := machine(t)
-	m.Cmds[host.SSHQueryKex] = "curve25519-sha256\n"
+	m.Cmds[host.SSHQueryKex] = supported84
+	m.Cmds[host.SSHDefaultKex] = defaults84
 	if f := find(CollectSSH(context.Background(), m), "crypto-ssh-kex", "no post-quantum"); f == nil || f.Level != "INFO" {
 		t.Errorf("a client without a hybrid key exchange is not reported INFO")
 	}
@@ -112,7 +113,10 @@ func TestCollectSSHNeverReadsAKeyBody(t *testing.T) {
 		}
 	}
 	for _, r := range m.Reads {
-		if !strings.HasSuffix(r.Path, ".pub") && !strings.HasSuffix(r.Path, "authorized_keys") && !strings.HasSuffix(r.Path, "known_hosts") && r.Limit > 64 {
+		// Only public keys, the key lists and the ssh_config files are read whole.
+		whole := strings.HasSuffix(r.Path, ".pub") || strings.HasSuffix(r.Path, "authorized_keys") ||
+			strings.HasSuffix(r.Path, "known_hosts") || r.Path == "/home/u/.ssh/config" || r.Path == "/etc/ssh/ssh_config"
+		if !whole && r.Limit > 64 {
 			t.Errorf("%s was read with a limit of %d: a private key is read for its header only", r.Path, r.Limit)
 		}
 	}

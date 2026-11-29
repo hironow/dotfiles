@@ -240,3 +240,24 @@ func TestPathsCrossThePortWithSlashes(t *testing.T) {
 		t.Fatalf("ReadHead(slash path) = %q, %v", b, err)
 	}
 }
+
+func TestGPGVersionUsesAnEmptyHome(t *testing.T) {
+	home := t.TempDir()
+	log := filepath.Join(t.TempDir(), "log")
+	fakeBin(t, log, map[string]string{"gpg": `echo "gpg (GnuPG) 2.5.24"; [ -n "$GNUPGHOME" ] && [ -d "$GNUPGHOME" ] && [ -z "$(ls -A "$GNUPGHOME")" ] && echo EMPTY-HOME >> '` + log + `'`})
+	before := tree(t, home)
+	out, err := (OS{HomeDir: home}).Run(context.Background(), GPGVersion)
+	if err != nil || !strings.Contains(out, "2.5.24") {
+		t.Fatalf("gpg --version = %q, %v", out, err)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "gpg --version") || !strings.Contains(string(b), "EMPTY-HOME") {
+		t.Errorf("gpg --version did not run in an empty GNUPGHOME of its own:\n%s", b)
+	}
+	if strings.Contains(string(b), "GNUPGHOME="+filepath.Join(home, ".gnupg")) {
+		t.Errorf("gpg --version ran against the real ~/.gnupg:\n%s", b)
+	}
+	if strings.Join(before, "\n") != strings.Join(tree(t, home), "\n") {
+		t.Errorf("gpg --version changed the home directory")
+	}
+}

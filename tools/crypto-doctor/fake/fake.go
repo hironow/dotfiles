@@ -17,18 +17,27 @@ type Read struct {
 
 // Inspector is a fake machine: files by path, command outputs, a keyring.
 type Inspector struct {
-	OS          string
-	HomeDir     string
-	Files       map[string]string
-	Cmds        map[host.Cmd]string
-	Keyring     string
-	KeyringErr  error
-	Reads       []Read
-	RanCommands []host.Cmd
+	OS           string
+	HomeDir      string
+	Files        map[string]string
+	ReadErrs     map[string]error // a ReadHead that fails for a reason other than absence
+	SystemConfig string           // "" means /etc/ssh/ssh_config
+	Cmds         map[host.Cmd]string
+	Keyring      string
+	KeyringErr   error
+	Reads        []Read
+	RanCommands  []host.Cmd
 }
 
 func (f *Inspector) GOOS() string { return f.OS }
 func (f *Inspector) Home() string { return f.HomeDir }
+
+func (f *Inspector) SystemSSHConfig() string {
+	if f.SystemConfig != "" {
+		return f.SystemConfig
+	}
+	return "/etc/ssh/ssh_config"
+}
 
 func (f *Inspector) ReadDir(path string) ([]string, error) {
 	prefix := strings.TrimSuffix(path, "/") + "/"
@@ -51,6 +60,9 @@ func (f *Inspector) ReadDir(path string) ([]string, error) {
 
 func (f *Inspector) ReadHead(path string, limit int) ([]byte, error) {
 	f.Reads = append(f.Reads, Read{path, limit})
+	if err := f.ReadErrs[path]; err != nil {
+		return nil, err
+	}
 	text, ok := f.Files[path]
 	if !ok {
 		return nil, host.ErrNotFound
@@ -76,4 +88,23 @@ func (f *Inspector) PublicKeyring(context.Context) (string, error) {
 		return "", f.KeyringErr
 	}
 	return f.Keyring, nil
+}
+
+// Prober is a fake TLS prober: results and errors by host.
+type Prober struct {
+	Results map[string]host.TLSResult
+	Errs    map[string]error
+	Asked   []string
+}
+
+func (p *Prober) Probe(_ context.Context, h string) (host.TLSResult, error) {
+	p.Asked = append(p.Asked, h)
+	if err := p.Errs[h]; err != nil {
+		return host.TLSResult{}, err
+	}
+	r, ok := p.Results[h]
+	if !ok {
+		return host.TLSResult{}, host.ErrNotFound
+	}
+	return r, nil
 }

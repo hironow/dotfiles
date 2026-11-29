@@ -1,0 +1,30 @@
+{
+  "checked": "2026-11-30",
+  "reviewBy": "2027-02-28",
+  "tools": [
+    {
+      "tool": "openssh",
+      "feature": "hybrid post-quantum key exchange mlkem768x25519-sha256 (added in 9.9, the default since 10.0; sntrup761x25519-sha512 the default since 9.0)",
+      "since": "9.9",
+      "source": "https://www.openssh.org/releasenotes.html"
+    },
+    {
+      "tool": "openssl",
+      "feature": "ML-KEM, ML-DSA and SLH-DSA; X25519MLKEM768 in the default TLS key shares",
+      "since": "3.5.0",
+      "source": "https://github.com/openssl/openssl/blob/master/NEWS.md"
+    },
+    {
+      "tool": "go",
+      "feature": "crypto/mlkem; X25519MLKEM768 on by default in crypto/tls",
+      "since": "1.24",
+      "source": "https://go.dev/doc/go1.24"
+    },
+    {
+      "tool": "gnupg",
+      "feature": "ECC+Kyber (ML-KEM, FIPS 203) encryption keys in the 2.5 development branch",
+      "since": "2.5.1",
+      "source": "https://raw.githubusercontent.com/gpg/gnupg/master/NEWS"
+    }
+  ]
+}

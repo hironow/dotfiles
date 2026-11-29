@@ -18,10 +18,15 @@ const MaxHead = 16 << 10
 type Cmd int
 
 const (
-	SSHQueryKex   Cmd = iota + 1 // ssh -Q kex
-	GitSigningKey                // git config --get user.signingkey
-	GitGPGSign                   // git config --get commit.gpgsign
-	GitGPGFormat                 // git config --get gpg.format
+	SSHQueryKex    Cmd = iota + 1 // ssh -Q kex
+	GitSigningKey                 // git config --get user.signingkey
+	GitGPGSign                    // git config --get commit.gpgsign
+	GitGPGFormat                  // git config --get gpg.format
+	OpenSSLListKEM                // openssl list -kem-algorithms
+	OpenSSLVersion                // openssl version
+	GoVersion                     // go version (GOTOOLCHAIN=local: never fetches a toolchain)
+	GPGVersion                    // gpg --version (in an empty temporary GNUPGHOME)
+	SSHDefaultKex                 // ssh -F none -G localhost: built-in defaults; reads no config file, connects nowhere
 )
 
 // ErrNotFound is returned for a path or a tool that is not there.
@@ -32,6 +37,10 @@ type Inspector interface {
 	GOOS() string
 	// Home is the home directory that is scanned.
 	Home() string
+	// SystemSSHConfig is where this OS keeps the system-wide ssh_config
+	// (/etc/ssh/ssh_config, or %ProgramData%\\ssh\\ssh_config on Windows), as a
+	// slash path.
+	SystemSSHConfig() string
 	// ReadDir lists the names in a directory.
 	ReadDir(path string) ([]string, error)
 	// ReadHead returns at most limit bytes (limit <= MaxHead) from the start of a file.
@@ -42,4 +51,18 @@ type Inspector interface {
 	// PublicKeyring lists the public keys of GnuPG as `--with-colons` records.
 	// Private key material is never read. ErrNotFound when there is no keyring.
 	PublicKeyring(ctx context.Context) (string, error)
+}
+
+// TLSResult is what one TLS handshake showed: the protocol version, the key
+// exchange group the server chose, and the type of the server's certificate key.
+type TLSResult struct {
+	Version string
+	Group   string
+	LeafKey string
+}
+
+// Prober makes TLS handshakes. It is the only port that uses the network, and
+// the doctor uses it only when --probe is given.
+type Prober interface {
+	Probe(ctx context.Context, host string) (TLSResult, error)
 }
