@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0097 | crypto-doctor reads each machine (never writes) and reports, per key, what a break of RSA alone and a quantum computer would do, with replacements as text only | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | — | Proposed | Owner's requests in the Claude Code session on 2026-11-30 (00:52, 01:01, 01:13 JST: "adr はあなた自身でもレビューして問題なければapproveします"); approval in the phase 2 PR | — | Cross-DR check: no conflict between records; two implementation errors against ADR-0092 D3 and ADR-0066 D2 were fixed before filing | [0097](adr/0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) |
 
 ## Decision log
 
