@@ -64,20 +64,30 @@ func rsaBits(blob []byte) int {
 // known_hosts: the first field that is a key type (options and host names come
 // before it). The comment, which may be an e-mail address, is never kept.
 func keyOf(line string) (algo string, bits int, ok bool) {
+	algo, bits, _, ok = parseKey(line)
+	return algo, bits, ok
+}
+
+// parseKey is keyOf with the base64 key blob that follows the key type ("" if
+// there is none): the blob tells two copies of one key apart from two keys.
+func parseKey(line string) (algo string, bits int, blob string, ok bool) {
 	fields := strings.Fields(line)
 	for i, f := range fields {
 		a, isKey := sshKeyType(f)
 		if !isKey {
 			continue
 		}
-		if a == "RSA" && i+1 < len(fields) {
-			if blob, err := base64.StdEncoding.DecodeString(fields[i+1]); err == nil {
-				bits = rsaBits(blob)
+		if i+1 < len(fields) {
+			blob = fields[i+1]
+		}
+		if a == "RSA" {
+			if b, err := base64.StdEncoding.DecodeString(blob); err == nil {
+				bits = rsaBits(b)
 			}
 		}
-		return a, bits, true
+		return a, bits, blob, true
 	}
-	return "", 0, false
+	return "", 0, "", false
 }
 
 func tilde(home, path string) string {

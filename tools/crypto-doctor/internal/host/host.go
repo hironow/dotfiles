@@ -26,6 +26,14 @@ const (
 	OpenSSLVersion                // openssl version
 	GPGVersion                    // gpg --version (in an empty temporary GNUPGHOME)
 	SSHDefaultKex                 // ssh -F none -G localhost: built-in defaults; reads no config file, connects nowhere
+	SSHAgentList                  // ssh-add -L: the public keys an ssh agent holds (the only command given SSH_AUTH_SOCK)
+)
+
+// ErrNoAgent is ssh-add -L reaching no agent (exit 2); ErrAgentEmpty is an
+// agent that listed no key or refused to list (exit 1, a locked agent too).
+var (
+	ErrNoAgent    = errors.New("no ssh agent answered")
+	ErrAgentEmpty = errors.New("the ssh agent listed no keys")
 )
 
 // ErrNotFound is returned for a path or a tool that is not there.
@@ -57,6 +65,14 @@ type Inspector interface {
 	// `go version` writes Go's telemetry counters. ErrNotFound when there is
 	// no go on PATH; ErrNotGoCommand when it is a shim or a wrapper.
 	GoToolchain() (string, error)
+	// WSLDistro is WSL_DISTRO_NAME: "" outside WSL, and also in a WSL session
+	// that did not start from wsl.exe (ssh, systemd, root).
+	WSLDistro() string
+	// PersonalCertificates lists the DER of every certificate in the Windows
+	// store CurrentUser\My, opened read-only and only if it exists. Private
+	// keys are never opened. ErrNotFound when the store does not exist;
+	// errors.ErrUnsupported on other OSes.
+	PersonalCertificates() ([][]byte, error)
 	// PublicKeyring lists the public keys of GnuPG as `--with-colons` records.
 	// Private key material is never read. ErrNotFound when there is no keyring.
 	PublicKeyring(ctx context.Context) (string, error)

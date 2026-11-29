@@ -30,7 +30,7 @@ func TestRunReportsEveryCollector(t *testing.T) {
 	for _, f := range fs {
 		names[f.Name] = true
 	}
-	for _, want := range []string{"crypto-ssh", "crypto-gpg-key", "crypto-gpg-other"} {
+	for _, want := range []string{"crypto-ssh", "crypto-ssh-agent", "crypto-gpg-key", "crypto-gpg-other"} {
 		if !names[want] && !names[want+"-kex"] {
 			t.Errorf("no %s line in %+v", want, fs)
 		}
