@@ -57,7 +57,10 @@ CODEX_FILES = ("hooks.json", "config.toml")
 # Checkers in scripts/ by the tool they need on PATH, each printing doctor lines
 # for `--check`, and the line shown when that tool is missing
 CHECKERS = {
-    "codex": ("codex-hooks", ("codex_hooks_trust.py", "codex_sandbox_tools.py")),
+    "codex": (
+        "codex-hooks",
+        ("codex_hooks_trust.py", "codex_sandbox_tools.py", "codex_plugin_hooks.py"),
+    ),
     "claude": ("claude-plugins", ("claude_plugins.py", "headroom_mcp.py")),
 }
 
