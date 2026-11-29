@@ -217,3 +217,26 @@ func TestPublicKeyringFollowsTheFormatTheHomeUses(t *testing.T) {
 		t.Errorf("a commented use-keyboxd must not count, got %q", got)
 	}
 }
+
+// The core joins paths with "/" on every OS; the adapter turns them into the
+// OS's own form. On Windows this is what keeps C:\Users\u working.
+func TestPathsCrossThePortWithSlashes(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "k.pub"), []byte("ssh-ed25519 AAAA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := OS{HomeDir: home}
+	if strings.Contains(o.Home(), `\`) {
+		t.Fatalf("Home() = %q: the port carries slash paths", o.Home())
+	}
+	names, err := o.ReadDir(o.Home() + "/.ssh")
+	if err != nil || len(names) != 1 || names[0] != "k.pub" {
+		t.Fatalf("ReadDir(slash path) = %v, %v", names, err)
+	}
+	if b, err := o.ReadHead(o.Home()+"/.ssh/k.pub", 64); err != nil || !strings.HasPrefix(string(b), "ssh-ed25519") {
+		t.Fatalf("ReadHead(slash path) = %q, %v", b, err)
+	}
+}

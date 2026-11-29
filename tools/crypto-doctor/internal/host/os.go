@@ -29,10 +29,13 @@ type OS struct {
 }
 
 func (o OS) GOOS() string { return runtime.GOOS }
-func (o OS) Home() string { return o.HomeDir }
+
+// Home is the home directory with "/" separators: paths cross the port in
+// that form on every OS, and the methods below turn them into the OS's own.
+func (o OS) Home() string { return filepath.ToSlash(o.HomeDir) }
 
 func (o OS) ReadDir(path string) ([]string, error) {
-	entries, err := os.ReadDir(path)
+	entries, err := os.ReadDir(filepath.FromSlash(path))
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -48,7 +51,7 @@ func (o OS) ReadHead(path string, limit int) ([]byte, error) {
 	if limit < 0 || limit > MaxHead {
 		return nil, fmt.Errorf("read limit %d is over %d", limit, MaxHead)
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.FromSlash(path))
 	if err != nil {
 		return nil, notFound(err)
 	}

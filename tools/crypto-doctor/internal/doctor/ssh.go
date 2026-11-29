@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/crypto-doctor/internal/host"
@@ -82,14 +82,14 @@ func keyOf(line string) (algo string, bits int, ok bool) {
 
 func tilde(home, path string) string {
 	if rest, ok := strings.CutPrefix(path, home); ok {
-		return "~" + filepath.ToSlash(rest)
+		return "~" + rest
 	}
-	return filepath.ToSlash(path)
+	return path
 }
 
 // CollectSSH reads ~/.ssh and asks the local ssh what it offers.
 func CollectSSH(ctx context.Context, in host.Inspector) []Finding {
-	dir := filepath.Join(in.Home(), ".ssh")
+	dir := path.Join(in.Home(), ".ssh")
 	names, err := in.ReadDir(dir)
 	if err != nil {
 		return []Finding{{"INFO", "crypto-ssh", "no ~/.ssh on this machine; no SSH keys to assess."}}
@@ -100,20 +100,20 @@ func CollectSSH(ctx context.Context, in host.Inspector) []Finding {
 	}
 	var out []Finding
 	for _, n := range names {
-		path := filepath.Join(dir, n)
+		file := path.Join(dir, n)
 		switch {
 		case strings.HasSuffix(n, ".pub"):
-			if f, ok := publicKeyFinding(in, path); ok {
+			if f, ok := publicKeyFinding(in, file); ok {
 				out = append(out, f)
 			}
 		case n == "authorized_keys":
-			out = append(out, countFinding(in, path, "ssh-authorized", Remote, "authorized_keys: keys of people allowed to log in to this machine"))
+			out = append(out, countFinding(in, file, "ssh-authorized", Remote, "authorized_keys: keys of people allowed to log in to this machine"))
 		case n == "known_hosts":
-			out = append(out, countFinding(in, path, "ssh-host", Vendor, "known_hosts: host keys of the servers this machine has connected to"))
+			out = append(out, countFinding(in, file, "ssh-host", Vendor, "known_hosts: host keys of the servers this machine has connected to"))
 		case has[n+".pub"], isKnownFile(n):
 			// A private key with a .pub is reported through the .pub.
 		default:
-			if f, ok := privateKeyFinding(in, path); ok {
+			if f, ok := privateKeyFinding(in, file); ok {
 				out = append(out, f)
 			}
 		}
