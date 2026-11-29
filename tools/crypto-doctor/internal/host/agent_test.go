@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -93,12 +94,37 @@ func TestTheRealSSHAddWritesNothingToTheHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := tree(t, home)
-	_, err := (OS{HomeDir: home}).Run(context.Background(), SSHAgentList)
+	o := OS{HomeDir: home}
+	_, err := o.Run(context.Background(), SSHAgentList)
 	if err != nil && !errors.Is(err, ErrNoAgent) && !errors.Is(err, ErrAgentEmpty) {
-		t.Fatalf("ssh-add -L: %v", err)
+		// The doctor drops stderr; run the same program in the same
+		// environment once more so the log says why.
+		program := "ssh-add"
+		if runtime.GOOS == "windows" {
+			program = sshAddProgram(os.Getenv("SystemRoot"))
+		}
+		cmd := exec.CommandContext(context.Background(), program, "-L")
+		cmd.Env = o.env()
+		said, _ := cmd.CombinedOutput()
+		t.Fatalf("%s -L: %v\n%s", program, err, said)
 	}
 	if strings.Join(before, "\n") != strings.Join(tree(t, home), "\n") {
 		t.Errorf("ssh-add -L changed the home directory")
+	}
+}
+
+// Windows' OpenSSH (ssh.exe, ssh-add.exe) stops at start with exit 255 when
+// ProgramData is not set (contrib/win32/win32compat/w32fd.c, init_prog_paths).
+func TestTheWindowsEnvironmentCarriesWhatWindowsOpenSSHNeeds(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the fixed environment differs on Windows only")
+	}
+	t.Setenv("ProgramData", `C:\ProgramData`)
+	env := strings.Join((OS{HomeDir: t.TempDir()}).env(), "\n")
+	for _, want := range []string{`ProgramData=C:\ProgramData`, "SystemRoot="} {
+		if !strings.Contains(env, want) {
+			t.Errorf("the fixed environment lacks %q:\n%s", want, env)
+		}
 	}
 }
 

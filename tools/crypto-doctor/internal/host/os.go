@@ -137,7 +137,8 @@ func (o OS) GoToolchain() (string, error) {
 func (o OS) env(extra ...string) []string {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + o.HomeDir, "LC_ALL=C", "GOTOOLCHAIN=local"}
 	if runtime.GOOS == "windows" {
-		env = append(env, "USERPROFILE="+o.HomeDir, "SystemRoot="+os.Getenv("SystemRoot"))
+		// Windows' OpenSSH stops at start (exit 255) without ProgramData.
+		env = append(env, "USERPROFILE="+o.HomeDir, "SystemRoot="+os.Getenv("SystemRoot"), "ProgramData="+os.Getenv("ProgramData"))
 	}
 	return append(env, extra...)
 }
