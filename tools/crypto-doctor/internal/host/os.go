@@ -1,0 +1,195 @@
+package host
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	defaultTimeout = 10 * time.Second
+	maxOutput      = 1 << 20
+)
+
+// OS reads the real machine. It runs a command only from the fixed table
+// below, with a fixed environment, a time limit and an output cap.
+type OS struct {
+	HomeDir string
+	Timeout time.Duration // 0 means 10 s
+}
+
+func (o OS) GOOS() string { return runtime.GOOS }
+
+// Home is the home directory with "/" separators: paths cross the port in
+// that form on every OS, and the methods below turn them into the OS's own.
+func (o OS) Home() string { return filepath.ToSlash(o.HomeDir) }
+
+func (o OS) ReadDir(path string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.FromSlash(path))
+	if err != nil {
+		return nil, notFound(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func (o OS) ReadHead(path string, limit int) ([]byte, error) {
+	if limit < 0 || limit > MaxHead {
+		return nil, fmt.Errorf("read limit %d is over %d", limit, MaxHead)
+	}
+	f, err := os.Open(filepath.FromSlash(path))
+	if err != nil {
+		return nil, notFound(err)
+	}
+	defer f.Close()
+	b := make([]byte, limit)
+	n, err := io.ReadFull(f, b)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return b[:n], nil
+}
+
+func notFound(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// argv is the whole list of commands the doctor can run. Nothing here writes.
+var argv = map[Cmd][]string{
+	SSHQueryKex:   {"ssh", "-Q", "kex"},
+	GitSigningKey: {"git", "config", "--get", "user.signingkey"},
+	GitGPGSign:    {"git", "config", "--get", "commit.gpgsign"},
+	GitGPGFormat:  {"git", "config", "--get", "gpg.format"},
+}
+
+func (o OS) env(extra ...string) []string {
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + o.HomeDir, "LC_ALL=C", "GOTOOLCHAIN=local"}
+	if runtime.GOOS == "windows" {
+		env = append(env, "USERPROFILE="+o.HomeDir, "SystemRoot="+os.Getenv("SystemRoot"))
+	}
+	return append(env, extra...)
+}
+
+// capped keeps at most maxOutput bytes and remembers that more came.
+type capped struct {
+	buf      bytes.Buffer
+	overflow bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	n := len(p) // report everything as written: the overflow flag, not a short write, says it was too much
+	if room := maxOutput - c.buf.Len(); len(p) > room {
+		c.overflow = true
+		p = p[:room]
+	}
+	c.buf.Write(p)
+	return n, nil
+}
+
+func (o OS) run(ctx context.Context, args []string, env []string) (string, error) {
+	timeout := o.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // G204: args are the fixed lists of argv and PublicKeyring, never input.
+	cmd.Env = env
+	out := &capped{}
+	cmd.Stdout = out
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("%s timed out", args[0])
+	}
+	if out.overflow {
+		return "", fmt.Errorf("%s printed more than %d bytes", args[0], maxOutput)
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return out.buf.String(), exit
+		}
+		return "", ErrNotFound
+	}
+	return out.buf.String(), nil
+}
+
+func (o OS) Run(ctx context.Context, c Cmd) (string, error) {
+	args, ok := argv[c]
+	if !ok {
+		return "", fmt.Errorf("command %d is not allowed", c)
+	}
+	out, err := o.run(ctx, args, o.env())
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && args[0] == "git" && exit.ExitCode() == 1 {
+		return "", nil // git config --get: no such key
+	}
+	return out, err
+}
+
+// PublicKeyring lists the public keys of GnuPG. Even `gpg --list-keys` writes
+// to its home (it creates it, updates the trust database, starts keyboxd), so
+// it never runs on the real one: only the public keyring file is copied to a
+// private temporary directory, gpg runs there, and the directory is removed.
+// Private keys and the lock files are not copied.
+func (o OS) PublicKeyring(ctx context.Context) (string, error) {
+	gnupg := filepath.Join(o.HomeDir, ".gnupg")
+	// GnuPG reads the keyboxd database only when common.conf asks for it;
+	// otherwise it reads the classic pubring.kbx.
+	rel := "pubring.kbx"
+	if conf, err := o.ReadHead(filepath.Join(gnupg, "common.conf"), 4096); err == nil && usesKeyboxd(string(conf)) {
+		rel = filepath.Join("public-keys.d", "pubring.db")
+	}
+	data, err := os.ReadFile(filepath.Join(gnupg, rel))
+	if err != nil {
+		return "", notFound(err)
+	}
+	tmp, err := os.MkdirTemp("", "cd-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	dst := filepath.Join(tmp, rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil { //nolint:gosec // G703: dst is a fixed name under a directory made by MkdirTemp.
+		return "", err
+	}
+	if rel != "pubring.kbx" {
+		if err := os.WriteFile(filepath.Join(tmp, "common.conf"), []byte("use-keyboxd\n"), 0o600); err != nil {
+			return "", err
+		}
+	}
+	env := o.env("GNUPGHOME=" + tmp)
+	defer func() { _, _ = o.run(ctx, []string{"gpgconf", "--kill", "all"}, env) }()
+	return o.run(ctx, []string{"gpg", "--batch", "--no-auto-check-trustdb", "--no-permission-warning", "--list-keys", "--with-colons"}, env)
+}
+
+// usesKeyboxd reports a `use-keyboxd` line that is not a comment.
+func usesKeyboxd(conf string) bool {
+	for _, line := range strings.Split(conf, "\n") {
+		if strings.TrimSpace(line) == "use-keyboxd" {
+			return true
+		}
+	}
+	return false
+}

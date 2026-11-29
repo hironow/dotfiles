@@ -2075,6 +2075,19 @@ ca-doctor-build:
 ca-doctor *args:
     @bash -c 'bin=output/ca-doctor/ca-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN ca-build - run just ca-doctor-build first"; exit 1; fi; exec "$bin" --source tools/ca-doctor "$@"' -- {{ args }}
 
+# Build the crypto doctor: it lists the RSA and ECC keys of this machine and
+# what a break would do to them. It reads and never writes (crypto-doctor --help).
+[doc('Build the crypto doctor (reads this machine, never writes)')]
+[group('doctor')]
+crypto-doctor-build:
+    @cd tools/crypto-doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/crypto-doctor/ .
+
+# Run the built crypto doctor (build it first with crypto-doctor-build)
+[doc('Run the crypto doctor: RSA and ECC keys of this machine and what to replace them with')]
+[group('doctor')]
+crypto-doctor *args:
+    @bash -c 'bin=output/crypto-doctor/crypto-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN crypto-build - run just crypto-doctor-build first"; exit 1; fi; exec "$bin" "$@"' -- {{ args }}
+
 # macOS: write a candidate of /private/etc/ssl/cert.pem (what Apple's LibreSSL
 # clients read) without the incident's untrustedRoots, into
 # output/ca-os-bundle/; no root needed. Review it, then run ca-os-bundle-apply
