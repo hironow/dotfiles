@@ -54,7 +54,7 @@
     - WARN は、operator 自身のもので、今置き換えられ、置き換えれば消えるものだけに使う。自分の RSA の鍵、ssh が最初に提案する鍵交換が hybrid でないのに、その ssh が hybrid を持っていて `~/.ssh/config` を書けば直ること(file が無くても書けば直る)、基準データの見直し期限切れが、これに当たる。`Host` や `Match` の個別の block の設定は、その host だけのものなので INFO にする。
     - 他人の鍵、vendor や OS の鍵、置き換え先がまだ無いもの(post-quantum の署名)、tool の不足は INFO にする。
     - 判定は、ssh と同じ順(`~/.ssh/config`、system の ssh_config(Windows は `%ProgramData%\ssh\ssh_config`)、それぞれの `Include` の先、組み込みの既定)で最初に得た値に対して行う。
-    - 確かめていないもの(その値より前にある、読めない file、directory に wildcard を含む `Include`、16 KiB より後ろ、ssh が無い機体)は OK にしない。
+    - 確かめていないもの(その値より前にある、読めない file、場所の分からない system の ssh_config、directory に wildcard を含む `Include`、16 KiB より後ろ、ssh が無い機体)は OK にしない。`Include` の wildcard は ssh と同じく、先頭が `.` の名前と directory には当たらない。読めなかった file は `~` と error の種類だけで示し、OS の絶対 path を出さない。
     - ERR は、doctor 自身が動けないとき(引数の誤り、home が分からない)だけに使う。
 4. **D4 読み取り専用。** 次のことを守り、それぞれをテストで確かめる(MUST)。テストは、秘密の目印、実行の前後の file の木の比較、偽の command による記録を使う。
     - 機体を読む口(port)は、書き込み、削除、rename、network の method を持たない。
