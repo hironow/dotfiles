@@ -51,11 +51,11 @@ RSA が破られると、偽の部品に本物の署名を付けられる。
     - 40 桁の指紋、型と bit 数、期限
     - 出典の URL と確認日
     - 固定している file(固定していないものは空)
-2. **D2 doctor の出し方。** 記録の鍵は vendor の鍵なので INFO にする(MUST)。「RSA だけが破られた場合」と「量子計算機に対して」の判定、守るもの、固定している file、鍵の期限(過ぎていればそう書く)を出す。crypto-doctor は checkout を読まず、`git` を動かさない(MUST NOT)。
+2. **D2 doctor の出し方。** 記録の鍵は vendor の鍵なので INFO にする(MUST)。「RSA だけが破られた場合」と「量子計算機に対して」の判定、守るもの、固定している file、鍵の期限(過ぎていればそう書く)を出す。crypto-doctor は、鍵の一覧のために checkout を読まず、`git` を動かさない(MUST NOT)。D4 の `--source` の照合で、自身の source の file を読むことは除く。範囲の注意書きには、記録に入れていない信頼の経路(uv の Sigstore の attestation、macOS の AWS CLI の Apple の公証)を書く(MUST)。
 3. **D3 ずれは CI の repo-lint で見る。** 新しい規則 `crypto-anchors` が次の 2 つを確かめる(MUST)。
     - (a) 記録した各鍵の指紋が、記録した各 file にあること。
     - (b) tracked な file 全部から、`tests/` の下、test data(`testdata/`)、`*_test.go`、`*.jsonl`、`docs/adr/`、`docs/changelogs.md`、記録そのものを除いた範囲にある 40 桁の大文字の 16 進が、すべて記録にあり、その file が記録の固定している file に載っていること。
-    - repo-lint の loader は、glob が submodule の gitlink(mode 160000)に当たったら読まずに飛ばす(MUST)。
+    - repo-lint の loader は、glob が submodule の gitlink(mode 160000)、または index にあって worktree に無い file に当たったら、読まずに飛ばす(MUST)。
 4. **D4 `just doctor` への組み込み。** `scripts/doctor.sh` は `output/crypto-doctor/crypto-doctor --source tools/crypto-doctor --summary` を呼び、4 種の level を ca-doctor と同じ規則で数える(MUST)。
     - build が無いとき、`--summary` か `--source` を知らない古い binary が `ERR crypto-arguments` を 1 行だけ出して exit 2 で終わったとき、binary の source が checkout と合わないとき(crypto-doctor 自身が出す)は、WARN `crypto-build` にする。
     - crypto-doctor の WARN(自分の RSA の鍵、`~/.ssh/config` を書けば直る鍵交換、記録の見直し期限切れ)は、手を動かすべきことなので、doctor の WARN としてそのまま数える(ADR-0066 D1)。doctor が exit 1 になるのは ERR のときだけで、これは変えない(ADR-0066 D6)。crypto-doctor が ERR を出すのは、自身が動けないときだけである(ADR-0097 D3)。
@@ -82,10 +82,11 @@ RSA が破られると、偽の部品に本物の署名を付けられる。
     - 鍵の型と期限は、人が一次情報を読んで記録する。見直しの期限(2027-02-28)を過ぎると WARN が出て、更新するまで消えない。
     - 規則 (b) は、40 桁の大文字の 16 進を鍵の指紋とみなす。鍵でない同じ形の値を範囲の中に足すと、記録するか、範囲から外すまで CI が落ちる。
     - GitHub の web-flow の鍵は repo で固定していないので、GitHub が鍵を替えても規則は気づかない(見直しで確かめる)。
-    - Sigstore(`gh attestation verify`)の鍵は、型を確かめていないので、まだ記録に入れていない。
+    - Sigstore(`gh attestation verify`、dev container の uv)の鍵と、macOS の AWS CLI を守る Apple の公証(Team ID)は、型を確かめていないので、まだ記録に入れていない。範囲の注意書きにそう書く。
 - **Neutral**:
     - `scripts/doctor.sh` の組み込みは、ca-doctor と同じ形で、テストも同じ作り(`tests/unit/test_doctor_crypto.py`)である。
-    - repo-lint の loader の直し(gitlink を飛ばす)は、ほかの glob の規則にも同じく効く。
+    - repo-lint の loader の直し(gitlink と、index にあって worktree から消した file を飛ばす)は、ほかの glob の規則にも同じく効く。
+    - crypto-doctor が埋め込んで照合する `go.mod`、`go.sum`、`internal/doctor/*.json` は、ca-doctor と同じく `.gitattributes` で LF に固定する。CRLF の Windows の checkout で、source の照合が常に食い違わないためである。
 
 ## 反転記録 (Reversal)
 
