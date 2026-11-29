@@ -190,3 +190,51 @@ def test_an_unreadable_antigravity_list_reinstalls_and_warns(
     assert needed == [
         "antigravity plugin list --json (could not read the installed plugins)"
     ]
+
+
+# Codex runs a plugin hook that has no `commandWindows` through `pwsh -Command`
+# on Windows. pwsh then hands the `.sh` path to the shell, which opens it with
+# the file association (git-bash or an editor) and steals focus. The warp
+# plugins only serve the Warp terminal, so Codex must not keep them.
+WARP = ["warp@claude-code-warp", "warp@codex-warp"]
+
+
+def test_codex_removals_name_only_the_banned_plugins_that_are_installed() -> None:
+    assert plugins.codex_removals(["egm@egm", *WARP]) == [
+        ["plugin", "remove", pid] for pid in WARP
+    ]
+    assert plugins.codex_removals(["egm@egm"]) == []
+
+
+class FakeCodexWithWarp(FakeCli):
+    """FakeCli plus the warp plugins in `plugin list --json` (all marketplaces)
+    and `plugin remove`."""
+
+    def __init__(self) -> None:
+        super().__init__(COMMIT, _installed())
+        self.warp = list(WARP)
+
+    def run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        tail = args[1:]
+        if tail[:2] == ["plugin", "list"] and "-m" not in tail:
+            ids = ["egm@egm", *self.warp]
+            listed = [{"pluginId": pid, "enabled": True} for pid in ids]
+            return subprocess.CompletedProcess(
+                args, 0, stdout=json.dumps({"installed": listed})
+            )
+        if tail[:2] == ["plugin", "remove"]:
+            self.ran.append(args)
+            self.warp.remove(tail[2])
+            return subprocess.CompletedProcess(args, 0, stdout="")
+        return super().run(args, **kwargs)
+
+
+def test_install_removes_the_warp_plugins_from_codex_and_then_has_nothing_to_do(
+    tmp_path: Path,
+) -> None:
+    cli = FakeCodexWithWarp()
+    which = _which({"codex", "git"})
+    assert len(plugins.missing(tmp_path, which=which, run=cli.run)) == 2
+    plugins.install(tmp_path, which=which, run=cli.run)
+    assert cli.ran == [["/bin/codex", "plugin", "remove", pid] for pid in WARP]
+    assert plugins.missing(tmp_path, which=which, run=cli.run) == []

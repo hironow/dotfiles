@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Install the plugins dotfiles gives Codex and Antigravity: today, EGM.
+Also removes the plugins Codex must not keep (CODEX_BANNED).
 
 Claude Code and Pi read EGM from their declarations (claude_plugins.py,
 install_pi_extensions.py). Codex and Antigravity have none, so this step
@@ -17,7 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from install_pi_extensions import EGM_COMMIT, EGM_RELATIVE, EGM_SOURCE, verify_egm
@@ -26,6 +27,12 @@ EGM_REPO = "google/elephant-goldfish-model"
 # mise names the Antigravity executable `antigravity` (config/mise/config.toml,
 # rename_exe; a test keeps them equal); `agy` is the older name.
 ANTIGRAVITY_NAMES = ("antigravity", "agy")
+# Codex runs a plugin hook that has no `commandWindows` through `pwsh -Command`
+# on Windows; pwsh hands the `.sh` path to the shell, which opens it with the
+# file association (git-bash or an editor) and steals focus on every tool call.
+# Both warp plugins only serve the Warp terminal, so Codex must not keep them.
+# Claude Code's copy is switched off through `disabled` in claude-plugins.json.
+CODEX_BANNED = ("warp@claude-code-warp", "warp@codex-warp")
 Run = Callable[..., subprocess.CompletedProcess]
 Which = Callable[[str], str | None]
 
@@ -52,6 +59,12 @@ def codex_steps(
         and installed.get("enabled") is True
     )
     return [] if current else [plugin]
+
+
+def codex_removals(installed_ids: Iterable[str]) -> list[list[str]]:
+    """`plugin remove` for each banned plugin Codex has installed."""
+    have = set(installed_ids)
+    return [["plugin", "remove", pid] for pid in CODEX_BANNED if pid in have]
 
 
 def _out(run: Run, args: list[str]) -> str:
@@ -82,6 +95,11 @@ def _codex_state(codex: str, run: Run) -> tuple[str | None, dict | None]:
         None,
     )
     return head, installed
+
+
+def _codex_installed_ids(codex: str, run: Run) -> list[str]:
+    plugins = json.loads(_out(run, [codex, "plugin", "list", "--json"]))
+    return [p.get("pluginId", "") for p in plugins.get("installed", [])]
 
 
 def _tag() -> str:
@@ -136,6 +154,8 @@ def missing(
         head, installed = _codex_state(codex, run)
         steps = codex_steps(head, installed, _tag(), EGM_COMMIT)
         needed += ["codex " + " ".join(step) for step in steps]
+        removals = codex_removals(_codex_installed_ids(codex, run))
+        needed += ["codex " + " ".join(step) for step in removals]
     found = _antigravity(which)
     if found is not None:
         name, path = found
@@ -160,6 +180,8 @@ def install(
     else:
         head, installed = _codex_state(codex, run)
         for step in codex_steps(head, installed, _tag(), EGM_COMMIT):
+            run([codex, *step], check=True)
+        for step in codex_removals(_codex_installed_ids(codex, run)):
             run([codex, *step], check=True)
     found = _antigravity(which)
     if found is None:
