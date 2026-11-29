@@ -22,17 +22,22 @@ type Inspector struct {
 	Files        map[string]string
 	ReadErrs     map[string]error // a ReadHead that fails for a reason other than absence
 	SystemConfig string           // "" means /etc/ssh/ssh_config
-	Cmds         map[host.Cmd]string
-	Keyring      string
-	KeyringErr   error
-	Reads        []Read
-	RanCommands  []host.Cmd
+	// SystemConfigUnknown makes SystemSSHConfig return "" (not known here).
+	SystemConfigUnknown bool
+	Cmds                map[host.Cmd]string
+	Keyring             string
+	KeyringErr          error
+	Reads               []Read
+	RanCommands         []host.Cmd
 }
 
 func (f *Inspector) GOOS() string { return f.OS }
 func (f *Inspector) Home() string { return f.HomeDir }
 
 func (f *Inspector) SystemSSHConfig() string {
+	if f.SystemConfigUnknown {
+		return ""
+	}
 	if f.SystemConfig != "" {
 		return f.SystemConfig
 	}
@@ -44,7 +49,11 @@ func (f *Inspector) ReadDir(path string) ([]string, error) {
 	seen := map[string]bool{}
 	for p := range f.Files {
 		if rest, ok := strings.CutPrefix(p, prefix); ok {
-			seen[strings.SplitN(rest, "/", 2)[0]] = true
+			name, _, deeper := strings.Cut(rest, "/")
+			if deeper {
+				name += "/" // a directory, as the real ReadDir marks it
+			}
+			seen[name] = true
 		}
 	}
 	if len(seen) == 0 {

@@ -102,6 +102,9 @@ func CollectSSH(ctx context.Context, in host.Inspector) []Finding {
 	}
 	var out []Finding
 	for _, n := range names {
+		if strings.HasSuffix(n, "/") {
+			continue // a directory
+		}
 		file := path.Join(dir, n)
 		switch {
 		case strings.HasSuffix(n, ".pub"):

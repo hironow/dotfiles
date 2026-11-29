@@ -39,9 +39,10 @@ type Inspector interface {
 	Home() string
 	// SystemSSHConfig is where this OS keeps the system-wide ssh_config
 	// (/etc/ssh/ssh_config, or %ProgramData%\\ssh\\ssh_config on Windows), as a
-	// slash path.
+	// slash path; "" when it cannot be known.
 	SystemSSHConfig() string
-	// ReadDir lists the names in a directory.
+	// ReadDir lists the names in a directory, sorted; a directory's name ends
+	// with "/".
 	ReadDir(path string) ([]string, error)
 	// ReadHead returns at most limit bytes (limit <= MaxHead) from the start of a file.
 	ReadHead(path string, limit int) ([]byte, error)

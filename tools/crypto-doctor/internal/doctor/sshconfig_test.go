@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -235,5 +236,52 @@ func TestKexFindingUsesTheDefaultOrder(t *testing.T) {
 	}
 	if f := find(sshWith(t, "", "", defaults89, supported89), "crypto-ssh-kex", "not by default"); f == nil || f.Level != "INFO" {
 		t.Errorf("a supported but not default hybrid is not INFO")
+	}
+}
+
+// ssh's glob does not match a leading dot with a wildcard, and skips
+// directories; a swap file of an editor must not count.
+func TestIncludeGlobSkipsDotFilesAndDirectories(t *testing.T) {
+	m := &fake.Inspector{OS: "linux", HomeDir: "/home/u", Files: map[string]string{
+		"/home/u/.ssh/config":                       "Include config.d/*\n",
+		"/home/u/.ssh/config.d/.50-policy.conf.swp": "KexAlgorithms curve25519-sha256\n",
+		"/home/u/.ssh/config.d/sub/x":               "KexAlgorithms curve25519-sha256\n",
+	}, Cmds: map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10}}
+	if f := userConfig(CollectSSH(context.Background(), m)); f == nil || f.Level != "OK" {
+		t.Errorf("a dot file or a directory matched by Include config.d/* was read: %+v", f)
+	}
+}
+
+func TestAnUnreadFileNamesNoAbsolutePath(t *testing.T) {
+	m := &fake.Inspector{
+		OS: "linux", HomeDir: "/home/u",
+		Files:    map[string]string{"/home/u/.ssh/config": "x"},
+		ReadErrs: map[string]error{"/home/u/.ssh/config": &fs.PathError{Op: "open", Path: "/home/u/.ssh/config", Err: fs.ErrPermission}},
+		Cmds:     map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10},
+	}
+	f := userConfig(CollectSSH(context.Background(), m))
+	if f == nil || strings.Contains(f.Detail, "/home/u") || !strings.Contains(f.Detail, "permission denied") {
+		t.Errorf("an unread file is not named by ~ and the kind of error only: %+v", f)
+	}
+}
+
+func TestAnUnknownSystemConfigIsNotOK(t *testing.T) {
+	m := &fake.Inspector{
+		OS: "windows", HomeDir: "C:/Users/u", SystemConfigUnknown: true,
+		Cmds: map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10},
+	}
+	if f := userConfig(CollectSSH(context.Background(), m)); f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "system ssh_config") {
+		t.Errorf("a system ssh_config whose location is unknown was skipped silently: %+v", f)
+	}
+}
+
+func TestAWarnFromAnIncludedFileSaysToWriteAboveTheInclude(t *testing.T) {
+	m := &fake.Inspector{OS: "linux", HomeDir: "/home/u", Files: map[string]string{
+		"/home/u/.ssh/config":          "Include config.d/*\n",
+		"/home/u/.ssh/config.d/policy": "KexAlgorithms curve25519-sha256\n",
+	}, Cmds: map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10}}
+	f := userConfig(CollectSSH(context.Background(), m))
+	if f == nil || f.Level != "WARN" || !strings.Contains(f.Detail, "above every Include and Host line") {
+		t.Errorf("the WARN does not say to write the line above the Include: %+v", f)
 	}
 }

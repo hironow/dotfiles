@@ -232,8 +232,11 @@ func TestPathsCrossThePortWithSlashes(t *testing.T) {
 	if strings.Contains(o.Home(), `\`) {
 		t.Fatalf("Home() = %q: the port carries slash paths", o.Home())
 	}
+	if err := os.MkdirAll(filepath.Join(home, ".ssh", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	names, err := o.ReadDir(o.Home() + "/.ssh")
-	if err != nil || len(names) != 1 || names[0] != "k.pub" {
+	if err != nil || len(names) != 2 || names[0] != "k.pub" || names[1] != "sub/" {
 		t.Fatalf("ReadDir(slash path) = %v, %v", names, err)
 	}
 	if b, err := o.ReadHead(o.Home()+"/.ssh/k.pub", 64); err != nil || !strings.HasPrefix(string(b), "ssh-ed25519") {
@@ -259,5 +262,15 @@ func TestGPGVersionUsesAnEmptyHome(t *testing.T) {
 	}
 	if strings.Join(before, "\n") != strings.Join(tree(t, home), "\n") {
 		t.Errorf("gpg --version changed the home directory")
+	}
+}
+
+func TestWindowsWithoutProgramDataHasNoSystemConfigPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the %ProgramData% location exists only on Windows")
+	}
+	t.Setenv("ProgramData", "")
+	if got := (OS{}).SystemSSHConfig(); got != "" {
+		t.Errorf("SystemSSHConfig() = %q with no ProgramData; want \"\" (unknown), not a relative path", got)
 	}
 }

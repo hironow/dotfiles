@@ -36,7 +36,11 @@ func (o OS) Home() string { return filepath.ToSlash(o.HomeDir) }
 
 func (o OS) SystemSSHConfig() string {
 	if runtime.GOOS == "windows" {
-		return filepath.ToSlash(filepath.Join(os.Getenv("ProgramData"), "ssh", "ssh_config"))
+		dir := os.Getenv("ProgramData")
+		if !filepath.IsAbs(dir) {
+			return "" // a relative path would be read from the working directory
+		}
+		return filepath.ToSlash(filepath.Join(dir, "ssh", "ssh_config"))
 	}
 	return "/etc/ssh/ssh_config"
 }
@@ -48,7 +52,11 @@ func (o OS) ReadDir(path string) ([]string, error) {
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		names = append(names, e.Name())
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names, nil

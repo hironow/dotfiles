@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -135,7 +136,7 @@ func (r *configReader) read(file, base string, depth int) {
 		return
 	}
 	if err != nil {
-		r.skip(where + " (" + err.Error() + ")")
+		r.skip(where + " (" + reason(err) + ")")
 		return
 	}
 	for _, line := range strings.Split(string(b), "\n") {
@@ -184,10 +185,15 @@ func (r *configReader) include(pattern, base string, depth int) {
 		return // ssh ignores an Include that matches nothing
 	}
 	if err != nil {
-		r.skip("Include " + pattern + " (" + err.Error() + ")")
+		r.skip("Include " + pattern + " (" + reason(err) + ")")
 		return
 	}
 	for _, n := range names {
+		// Like ssh's glob: a wildcard does not match a leading dot, and a
+		// directory is not a config file.
+		if strings.HasSuffix(n, "/") || (strings.HasPrefix(n, ".") && !strings.HasPrefix(name, ".")) {
+			continue
+		}
 		if ok, _ := path.Match(name, n); ok {
 			r.read(path.Join(dir, n), base, depth+1)
 		}
@@ -250,7 +256,11 @@ func sshConfigFindings(in host.Inspector, k sshKex) []Finding {
 	r := &configReader{in: in, unread: map[int][]string{}}
 	r.read(user, path.Join(in.Home(), ".ssh"), 0)
 	r.lines = append(r.lines, cfgLine{reset: true})
-	r.read(system, path.Dir(system), 0)
+	if system == "" {
+		r.skip("the system ssh_config (its location is not known here)")
+	} else {
+		r.read(system, path.Dir(system), 0)
+	}
 	c := judgeLines(r)
 	out := []Finding{judge(tilde(in.Home(), user), c, k, in.Home())}
 	if len(c.specific) > 0 {
@@ -283,9 +293,19 @@ func judge(where string, c sshConfig, k sshKex, home string) Finding {
 	if best == "" {
 		return Finding{"INFO", "crypto-ssh-config", where + ": ssh offers " + first + " first and this ssh has no post-quantum hybrid key exchange: update OpenSSH (9.0 and later use one by default). The key exchange is what harvest now, decrypt later records."}
 	}
-	fix := "add `KexAlgorithms ^" + best + "` above every Host block in ~/.ssh/config"
+	fix := "add `KexAlgorithms ^" + best + "` at the top of ~/.ssh/config, above every Include and Host line"
 	if c.hasGlobal && strings.HasSuffix(c.from, "/.ssh/config") {
 		fix = "change that line so that " + best + " comes first"
 	}
 	return Finding{"WARN", "crypto-ssh-config", where + ": ssh offers " + first + " first (" + setting + "), not a post-quantum hybrid; " + fix + ". The key exchange is what harvest now, decrypt later records."}
+}
+
+// reason is the kind of a read error without its path: a path in an error
+// is the OS's absolute one, and output names files by ~ only.
+func reason(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }
