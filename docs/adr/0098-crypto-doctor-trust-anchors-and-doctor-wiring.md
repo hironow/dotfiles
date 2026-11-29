@@ -35,9 +35,9 @@ RSA が破られると、偽の部品に本物の署名を付けられる。
 - repo に tracked な鍵の file は無く、`tofu/` に Cloud KMS の algorithm の指定も無い(`tofu/tailnet` の state は passphrase と aes_gcm の共通鍵)。
 - 計画の段階で、実行時に checkout を読む `--repo` を考えた。独立したレビューで、次の問題が見つかった。
     - 16 KiB しか読まない。
-    - `git ls-files` が checkout の `core.fsmonitor`(hook の実行や daemon の起動)を動かしうる。
+    - `git ls-files` が checkout の `core.fsmonitor`(file の変更を見張る仕組み。hook の実行や daemon の起動)を動かしうる。
     - 隠し directory と global の ignore のせいで、鍵の固定を数え漏らした(`rg` が `.devcontainer/` と `.cursor/` を飛ばした)。
-    - repo-lint の loader は、glob が submodule の gitlink に当たると、読もうとして全体が止まる。
+    - repo-lint の loader(file を読み込む部分)は、glob(file 名の pattern)が submodule の gitlink(submodule を指す index の項目)に当たると、読もうとして全体が止まる。
 - `scripts/doctor.sh` は子の doctor の行を OK/WARN/ERR/INFO で数え、ERR があれば exit 1、WARN は数えるだけである(ADR-0066 D6)。ca-doctor は、`--summary` を知らない古い binary の `ERR ca-arguments` を WARN `ca-build` に替える。
 
 ## Decision
