@@ -24,13 +24,16 @@ const (
 	GitGPGFormat                  // git config --get gpg.format
 	OpenSSLListKEM                // openssl list -kem-algorithms
 	OpenSSLVersion                // openssl version
-	GoVersion                     // go version (GOTOOLCHAIN=local: never fetches a toolchain)
 	GPGVersion                    // gpg --version (in an empty temporary GNUPGHOME)
 	SSHDefaultKex                 // ssh -F none -G localhost: built-in defaults; reads no config file, connects nowhere
 )
 
 // ErrNotFound is returned for a path or a tool that is not there.
 var ErrNotFound = errors.New("not found")
+
+// ErrNotGoCommand is returned when the go on PATH is a shim or a wrapper, not
+// the Go command itself.
+var ErrNotGoCommand = errors.New("not the Go command")
 
 // Inspector reads one machine.
 type Inspector interface {
@@ -49,6 +52,11 @@ type Inspector interface {
 	// Run runs one allowed command and returns its standard output. A command
 	// that finds nothing (git config with no value) returns "" and no error.
 	Run(ctx context.Context, c Cmd) (string, error)
+	// GoToolchain is the version of the Go command on PATH ("go1.27.4"),
+	// read from the build record inside the binary. go is never run: even
+	// `go version` writes Go's telemetry counters. ErrNotFound when there is
+	// no go on PATH; ErrNotGoCommand when it is a shim or a wrapper.
+	GoToolchain() (string, error)
 	// PublicKeyring lists the public keys of GnuPG as `--with-colons` records.
 	// Private key material is never read. ErrNotFound when there is no keyring.
 	PublicKeyring(ctx context.Context) (string, error)

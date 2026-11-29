@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ var (
 // INFO: the tool is often the OS's or a package manager's, and programs link
 // their own copy, so it is advice, not a warning that a rebuild clears.
 func CollectTools(ctx context.Context, in host.Inspector, b Baseline) []Finding {
-	return []Finding{openssl(ctx, in, b), goTool(ctx, in, b), gnupg(ctx, in, b)}
+	return []Finding{openssl(ctx, in, b), goTool(in, b), gnupg(ctx, in, b)}
 }
 
 func since(b Baseline, tool string) string {
@@ -63,13 +64,16 @@ func openssl(ctx context.Context, in host.Inspector, b Baseline) Finding {
 	return Finding{"INFO", "crypto-tool-openssl", version + ": does not list ML-KEM. OpenSSL 3.5.0 added it" + since(b, "openssl") + ". Programs that link their own TLS library are not covered by this line."}
 }
 
-func goTool(ctx context.Context, in host.Inspector, b Baseline) Finding {
-	out, err := in.Run(ctx, host.GoVersion)
+func goTool(in host.Inspector, b Baseline) Finding {
+	t, _ := b.Tool("go")
+	out, err := in.GoToolchain()
+	if errors.Is(err, host.ErrNotGoCommand) {
+		return Finding{"INFO", "crypto-tool-go", "the go on PATH is a shim or a wrapper, not the Go command; it is not run (running go writes Go's telemetry counters), so its version is not assessed. Run `go version` yourself: Go " + t.Since + " and later offer X25519MLKEM768 in TLS by default" + since(b, "go") + "."}
+	}
 	m := goVersion.FindStringSubmatch(out)
 	if err != nil || m == nil {
 		return Finding{"INFO", "crypto-tool-go", "go is not on PATH; not assessed."}
 	}
-	t, _ := b.Tool("go")
 	if compareVersion(m[1], t.Since) >= 0 {
 		return Finding{"OK", "crypto-tool-go", "go" + m[1] + ": programs built with it offer X25519MLKEM768 in TLS by default" + since(b, "go") + "."}
 	}
