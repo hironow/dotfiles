@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/goccy/go-json"
 	"github.com/hironow/dotfiles/tools/crypto-doctor/internal/doctor"
@@ -26,8 +27,9 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	asJSON := flags.Bool("json", false, "print the findings as JSON")
 	help := flags.Bool("help", false, "explain what the doctor reads and prints")
 	flags.BoolVar(help, "h", false, "explain what the doctor reads and prints")
+	probe := flags.Bool("probe", false, "also make one TLS handshake with each of a few fixed servers (uses the network)")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json]"}})
+		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json] [--probe]"}})
 	}
 	if *help {
 		fmt.Fprint(out, helpText)
@@ -40,7 +42,11 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 			return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-home", Detail: "cannot find the home directory; pass --home"}})
 		}
 	}
-	findings := doctor.Run(ctx, host.OS{HomeDir: dir})
+	var prober host.Prober
+	if *probe {
+		prober = host.TLSProber{}
+	}
+	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, prober, time.Now())
 	if *asJSON {
 		b, err := json.MarshalIndent(findings, "", "  ")
 		if err != nil {
@@ -63,10 +69,13 @@ the keys on this machine, and what to replace them with. It reads and
 never writes: it changes no key, no configuration and no file, and it prints
 the replacements as advice only.
 
-usage: crypto-doctor [--home <dir>] [--json]
+usage: crypto-doctor [--home <dir>] [--json] [--probe]
 
   --home <dir>  scan another home directory (default: the current user's)
   --json        print the findings as JSON
+  --probe       also make one TLS handshake with each of github.com,
+                raw.githubusercontent.com and storage.googleapis.com (uses the
+                network; no request is sent)
 
 ECC alone does not survive a quantum computer: Shor's algorithm breaks RSA and
 ECC (ECDSA, ECDH, Ed25519, X25519) alike. Moving off RSA to ECC helps only if
@@ -83,12 +92,29 @@ Levels (exit 0 for OK and INFO, 1 when a WARN remains, 2 for ERR):
         GnuPG); it says what to track
   OK    already post-quantum or hybrid
 
-What it reads: ~/.ssh (public keys whole; private keys by their first line
-only; authorized_keys and known_hosts by key type), ssh -Q kex, git config
---get of commit.gpgsign, gpg.format and user.signingkey, and the GnuPG public
-keyring. gpg never runs on your ~/.gnupg (it creates files there even to
-list): the public keyring file is copied to a private temporary directory, gpg
-runs there, and the directory is removed. Private keys are not copied. Nothing
-from a key body is printed. Commands run with a fixed environment, a time
-limit and an output cap.
+What it reads:
+  - ~/.ssh: public keys whole; private keys by their first line only;
+    authorized_keys and known_hosts by key type.
+  - KexAlgorithms in ~/.ssh/config, then the system ssh_config
+    (/etc/ssh/ssh_config, or %ProgramData%\ssh\ssh_config on Windows), with
+    their Includes, in the order ssh reads them; the first value wins. A Host
+    or Match block is named, not judged for every host.
+  - The key exchange ssh offers first (ssh -F none -G localhost: the built-in
+    defaults, reading no config file and connecting nowhere) and the ones it
+    supports (ssh -Q kex).
+  - git config --get of commit.gpgsign, gpg.format and user.signingkey, and
+    the GnuPG public keyring.
+  - Tools on PATH: whether openssl lists ML-KEM, and the versions of go
+    (GOTOOLCHAIN=local, so it never fetches a toolchain) and gpg (in an empty
+    temporary GNUPGHOME).
+
+Which release added which feature is in internal/doctor/baseline.json, with
+its primary source and the date it was checked; past its reviewBy date the
+doctor warns. The network is used only with --probe.
+
+gpg never runs on your ~/.gnupg (it creates files there even to list): the
+public keyring file is copied to a private temporary directory, gpg runs
+there, and the directory is removed. Private keys are not copied. Nothing from
+a key body is printed. Commands run with a fixed environment, a time limit and
+an output cap.
 `

@@ -232,11 +232,45 @@ func TestPathsCrossThePortWithSlashes(t *testing.T) {
 	if strings.Contains(o.Home(), `\`) {
 		t.Fatalf("Home() = %q: the port carries slash paths", o.Home())
 	}
+	if err := os.MkdirAll(filepath.Join(home, ".ssh", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	names, err := o.ReadDir(o.Home() + "/.ssh")
-	if err != nil || len(names) != 1 || names[0] != "k.pub" {
+	if err != nil || len(names) != 2 || names[0] != "k.pub" || names[1] != "sub/" {
 		t.Fatalf("ReadDir(slash path) = %v, %v", names, err)
 	}
 	if b, err := o.ReadHead(o.Home()+"/.ssh/k.pub", 64); err != nil || !strings.HasPrefix(string(b), "ssh-ed25519") {
 		t.Fatalf("ReadHead(slash path) = %q, %v", b, err)
+	}
+}
+
+func TestGPGVersionUsesAnEmptyHome(t *testing.T) {
+	home := t.TempDir()
+	log := filepath.Join(t.TempDir(), "log")
+	fakeBin(t, log, map[string]string{"gpg": `echo "gpg (GnuPG) 2.5.24"; [ -n "$GNUPGHOME" ] && [ -d "$GNUPGHOME" ] && [ -z "$(ls -A "$GNUPGHOME")" ] && echo EMPTY-HOME >> '` + log + `'`})
+	before := tree(t, home)
+	out, err := (OS{HomeDir: home}).Run(context.Background(), GPGVersion)
+	if err != nil || !strings.Contains(out, "2.5.24") {
+		t.Fatalf("gpg --version = %q, %v", out, err)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "gpg --version") || !strings.Contains(string(b), "EMPTY-HOME") {
+		t.Errorf("gpg --version did not run in an empty GNUPGHOME of its own:\n%s", b)
+	}
+	if strings.Contains(string(b), "GNUPGHOME="+filepath.Join(home, ".gnupg")) {
+		t.Errorf("gpg --version ran against the real ~/.gnupg:\n%s", b)
+	}
+	if strings.Join(before, "\n") != strings.Join(tree(t, home), "\n") {
+		t.Errorf("gpg --version changed the home directory")
+	}
+}
+
+func TestWindowsWithoutProgramDataHasNoSystemConfigPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the %ProgramData% location exists only on Windows")
+	}
+	t.Setenv("ProgramData", "")
+	if got := (OS{}).SystemSSHConfig(); got != "" {
+		t.Errorf("SystemSSHConfig() = %q with no ProgramData; want \"\" (unknown), not a relative path", got)
 	}
 }

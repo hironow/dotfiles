@@ -86,7 +86,14 @@ func Classify(a Asset) Finding {
 		}
 		return Finding{"WARN", name, where + ": " + impact + weak + " " + replaceRSA(a) + hndl}
 	case isEllipticCurve(a.Algo):
-		return Finding{"INFO", name, where + ": if RSA alone is broken: holds; against a quantum computer: broken. " + noPQYet(a) + hndl}
+		impact := "if RSA alone is broken: holds; against a quantum computer: broken. "
+		switch a.Managed {
+		case Remote:
+			return Finding{"INFO", name, where + ": " + impact + "Not yours to replace; the owner of the key moves when their tools offer a post-quantum form." + hndl}
+		case Vendor:
+			return Finding{"INFO", name, where + ": " + impact + "A vendor or OS key: track the vendor's migration; nothing to change here." + hndl}
+		}
+		return Finding{"INFO", name, where + ": " + impact + noPQYet(a) + hndl}
 	default:
 		return Finding{"INFO", name, where + ": algorithm not classified; review by hand." + hndl}
 	}
@@ -104,6 +111,9 @@ func replaceRSA(a Asset) string {
 }
 
 func noPQYet(a Asset) string {
+	if a.Source == "gpg-key" && a.Kind == Encryption {
+		return "Add an ECC+Kyber encryption subkey where GnuPG offers it (see the crypto-tool-gnupg line); recipients need a GnuPG or LibrePGP that reads it."
+	}
 	if a.Kind == Signature {
 		return "No post-quantum replacement for this signature is deployable yet; keep it and track the tool."
 	}
