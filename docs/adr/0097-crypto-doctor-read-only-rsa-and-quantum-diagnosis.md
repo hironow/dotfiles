@@ -12,7 +12,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [ADR-0066](0066-doctor-warns-only-what-needs-action.md)(WARN は手を動かすべきことだけ、未確認は OK にしない)、[ADR-0065](0065-kernel-cve-is-evidence-only.md)(doctor の所見は報告と助言、`just doctor` に入れるときの上限)、[ADR-0092](0092-generated-docs-code-as-spec-provable-glossary.md)(新しい手書きの文書を足さない)、[ADR-0093](0093-tests-check-code-not-file-text.md)(テストはコードの動きを確かめる)、[ADR-0021](0021-git-config-include-split.md)(`user.signingkey` は機体ごとの git config)、[ADR-0068](0068-pin-the-dev-container-mise.md) と [ADR-0001](0001-devcontainer-debian-features.md)(repo が固定している GnuPG の鍵。段 3 で読む)
-- **consultation-trace**: 所有者の依頼(2026-11-30 00:52 JST、この Claude Code セッション)「RSAの暗号化手法が破られたと仮定したときに、このマシンやこのdotfiles以下を入れているPC(mac,win,linux,winのwslなど)で、その影響対象をread onlyでscanして、ECCや量子耐性のあるものに置き換えるための診断および提案ができるようにしたい」。計画への所有者の返事(01:01)「進めてください」、(01:13)「第2弾はstacked PRで進めてください」「adr はあなた自身でもレビューして問題なければapproveします」。承認は、この記録を足す PR で行う。
+- **consultation-trace**: 所有者の依頼(2026-11-30 00:52 JST、この Claude Code セッション)「RSAの暗号化手法が破られたと仮定したときに、このマシンやこのdotfiles以下を入れているPC(mac,win,linux,winのwslなど)で、その影響対象をread onlyでscanして、ECCや量子耐性のあるものに置き換えるための診断および提案ができるようにしたい」。計画への所有者の返事(01:01)「進めてください」、(01:13)「第2弾はstacked PRで進めてください」「adr はあなた自身でもレビューして問題なければapproveします」。依頼と指示の原文は [PR #723](https://github.com/hironow/dotfiles/pull/723) の説明に写した。承認はその PR で行う。
 
 ## やさしい説明
 
