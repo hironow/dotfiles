@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"io"
@@ -95,8 +96,24 @@ var argv = map[Cmd][]string{
 	GitGPGFormat:   {"git", "config", "--get", "gpg.format"},
 	OpenSSLListKEM: {"openssl", "list", "-kem-algorithms"},
 	OpenSSLVersion: {"openssl", "version"},
-	GoVersion:      {"go", "version"},
 	GPGVersion:     {"gpg", "--version"},
+}
+
+// GoToolchain reads the version from the build record of the go on PATH and
+// runs nothing. Opening the file follows a symlink (Homebrew, /usr/bin/go). A
+// mise shim opens as mise, which is not a Go binary; a wrapper written in Go
+// (aqua-proxy, golang.org/dl) has a main package other than cmd/go, and its
+// version is the Go that built it, not the toolchain it runs.
+func (o OS) GoToolchain() (string, error) {
+	path, err := exec.LookPath("go")
+	if err != nil {
+		return "", ErrNotFound
+	}
+	bi, err := buildinfo.ReadFile(path)
+	if err != nil || bi.Path != "cmd/go" {
+		return "", ErrNotGoCommand
+	}
+	return bi.GoVersion, nil
 }
 
 func (o OS) env(extra ...string) []string {

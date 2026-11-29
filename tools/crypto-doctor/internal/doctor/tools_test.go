@@ -50,14 +50,36 @@ func TestToolsOpenSSL(t *testing.T) {
 	}
 }
 
+func goMachine(version string, err error) *fake.Inspector {
+	return &fake.Inspector{OS: "darwin", HomeDir: "/home/u", Go: version, GoErr: err}
+}
+
 func TestToolsGo(t *testing.T) {
-	fs := CollectTools(context.Background(), toolsMachine(map[host.Cmd]string{host.GoVersion: "go version go1.27.4 darwin/arm64\n"}), Embedded())
+	fs := CollectTools(context.Background(), goMachine("go1.27.4", nil), Embedded())
 	if f := find(fs, "crypto-tool-go", "go1.27.4"); f == nil || f.Level != "OK" || !strings.Contains(f.Detail, "X25519MLKEM768") {
 		t.Errorf("Go 1.27 is not OK with the default hybrid: %+v", fs)
 	}
-	fs = CollectTools(context.Background(), toolsMachine(map[host.Cmd]string{host.GoVersion: "go version go1.22.1 linux/amd64\n"}), Embedded())
+	fs = CollectTools(context.Background(), goMachine("go1.22.1", nil), Embedded())
 	if f := find(fs, "crypto-tool-go", "go1.22.1"); f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "1.24") {
 		t.Errorf("Go 1.22 is not INFO naming 1.24: %+v", fs)
+	}
+	if f := find(CollectTools(context.Background(), goMachine("", nil), Embedded()), "crypto-tool-go", "not on PATH"); f == nil || f.Level != "INFO" {
+		t.Errorf("a machine without go is not INFO")
+	}
+}
+
+// A shim (mise) or a wrapper (aqua-proxy) is not run: running go writes Go's
+// telemetry counters. The version stays unassessed, never OK.
+func TestToolsGoBehindAShimIsNotAssessed(t *testing.T) {
+	fs := CollectTools(context.Background(), goMachine("", host.ErrNotGoCommand), Embedded())
+	f := find(fs, "crypto-tool-go", "shim")
+	if f == nil || f.Level != "INFO" {
+		t.Fatalf("a go behind a shim is not INFO: %+v", fs)
+	}
+	for _, want := range []string{"telemetry", "`go version`", "1.24"} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("the shim line lacks %q: %s", want, f.Detail)
+		}
 	}
 }
 

@@ -25,10 +25,13 @@ type Inspector struct {
 	// SystemConfigUnknown makes SystemSSHConfig return "" (not known here).
 	SystemConfigUnknown bool
 	Cmds                map[host.Cmd]string
-	Keyring             string
-	KeyringErr          error
-	Reads               []Read
-	RanCommands         []host.Cmd
+	// Go is what GoToolchain returns; "" with no GoErr means no go on PATH.
+	Go          string
+	GoErr       error
+	Keyring     string
+	KeyringErr  error
+	Reads       []Read
+	RanCommands []host.Cmd
 }
 
 func (f *Inspector) GOOS() string { return f.OS }
@@ -90,6 +93,16 @@ func (f *Inspector) Run(_ context.Context, c host.Cmd) (string, error) {
 		return "", host.ErrNotFound
 	}
 	return out, nil
+}
+
+func (f *Inspector) GoToolchain() (string, error) {
+	if f.GoErr != nil {
+		return "", f.GoErr
+	}
+	if f.Go == "" {
+		return "", host.ErrNotFound
+	}
+	return f.Go, nil
 }
 
 func (f *Inspector) PublicKeyring(context.Context) (string, error) {

@@ -116,9 +116,11 @@ What it reads:
     supports (ssh -Q kex).
   - git config --get of commit.gpgsign, gpg.format and user.signingkey, and
     the GnuPG public keyring.
-  - Tools on PATH: whether openssl lists ML-KEM, and the versions of go
-    (GOTOOLCHAIN=local, so it never fetches a toolchain) and gpg (in an empty
-    temporary GNUPGHOME).
+  - Tools on PATH: whether openssl lists ML-KEM, the version of gpg (in an
+    empty temporary GNUPGHOME), and the version of go. go is never run: even
+    go version writes Go's telemetry counters. Its version is read from the
+    build record inside the binary, so a shim or a wrapper (mise, aqua) is
+    named and not assessed.
 
 Which release added which feature is in internal/doctor/baseline.json, with
 its primary source and the date it was checked; past its reviewBy date the
