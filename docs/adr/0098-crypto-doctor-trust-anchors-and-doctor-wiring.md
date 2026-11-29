@@ -2,9 +2,9 @@
 
 - **id**: ADR-0098
 - **title**: crypto-doctor は repo が信頼する署名鍵を記録から出し、ずれは CI の repo-lint で見て、`just doctor` には WARN をそのまま数えて入る
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-11-30
-- **decided-date**: —
+- **decided-date**: 2026-11-30
 - **decision-maker**: Hiroto N.(所有者)
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code(owner session)
@@ -12,7 +12,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)(D8 が段 3 で決めるとしたもの)、[ADR-0066](0066-doctor-warns-only-what-needs-action.md)(WARN は手を動かすべきこと、ERR でだけ exit 1)、[ADR-0065](0065-kernel-cve-is-evidence-only.md)(kernel-doctor の所見は WARN 止まり。本記録はこれを crypto-doctor には当てない)、[ADR-0093](0093-tests-check-code-not-file-text.md)(file の決まりは lint の規則にする)、[ADR-0001](0001-devcontainer-debian-features.md) と [ADR-0068](0068-pin-the-dev-container-mise.md)(repo が固定している鍵)
-- **consultation-trace**: ADR-0097 の採択(所有者、2026-11-30 02:26 JST「OKです。推奨で進めよう」)のあとの段 3。計画は `private/tmp/crypto/plan-p3.md`(独立したレビュー 3 回で計 11 件、すべて採用)。承認は、この記録を足す [PR #724](https://github.com/hironow/dotfiles/pull/724) で行う。
+- **consultation-trace**: ADR-0097 の採択(所有者、2026-11-30 02:26 JST「OKです。推奨で進めよう」)のあとの段 3。計画は `private/tmp/crypto/plan-p3.md`(独立したレビュー 3 回で計 11 件、すべて採用)。承認は、この記録を足す [PR #724](https://github.com/hironow/dotfiles/pull/724) で行う。2026-11-30 03:43 JST、所有者がこのセッションで、ADR-0098 の確認依頼(D1〜D5 を A 案として推奨)に「OK, 続けてください」と書き、A 案で採択した。この裁定は PR #724 の説明に写した。
 
 ## やさしい説明
 
@@ -42,9 +42,7 @@ RSA が破られると、偽の部品に本物の署名を付けられる。
 
 ## Decision
 
-（Proposed。確定後にAcceptedのMUST/SHALL、Rejectedの理由、またはDeferredの再検討条件を記述。）
-
-### 提案する内容(A 案。採択されたら D1〜D5 を MUST とする)
+A 案の次の D1〜D5 を、必須事項(MUST)として採択する(2026-11-30)。
 
 1. **D1 信頼の起点の記録。** `tools/crypto-doctor/internal/doctor/baseline.json` の `anchors` に、repo が固定する、または信頼する vendor の署名鍵を置く(MUST)。各行には次のものを書き、欠けた行は parse で拒む。見直しは、tool の基準データと同じ期限で行う。
     - 何を守るか(道ごとに、二重の守りの有無を含む)
@@ -65,7 +63,7 @@ RSA が破られると、偽の部品に本物の署名を付けられる。
 
 | 案 | 利点 | 費用・危険 | 結果 |
 | --- | --- | --- | --- |
-| A: 記録から出し、ずれは CI の repo-lint で見る(D1〜D5) | crypto-doctor は機体だけを読み、`git` を動かさない。repo-lint は file を全部読み、どの機体にも同じ repo が入るので CI の 1 回で足りる | 鍵の型と期限は人が確かめて記録する。期限切れは WARN で出るが、更新は自動ではない | 提案 |
+| A: 記録から出し、ずれは CI の repo-lint で見る(D1〜D5) | crypto-doctor は機体だけを読み、`git` を動かさない。repo-lint は file を全部読み、どの機体にも同じ repo が入るので CI の 1 回で足りる | 鍵の型と期限は人が確かめて記録する。期限切れは WARN で出るが、更新は自動ではない | 採択(2026-11-30) |
 | B: 実行時に checkout を読む `--repo` | 記録が無くても、その場の repo を見られる | 16 KiB の上限、`core.fsmonitor` で hook が動く危険、ignore で数え漏らす。どの機体でも同じ結果を、機体ごとに出すことになる | 却下(読み取り専用と網羅の両方を損なう) |
 | C: vendor の鍵を WARN にする | 目立つ | operator には置き換えられず、WARN が消えない(ADR-0066 D1、ADR-0097 D3 に反する) | 却下 |
 | D: 鍵を実行時に取りに行き、型を確かめる | 記録が古くならない | 既定で network を使う(ADR-0097 D5 に反する)。取得先の改ざんも防げない | 却下 |
@@ -103,12 +101,8 @@ none
 - ADR-0001 と ADR-0068 の鍵の固定は変えない。記録するだけである。
 - 矛盾、重複、誤読、関係の誤り、関係の種類の誤りは見つからなかった。
 
-## 決定（記入待ち）
+## 決定(2026-11-30)
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept(修正点: ____) / [ ] Reject(理由: ____) / [ ] Deferred
-- 決定者・日付:
-- A 案 Accept 時のアクション: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新する。段 3 の PR を merge し、段 4(Windows の証明書 store と WSL)に進む。
-- B〜E 案で Accept 時のアクション: 選んだ案に合わせて D1〜D5 と実装を作り直し、段 3 の PR を閉じて出し直す。
-- 修正 Accept 時のアクション: 修正点を D1〜D5 に反映し、それに合わせて実装を直してから merge する。
-- Reject 時のアクション: 段 3 の PR を閉じる。crypto-doctor は段 2 までの形で残す。
-- Deferred 時のアクション: 再検討の条件と期限を記入し、段 3 の PR を draft に戻す。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-11-30 03:43 JST。Claude の確認依頼(D1〜D5 を A 案として推奨し、承認をチャットで求めた)に、所有者が「OK, 続けてください」と書いた。決定欄は、この裁定([PR #724](https://github.com/hironow/dotfiles/pull/724) の説明に引用)に基づいて代理で記入した。
+- 採択時に行ったこと: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新した。段 3 の PR を merge したあと、段 4 に進む。

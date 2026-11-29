@@ -122,7 +122,7 @@ and what outlived it.
 | 0095 | [A hook can be declared unregistered; the formatter is unregistered](./0095-agent-hook-unregistered-formatter.md) | Accepted (2026-11-26) | 2026-11-26 | `tools/agent-hooks/manifest.json`, `tools/agent-hooks/internal/registration/`, `.claude/settings.hooks.json`, `scripts/agent_hook_doctor.py` |
 | 0096 | [Retire hookify from the shared Claude plugin set](./0096-retire-hookify-from-the-shared-plugins.md) | Accepted (2026-11-26); partial supersession of 0057 (D3, hookify) | 2026-11-26 | `dump/harness/claude-plugins.json` |
 | 0097 | [crypto-doctor reads each machine and reports what a break of RSA alone and a quantum computer would do](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `justfile` |
-| 0098 | [crypto-doctor reports the signing keys the repository trusts, CI keeps the record equal to the pins, and just doctor counts its WARN lines](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) | Proposed | 2026-11-30 | `tools/crypto-doctor/`, `tools/repo-lint/`, `scripts/doctor.sh` |
+| 0098 | [crypto-doctor reports the signing keys the repository trusts, CI keeps the record equal to the pins, and just doctor counts its WARN lines](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `tools/repo-lint/`, `scripts/doctor.sh` |
 
 ## Reading order for newcomers
 
@@ -241,3 +241,5 @@ and what outlived it.
 - 2026-11-26: Accepted [ADR-0087](./0087-declared-mcp-servers-for-every-agent.md) as written. ADR-0026 Decision 3 is partly superseded (MCP only); its status line says so.
 - 2026-11-30: [ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)を採択。
   `crypto-doctor` は機体を読むだけで、鍵ごとに「RSA だけが破られた場合」と「量子計算機に対して」の判定と置き換えを文章で出す。[PR #723 に引用した所有者の裁定](https://github.com/hironow/dotfiles/pull/723)。
+- 2026-11-30: [ADR-0098](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md)を採択。
+  repo が信頼する署名鍵(5 本、すべて RSA)を記録から出し、記録と固定のずれは repo-lint `crypto-anchors` が CI で見る。`just doctor` は crypto-doctor の WARN をそのまま数え、exit 1 は ERR のときだけ。[PR #724 に引用した所有者の裁定](https://github.com/hironow/dotfiles/pull/724)。
