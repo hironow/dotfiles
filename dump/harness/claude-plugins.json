@@ -50,7 +50,8 @@
     "vercel@claude-plugins-official"
   ],
   "disabled": [
-    "pyright-lsp@claude-plugins-official"
+    "pyright-lsp@claude-plugins-official",
+    "warp@claude-code-warp"
   ],
   "retired": {
     "2026-10-16-gcp-per-home-settings": [
