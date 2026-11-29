@@ -18,7 +18,8 @@ func TestRunStartsWithThePremiseAndEndsWithWhatIsNotCovered(t *testing.T) {
 		t.Errorf("the first line is not the premise about ECC, quantum and symmetric keys: %+v", first)
 	}
 	last := fs[len(fs)-1]
-	if last.Name != "crypto-coverage" || last.Level != "INFO" || !strings.Contains(last.Detail, "not scanned") {
+	if last.Name != "crypto-coverage" || last.Level != "INFO" || !strings.Contains(last.Detail, "not scanned") ||
+		!strings.Contains(last.Detail, "Sigstore") || !strings.Contains(last.Detail, "Apple notarization") {
 		t.Errorf("the last line does not say what was not scanned: %+v", last)
 	}
 }

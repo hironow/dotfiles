@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,18 +103,24 @@ func (f Files) glob(in rules.Input) (any, error) {
 	var stderr bytes.Buffer
 	// Audited: git with fixed arguments and a rule's pathspec. No shell runs.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	cmd := exec.Command(git, "-C", f.Root, "ls-files", "-z", "--", ":(glob)"+in.Path) //nolint:gosec // G204: audited above.
+	cmd := exec.Command(git, "-C", f.Root, "ls-files", "-z", "-s", "--", ":(glob)"+in.Path) //nolint:gosec // G204: audited above.
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git ls-files %s: %w: %s", in.Path, err, bytes.TrimSpace(stderr.Bytes()))
 	}
 	files := map[string]any{}
-	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		if name == "" {
+	// Each entry is "<mode> <object> <stage>\t<path>". A gitlink (mode 160000)
+	// is a submodule, not a file: in the worktree it is a directory.
+	for entry := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok || name == "" || strings.HasPrefix(meta, "160000 ") {
 			continue
 		}
 		v, err := f.one(rules.Input{Path: name, Format: in.Format})
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // in the index but deleted from the worktree: a glob reads the checkout
+		}
 		if err != nil {
 			return nil, err
 		}

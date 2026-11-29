@@ -26,5 +26,78 @@
       "since": "2.5.1",
       "source": "https://raw.githubusercontent.com/gpg/gnupg/master/NEWS"
     }
+  ],
+  "anchors": [
+    {
+      "name": "Google Cloud apt",
+      "fingerprint": "35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3",
+      "algorithm": "RSA",
+      "bits": 2048,
+      "expires": "",
+      "protects": "the gcloud packages the dev container installs from packages.cloud.google.com/apt (apt checks their signatures with this key)",
+      "source": "https://packages.cloud.google.com/apt/doc/apt-key.gpg",
+      "pinnedIn": [
+        ".devcontainer/features/dotfiles-tools/install.sh"
+      ],
+      "records": [
+        "ADR-0001"
+      ]
+    },
+    {
+      "name": "mise release",
+      "fingerprint": "24853EC9F655CE80B48E6C3A8B81C9D17413A06D",
+      "algorithm": "RSA",
+      "bits": 4096,
+      "expires": "2028-01-02",
+      "protects": "the mise tarball of the dev container (its SHA256 comes from SHASUMS256.asc, which this key signs, so a forged signature also forges the SHA256) and the mise apt repository of the Cursor environment (signed-by; no SHA256 pin)",
+      "source": "https://mise.jdx.dev/gpg-key.pub",
+      "pinnedIn": [
+        ".devcontainer/features/dotfiles-tools/install.sh",
+        ".cursor/install.sh",
+        "tools/repo-lint/internal/rules/scriptfacts_devcontainer.go"
+      ],
+      "records": [
+        "ADR-0001",
+        "ADR-0068"
+      ]
+    },
+    {
+      "name": "Claude Code apt",
+      "fingerprint": "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE",
+      "algorithm": "RSA",
+      "bits": 4096,
+      "expires": "",
+      "protects": "the claude-code package the dev container installs from downloads.claude.ai (apt checks its signature with this key)",
+      "source": "https://downloads.claude.ai/keys/claude-code.asc",
+      "pinnedIn": [
+        ".devcontainer/features/dotfiles-tools/install.sh"
+      ],
+      "records": []
+    },
+    {
+      "name": "AWS CLI",
+      "fingerprint": "FB5DB77FD5C118B80511ADA8A6310ACC4672475C",
+      "algorithm": "RSA",
+      "bits": 4096,
+      "expires": "2027-07-01",
+      "protects": "the AWS CLI zips for Linux, when their signature is checked by hand as docs/cli-tools.md says",
+      "source": "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html",
+      "pinnedIn": [
+        "config/mise/config.toml",
+        "docs/cli-tools.md"
+      ],
+      "records": []
+    },
+    {
+      "name": "GitHub web-flow",
+      "fingerprint": "968479A1AFF927E37D1A566BB5690EEEBB952194",
+      "algorithm": "RSA",
+      "bits": 4096,
+      "expires": "",
+      "protects": "the commits GitHub makes for a squash merge into main (it signs them with this key)",
+      "source": "https://github.com/web-flow.gpg",
+      "pinnedIn": [],
+      "records": []
+    }
   ]
 }

@@ -2086,7 +2086,7 @@ crypto-doctor-build:
 [doc('Run the crypto doctor: RSA and ECC keys of this machine and what to replace them with')]
 [group('doctor')]
 crypto-doctor *args:
-    @bash -c 'bin=output/crypto-doctor/crypto-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN crypto-build - run just crypto-doctor-build first"; exit 1; fi; exec "$bin" "$@"' -- {{ args }}
+    @bash -c 'bin=output/crypto-doctor/crypto-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN crypto-build - run just crypto-doctor-build first"; exit 1; fi; exec "$bin" --source tools/crypto-doctor "$@"' -- {{ args }}
 
 # macOS: write a candidate of /private/etc/ssl/cert.pem (what Apple's LibreSSL
 # clients read) without the incident's untrustedRoots, into

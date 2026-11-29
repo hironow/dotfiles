@@ -17,6 +17,23 @@ type Baseline struct {
 	Checked  time.Time
 	ReviewBy time.Time
 	Tools    []BaselineTool
+	Anchors  []Anchor
+}
+
+// Anchor is a vendor signing key this repository trusts: what it protects,
+// its type, and where the repository pins it (none for a key the platform
+// uses on our behalf). The repo-lint rule crypto-anchors checks the pins
+// against the checkout in CI; the doctor only reports them.
+type Anchor struct {
+	Name        string   `json:"name"`
+	Fingerprint string   `json:"fingerprint"`
+	Algorithm   string   `json:"algorithm"`
+	Bits        int      `json:"bits"`
+	Expires     string   `json:"expires"`
+	Protects    string   `json:"protects"`
+	Source      string   `json:"source"`
+	PinnedIn    []string `json:"pinnedIn"`
+	Records     []string `json:"records"`
 }
 
 // BaselineTool is one row of the baseline.
@@ -46,6 +63,7 @@ func parseBaseline(data []byte) (Baseline, error) {
 		Checked  string         `json:"checked"`
 		ReviewBy string         `json:"reviewBy"`
 		Tools    []BaselineTool `json:"tools"`
+		Anchors  []Anchor       `json:"anchors"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return Baseline{}, err
@@ -58,7 +76,17 @@ func parseBaseline(data []byte) (Baseline, error) {
 	if err != nil {
 		return Baseline{}, err
 	}
-	b := Baseline{Checked: checked, ReviewBy: review, Tools: raw.Tools}
+	b := Baseline{Checked: checked, ReviewBy: review, Tools: raw.Tools, Anchors: raw.Anchors}
+	for _, a := range b.Anchors {
+		if len(a.Fingerprint) != 40 || a.Algorithm == "" || a.Bits == 0 || a.Protects == "" || a.Source == "" {
+			return Baseline{}, fmt.Errorf("baseline: incomplete anchor %q", a.Name)
+		}
+		if a.Expires != "" {
+			if _, err := time.Parse(time.DateOnly, a.Expires); err != nil {
+				return Baseline{}, fmt.Errorf("baseline: anchor %q: %w", a.Name, err)
+			}
+		}
+	}
 	for _, name := range baselineTools {
 		t, ok := b.Tool(name)
 		if !ok || t.Since == "" || t.Source == "" {
