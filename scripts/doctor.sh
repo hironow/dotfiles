@@ -561,6 +561,51 @@ else
   log_warn 'kernel-build' 'kernel check unavailable -- run: just kernel-doctor-build; then just doctor (docs/runbook/kernel-doctor.md)'
 fi
 
+# Crypto keys and post-quantum readiness: native Go binary that reads this
+# machine and never writes (ADR-0097). Its WARN lines are things to act on (an
+# own RSA key, a key exchange ~/.ssh/config can fix, an overdue baseline), so
+# they count as doctor WARN lines; it prints ERR only when it cannot run.
+# Never compile as a side effect: an old or missing build asks for a rebuild.
+_crypto_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_crypto_bin="${_crypto_root}/output/crypto-doctor/crypto-doctor"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) _crypto_bin="${_crypto_bin}.exe" ;; esac
+if [ -x "$_crypto_bin" ]; then
+  _crypto_rc=0
+  # --summary folds repeated INFO lines; `just crypto-doctor` prints them all.
+  _crypto_out="$("$_crypto_bin" --source "${_crypto_root}/tools/crypto-doctor" --summary 2>&1)" || _crypto_rc=$?
+  _crypto_ok=0; _crypto_warn=0; _crypto_err=0; _crypto_info=0; _crypto_bad=0
+  while IFS= read -r line; do
+    case "$line" in
+      'OK   '*) _crypto_ok=$((_crypto_ok+1)) ;;
+      'WARN '*) _crypto_warn=$((_crypto_warn+1)) ;;
+      'ERR  '*) _crypto_err=$((_crypto_err+1)) ;;
+      'INFO '*) _crypto_info=$((_crypto_info+1)) ;;
+      *) _crypto_bad=1 ;;
+    esac
+  done <<<"$_crypto_out"
+  # Check the exit status AND the findings before accepting one OK line.
+  _crypto_valid=0
+  if [ "$_crypto_bad" -eq 0 ]; then
+    if [ "$_crypto_rc" -eq 0 ] && [ "$_crypto_ok" -gt 0 ] && [ "$_crypto_warn" -eq 0 ] && [ "$_crypto_err" -eq 0 ]; then _crypto_valid=1; fi
+    if [ "$_crypto_rc" -eq 1 ] && [ "$_crypto_warn" -gt 0 ] && [ "$_crypto_err" -eq 0 ]; then _crypto_valid=1; fi
+    if [ "$_crypto_rc" -eq 2 ] && [ "$_crypto_err" -gt 0 ]; then _crypto_valid=1; fi
+  fi
+  # A binary from before --summary and --source rejects them with exactly one
+  # `ERR  crypto-arguments` line and exit 2: a stale build, not a finding.
+  if [ "$_crypto_rc" -eq 2 ] && [ "$_crypto_err" -eq 1 ] && [ "$_crypto_ok" -eq 0 ] && [ "$_crypto_warn" -eq 0 ] && [ "$_crypto_info" -eq 0 ] \
+    && [ "${_crypto_out#ERR  crypto-arguments }" != "$_crypto_out" ]; then
+    log_warn 'crypto-build' 'crypto check binary does not support this checkout -- run: just crypto-doctor-build; then just doctor (crypto-doctor --help)'
+  elif [ "$_crypto_valid" -eq 1 ]; then
+    ok=$((ok+_crypto_ok)); warn=$((warn+_crypto_warn)); err=$((err+_crypto_err)); info=$((info+_crypto_info))
+    printf '%s\n' "$_crypto_out"
+  else
+    log_warn 'crypto-check' "checker did not finish consistently (exit $_crypto_rc); keys and post-quantum readiness unverified"
+  fi
+else
+  log_warn 'crypto-build' 'crypto check unavailable -- run: just crypto-doctor-build; then just doctor (crypto-doctor --help)'
+fi
+# --- end crypto keys ---
+
 # AI tooling: rtk, headroom, their telemetry and wiring (Claude / Pi / Codex
 # hooks and extensions, headroom's proxy). The rules live in a tested script;
 # its OK/WARN lines count like the rest of doctor's.

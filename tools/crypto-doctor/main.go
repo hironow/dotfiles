@@ -27,13 +27,18 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	asJSON := flags.Bool("json", false, "print the findings as JSON")
 	help := flags.Bool("help", false, "explain what the doctor reads and prints")
 	flags.BoolVar(help, "h", false, "explain what the doctor reads and prints")
+	source := flags.String("source", "", "the tools/crypto-doctor directory: warn and stop when this binary was not built from it")
+	summary := flags.Bool("summary", false, "fold repeated INFO lines (what just doctor prints)")
 	probe := flags.Bool("probe", false, "also make one TLS handshake with each of a few fixed servers (uses the network)")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json] [--probe]"}})
+		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <tools/crypto-doctor>]"}})
 	}
 	if *help {
 		fmt.Fprint(out, helpText)
 		return 0
+	}
+	if *source != "" && !SourceMatches(*source) {
+		return doctor.Report(out, []doctor.Finding{{Level: "WARN", Name: "crypto-build", Detail: "missing or changed source, or a stale binary: run just crypto-doctor-build; no finding is reported until then"}})
 	}
 	dir := *home
 	if dir == "" {
@@ -47,6 +52,9 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 		prober = host.TLSProber{}
 	}
 	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, prober, time.Now())
+	if *summary {
+		findings = doctor.Summarize(findings)
+	}
 	if *asJSON {
 		b, err := json.MarshalIndent(findings, "", "  ")
 		if err != nil {
@@ -69,13 +77,17 @@ the keys on this machine, and what to replace them with. It reads and
 never writes: it changes no key, no configuration and no file, and it prints
 the replacements as advice only.
 
-usage: crypto-doctor [--home <dir>] [--json] [--probe]
+usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <dir>]
 
   --home <dir>  scan another home directory (default: the current user's)
   --json        print the findings as JSON
   --probe       also make one TLS handshake with each of github.com,
                 raw.githubusercontent.com and storage.googleapis.com (uses the
                 network; no request is sent)
+  --summary     fold repeated INFO lines into one (what just doctor prints)
+  --source <dir>
+                the tools/crypto-doctor directory; when this binary was not
+                built from it, warn (crypto-build) and report nothing else
 
 ECC alone does not survive a quantum computer: Shor's algorithm breaks RSA and
 ECC (ECDSA, ECDH, Ed25519, X25519) alike. Moving off RSA to ECC helps only if
