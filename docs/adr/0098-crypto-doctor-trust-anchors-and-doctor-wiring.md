@@ -12,7 +12,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)(D8 が段 3 で決めるとしたもの)、[ADR-0066](0066-doctor-warns-only-what-needs-action.md)(WARN は手を動かすべきこと、ERR でだけ exit 1)、[ADR-0065](0065-kernel-cve-is-evidence-only.md)(kernel-doctor の所見は WARN 止まり。本記録はこれを crypto-doctor には当てない)、[ADR-0093](0093-tests-check-code-not-file-text.md)(file の決まりは lint の規則にする)、[ADR-0001](0001-devcontainer-debian-features.md) と [ADR-0068](0068-pin-the-dev-container-mise.md)(repo が固定している鍵)
-- **consultation-trace**: ADR-0097 の採択(所有者、2026-11-30 02:26 JST「OKです。推奨で進めよう」)のあとの段 3。計画は `private/tmp/crypto/plan-p3.md`(独立したレビュー 3 回で計 11 件、すべて採用)。承認は、この記録を足す PR で行う。
+- **consultation-trace**: ADR-0097 の採択(所有者、2026-11-30 02:26 JST「OKです。推奨で進めよう」)のあとの段 3。計画は `private/tmp/crypto/plan-p3.md`(独立したレビュー 3 回で計 11 件、すべて採用)。承認は、この記録を足す [PR #724](https://github.com/hironow/dotfiles/pull/724) で行う。
 
 ## やさしい説明
 

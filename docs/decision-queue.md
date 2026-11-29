@@ -8,7 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ADR-0098 | crypto-doctor reports the vendor signing keys the repository trusts from a reviewed record, repo-lint crypto-anchors keeps the record equal to the pins in CI, and just doctor counts its WARN lines (exit 1 only on ERR) | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | — | Proposed | Phase 3 after ADR-0097 was accepted (2026-11-30 02:26 JST); approval in the phase 3 PR | — | Cross-DR check: no conflict; supplements ADR-0097 D8 | [0098](adr/0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) |
+| ADR-0098 | crypto-doctor reports the vendor signing keys the repository trusts from a reviewed record, repo-lint crypto-anchors keeps the record equal to the pins in CI, and just doctor counts its WARN lines (exit 1 only on ERR) | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | — | Proposed | Phase 3 after ADR-0097 was accepted (2026-11-30 02:26 JST); approval in [PR #724](https://github.com/hironow/dotfiles/pull/724) | — | Cross-DR check: no conflict; supplements ADR-0097 D8 | [0098](adr/0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) |
 
 ## Decision log
 
