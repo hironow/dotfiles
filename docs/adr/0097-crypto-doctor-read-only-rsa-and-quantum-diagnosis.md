@@ -2,9 +2,9 @@
 
 - **id**: ADR-0097
 - **title**: crypto-doctor は、RSA が破られた場合と量子計算機の影響を読み取り専用で診断し、置き換えを文章で提案する
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-11-30
-- **decided-date**: —
+- **decided-date**: 2026-11-30
 - **decision-maker**: Hiroto N.(所有者)
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code(owner session)
@@ -12,7 +12,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [ADR-0066](0066-doctor-warns-only-what-needs-action.md)(WARN は手を動かすべきことだけ、未確認は OK にしない)、[ADR-0065](0065-kernel-cve-is-evidence-only.md)(doctor の所見は報告と助言、`just doctor` に入れるときの上限)、[ADR-0092](0092-generated-docs-code-as-spec-provable-glossary.md)(新しい手書きの文書を足さない)、[ADR-0093](0093-tests-check-code-not-file-text.md)(テストはコードの動きを確かめる)、[ADR-0021](0021-git-config-include-split.md)(`user.signingkey` は機体ごとの git config)、[ADR-0068](0068-pin-the-dev-container-mise.md) と [ADR-0001](0001-devcontainer-debian-features.md)(repo が固定している GnuPG の鍵。段 3 で読む)
-- **consultation-trace**: 所有者の依頼(2026-11-30 00:52 JST、この Claude Code セッション)「RSAの暗号化手法が破られたと仮定したときに、このマシンやこのdotfiles以下を入れているPC(mac,win,linux,winのwslなど)で、その影響対象をread onlyでscanして、ECCや量子耐性のあるものに置き換えるための診断および提案ができるようにしたい」。計画への所有者の返事(01:01)「進めてください」、(01:13)「第2弾はstacked PRで進めてください」「adr はあなた自身でもレビューして問題なければapproveします」。依頼と指示の原文は [PR #723](https://github.com/hironow/dotfiles/pull/723) の説明に写した。承認はその PR で行う。
+- **consultation-trace**: 所有者の依頼(2026-11-30 00:52 JST、この Claude Code セッション)「RSAの暗号化手法が破られたと仮定したときに、このマシンやこのdotfiles以下を入れているPC(mac,win,linux,winのwslなど)で、その影響対象をread onlyでscanして、ECCや量子耐性のあるものに置き換えるための診断および提案ができるようにしたい」。計画への所有者の返事(01:01)「進めてください」、(01:13)「第2弾はstacked PRで進めてください」「adr はあなた自身でもレビューして問題なければapproveします」。依頼と指示の原文は [PR #723](https://github.com/hironow/dotfiles/pull/723) の説明に写した。承認はその PR で行う。2026-11-30 02:26 JST、所有者がこのセッションで、ADR-0097 の確認依頼(D1〜D8 を A 案として推奨)に「OKです。推奨で進めよう」と書き、A 案で採択した。この裁定も PR #723 の説明に写した。
 
 ## やさしい説明
 
@@ -44,9 +44,7 @@
 
 ## Decision
 
-（Proposed。確定後にAcceptedのMUST/SHALL、Rejectedの理由、またはDeferredの再検討条件を記述。）
-
-### 提案する内容(A 案。採択されたら D1〜D8 を MUST とする)
+A 案の次の D1〜D8 を、必須事項(MUST)として採択する(2026-11-30)。
 
 1. **D1 範囲。** `tools/crypto-doctor`(Go、標準ライブラリと goccy/go-json)は、機体の鍵、設定、tool の能力を読み取り専用で洗い出し、資産ごとに「RSA だけが破られた場合」と「量子計算機に対して」の 2 つの判定と、置き換えの提案を出す(MUST)。提案は文章で出すだけで、実行しない(MUST NOT)。
 2. **D2 前提の行。** 出力の最初の行は、ECC が量子計算機に耐えないこと、置き換え先(ML-KEM、ML-DSA、SLH-DSA と、その過渡期の hybrid(従来の方式と post-quantum の方式を組み合わせたもの))、AES-256 と SHA-256 以上は影響が無いこと、鍵交換と暗号化を先にすることを示す(MUST)。
@@ -78,7 +76,7 @@
 
 | 案 | 利点 | 費用・危険 | 結果 |
 | --- | --- | --- | --- |
-| A: 読み取り専用で診断し、2 つの判定と置き換えを文章で出す(D1〜D8) | 依頼のとおり read only。誤った安心(ECC なら安全)を与えない。機体を壊さない | 置き換えは人が行う。署名は置き換え先が無く、INFO のまま残る | 提案 |
+| A: 読み取り専用で診断し、2 つの判定と置き換えを文章で出す(D1〜D8) | 依頼のとおり read only。誤った安心(ECC なら安全)を与えない。機体を壊さない | 置き換えは人が行う。署名は置き換え先が無く、INFO のまま残る | 採択(2026-11-30) |
 | B: 置き換えまで自動で行う(鍵の生成、設定の書き換え) | 手間が減る | 依頼は read only。鍵を替えると、GitHub、サーバーの `authorized_keys`、署名の検証側にも登録が要り、取り返しがつかない | 却下(依頼に反し、元に戻せない) |
 | C: 「RSA を ECC に替える」だけを提案する | 単純 | 量子計算機に対しては ECC も破られるので、誤った安心を与える | 却下(事実に反する) |
 | D: 版の表だけで判定する | 実装が小さい | 表が古くなる。OS が手を入れた版(Apple や distro の patch)の能力と既定は、版の数字だけでは分からない | 却下(問い合わせを優先し、表は補助にする) |
@@ -119,12 +117,8 @@ none
 - ADR-0068 D2 と ADR-0001 は、repo が固定している GnuPG の鍵(mise の tarball、apt の署名)の決定である。その鍵が RSA なら、RSA が破られたときに署名を偽造できる。これを確かめるのは段 3 で(D8)、本記録はそれらの決定を変えない。
 - ADR-0065 D4(kernel-doctor の所見は WARN 止まり)は kernel-doctor についての決定で、本記録とは衝突しない。`just doctor` への組み込みは段 3 で決める(D8)。
 
-## 決定（記入待ち）
+## 決定(2026-11-30)
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept(修正点: ____) / [ ] Reject(理由: ____) / [ ] Deferred
-- 決定者・日付:
-- A 案 Accept 時のアクション: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引を更新する。段 2 の PR を merge し、段 3 に進む。
-- B〜F 案で Accept 時のアクション: 選んだ案に合わせて D1〜D8 を書き直し、段 2 の PR を閉じて、その案で出し直す。
-- 修正 Accept 時のアクション: 修正点を D1〜D8 に反映し、それに合わせて実装を直してから merge する。
-- Reject 時のアクション: 段 2 の PR を閉じる。段 1(PR #722)を戻すかどうかを、所有者に確かめる。
-- Deferred 時のアクション: 再検討の条件と期限を記入し、段 2 の PR を draft に戻す。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-11-30 02:26 JST。Claude の確認依頼(D1〜D8 を A 案として推奨)に、所有者が「OKです。推奨で進めよう」と書いた。決定欄は、この裁定([PR #723](https://github.com/hironow/dotfiles/pull/723) の説明に引用)に基づいて代理で記入した。
+- 採択時に行ったこと: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新した。段 2 の PR を merge したあと、段 3 に進む。
