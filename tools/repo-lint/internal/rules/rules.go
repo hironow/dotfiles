@@ -148,6 +148,7 @@ func All() []Rule {
 		emulatorHealthContextFacts(),
 		retiredStackOperationalFacts(),
 		rttmToolingFacts(),
+		cryptoAnchors(),
 	}
 }
 
