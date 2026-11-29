@@ -211,6 +211,31 @@ func TestFilesGlobSkipsSubmoduleGitlinks(t *testing.T) {
 	}
 }
 
+// A tracked file deleted from the worktree (rm, not git rm) is still in the
+// index. A glob reads the checkout, so it skips the file instead of stopping
+// every rule on it.
+func TestFilesGlobSkipsATrackedFileDeletedFromTheWorktree(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@example.invalid"}, {"config", "user.name", "t"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write(t, root, "a.txt", "A\n")
+	write(t, root, "b.txt", "B\n")
+	if out, err := exec.Command("git", "-C", root, "add", "a.txt", "b.txt").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	if err := os.Remove(filepath.Join(root, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Files{Root: root, Git: "git"}.Load(rules.Input{Path: "**", Format: rules.Text, Glob: true})
+	want := map[string]any{"a.txt": "A\n"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("glob ** = %#v, %v; want %#v (the deleted file skipped)", got, err, want)
+	}
+}
+
 func TestFilesReadsUntrackedTopLevelGlob(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "tofu/tailnet/main.tf", "terraform {}\n")

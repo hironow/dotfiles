@@ -12,7 +12,7 @@ const premise = "ECC alone does not survive a quantum computer: Shor's algorithm
 	"ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) for signatures, in hybrid form while the world moves. " +
 	"AES-256 and SHA-256 or larger are not affected. Key exchange and encryption come first (harvest now, decrypt later); signatures can wait."
 
-const coverage = "not scanned yet: certificate files, the OS trust store, the Windows certificate store, and TLS servers unless --probe is given. The repository's signing keys come from a reviewed record that CI checks against the checkout (repo-lint crypto-anchors), not from reading this machine. " +
+const coverage = "not scanned yet: certificate files, the OS trust store, the Windows certificate store, and TLS servers unless --probe is given. The repository's OpenPGP signing keys come from a reviewed record that CI checks against the checkout (repo-lint crypto-anchors); its other trust paths are not in the record yet: Sigstore attestations (uv in the dev container) and Apple notarization (the macOS AWS CLI). " +
 	"Absence of a WARN above is not a clean bill of health."
 
 // Run collects every asset of the machine. It reads and never writes. A nil

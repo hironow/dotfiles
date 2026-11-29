@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,6 +118,9 @@ func (f Files) glob(in rules.Input) (any, error) {
 			continue
 		}
 		v, err := f.one(rules.Input{Path: name, Format: in.Format})
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // in the index but deleted from the worktree: a glob reads the checkout
+		}
 		if err != nil {
 			return nil, err
 		}
