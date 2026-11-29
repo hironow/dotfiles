@@ -16,7 +16,7 @@ func TestClassify(t *testing.T) {
 			"own RSA 3072 signature key is replaceable now",
 			Asset{Source: "ssh-key", Where: "~/.ssh/id_rsa.pub", Algo: "RSA", Bits: 3072, Kind: Signature, Managed: Self},
 			"WARN",
-			[]string{"classical break: broken", "quantum break: broken", "ed25519", "no post-quantum"},
+			[]string{"if RSA alone is broken: broken", "against a quantum computer: broken", "ed25519", "no post-quantum"},
 		},
 		{
 			"own RSA 1024 is weak even without a break",
@@ -46,7 +46,7 @@ func TestClassify(t *testing.T) {
 			"own Ed25519 holds classically, falls to a quantum computer",
 			Asset{Source: "ssh-key", Where: "~/.ssh/id_ed25519.pub", Algo: "Ed25519", Kind: Signature, Managed: Self},
 			"INFO",
-			[]string{"classical break: holds", "quantum break: broken"},
+			[]string{"if RSA alone is broken: holds", "against a quantum computer: broken"},
 		},
 		{
 			"own ECDH encryption is harvest-now exposure but nothing to switch to yet",

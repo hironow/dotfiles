@@ -2076,7 +2076,7 @@ ca-doctor *args:
     @bash -c 'bin=output/ca-doctor/ca-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN ca-build - run just ca-doctor-build first"; exit 1; fi; exec "$bin" --source tools/ca-doctor "$@"' -- {{ args }}
 
 # Build the crypto doctor: it lists the RSA and ECC keys of this machine and
-# what a break would do to them. It reads and never writes (docs/runbook/crypto-doctor.md).
+# what a break would do to them. It reads and never writes (crypto-doctor --help).
 [doc('Build the crypto doctor (reads this machine, never writes)')]
 [group('doctor')]
 crypto-doctor-build:

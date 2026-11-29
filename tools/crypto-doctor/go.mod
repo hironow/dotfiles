@@ -2,4 +2,4 @@ module github.com/hironow/dotfiles/tools/crypto-doctor
 
 go 1.27.4
 
-require github.com/goccy/go-json v0.12.0 // indirect
+require github.com/goccy/go-json v0.12.0

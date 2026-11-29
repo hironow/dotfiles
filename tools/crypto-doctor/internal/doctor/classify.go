@@ -53,7 +53,7 @@ func isEllipticCurve(a string) bool {
 	return false
 }
 
-// Classify says what a classical break of RSA, and a quantum computer, would do
+// Classify says what a break of RSA alone, and a quantum computer, would do
 // to the asset, and what to do about it. The level is WARN only when the
 // operator can replace the asset now and the replacement clears the warning;
 // what cannot be replaced yet or is not the operator's is INFO.
@@ -73,7 +73,7 @@ func Classify(a Asset) Finding {
 	case isPostQuantum(a.Algo):
 		return Finding{"OK", name, where + ": post-quantum or hybrid; nothing to replace."}
 	case isRSA(a.Algo):
-		impact := "classical break: broken; quantum break: broken."
+		impact := "if RSA alone is broken: broken; against a quantum computer: broken."
 		if a.Managed == Remote {
 			return Finding{"INFO", name, where + ": " + impact + " Not yours to replace: ask the owner of the key to move to ed25519." + hndl}
 		}
@@ -86,7 +86,7 @@ func Classify(a Asset) Finding {
 		}
 		return Finding{"WARN", name, where + ": " + impact + weak + " " + replaceRSA(a) + hndl}
 	case isEllipticCurve(a.Algo):
-		return Finding{"INFO", name, where + ": classical break: holds; quantum break: broken. " + noPQYet(a) + hndl}
+		return Finding{"INFO", name, where + ": if RSA alone is broken: holds; against a quantum computer: broken. " + noPQYet(a) + hndl}
 	default:
 		return Finding{"INFO", name, where + ": algorithm not classified; review by hand." + hndl}
 	}

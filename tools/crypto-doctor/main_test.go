@@ -58,3 +58,15 @@ func TestRunCLIRejectsArguments(t *testing.T) {
 		t.Errorf("exit %d, want 2", code)
 	}
 }
+
+func TestRunCLIHelpExplainsTheToolAndWritesNothing(t *testing.T) {
+	var out bytes.Buffer
+	if code := RunCLI(context.Background(), []string{"--help"}, &out); code != 0 {
+		t.Fatalf("--help exit %d", code)
+	}
+	for _, want := range []string{"never writes", "WARN", "INFO", "--json", "harvest now, decrypt later", "ML-KEM"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("--help lacks %q:\n%s", want, out.String())
+		}
+	}
+}
