@@ -195,13 +195,18 @@ def test_an_unreadable_antigravity_list_reinstalls_and_warns(
 # Codex runs a plugin hook that has no `commandWindows` through `pwsh -Command`
 # on Windows. pwsh then hands the `.sh` path to the shell, which opens it with
 # the file association (git-bash or an editor) and steals focus. The warp
-# plugins only serve the Warp terminal, so Codex must not keep them.
-WARP = ["warp@claude-code-warp", "warp@codex-warp"]
+# plugins only serve the Warp terminal, so Codex must not keep them. The
+# antigravity plugin (v0.31.3 too) has the same flaw in its hooks.json.
+BANNED = [
+    "warp@claude-code-warp",
+    "warp@codex-warp",
+    "antigravity@antigravity-for-claude-code",
+]
 
 
 def test_codex_removals_name_only_the_banned_plugins_that_are_installed() -> None:
-    assert plugins.codex_removals(["egm@egm", *WARP]) == [
-        ["plugin", "remove", pid] for pid in WARP
+    assert plugins.codex_removals(["egm@egm", *BANNED]) == [
+        ["plugin", "remove", pid] for pid in BANNED
     ]
     assert plugins.codex_removals(["egm@egm"]) == []
 
@@ -212,7 +217,7 @@ class FakeCodexWithWarp(FakeCli):
 
     def __init__(self) -> None:
         super().__init__(COMMIT, _installed())
-        self.warp = list(WARP)
+        self.warp = list(BANNED)
 
     def run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         tail = args[1:]
@@ -229,12 +234,12 @@ class FakeCodexWithWarp(FakeCli):
         return super().run(args, **kwargs)
 
 
-def test_install_removes_the_warp_plugins_from_codex_and_then_has_nothing_to_do(
+def test_install_removes_the_banned_plugins_from_codex_and_then_has_nothing_to_do(
     tmp_path: Path,
 ) -> None:
     cli = FakeCodexWithWarp()
     which = _which({"codex", "git"})
-    assert len(plugins.missing(tmp_path, which=which, run=cli.run)) == 2
+    assert len(plugins.missing(tmp_path, which=which, run=cli.run)) == len(BANNED)
     plugins.install(tmp_path, which=which, run=cli.run)
-    assert cli.ran == [["/bin/codex", "plugin", "remove", pid] for pid in WARP]
+    assert cli.ran == [["/bin/codex", "plugin", "remove", pid] for pid in BANNED]
     assert plugins.missing(tmp_path, which=which, run=cli.run) == []

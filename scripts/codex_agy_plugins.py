@@ -31,8 +31,14 @@ ANTIGRAVITY_NAMES = ("antigravity", "agy")
 # on Windows; pwsh hands the `.sh` path to the shell, which opens it with the
 # file association (git-bash or an editor) and steals focus on every tool call.
 # Both warp plugins only serve the Warp terminal, so Codex must not keep them.
-# Claude Code's copy is switched off through `disabled` in claude-plugins.json.
-CODEX_BANNED = ("warp@claude-code-warp", "warp@codex-warp")
+# antigravity's hooks.json has the same flaw (still in v0.31.3); Claude Code
+# keeps it, since Claude Code runs hooks through Git Bash.
+# Claude Code's warp copy is switched off through `disabled` in claude-plugins.json.
+CODEX_BANNED = (
+    "warp@claude-code-warp",
+    "warp@codex-warp",
+    "antigravity@antigravity-for-claude-code",
+)
 Run = Callable[..., subprocess.CompletedProcess]
 Which = Callable[[str], str | None]
 
