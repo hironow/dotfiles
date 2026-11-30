@@ -49,10 +49,17 @@ func TestRestrictLeavesAFileToItsOwnerInOneStep(t *testing.T) {
 	}{
 		{"everyone allow read", 0o600},
 		{"everyone deny write", 0o600},
-		// A loose mode guarded by a deny entry for another user (an entry
-		// for everyone would deny the owner too): the mode and the ACL change
-		// in the same call, so the file is never open in between.
-		{"user:nobody deny read", 0o644},
+		// A loose mode with a deny entry that spares the owner (one for
+		// everyone would deny the owner too): the mode and the ACL change in
+		// the same call, so the file is never open in between.
+		//
+		// The entry names nobody's group, a well-known GUID the kernel
+		// decides by itself. For a real user or group it asks the directory
+		// service, and when that does not answer it applies a deny entry to
+		// everyone, the owner included (xnu, kauth_acl_evaluate: "making
+		// pessimistic assumption"). With user:nobody, the open below failed
+		// now and then on CI for that reason.
+		{"group:nobody deny read", 0o644},
 	}
 	for _, c := range cases {
 		path := filepath.Join(dir, strings.NewReplacer(" ", "-", ":", "-").Replace(c.entry))
@@ -123,12 +130,14 @@ func TestTheFileSinkRemovesACLsItFindsOrInherits(t *testing.T) {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// and agent-hooks and a salt left open by their modes, guarded only by
-	// deny entries for another user
+	// and agent-hooks and a salt left open by their modes, with deny entries
+	// that spare the owner (for nobody's group: the sink opens both itself,
+	// and an entry for a real user could deny the owner when the directory
+	// service does not answer; see TestRestrictLeavesAFileToItsOwnerInOneStep)
 	if err := os.Chmod(hooks, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	grant(t, hooks, "user:nobody deny list,search")
+	grant(t, hooks, "group:nobody deny list,search")
 	salt := filepath.Join(hooks, "salt")
 	if err := os.WriteFile(salt, bytes.Repeat([]byte{9}, SaltSize), 0o644); err != nil {
 		t.Fatal(err)
@@ -136,7 +145,7 @@ func TestTheFileSinkRemovesACLsItFindsOrInherits(t *testing.T) {
 	if err := os.Chmod(salt, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	grant(t, salt, "user:nobody deny read")
+	grant(t, salt, "group:nobody deny read")
 	now := time.Date(2026, 11, 5, 4, 0, 0, 0, time.UTC)
 	day := filepath.Join(logs, "2026-11-05.jsonl")
 	if err := os.WriteFile(day, nil, 0o600); err != nil {
