@@ -2,7 +2,6 @@ package rules
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -91,9 +90,9 @@ func matches(path string, patterns ...string) factCheck {
 	res := compileAll(patterns)
 	return func(files map[string]string) []string {
 		var out []string
-		for _, re := range res {
-			if !re.MatchString(files[path]) {
-				out = append(out, fmt.Sprintf("%s must match %s", path, re))
+		for i, re := range res {
+			if !re.Search(files[path]) {
+				out = append(out, fmt.Sprintf("%s must match %s", path, patterns[i]))
 			}
 		}
 		return out
@@ -105,9 +104,9 @@ func noMatch(path string, patterns ...string) factCheck {
 	res := compileAll(patterns)
 	return func(files map[string]string) []string {
 		var out []string
-		for _, re := range res {
-			if m := re.FindString(files[path]); m != "" {
-				out = append(out, fmt.Sprintf("%s must not match %s: %q", path, re, m))
+		for i, re := range res {
+			if loc := re.Find(files[path]); loc != nil {
+				out = append(out, fmt.Sprintf("%s must not match %s: %q", path, patterns[i], files[path][loc[0]:loc[1]]))
 			}
 		}
 		return out
@@ -121,9 +120,9 @@ func noLine(path string, patterns ...string) factCheck {
 	return func(files map[string]string) []string {
 		var out []string
 		for line := range strings.SplitSeq(files[path], "\n") {
-			for _, re := range res {
-				if re.MatchString(line) {
-					out = append(out, fmt.Sprintf("%s: line %q matches %s", path, strings.TrimSpace(line), re))
+			for i, re := range res {
+				if re.Search(line) {
+					out = append(out, fmt.Sprintf("%s: line %q matches %s", path, strings.TrimSpace(line), patterns[i]))
 				}
 			}
 		}
@@ -146,10 +145,11 @@ func anyOf(checks ...factCheck) factCheck {
 	}
 }
 
-func compileAll(patterns []string) []*regexp.Regexp {
-	res := make([]*regexp.Regexp, 0, len(patterns))
+// compileAll reads the patterns as the removed tests' Python re did.
+func compileAll(patterns []string) []pyPattern {
+	res := make([]pyPattern, 0, len(patterns))
 	for _, p := range patterns {
-		res = append(res, regexp.MustCompile(p))
+		res = append(res, pyCompile(p))
 	}
 	return res
 }

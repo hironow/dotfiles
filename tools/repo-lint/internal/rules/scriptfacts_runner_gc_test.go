@@ -179,5 +179,26 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"status skips the GitHub section", edit(gcStatusScript, `bash "$dir/gc_github_status.sh"`, ":"), "test_status_feeds_the_github_section"},
 		{"a leading-slash endpoint", edit(githubStatusSh, `gh api "orgs/`, `gh api "/orgs/`), "test_github_section_builds_slashless_endpoints_for_both_scopes"},
 		{"no -Force hint", edit(gcStatusScript, "just runner-svc-restart -Force", "just runner-svc-restart"), "test_zombie_runbook_survives_its_own_advice"},
+		// Python's \s holds NBSP, and é is a word character (CPython 3.14.5).
+		{"sed -i after NBSP", edit(is, "_dest=", "sed -i 's/x/y/' .env\n_dest="), "test_installer_upserts_hook_without_duplicating"},
+		{"sort -r after NBSP", edit(g, "ls _tool | sort -V", "ls _tool | sort -V\nls _tool | sort -r"), "test_toolcache_reaping_is_semver_ordered_and_atomic"},
+		{"sort -V glued to é", edit(g, "ls _tool | sort -V", "ls _tool | ésort -V"), "test_toolcache_reaping_is_semver_ordered_and_atomic"},
+		// The || fallback still matches; only the command glued to é fails.
+		{"fstrim glued to é", edit(g, "if fstrim / >/dev/null 2>&1; then :; fi", "éfstrim / >/dev/null 2>&1 || :"), "test_gc_discards_freed_blocks_back_to_the_host"},
+		// The bare fstrim line has the command; the guard names fstrimé.
+		{"the guard names a longer word", edit(g, "if fstrim / >/dev/null 2>&1; then :; fi", "fstrim /\nif fstrimé; then :; fi"), "test_gc_discards_freed_blocks_back_to_the_host"},
 	})
+}
+
+// What the removed Python tests accepted, the facts accept: a word glued to
+// é has no \b before it, and NBSP is \s (CPython 3.14.5).
+func TestRunnerGcFactsAcceptWhatPythonAccepted(t *testing.T) {
+	g, is := gcSh, gcInstallSh
+	for name, change := range map[string]func(Inputs){
+		"sed -i glued to é":  edit(is, "_dest=", "ésed -i 's/x/y/' .env\n_dest="),
+		"sort -r glued to é": edit(g, "ls _tool | sort -V", "ls _tool | sort -V\nls _tool | ésort -r"),
+		"fstrim after NBSP":  edit(g, "if fstrim /", "if fstrim /"),
+	} {
+		t.Run(name, func(t *testing.T) { accepts(t, runnerGcFacts(), gcBase, change) })
+	}
 }
