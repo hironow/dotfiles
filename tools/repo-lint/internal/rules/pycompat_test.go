@@ -104,9 +104,10 @@ func TestPyCompileRefusesAnEdgeBoundaryItCannotCheck(t *testing.T) {
 }
 
 // pyRegexp hands back a plain *regexp.Regexp, which cannot check Python's
-// \b; a pattern with \b must go through pyCompile instead.
+// \b; a pattern with \b must go through pyCompile instead. Go's \B knows
+// only ASCII too: in Python, a\Bb holds between é and x.
 func TestPyRegexpRefusesAWordBoundary(t *testing.T) {
-	for _, pattern := range []string{`\bx`, `x\b`, `a\bb`} {
+	for _, pattern := range []string{`\bx`, `x\b`, `a\bb`, `a\Bb`, `\Bx`} {
 		func() {
 			defer func() {
 				if recover() == nil {

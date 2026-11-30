@@ -139,7 +139,7 @@ const (
 // pyPattern is a Python re pattern (str semantics) compiled for Go: \s, \S,
 // \d, \D, \w and \W become their Unicode classes (also \s, \d and \w inside
 // brackets), \Z becomes \z, and a \b at the start or the end is checked as
-// Python checks it. A \b elsewhere, a negated shorthand inside brackets other
+// Python checks it. A \b elsewhere, \B, a negated shorthand inside brackets other
 // than [\s\S], or an edge \b beside a character that may not be a word
 // character is not supported: write the check in code.
 //
@@ -228,6 +228,8 @@ func pyEscape(next byte, inClass bool, pattern string) string {
 	switch {
 	case next == 'b':
 		panic(`pyCompile: \b inside the pattern: ` + pattern)
+	case next == 'B':
+		panic(`pyCompile: \B, which Go reads with ASCII word characters only: ` + pattern)
 	case inClass && strings.IndexByte("SDW", next) >= 0:
 		panic("pyCompile: a negated class shorthand inside brackets: " + pattern)
 	}
