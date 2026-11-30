@@ -65,7 +65,13 @@ func atColumnZero(line string) bool {
 }
 
 // unindented: a line that ends a recipe where the test read only a space or
-// a tab as indentation, `line and not line.startswith((" ", "\t"))`.
+// a tab as indentation: update-all-submodules' test had
+// `line and not line.startswith((" ", "\t"))`. bodyBelow's test, a regexp
+// over the text, took only space- or tab-indented and blank lines and
+// stopped at `(?=^\S|\Z)`, so a line that starts with another space (NBSP,
+// U+3000) matched nothing and failed the test. unindented ends the body
+// there, the closer of the two readings; atColumnZero would take that line
+// into the body.
 func unindented(line string) bool { return line != "" && !indented(line) }
 
 // notIndented: a line that is not part of a run of indented lines.
