@@ -26,8 +26,13 @@ const (
 )
 
 var (
-	bunCheckLine     = regexp.MustCompile(`(?:\bbun|BUN \}\}) check\b`)
-	importStatement  = regexp.MustCompile(`(?ms)^import\b[^;]*?from\s+["']([^"']+)["']`)
+	// The test's (?:\bbun|BUN \}\}) check\b, each \b as the character
+	// outside it (the same for a search).
+	bunCheckLine = pyRegexp(`(?:(?:\A|\W)bun|BUN \}\}) check(?:\W|\Z)`)
+	// The test's (?ms)^import\b[^;]*?from…: an empty [^;]*? puts the f of
+	// from after import, with no \b, so [^;]*? takes the character after
+	// import, and \b asks that it is not a word character.
+	importStatement  = pyRegexp(`(?ms)^import[^;\w][^;]*?from\s+["']([^"']+)["']`)
 	sentinelConstant = regexp.MustCompile(`(?m)^VENDORED_SENTINEL = ("(?:[^"\\]|\\.)*")$`)
 	// ruleKey is the line that opens a rule's entry: its key.
 	ruleKey = regexp.MustCompile(`^\s*"([^"]+)"\s*:`)

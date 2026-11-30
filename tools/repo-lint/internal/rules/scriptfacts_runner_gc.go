@@ -183,7 +183,7 @@ func noUnfilteredPrune(path string) factCheck {
 	}
 }
 
-var gciAssignment = regexp.MustCompile(`^\s*\$(\w+)\s*=\s*Get-ChildItem`)
+var gciAssignment = pyRegexp(`^\s*\$(\w+)\s*=\s*Get-ChildItem`)
 
 // countedCollectionsWrapped: under powershell.exe 5.1 a single Get-ChildItem
 // result has no .Count, so a counted collection is wrapped in @().
@@ -208,14 +208,14 @@ func windowsGcStart(files map[string]string) []string {
 	return nil
 }
 
-var underscoreAdd = regexp.MustCompile(`^\s*_add\b`)
+var underscoreAdd = pyCompile(`^\s*_add\b`)
 
 // huggingfaceNotUnconditional: models are opt-in; reporting them is fine,
 // collecting them is gated.
 func huggingfaceNotUnconditional(files map[string]string) []string {
 	var out []string
 	for line := range strings.SplitSeq(files[diskGcSh], "\n") {
-		if strings.Contains(line, "huggingface") && underscoreAdd.MatchString(line) && !strings.Contains(line, "DISK_GC_HUGGINGFACE") {
+		if strings.Contains(line, "huggingface") && underscoreAdd.Search(line) && !strings.Contains(line, "DISK_GC_HUGGINGFACE") {
 			out = append(out, diskGcSh+" collects huggingface unconditionally: "+strings.TrimSpace(line))
 		}
 	}
@@ -223,13 +223,13 @@ func huggingfaceNotUnconditional(files map[string]string) []string {
 }
 
 var (
-	perOSBlock   = regexp.MustCompile(`(?s)if \[ "\$_win" -eq 1 \]; then(.*?)\selse\s(.*?)\sfi\s`)
+	perOSBlock   = pyRegexp(`(?s)if \[ "\$_win" -eq 1 \]; then(.*?)\selse\s(.*?)\sfi\s`)
 	optInAfter   = regexp.MustCompile(`DISK_GC_HUGGINGFACE.*_add "\$HOME/\.cache/huggingface"`)
 	wslDispatch  = regexp.MustCompile(`wsl\.exe -d "\$_distro" -e bash -lc "([^"]*)"`)
 	unsetHook    = "hook: not set in"
 	rejection    = "is not a valid path to a script"
 	hookVariable = regexp.MustCompile(`(?i)\$\{?_?h`)
-	tasklistCall = regexp.MustCompile(`\btasklist\s+/`)
+	tasklistCall = pyCompile(`\btasklist\s+/`)
 )
 
 // huggingfaceOnBothLegs: the opt-in is evaluated on every leg, and the WSL
@@ -400,7 +400,7 @@ func rejectionLiteral(files map[string]string) []string {
 func tasklistGuarded(files map[string]string) []string {
 	var calls []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(files[diskGcSh], "\\\n", " "), "\n") {
-		if tasklistCall.MatchString(line) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+		if tasklistCall.Search(line) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
 			calls = append(calls, line)
 		}
 	}

@@ -70,7 +70,7 @@ var doctorFactList = []scriptFact{
 
 // doctorWindowsBranch is the test fixture's regex: the MINGW/MSYS/CYGWIN
 // arm of doctor's uname case, up to its first ";;".
-var doctorWindowsBranch = regexp.MustCompile(`case\s+"\$\(uname\s+-s\)"\s+in\s*\n\s*MINGW\*\|MSYS\*\|CYGWIN\*\)([\s\S]*?);;`)
+var doctorWindowsBranch = pyRegexp(`case\s+"\$\(uname\s+-s\)"\s+in\s*\n\s*MINGW\*\|MSYS\*\|CYGWIN\*\)([\s\S]*?);;`)
 
 // onWindowsBranch runs checks over doctor's Windows branch only.
 func onWindowsBranch(checks ...factCheck) factCheck {
@@ -106,7 +106,7 @@ func wingetSectionNamesEveryCli(files map[string]string) []string {
 }
 
 var (
-	rogueWarnAfterRc = regexp.MustCompile(`(?s)rc"?\s*-ne\s+0.*\n.*log_warn`)
+	rogueWarnAfterRc = pyRegexp(`(?s)rc"?\s*-ne\s+0.*\n.*log_warn`)
 	rogueRcBranch    = regexp.MustCompile(`\[ "\$rc" -ne 0 \]`)
 )
 

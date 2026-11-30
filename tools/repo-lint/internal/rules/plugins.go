@@ -29,7 +29,7 @@ var (
 	releaseTag = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
 	// namedSkill is how the instructions name a skill: the `x` skill, or the
 	// `plugin:x` skill.
-	namedSkill = regexp.MustCompile("\\bthe `([a-z0-9][a-z0-9:-]*)` skill\\b")
+	namedSkill = pyCompile("\\bthe `([a-z0-9][a-z0-9:-]*)` skill\\b")
 	// egmPackageAssign and egmSourceAssign are a line, at any indentation,
 	// that assigns the name: plain, annotated or augmented, never `==`.
 	egmPackageAssign = regexp.MustCompile(`(?m)^[ \t]*EGM_PACKAGE\b[^=\n]*=(?:[^=\n].*)?$`)
@@ -201,7 +201,7 @@ func namedSkillsDeclared() Rule {
 			}
 			named := 0
 			for _, p := range slices.Sorted(maps.Keys(sources)) {
-				for _, m := range namedSkill.FindAllStringSubmatch(strings.Join(strings.Fields(sources[p]), " "), -1) {
+				for _, m := range namedSkill.FindAllStringSubmatch(strings.Join(strings.Fields(sources[p]), " ")) {
 					named++
 					skill := m[1]
 					if plugin, _, isPlugin := strings.Cut(skill, ":"); isPlugin {

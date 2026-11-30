@@ -243,7 +243,7 @@ func watchdogCopiesBeforeRemoving(files map[string]string) []string {
 	return nil
 }
 
-var watchdogPair = regexp.MustCompile(`(?s)Unregister-ScheduledTask -TaskName \$watchTask[^\r\n]*\s(.*?)Register-ScheduledTask -TaskName \$watchTask`)
+var watchdogPair = pyRegexp(`(?s)Unregister-ScheduledTask -TaskName \$watchTask[^\r\n]*\s(.*?)Register-ScheduledTask -TaskName \$watchTask`)
 
 // watchdogKeepsTask: a task the caller cannot delete is kept, not fought.
 func watchdogKeepsTask(files map[string]string) []string {
@@ -261,7 +261,7 @@ func watchdogKeepsTask(files map[string]string) []string {
 	return out
 }
 
-var nothingToDo = regexp.MustCompile(`if \(([^)]*)\) \{\s*\n\s*Write-Host 'Machine PATH already complete`)
+var nothingToDo = pyRegexp(`if \(([^)]*)\) \{\s*\n\s*Write-Host 'Machine PATH already complete`)
 
 // nothingToDoGate: "already complete" also requires the ordering.
 func nothingToDoGate(files map[string]string) []string {
@@ -290,10 +290,10 @@ func fsckRunsNoE2fsck(files map[string]string) []string {
 }
 
 var (
-	fsckContinuation = regexp.MustCompile(`\\\n\s*`)
-	wslCall          = regexp.MustCompile(`^\s*[^#]*\bwsl\.exe\b`)
-	pinsDistro       = regexp.MustCompile(`-d\s`)
-	wslList          = regexp.MustCompile(`wsl\.exe\s+(-l|--list)`)
+	fsckContinuation = pyRegexp(`\\\n\s*`)
+	wslCall          = pyCompile(`^\s*(?:[^#]*[^#\w])?wsl\.exe\b`) // ^\s*[^#]*\bwsl\.exe\b, as in runnerGcFactList
+	pinsDistro       = pyRegexp(`-d\s`)
+	wslList          = pyRegexp(`wsl\.exe\s+(-l|--list)`)
 	nulStrip         = regexp.MustCompile(`tr -d '\\+0`)
 )
 
@@ -303,7 +303,7 @@ func fsckWslCallsGuarded(files map[string]string) []string {
 	var out []string
 	for line := range strings.SplitSeq(fsckContinuation.ReplaceAllString(files[fsckSh], " "), "\n") {
 		before, _, _ := strings.Cut(line, "wsl.exe")
-		if !wslCall.MatchString(line) || strings.Contains(before, "--") {
+		if !wslCall.Search(line) || strings.Contains(before, "--") {
 			continue
 		}
 		if !strings.Contains(line, "MSYS_NO_PATHCONV") && !strings.Contains(line, "MSYS2_ARG_CONV_EXCL") {

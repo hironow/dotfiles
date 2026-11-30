@@ -298,7 +298,7 @@ func miseImageBakesGoLint() Rule {
 	}
 }
 
-var playwrightVersion = regexp.MustCompile(`^(latest|\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$`)
+var playwrightVersion = pyRegexp(`^(latest|\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$`)
 
 func misePlaywrightCLIVersion() Rule {
 	const id = "mise-playwright-cli-version"

@@ -59,7 +59,7 @@ var (
 	windowsArm  = regexp.MustCompile(`MINGW\*\|MSYS\*\|CYGWIN\*\)|MSYS\*\|MINGW\*\|CYGWIN\*\)`)
 	functionDef = pyRegexp(`(?m)^[a-z_]+\s*\(\s*\)\s*\{[\s\S]*?^\}\s*$`)
 	skipWindows = pyRegexp(`_skip_windows\s+"([^"]*)"\s+"([^"]*)"`)
-	corepackArm = regexp.MustCompile(`windows\)([\s\S]*?);;`)
+	corepackArm = pyRegexp(`windows\)([\s\S]*?);;`)
 	corepackWhy = regexp.MustCompile(`_skip_windows "step_corepack" "[^"]+"`)
 )
 

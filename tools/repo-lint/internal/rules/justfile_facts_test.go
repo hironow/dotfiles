@@ -180,6 +180,9 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"status runs something else", edit(j, "bash scripts/gc_status.sh", "bash scripts/status.sh"), "gc_status.sh"},
 		{"run-hidden gets a console", edit(j, "-ldflags=-H=windowsgui ", ""), "windowsgui"},
 		{"submodules use git 2.44's flag", edit(j, "git -c submodule.recurse=false submodule update --remote", "git submodule update --no-recurse-submodules --remote"), "submodule"},
+		// The test read only a space or a tab as indentation, so an NBSP line
+		// ends update-all-submodules before the command.
+		{"the submodule command sits after an NBSP line", edit(j, "    git -c submodule.recurse=false submodule update --remote", "\u00a0\n    git -c submodule.recurse=false submodule update --remote"), "submodule"},
 		{"tel-down leaves the old stack", edit(j, "down --remove-orphans", "down"), "--remove-orphans"},
 		{"the template's check formats", edit(tpl, "check: lint semgrep test", "check: fmt lint semgrep test"), "fmt"},
 		{"the template's check skips semgrep", edit(tpl, "check: lint semgrep test", "check: lint test"), "semgrep"},
@@ -201,4 +204,16 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"wsl-conf is gone", edit(j, "wsl-conf:", "wsl-config:"), "wsl-conf"},
 		{"wslconfig surfaces nothing", edit(j, "bash scripts/wslconfig_conf.sh", "echo nothing"), "wslconfig"},
 	})
+}
+
+// test_cross_platform_gates' _recipe ended a recipe at a line whose first
+// character is not str.isspace(): NBSP and U+3000 are space to Python, so
+// the body runs on (CPython 3.14.5).
+func TestGateCommandsEndARecipeAsPythonDid(t *testing.T) {
+	for _, space := range []string{"\u00a0", "\u3000"} {
+		text := "check:\n  a\n" + space + "b\nx:\n  c\n"
+		if got, want := gateCommands(text, "check"), "  a\n"+space+"b"; got != want {
+			t.Errorf("gateCommands with %q = %q, want %q", space, got, want)
+		}
+	}
 }

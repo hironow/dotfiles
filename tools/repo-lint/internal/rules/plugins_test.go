@@ -139,7 +139,7 @@ func TestEveryNamedSkillIsInstalled(t *testing.T) {
 
 func TestTheSkillNamePatternReadsStoreAndPluginSkills(t *testing.T) {
 	var got []string
-	for _, m := range namedSkill.FindAllStringSubmatch("Follow the `ui-sdk` skill, or the `grilling:grit-grill` skill.", -1) {
+	for _, m := range namedSkill.FindAllStringSubmatch("Follow the `ui-sdk` skill, or the `grilling:grit-grill` skill.") {
 		got = append(got, m[1])
 	}
 	if want := []string{"ui-sdk", "grilling:grit-grill"}; !slices.Equal(got, want) {

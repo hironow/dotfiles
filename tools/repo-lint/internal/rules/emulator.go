@@ -20,20 +20,20 @@ var (
 	groupsLine = regexp.MustCompile(`(?m)^# Groups: ([a-z ]+)\.$`)
 	// publishedPort is a loopback host port in a Compose port mapping, fixed
 	// or as the default of a variable.
-	publishedPort = regexp.MustCompile(`^127\.0\.0\.1:(?:\$\{\w+:-(\d+)\}|(\d+)):\d+$`)
-	envLocalhost  = regexp.MustCompile(`(?m)^export (\w+)=localhost:(\d+)\s*$`)
-	goBuilder     = regexp.MustCompile(`^docker\.io/library/golang:(\S+?)-`)
+	publishedPort = pyRegexp(`^127\.0\.0\.1:(?:\$\{\w+:-(\d+)\}|(\d+)):\d+$`)
+	envLocalhost  = pyRegexp(`(?m)^export (\w+)=localhost:(\d+)\s*$`)
+	goBuilder     = pyRegexp(`^docker\.io/library/golang:(\S+?)-`)
 	// continuation is a backslash that continues an instruction on the next
 	// line.
 	continuation = regexp.MustCompile(`\\[ \t]*\n`)
 	// stageLine is a Dockerfile FROM line: its image and, with AS, the stage
 	// name.
-	stageLine    = regexp.MustCompile(`(?mi)^FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?[ \t]*$`)
+	stageLine    = pyRegexp(`(?mi)^FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?[ \t]*$`)
 	spannerImage = regexp.MustCompile(`^gcr\.io/cloud-spanner-emulator/emulator:\d+\.\d+\.\d+$`)
 	// runtimeConfig is an instruction that changes the upstream image's
 	// configuration.
-	runtimeConfig = regexp.MustCompile(`(?mi)^(USER|ENTRYPOINT|CMD|WORKDIR|ENV|EXPOSE|VOLUME|HEALTHCHECK)\b`)
-	pgadapterAdds = regexp.MustCompile(`apt-get\s+upgrade|postgresql-server|COPY|curl|wget`)
+	runtimeConfig = pyCompile(`(?mi)^(USER|ENTRYPOINT|CMD|WORKDIR|ENV|EXPOSE|VOLUME|HEALTHCHECK)\b`)
+	pgadapterAdds = pyRegexp(`apt-get\s+upgrade|postgresql-server|COPY|curl|wget`)
 )
 
 const (
@@ -306,7 +306,8 @@ func emulatorHealthDockerfile() Rule {
 					r.add("the spanner stage must only copy the probe: %s", probeCopy)
 				}
 				for _, runtime := range stages[i:] {
-					for _, m := range runtimeConfig.FindAllString(runtime.body, -1) {
+					for _, match := range runtimeConfig.FindAllStringSubmatch(runtime.body) {
+						m := match[0]
 						r.add("the runtime stages keep the upstream image configuration; remove %s", m)
 					}
 				}

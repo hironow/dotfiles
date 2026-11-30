@@ -17,9 +17,9 @@ const (
 )
 
 var (
-	lgtmImage    = regexp.MustCompile(`^docker\.io/grafana/otel-lgtm:\d+\.\d+\.\d+$`)
-	loopbackPort = regexp.MustCompile(`^127\.0\.0\.1:(\d+):(\d+)$`)
-	seconds      = regexp.MustCompile(`^\d+s$`)
+	lgtmImage    = pyRegexp(`^docker\.io/grafana/otel-lgtm:\d+\.\d+\.\d+$`)
+	loopbackPort = pyRegexp(`^127\.0\.0\.1:(\d+):(\d+)$`)
+	seconds      = pyRegexp(`^\d+s$`)
 	// leadingFlags is the inline flags at the start of a Python regexp.
 	leadingFlags = regexp.MustCompile(`^\(\?([a-zA-Z]+)\)`)
 )

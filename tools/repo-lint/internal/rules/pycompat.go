@@ -148,9 +148,10 @@ const (
 // character, or a non-word character, on the outside". The match itself is
 // the capture around the pattern.
 type pyPattern struct {
-	re    *regexp.Regexp // the pattern; with an edge \b, the outside character and the capture
-	after *regexp.Regexp // with an edge \b: a match that starts after a given character
-	edged bool
+	source string         // the Python pattern, for messages
+	re     *regexp.Regexp // the pattern; with an edge \b, the outside character and the capture
+	after  *regexp.Regexp // with an edge \b: a match that starts after a given character
+	edged  bool
 }
 
 func pyCompile(pattern string) pyPattern {
@@ -158,7 +159,7 @@ func pyCompile(pattern string) pyPattern {
 	body, trail := cutEdgeBoundary(body)
 	translated := pyTranslate(body, pattern)
 	if !lead && !trail {
-		return pyPattern{re: regexp.MustCompile(translated)}
+		return pyPattern{source: pattern, re: regexp.MustCompile(translated)}
 	}
 	tree, err := syntax.Parse(translated, syntax.Perl)
 	if err != nil {
@@ -176,9 +177,10 @@ func pyCompile(pattern string) pyPattern {
 		end = `(?:` + nonWord + `|\z)`
 	}
 	return pyPattern{
-		re:    regexp.MustCompile(first + "(" + translated + ")" + end),
-		after: regexp.MustCompile(after + "(" + translated + ")" + end),
-		edged: true,
+		source: pattern,
+		re:     regexp.MustCompile(first + "(" + translated + ")" + end),
+		after:  regexp.MustCompile(after + "(" + translated + ")" + end),
+		edged:  true,
 	}
 }
 
@@ -337,6 +339,9 @@ func pyRegexp(pattern string) *regexp.Regexp {
 	}
 	return p.re
 }
+
+// String is the Python pattern.
+func (p pyPattern) String() string { return p.source }
 
 // Search is re.search.
 func (p pyPattern) Search(text string) bool {

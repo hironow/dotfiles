@@ -73,7 +73,7 @@ func chainInOrder(files map[string]string) []string {
 	var out []string
 	var positions []int
 	for _, recipe := range bootstrapChain {
-		loc := regexp.MustCompile(`Invoke-Just\s+["']` + regexp.QuoteMeta(recipe) + `\b`).FindStringIndex(text)
+		loc := invokeJust(recipe).Find(text)
 		if loc == nil {
 			out = append(out, fmt.Sprintf("%s must run 'just %s' via Invoke-Just", bootstrapPs1, recipe))
 			continue
@@ -86,8 +86,13 @@ func chainInOrder(files map[string]string) []string {
 	return out
 }
 
+// invokeJust finds the recipe's Invoke-Just call.
+func invokeJust(recipe string) pyPattern {
+	return pyCompile(`Invoke-Just\s+["']` + regexp.QuoteMeta(recipe) + `\b`)
+}
+
 var (
-	baseToolsDecl = regexp.MustCompile(`\$baseTools\s*=\s*@\(([^)]*)\)`)
+	baseToolsDecl = pyRegexp(`\$baseTools\s*=\s*@\(([^)]*)\)`)
 	quotedWord    = regexp.MustCompile(`'([^']+)'`)
 )
 
@@ -125,8 +130,11 @@ func scoopMutationsOutOfProcess(files map[string]string) []string {
 }
 
 var (
-	invokeWingetBody = regexp.MustCompile(`(?ms)^function Invoke-Winget\b.*?^\}`)
-	wingetCall       = regexp.MustCompile(`(?m)^\s*winget\b`)
+	// (?ms)^function Invoke-Winget\b.*?^\}: an empty .*? leaves ^ no line
+	// start, so .*? takes the character after the name, and \b asks that it
+	// is not a word character.
+	invokeWingetBody = pyRegexp(`(?ms)^function Invoke-Winget\W.*?^\}`)
+	wingetCall       = pyCompile(`(?m)^\s*winget\b`)
 )
 
 // wingetThroughInvokeWinget: winget's exit codes are answers, so its one call
@@ -143,7 +151,7 @@ func wingetThroughInvokeWinget(files map[string]string) []string {
 			out = append(out, fmt.Sprintf("Invoke-Winget must hold %q", s))
 		}
 	}
-	if n := len(wingetCall.FindAllStringIndex(text, -1)); n != 1 {
+	if n := len(wingetCall.FindAll(text)); n != 1 {
 		out = append(out, fmt.Sprintf("every winget call must go through Invoke-Winget: %d winget lines", n))
 	}
 	return out
