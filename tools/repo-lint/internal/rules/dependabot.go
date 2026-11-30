@@ -3,7 +3,6 @@ package rules
 import (
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,7 +15,7 @@ const (
 // registryHost is a domain of two or more dot-joined components with an
 // optional port: dependabot-core's REGISTRY in
 // docker/lib/dependabot/shared/shared_file_parser.rb.
-var registryHost = regexp.MustCompile(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?$`)
+var registryHost = pyRegexp(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?$`)
 
 // heldPythonUpdates is what the docker ignore skips for a python base image.
 var heldPythonUpdates = []string{"version-update:semver-major", "version-update:semver-minor"}

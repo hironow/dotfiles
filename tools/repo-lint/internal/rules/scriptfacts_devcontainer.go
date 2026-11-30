@@ -36,7 +36,7 @@ func devcontainerFeatureFacts() Rule {
 			fact("test_the_scan_finds_every_download", featureScanFindsEveryDownload),
 			fact("test_every_curl_retries_and_still_fails_on_http_errors", featureCurlsRetry),
 			fact("test_git_fetches_retry", featureGitFetchesRetry),
-			fact("test_apt_retries_too", pyMatches(featureInstall, `Acquire::Retries "\d+"`)),
+			fact("test_apt_retries_too", matches(featureInstall, `Acquire::Retries "\d+"`)),
 			// tests/unit/test_devcontainer_mise_tarball.py
 			fact("test_the_feature_installs_mise_without_its_apt_repository",
 				lacks(featureInstall, "mise.jdx.dev/deb", "mise-archive-keyring"),
@@ -54,10 +54,10 @@ func devcontainerFeatureFacts() Rule {
 					`fetch_first "${MISE_TMP}/SHASUMS256.asc" "${MISE_BASE}/SHASUMS256.asc" "${MISE_HOST}/SHASUMS256.asc"`+"\n")),
 			fact("test_the_check_needs_no_more_than_the_tools_the_image_has", verifyNeedsOnlyImageTools),
 			// tests/unit/test_mise_data_dir_relocation.py
-			fact("test_feature_install_creates_opt_mise", pyMatches(featureInstall, `install\s+-d[^\n]*/opt/mise`)),
+			fact("test_feature_install_creates_opt_mise", matches(featureInstall, `install\s+-d[^\n]*/opt/mise`)),
 			fact("test_feature_install_does_not_use_home_share_mise", featureCodeKeepsOffHomeShare),
 			fact("test_feature_install_writes_profile_d_with_data_dir", featureProfileExportsDataDir),
-			fact("test_post_create_does_not_force_mise_offline_zero", pyNoMatch(postCreate, `\bMISE_OFFLINE=0\b`)),
+			fact("test_post_create_does_not_force_mise_offline_zero", noMatch(postCreate, `\bMISE_OFFLINE=0\b`)),
 			// tests/unit/test_sandbox_check_tools.py
 			fact("test_quints_evaluator_is_built_from_a_pinned_commit", quintEvaluatorPinned),
 			// tests/unit/test_podman_devcontainer_config.py

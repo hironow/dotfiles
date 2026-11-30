@@ -18,7 +18,7 @@ const (
 type gateLeg struct {
 	recipe string
 	// header: the header line, after the name, matches.
-	header *regexp.Regexp
+	header *pyPattern
 	// has: the body holds it.
 	has string
 	// blockHas: the header line, after the name, or the body holds it.
@@ -34,14 +34,14 @@ type gateLeg struct {
 // as a line of its own name.
 var bareGates = []string{"check", "check-except-go", "fmt", "lint"}
 
-var runsHiddenBuild = regexp.MustCompile(`\brun-hidden-build\b`)
+var runsHiddenBuild = pyCompile(`\brun-hidden-build\b`)
 
 // gateLegs are the legs the gates must keep.
 var gateLegs = []gateLeg{
 	// each installer copies run-hidden.exe, so it builds it first
-	{recipe: "runner-watchdog-install", header: runsHiddenBuild},
-	{recipe: "runner-mode-interactive", header: runsHiddenBuild},
-	{recipe: "runner-gc-install", header: runsHiddenBuild},
+	{recipe: "runner-watchdog-install", header: &runsHiddenBuild},
+	{recipe: "runner-mode-interactive", header: &runsHiddenBuild},
+	{recipe: "runner-gc-install", header: &runsHiddenBuild},
 	// `check` runs the cheap legs through check-except-go (ADR-0089)
 	{recipe: "check", has: "@just check-except-go"},
 	// the local gates run the JS legs CI runs (ADR-0079)
@@ -68,15 +68,17 @@ var gateLegs = []gateLeg{
 }
 
 var (
-	// checkRunsGoLint: `check` runs the Go lint leg.
-	checkRunsGoLint = regexp.MustCompile(`\bgo-lint\b|golangci-lint\s+run`)
+	// checkRunsGoLint: `check` runs the Go lint leg. The test's
+	// \bgo-lint\b|golangci-lint\s+run, with each \b as the character outside
+	// it, which is the same for a search.
+	checkRunsGoLint = pyRegexp(`(?:\A|\W)go-lint(?:\W|\Z)|golangci-lint\s+run`)
 	// goTools: the Go recipes run golangci-lint, somewhere in the file.
 	goTools = []struct {
 		recipe, call string
 		pattern      *regexp.Regexp
 	}{
-		{"go-lint", "golangci-lint run", regexp.MustCompile(`golangci-lint\s+run`)},
-		{"go-fmt", "golangci-lint fmt", regexp.MustCompile(`golangci-lint\s+fmt`)},
+		{"go-lint", "golangci-lint run", pyRegexp(`golangci-lint\s+run`)},
+		{"go-fmt", "golangci-lint fmt", pyRegexp(`golangci-lint\s+fmt`)},
 	}
 )
 
@@ -160,7 +162,7 @@ func checkCIScansTheBranch(r *report, text string) {
 func checkGateLeg(r *report, leg gateLeg, header, body string) {
 	block := header + "\n" + body
 	switch {
-	case leg.header != nil && !leg.header.MatchString(header):
+	case leg.header != nil && !leg.header.Search(header):
 		r.add("recipe %s must depend on %s", leg.recipe, leg.header)
 	case leg.has != "" && !strings.Contains(body, leg.has):
 		r.add("recipe %s must run %s", leg.recipe, leg.has)
@@ -342,12 +344,12 @@ func justfileShellSafety() Rule {
 // deprecatedJust are settings and functions the pinned just deprecates.
 var deprecatedJust = []struct {
 	label   string
-	pattern *regexp.Regexp
+	pattern pyPattern
 }{
-	{"set windows-shell", regexp.MustCompile(`(?m)^\s*set\s+windows-shell\b`)},
-	{"set windows-powershell", regexp.MustCompile(`(?m)^\s*set\s+windows-powershell\b`)},
-	{"env_var()", regexp.MustCompile(`\benv_var\s*\(`)},
-	{"env_var_or_default()", regexp.MustCompile(`\benv_var_or_default\s*\(`)},
+	{"set windows-shell", pyCompile(`(?m)^\s*set\s+windows-shell\b`)},
+	{"set windows-powershell", pyCompile(`(?m)^\s*set\s+windows-powershell\b`)},
+	{"env_var()", pyCompile(`\benv_var\s*\(`)},
+	{"env_var_or_default()", pyCompile(`\benv_var_or_default\s*\(`)},
 }
 
 var justBlock = regexp.MustCompile("(?ms)^```just\n(.*?)^```$")
@@ -383,7 +385,7 @@ func justfileNoDeprecated() Rule {
 			}
 			for _, s := range sources {
 				for _, d := range deprecatedJust {
-					if d.pattern.MatchString(s.text) {
+					if d.pattern.Search(s.text) {
 						r.addAt(s.path, "uses the deprecated %s", d.label)
 					}
 				}
@@ -396,11 +398,11 @@ func justfileNoDeprecated() Rule {
 // notRecipeHeader is a justfile line that does not start a recipe: a comment,
 // an attribute, a setting, an alias, an export, an import, a module, a body
 // line, a closing brace, a blank line, or a variable or function definition.
-var notRecipeHeader = regexp.MustCompile(`^(#|\[|set |alias |export |import |mod |\s|\}|$)` +
+var notRecipeHeader = pyRegexp(`^(#|\[|set |alias |export |import |mod |\s|\}|$)` +
 	`|^[A-Za-z_][\w-]*\s*:=` +
 	`|^[A-Za-z_][\w-]*\([^)]*\)\s*:=`)
 
-var recipeName = regexp.MustCompile(`^@?([A-Za-z_][\w-]*)`)
+var recipeName = pyRegexp(`^@?([A-Za-z_][\w-]*)`)
 
 // justfileRecipeDoc: `just --list` shows only the comment line right above a
 // recipe. Under a block of explanation that line is a fragment, so such a
@@ -448,12 +450,14 @@ func justfileRecipeDoc() Rule {
 // `xargs`. RE2 has no lookahead, so the tool's end is a character that cannot
 // continue its name (a `:` continues a mise backend such as npm:pkg).
 var (
-	nodeToolInCommand = regexp.MustCompile("(?:^|[;&|({`]\\s*" +
-		`|\bmise\s+(?:x|exec)\s+(?:[^\s;&|]+\s+)*?--\s+` +
-		`|\b(?:then|do|exec|command -v|x|sudo|env|time|nice)\s+(?:--\s+)?(?:\w+=\S+\s+)*` +
-		`|\bxargs\s+(?:-\S+\s+)*)(?:npm|npx|pnpm|yarn)(?:[^\w:-]|$)`)
+	// The test's patterns, with each \b as the character outside it (the
+	// same for a search): \bmise as (?:\A|\W)mise, and so on.
+	nodeToolInCommand = pyRegexp("(?:^|[;&|({`]\\s*" +
+		`|(?:\A|\W)mise\s+(?:x|exec)\s+(?:[^\s;&|]+\s+)*?--\s+` +
+		`|(?:\A|\W)(?:then|do|exec|command -v|x|sudo|env|time|nice)\s+(?:--\s+)?(?:\w+=\S+\s+)*` +
+		`|(?:\A|\W)xargs\s+(?:-\S+\s+)*)(?:npm|npx|pnpm|yarn)(?:[^\w:-]|$)`)
 	// nodeToolHint tells the operator to run one, e.g. "npm i -g x".
-	nodeToolHint = regexp.MustCompile(`\b(?:npm|pnpm|yarn)\s+(?:i|install|add|dlx|run|ls|exec)\b|\bnpx\s`)
+	nodeToolHint = pyRegexp(`(?:\A|\W)(?:npm|pnpm|yarn)\s+(?:i|install|add|dlx|run|ls|exec)(?:\W|\Z)|(?:\A|\W)npx\s`)
 )
 
 // justfileBunOnly: Node tooling runs through bun only (two resolvers put the
@@ -483,7 +487,7 @@ func justfileBunOnly() Rule {
 	}
 }
 
-var vpGateLine = regexp.MustCompile(`^\s+git -C site --work-tree=\.\. ls-files -z (.+?) \| xargs -0 -r mise x -- vp -C site (fmt(?: --check)?)\s*$`)
+var vpGateLine = pyRegexp(`^\s+git -C site --work-tree=\.\. ls-files -z (.+?) \| xargs -0 -r mise x -- vp -C site (fmt(?: --check)?)\s*$`)
 
 // justfileOneJSFileList: `fmt` and the check hand vp the same JS/TS files, so
 // an exclusion added to one cannot be missed in the other.

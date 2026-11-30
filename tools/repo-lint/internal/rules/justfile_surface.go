@@ -171,6 +171,9 @@ var namedRecipes = []struct{ text, why string }{
 	{"claude-plugins-install *args:", "scripts/claude_plugins.py and scripts/deploy.sh tell the operator to run it"},
 }
 
+// osAttribute finds the OS's name as a word in an attribute line.
+func osAttribute(os string) pyPattern { return pyCompile(`\b` + os + `\b`) }
+
 // justfileRecipeSurface: OS-only recipes are gated to their OS, the runner
 // recipes are Windows-only in group runner, and the recipes other files name
 // exist.
@@ -185,11 +188,11 @@ func justfileRecipeSurface() Rule {
 			text, _ := in[justfilePath].(string)
 			for _, g := range osGated {
 				attrs, ok := recipeAttributes(text, g.recipe)
-				word := regexp.MustCompile(`\b` + g.os + `\b`)
+				word := osAttribute(g.os)
 				switch {
 				case !ok:
 					r.add("recipe %s must exist", g.recipe)
-				case !slices.ContainsFunc(attrs, word.MatchString):
+				case !slices.ContainsFunc(attrs, word.Search):
 					r.add("recipe %s runs only on %s and must carry the [%s] attribute (found %q)", g.recipe, g.os, g.os, attrs)
 				}
 			}

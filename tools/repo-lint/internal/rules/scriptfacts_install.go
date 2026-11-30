@@ -29,9 +29,9 @@ var installFactList = []scriptFact{
 	// tests/unit/test_install_zsh_steps.py
 	fact("test_install_sh_runs_the_zsh_step", matches(installSh, `(?m)^step_zsh$`)),
 	// tests/unit/test_install_os_dispatch.py
-	fact("test_install_sh_identifies_dotfiles_os", pyMatches(installSh, `DOTFILES_OS\s*=\s*`)),
+	fact("test_install_sh_identifies_dotfiles_os", matches(installSh, `DOTFILES_OS\s*=\s*`)),
 	fact("test_install_sh_dispatches_mac_linux_windows", installDispatchesEveryOS),
-	fact("test_install_sh_fails_closed_on_unknown_os", pyMatches(installSh, `\*\)[\s\S]*?exit\s+[1-9][0-9]*`)),
+	fact("test_install_sh_fails_closed_on_unknown_os", matches(installSh, `\*\)[\s\S]*?exit\s+[1-9][0-9]*`)),
 	fact("test_install_sh_defines_required_step_function", installDefinesSteps(installRequiredSteps...)),
 	fact("test_step_functions_are_called", installCallsSteps(installRequiredSteps...)),
 	fact("test_install_sh_honours_legacy_skip_env_vars",
@@ -57,9 +57,9 @@ var (
 	darwinArm   = pyCompile(`\bDarwin\)`)
 	linuxArm    = pyCompile(`\bLinux\)`)
 	windowsArm  = regexp.MustCompile(`MINGW\*\|MSYS\*\|CYGWIN\*\)|MSYS\*\|MINGW\*\|CYGWIN\*\)`)
-	functionDef = pyCompile(`(?m)^[a-z_]+\s*\(\s*\)\s*\{[\s\S]*?^\}\s*$`).re
-	skipWindows = pyCompile(`_skip_windows\s+"([^"]*)"\s+"([^"]*)"`).re
-	corepackArm = regexp.MustCompile(`windows\)([\s\S]*?);;`)
+	functionDef = pyRegexp(`(?m)^[a-z_]+\s*\(\s*\)\s*\{[\s\S]*?^\}\s*$`)
+	skipWindows = pyRegexp(`_skip_windows\s+"([^"]*)"\s+"([^"]*)"`)
+	corepackArm = pyRegexp(`windows\)([\s\S]*?);;`)
 	corepackWhy = regexp.MustCompile(`_skip_windows "step_corepack" "[^"]+"`)
 )
 
@@ -111,7 +111,7 @@ func installCallsSteps(steps ...string) factCheck {
 // onInstallStep runs checks over a step function's body (the tests'
 // `^step\s*\(\s*\)\s*\{([\s\S]*?)^\}`, MULTILINE).
 func onInstallStep(step string, checks ...factCheck) factCheck {
-	body := pyCompile(`(?m)^` + regexp.QuoteMeta(step) + `\s*\(\s*\)\s*\{([\s\S]*?)^\}`).re
+	body := pyRegexp(`(?m)^` + regexp.QuoteMeta(step) + `\s*\(\s*\)\s*\{([\s\S]*?)^\}`)
 	return func(files map[string]string) []string {
 		m := body.FindStringSubmatch(files[installSh])
 		if m == nil {

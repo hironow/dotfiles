@@ -20,7 +20,7 @@ const (
 // instructionGlobs are the files Claude Code loads as instructions.
 var instructionGlobs = []string{"**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/GEMINI.md", "**/.claude/rules/**"}
 
-var submodulePath = regexp.MustCompile(`(?m)^\s*path\s*=\s*(\S+)\s*$`)
+var submodulePath = pyRegexp(`(?m)^\s*path\s*=\s*(\S+)\s*$`)
 
 // agentTelemetryOff are the switches that keep rtk and headroom silent in
 // every Claude session and hook.

@@ -70,7 +70,7 @@ var doctorFactList = []scriptFact{
 
 // doctorWindowsBranch is the test fixture's regex: the MINGW/MSYS/CYGWIN
 // arm of doctor's uname case, up to its first ";;".
-var doctorWindowsBranch = regexp.MustCompile(`case\s+"\$\(uname\s+-s\)"\s+in\s*\n\s*MINGW\*\|MSYS\*\|CYGWIN\*\)([\s\S]*?);;`)
+var doctorWindowsBranch = pyRegexp(`case\s+"\$\(uname\s+-s\)"\s+in\s*\n\s*MINGW\*\|MSYS\*\|CYGWIN\*\)([\s\S]*?);;`)
 
 // onWindowsBranch runs checks over doctor's Windows branch only.
 func onWindowsBranch(checks ...factCheck) factCheck {
@@ -106,7 +106,7 @@ func wingetSectionNamesEveryCli(files map[string]string) []string {
 }
 
 var (
-	rogueWarnAfterRc = regexp.MustCompile(`(?s)rc"?\s*-ne\s+0.*\n.*log_warn`)
+	rogueWarnAfterRc = pyRegexp(`(?s)rc"?\s*-ne\s+0.*\n.*log_warn`)
 	rogueRcBranch    = regexp.MustCompile(`\[ "\$rc" -ne 0 \]`)
 )
 
@@ -156,7 +156,7 @@ func brewfileDockerFree() Rule {
 			// tests/unit/test_cli_release_age_policy.py
 			fact("test_mac_package_manifest_provisions_podman_without_docker_providers", brewfileHasNoDockerProvider),
 			// tests/unit/test_cli_tools_install.py
-			fact("test_mac_homebrew_restore_does_not_reinstall_mise_jq", pyNoMatch(macBrewfile, `(?m)^\s*brew\s*(?:\(\s*)?["']jq["']`)),
+			fact("test_mac_homebrew_restore_does_not_reinstall_mise_jq", noMatch(macBrewfile, `(?m)^\s*brew\s*(?:\(\s*)?["']jq["']`)),
 		},
 	)
 }

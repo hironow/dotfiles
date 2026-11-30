@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"regexp/syntax"
 	"strconv"
 	"strings"
 	"unicode"
@@ -136,57 +137,78 @@ const (
 )
 
 // pyPattern is a Python re pattern (str semantics) compiled for Go: \s, \S,
-// \d, \D, \w and \W become their Unicode classes, and a \b at the start or
-// the end is checked against Python's word characters. A \b elsewhere, or a
-// class shorthand inside brackets other than [\s\S], is not supported: write
-// the check in code.
+// \d, \D, \w and \W become their Unicode classes (also \s, \d and \w inside
+// brackets), \Z becomes \z, and a \b at the start or the end is checked as
+// Python checks it. A \b elsewhere, \B, a negated shorthand inside brackets other
+// than [\s\S], or an edge \b beside a character that may not be a word
+// character is not supported: write the check in code.
+//
+// Go has no lookbehind, so an edge \b reads one character outside the match:
+// with a word character inside the boundary, Python's \b there is "no
+// character, or a non-word character, on the outside". The match itself is
+// the capture around the pattern.
 type pyPattern struct {
-	re          *regexp.Regexp
-	lead, trail bool
+	source string         // the Python pattern, for messages
+	re     *regexp.Regexp // the pattern; with an edge \b, the outside character and the capture
+	after  *regexp.Regexp // with an edge \b: a match that starts after a given character
+	edged  bool
 }
 
 func pyCompile(pattern string) pyPattern {
-	p := pyPattern{}
-	if rest, ok := strings.CutPrefix(pattern, `\b`); ok {
-		p.lead, pattern = true, rest
+	body, lead := strings.CutPrefix(pattern, `\b`)
+	body, trail := cutEdgeBoundary(body)
+	translated := pyTranslate(body, pattern)
+	if !lead && !trail {
+		return pyPattern{source: pattern, re: regexp.MustCompile(translated)}
 	}
-	if rest, ok := strings.CutSuffix(pattern, `\b`); ok && !strings.HasSuffix(rest, `\`) {
-		p.trail, pattern = true, rest
+	tree, err := syntax.Parse(translated, syntax.Perl)
+	if err != nil {
+		panic(fmt.Sprintf("pyCompile: %s: %v", pattern, err))
 	}
+	if lead && !pyEdgeIsWord(tree, false) || trail && !pyEdgeIsWord(tree, true) {
+		panic(`pyCompile: an edge \b beside a character that may not be a word character: ` + pattern)
+	}
+	const nonWord = "[^" + pyWordClass + "]"
+	first, after, end := "", `(?s:.)`, ""
+	if lead {
+		first, after = `(?:\A|`+nonWord+`)`, nonWord
+	}
+	if trail {
+		end = `(?:` + nonWord + `|\z)`
+	}
+	return pyPattern{
+		source: pattern,
+		re:     regexp.MustCompile(first + "(" + translated + ")" + end),
+		after:  regexp.MustCompile(after + "(" + translated + ")" + end),
+		edged:  true,
+	}
+}
+
+// cutEdgeBoundary removes a final \b that is not an escaped backslash and b.
+func cutEdgeBoundary(pattern string) (string, bool) {
+	rest, ok := strings.CutSuffix(pattern, `\b`)
+	if !ok || (len(rest)-len(strings.TrimRight(rest, `\`)))%2 == 1 {
+		return pattern, false
+	}
+	return rest, true
+}
+
+// pyTranslate rewrites Python's shorthand into Go's syntax; pattern is the
+// caller's pattern, for the panics.
+func pyTranslate(body, pattern string) string {
 	var b strings.Builder
 	inClass := false
-	for i := 0; i < len(pattern); i++ {
-		c := pattern[i]
-		if !inClass && strings.HasPrefix(pattern[i:], `[\s\S]`) {
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if !inClass && strings.HasPrefix(body[i:], `[\s\S]`) {
 			b.WriteString(`[\s\S]`) // any character, in Go as in Python
 			i += len(`[\s\S]`) - 1
 			continue
 		}
-		if c == '\\' && i+1 < len(pattern) {
-			next := pattern[i+1]
+		if c == '\\' && i+1 < len(body) {
+			next := body[i+1]
 			i++
-			if inClass && strings.ContainsRune("sSdDwWb", rune(next)) {
-				panic("pyCompile: a class shorthand inside brackets: " + pattern)
-			}
-			switch next {
-			case 's':
-				b.WriteString("[" + pySpaceClass + "]")
-			case 'S':
-				b.WriteString("[^" + pySpaceClass + "]")
-			case 'd':
-				b.WriteString(`\p{Nd}`)
-			case 'D':
-				b.WriteString(`\P{Nd}`)
-			case 'w':
-				b.WriteString("[" + pyWordClass + "]")
-			case 'W':
-				b.WriteString("[^" + pyWordClass + "]")
-			case 'b':
-				panic(`pyCompile: \b inside the pattern: ` + pattern)
-			default:
-				b.WriteByte('\\')
-				b.WriteByte(next)
-			}
+			b.WriteString(pyEscape(next, inClass, pattern))
 			continue
 		}
 		switch c {
@@ -197,59 +219,201 @@ func pyCompile(pattern string) pyPattern {
 		}
 		b.WriteByte(c)
 	}
-	p.re = regexp.MustCompile(b.String())
-	return p
+	return b.String()
 }
 
-// Search is re.search: a match whose \b ends sit at Python word boundaries.
-func (p pyPattern) Search(text string) bool {
-	for from := 0; from <= len(text); {
-		loc := p.re.FindStringIndex(text[from:])
-		if loc == nil {
+// pyEscape is Go's spelling of Python's escape \next, inside or outside
+// brackets.
+func pyEscape(next byte, inClass bool, pattern string) string {
+	switch {
+	case next == 'b':
+		panic(`pyCompile: \b inside the pattern: ` + pattern)
+	case next == 'B':
+		panic(`pyCompile: \B, which Go reads with ASCII word characters only: ` + pattern)
+	case inClass && strings.IndexByte("SDW", next) >= 0:
+		panic("pyCompile: a negated class shorthand inside brackets: " + pattern)
+	}
+	classes := map[byte]string{'s': pySpaceClass, 'd': `\p{Nd}`, 'w': pyWordClass}
+	if class, ok := classes[next]; ok {
+		if inClass {
+			return class
+		}
+		return "[" + class + "]"
+	}
+	switch next {
+	case 'S':
+		return "[^" + pySpaceClass + "]"
+	case 'D':
+		return `\P{Nd}`
+	case 'W':
+		return "[^" + pyWordClass + "]"
+	case 'Z':
+		return `\z`
+	}
+	return `\` + string(next)
+}
+
+// pyEdgeIsWord: every match of re is non-empty, and its first character (its
+// last, with last) is one of Python's word characters.
+func pyEdgeIsWord(re *syntax.Regexp, last bool) bool {
+	word, empty := pyWordEdge(re, last)
+	return word && !empty
+}
+
+// pyWordEdge: whether the first (last) character of every non-empty match is
+// a word character, and whether re can match the empty string.
+func pyWordEdge(re *syntax.Regexp, last bool) (word, empty bool) {
+	switch re.Op {
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
+		return true, true
+	case syntax.OpLiteral:
+		r := re.Rune[0]
+		if last {
+			r = re.Rune[len(re.Rune)-1]
+		}
+		return pyWordRune(r) && (re.Flags&syntax.FoldCase == 0 || pyFoldsToWords(r)), false
+	case syntax.OpCharClass:
+		for i := 0; i < len(re.Rune); i += 2 {
+			for r := re.Rune[i]; r <= re.Rune[i+1]; r++ {
+				if !pyWordRune(r) {
+					return false, false
+				}
+			}
+		}
+		return true, false
+	case syntax.OpCapture, syntax.OpPlus:
+		return pyWordEdge(re.Sub[0], last)
+	case syntax.OpStar, syntax.OpQuest:
+		word, _ := pyWordEdge(re.Sub[0], last)
+		return word, true
+	case syntax.OpRepeat:
+		word, empty := pyWordEdge(re.Sub[0], last)
+		return word, empty || re.Min == 0
+	case syntax.OpConcat:
+		return pyConcatWordEdge(re.Sub, last)
+	case syntax.OpAlternate:
+		word, empty := true, false
+		for _, sub := range re.Sub {
+			w, e := pyWordEdge(sub, last)
+			word, empty = word && w, empty || e
+		}
+		return word, empty
+	}
+	return false, false // any character, or a Go \b
+}
+
+// pyConcatWordEdge reads a sequence from its start (its end, with last): the
+// first part that cannot match empty decides, and every part before it must
+// also start with a word character when it matches anything.
+func pyConcatWordEdge(subs []*syntax.Regexp, last bool) (word, empty bool) {
+	word = true
+	for i := range subs {
+		sub := subs[i]
+		if last {
+			sub = subs[len(subs)-1-i]
+		}
+		w, e := pyWordEdge(sub, last)
+		word = word && w
+		if !e {
+			return word, false
+		}
+	}
+	return word, true
+}
+
+// pyFoldsToWords: every case variant of r is a word character.
+func pyFoldsToWords(r rune) bool {
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if !pyWordRune(f) {
 			return false
 		}
-		start, end := from+loc[0], from+loc[1]
-		if (!p.lead || pyBoundaryAt(text, start)) && (!p.trail || pyBoundaryAt(text, end)) {
-			return true
-		}
-		_, size := utf8.DecodeRuneInString(text[start:])
-		from = start + max(size, 1)
 	}
-	return false
+	return true
 }
 
-// pyMatches: re.search of each pattern over the file finds a match.
-func pyMatches(path string, patterns ...string) factCheck {
-	compiled := make([]pyPattern, 0, len(patterns))
-	for _, p := range patterns {
-		compiled = append(compiled, pyCompile(p))
+// pyRegexp is a Python pattern without \b as a plain regexp. With no \b, Go's
+// leftmost-first match is the one Python's backtracking finds, so every
+// regexp method answers as the re module would.
+func pyRegexp(pattern string) *regexp.Regexp {
+	p := pyCompile(pattern)
+	if p.edged {
+		panic(`pyRegexp: \b needs pyCompile: ` + pattern)
 	}
-	return func(files map[string]string) []string {
-		var out []string
-		for i, p := range compiled {
-			if !p.Search(files[path]) {
-				out = append(out, fmt.Sprintf("%s must match %s", path, patterns[i]))
-			}
+	return p.re
+}
+
+// String is the Python pattern.
+func (p pyPattern) String() string { return p.source }
+
+// Search is re.search.
+func (p pyPattern) Search(text string) bool {
+	return p.Find(text) != nil
+}
+
+// Find is re.search's match: its span, then its groups' spans, as byte
+// offsets (-1 for a group that took no part); nil when there is none.
+func (p pyPattern) Find(text string) []int {
+	if !p.edged {
+		return p.re.FindStringSubmatchIndex(text)
+	}
+	return p.findFrom(text, 0)
+}
+
+// FindAll is re.finditer: each match's span, then its groups' spans, as
+// byte offsets (-1 for a group that took no part).
+func (p pyPattern) FindAll(text string) [][]int {
+	if !p.edged {
+		return p.re.FindAllStringSubmatchIndex(text, -1)
+	}
+	var all [][]int
+	for from := 0; ; {
+		loc := p.findFrom(text, from)
+		if loc == nil {
+			return all
 		}
-		return out
+		all = append(all, loc)
+		from = loc[1] // never empty: pyCompile refuses a body that can be
 	}
 }
 
-// pyNoMatch: re.search of each pattern over the file finds nothing.
-func pyNoMatch(path string, patterns ...string) factCheck {
-	compiled := make([]pyPattern, 0, len(patterns))
-	for _, p := range patterns {
-		compiled = append(compiled, pyCompile(p))
-	}
-	return func(files map[string]string) []string {
-		var out []string
-		for i, p := range compiled {
-			if p.Search(files[path]) {
-				out = append(out, fmt.Sprintf("%s must not match %s", path, patterns[i]))
+// FindAllStringSubmatch is FindAll as text: each match, then its groups.
+func (p pyPattern) FindAllStringSubmatch(text string) [][]string {
+	var all [][]string
+	for _, loc := range p.FindAll(text) {
+		m := make([]string, len(loc)/2)
+		for i := range m {
+			if loc[2*i] >= 0 {
+				m[i] = text[loc[2*i]:loc[2*i+1]]
 			}
 		}
-		return out
+		all = append(all, m)
 	}
+	return all
+}
+
+// findFrom is, for a pattern with an edge \b, the first match that starts at
+// or after byte offset from, as its span and its groups' spans; nil when
+// there is none.
+func (p pyPattern) findFrom(text string, from int) []int {
+	// From the start of the text, \A stands for the missing outside
+	// character. Later, the search starts at the character before from, so
+	// the outside character is real and ^ still sees what precedes it.
+	re, base := p.re, 0
+	if from > 0 {
+		_, size := utf8.DecodeLastRuneInString(text[:from])
+		re, base = p.after, from-size
+	}
+	loc := re.FindStringSubmatchIndex(text[base:])
+	if loc == nil {
+		return nil
+	}
+	loc = loc[2:] // the capture around the pattern is the match
+	for i := range loc {
+		if loc[i] >= 0 {
+			loc[i] += base
+		}
+	}
+	return loc
 }
 
 // pyLower is str.lower(): Go's strings.ToLower plus Python's full mappings,

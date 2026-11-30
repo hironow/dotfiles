@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -56,20 +57,38 @@ func indented(line string) bool {
 	return strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
 }
 
-// atColumnZero: a line that ends a recipe, `^\S`.
-func atColumnZero(line string) bool { return line != "" && !indented(line) }
+// atColumnZero: a line that ends a recipe, `line and not line[0].isspace()`
+// (any of Python's spaces, NBSP among them).
+func atColumnZero(line string) bool {
+	first, _ := utf8.DecodeRuneInString(line)
+	return line != "" && !pyIsSpace(first)
+}
+
+// unindented: a line that ends a recipe where the test read only a space or
+// a tab as indentation: update-all-submodules' test had
+// `line and not line.startswith((" ", "\t"))`. bodyBelow's test, a regexp
+// over the text, took only space- or tab-indented and blank lines and
+// stopped at `(?=^\S|\Z)`, so a line that starts with another space (NBSP,
+// U+3000) matched nothing and failed the test. unindented ends the body
+// there, the closer of the two readings; atColumnZero would take that line
+// into the body.
+func unindented(line string) bool { return line != "" && !indented(line) }
 
 // notIndented: a line that is not part of a run of indented lines.
 func notIndented(line string) bool { return !indented(line) }
 
 // shownOnly: an echo or a comment other than a shebang runs nothing.
-var shownOnly = regexp.MustCompile(`^\s*(?:@?echo\s|#)`)
+var shownOnly = pyRegexp(`^\s*(?:@?echo\s|#)`)
+
+// gateHeader is _recipe's header line for the recipe.
+func gateHeader(name string) *regexp.Regexp {
+	return pyRegexp(`^` + regexp.QuoteMeta(name) + `(?:\s[^:]*)?:(?:\s|$)`)
+}
 
 // gateCommands ports test_cross_platform_gates' `_recipe`: the recipe's lines
 // up to the next column-0 line, echo lines and comments (not `#!`) dropped.
 func gateCommands(text, name string) string {
-	header := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `(?:\s[^:]*)?:(?:\s|$)`)
-	lines, _ := linesAfter(text, header, atColumnZero)
+	lines, _ := linesAfter(text, gateHeader(name), atColumnZero)
 	var body []string
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -101,13 +120,13 @@ func frontendRecipe(text, name string) string {
 // bodyBelow is the recipe's lines below a header line that matches exactly,
 // up to the next column-0 line.
 func bodyBelow(text, headerLine string) (string, bool) {
-	lines, ok := linesAfter(text, regexp.MustCompile(`^`+regexp.QuoteMeta(headerLine)+`$`), atColumnZero)
+	lines, ok := linesAfter(text, regexp.MustCompile(`^`+regexp.QuoteMeta(headerLine)+`$`), unindented)
 	return strings.Join(lines, "\n"), ok
 }
 
 var platforms = []string{"darwin", "linux", "win32"}
 
-var pythonPlatform = regexp.MustCompile(`ty check --python-platform (\S+)`)
+var pythonPlatform = pyRegexp(`ty check --python-platform (\S+)`)
 
 func platformsOf(body string) []string {
 	var out []string
@@ -210,7 +229,7 @@ func tailnetFacts(r *report, f factFiles) {
 	}
 }
 
-var checkTyLine = regexp.MustCompile(`(?m)^\s+@?just check-ty\s*$`)
+var checkTyLine = pyRegexp(`(?m)^\s+@?just check-ty\s*$`)
 
 // gateFacts: check runs its three parts, Go last; ty runs once per platform.
 func gateFacts(r *report, f factFiles) {
@@ -342,13 +361,15 @@ func templateFacts(r *report, f factFiles) {
 	if !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == noFix }) {
 		r.addAt(templateJustfile, "the template's lint must run %q", noFix)
 	}
-	if !regexp.MustCompile(`(?m)^\s+run: just check\s*$`).MatchString(f.gate) {
+	if !runsJustCheck.MatchString(f.gate) {
 		r.addAt(templateGate, "the template's CI must run `just check`")
 	}
 }
 
 var (
-	oxlintTracked = regexp.MustCompile(`git ls-files -z -- \{\{ JS_TRACKED \}\} \| xargs -0 -r bunx --no-install oxlint\s*$`)
+	// runsJustCheck: the template's CI gate runs just check.
+	runsJustCheck = pyRegexp(`(?m)^\s+run: just check\s*$`)
+	oxlintTracked = pyRegexp(`git ls-files -z -- \{\{ JS_TRACKED \}\} \| xargs -0 -r bunx --no-install oxlint\s*$`)
 	jsFilesLine   = regexp.MustCompile(`(?m)^JS_FILES := "(.+)"$`)
 	jsTrackedLine = `JS_TRACKED := replace(JS_FILES, " ':!vendor/**'", "")`
 	jsFilesWant   = []string{
@@ -406,18 +427,20 @@ func gcloudFacts(r *report, f factFiles) {
 	}
 }
 
-var goFmtWord = regexp.MustCompile(`\bgo fmt\b`)
+var goFmtWord = pyCompile(`\bgo fmt\b`)
 
 // emuFmtFacts: the emulator's Go is formatted by golangci-lint (gofumpt).
+var emuFmtHeader = pyRegexp(`^emu-fmt:\s*$`)
+
 func emuFmtFacts(r *report, f factFiles) {
-	lines, ok := linesAfter(f.just, regexp.MustCompile(`^emu-fmt:\s*$`), func(l string) bool {
+	lines, ok := linesAfter(f.just, emuFmtHeader, func(l string) bool {
 		return atColumnZero(l) && !strings.HasPrefix(l, "#")
 	})
 	body := strings.Join(lines, "\n")
 	if !ok || !strings.Contains(body, "golangci-lint fmt") {
 		r.add("emu-fmt must format the Go CLIs with golangci-lint fmt")
 	}
-	if goFmtWord.MatchString(body) {
+	if goFmtWord.Search(body) {
 		r.add("emu-fmt must not use go fmt; golangci-lint fmt (gofumpt) is the gate")
 	}
 }
@@ -433,10 +456,10 @@ func envGuardFacts(r *report, f factFiles) {
 }
 
 var (
-	bindLoopback = regexp.MustCompile(`(?:-b|--bind)\s+127\.0\.0\.1`)
-	serverHost   = regexp.MustCompile(`-host\s+(\S+)`)
-	serverDir    = regexp.MustCompile(`-dir\s+(\{\{.*?\}\}|\S+)`)
-	whitespace   = regexp.MustCompile(`\s`)
+	bindLoopback = pyRegexp(`(?:-b|--bind)\s+127\.0\.0\.1`)
+	serverHost   = pyRegexp(`-host\s+(\S+)`)
+	serverDir    = pyRegexp(`-dir\s+(\{\{.*?\}\}|\S+)`)
+	whitespace   = pyRegexp(`\s`)
 )
 
 // serverFacts: the checkout holds private keys and certificates, so a local
@@ -467,8 +490,8 @@ func serverFacts(r *report, f factFiles) {
 }
 
 var (
-	statusWired    = regexp.MustCompile(`(?m)^status:\n\s+bash scripts/gc_status\.sh`)
-	runHiddenBuild = regexp.MustCompile(`(?ms)^run-hidden-build:\n(.*?)(?:^\S|\z)`)
+	statusWired    = pyRegexp(`(?m)^status:\n\s+bash scripts/gc_status\.sh`)
+	runHiddenBuild = pyRegexp(`(?ms)^run-hidden-build:\n(.*?)(?:^\S|\z)`)
 )
 
 // runnerFacts: status validates the runner hook rather than its presence,
@@ -491,14 +514,14 @@ func runnerFacts(r *report, f factFiles) {
 }
 
 var (
-	submoduleGuard = regexp.MustCompile(`git\s+-c\s+submodule\.recurse=false\s+submodule\s+update\s+--remote`)
+	submoduleGuard = pyRegexp(`git\s+-c\s+submodule\.recurse=false\s+submodule\s+update\s+--remote`)
 	telDown        = regexp.MustCompile(`(?m)^tel-down:\n((?:    .*\n)+)`)
 )
 
 // maintenanceFacts: the update recipes run on the baseline git, keep nested
 // submodules pinned, remove an older telemetry stack, and update Pi.
 func maintenanceFacts(r *report, f factFiles) {
-	lines, _ := linesAfter(f.just, regexp.MustCompile(`^update-all-submodules[^:\n]*:`), atColumnZero)
+	lines, _ := linesAfter(f.just, regexp.MustCompile(`^update-all-submodules[^:\n]*:`), unindented)
 	body := strings.Join(lines, "\n")
 	if strings.Contains(body, "--no-recurse-submodules") || !submoduleGuard.MatchString(body) {
 		r.add("update-all-submodules must use git -c submodule.recurse=false submodule update --remote (git 2.43 lacks --no-recurse-submodules)")
@@ -522,7 +545,7 @@ func maintenanceFacts(r *report, f factFiles) {
 }
 
 var (
-	validateDuplicates = regexp.MustCompile(`(?ms)^validate-path-duplicates:\n(.*?)^\S`)
+	validateDuplicates = pyRegexp(`(?ms)^validate-path-duplicates:\n(.*?)^\S`)
 	driveMount         = regexp.MustCompile(`/mnt/\[a-zA-Z\]`)
 )
 
@@ -542,7 +565,7 @@ func pathFacts(r *report, f factFiles) {
 
 var (
 	addScoopBody    = regexp.MustCompile(`(?ms)^add-scoop[^:\n]*:.*?\n(.*?)(?:^[A-Za-z_][\w-]*[^:\n]*:|\z)`)
-	unameCase       = regexp.MustCompile(`case\s+"\$\(uname\s+-s\)"\s+in`)
+	unameCase       = pyRegexp(`case\s+"\$\(uname\s+-s\)"\s+in`)
 	wslConfRecipe   = regexp.MustCompile(`(?m)^wsl-conf:`)
 	wslconfigRecipe = regexp.MustCompile(`(?m)^wslconfig:`)
 )

@@ -25,17 +25,17 @@ func tailnetStatePostureForOS(goos string) Rule {
 			fact("test_the_tailnets_state_does_not_touch_the_private_project", tailnetNoPrivateKey),
 			fact("test_the_tailnets_backend_is_the_old_personal_bucket_spelled_out",
 				tailnetBlock(`(?m)^\s*backend\s+"gcs"`, true,
-					pyMatches(tailnetGlob, `bucket\s*=\s*"gen-ai-hironow-tofu-state"`, `prefix\s*=\s*"tailnet"`))),
+					matches(tailnetGlob, `bucket\s*=\s*"gen-ai-hironow-tofu-state"`, `prefix\s*=\s*"tailnet"`))),
 			fact("test_the_tailnets_state_is_passphrase_encrypted_and_fails_closed",
 				tailnetBlock(`(?m)^\s*encryption`, true,
-					pyMatches(tailnetGlob, `key_provider\s+"pbkdf2"\s+"default"`, `passphrase\s*=\s*"OVERRIDDEN_BY_TF_ENCRYPTION_ENV"`),
-					tailnetBlock(`(?m)^\s*state`, false, pyMatches(tailnetGlob, `enforced\s*=\s*true`)),
-					tailnetBlock(`(?m)^\s*plan`, false, pyMatches(tailnetGlob, `enforced\s*=\s*true`)))),
+					matches(tailnetGlob, `key_provider\s+"pbkdf2"\s+"default"`, `passphrase\s*=\s*"OVERRIDDEN_BY_TF_ENCRYPTION_ENV"`),
+					tailnetBlock(`(?m)^\s*state`, false, matches(tailnetGlob, `enforced\s*=\s*true`)),
+					tailnetBlock(`(?m)^\s*plan`, false, matches(tailnetGlob, `enforced\s*=\s*true`)))),
 			fact("test_the_new_stack_imports_the_live_acl",
-				tailnetBlock(`\bimport`, false, pyMatches(tailnetGlob, `to\s*=\s*tailscale_acl\.this\b`, `for_each\s*=\s*var\.adopt_live_acl\b`))),
+				tailnetBlock(`\bimport`, false, matches(tailnetGlob, `to\s*=\s*tailscale_acl\.this\b`, `for_each\s*=\s*var\.adopt_live_acl\b`))),
 			fact("test_the_new_stack_cannot_destroy_the_acl",
 				tailnetBlock(`resource "tailscale_acl" "this"`, false,
-					pyMatches(tailnetGlob, `prevent_destroy\s*=\s*true`, `acl\s*=\s*file\("\$\{path\.module\}/acl\.hujson"\)`))),
+					matches(tailnetGlob, `prevent_destroy\s*=\s*true`, `acl\s*=\s*file\("\$\{path\.module\}/acl\.hujson"\)`))),
 		})
 	check := r.Check
 	r.Inputs[0].FilesystemGlob = true
@@ -63,7 +63,7 @@ func tailnetStatePostureForOS(goos string) Rule {
 }
 
 func tailnetNoPrivateKey(files map[string]string) []string {
-	code := pyCompile(`(?m)#.*$`).re.ReplaceAllString(files[tailnetGlob], "")
+	code := pyRegexp(`(?m)#.*$`).ReplaceAllString(files[tailnetGlob], "")
 	out := runOn(tailnetGlob, code, []factCheck{lacks(tailnetGlob, "gcp_kms", "kms_encryption_key", "state_kms_key")})
 	return append(out, lacks(tailnetVariables, "state_kms_key")(files)...)
 }
@@ -75,10 +75,7 @@ func tailnetBlock(header string, exactlyOne bool, checks ...factCheck) factCheck
 	return func(files map[string]string) []string {
 		text := files[tailnetGlob]
 		var bodies []string
-		for _, loc := range pattern.re.FindAllStringIndex(text, -1) {
-			if pattern.lead && !pyBoundaryAt(text, loc[0]) {
-				continue
-			}
+		for _, loc := range pattern.FindAll(text) {
 			depth, end := 1, loc[1]
 			for depth > 0 && end < len(text) {
 				switch text[end] {

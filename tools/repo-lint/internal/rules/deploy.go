@@ -1,15 +1,13 @@
 package rules
 
-import "regexp"
-
 const deployScriptPath = "scripts/deploy.sh"
 
 var (
 	// hostDumpPath is a per-host dump/<host>/ path.
-	hostDumpPath = regexp.MustCompile(`dump/[^/\s]*\$?\{?host`)
+	hostDumpPath = pyRegexp(`dump/[^/\s]*\$?\{?host`)
 	// sharedGitInclude is an [include] of shared.gitconfig; a comment that
 	// names the file is fine.
-	sharedGitInclude = regexp.MustCompile(`path\s*=\s*\S*shared\.gitconfig`)
+	sharedGitInclude = pyRegexp(`path\s*=\s*\S*shared\.gitconfig`)
 )
 
 // deploySharedConfig: deploy distributes shared config to every machine, so

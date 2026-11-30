@@ -32,6 +32,11 @@ func runnerGcFacts() Rule {
 	)
 }
 
+// Some removed tests put \b after [^#]*, as in ^\s*[^#]*\bsed. Go has no
+// lookbehind, so the facts hold the same pattern with the \b moved into the
+// last character [^#]* takes: (?:[^#]*[^#\w])?sed. The word after it starts
+// with a word character, so Python's \b there means "nothing, or a non-word
+// character, before it", which is what the rewrite reads.
 var runnerGcFactList = []scriptFact{
 	fact("test_job_detection_uses_exact_name_match",
 		matches(gcSh, `pgrep\s+-x\s+Runner\.Worker`),
@@ -43,7 +48,7 @@ var runnerGcFactList = []scriptFact{
 	fact("test_gc_never_reclaims_unfiltered_persistent_cache", noUnfilteredPrune(gcSh), noUnfilteredPrune(gcWin)),
 	fact("test_installer_upserts_hook_without_duplicating",
 		matches(gcInstallSh, `grep -v "\^\$\{_hook_key\}="`),
-		noLine(gcInstallSh, `^\s*[^#]*\bsed\s+-i\b`)),
+		noLine(gcInstallSh, `^\s*(?:[^#]*[^#\w])?sed\s+-i\b`)),
 	fact("test_compaction_stays_advisory",
 		has(compactSh, "--shutdown"),
 		noMatch(compactSh, `(?m)^\s*[^#]*wsl\.exe --shutdown`, `(?m)^\s*[^#]*--allow-unsafe`, `(?m)^\s*[^#]*--set-sparse\s+(true|1)\b`)),
@@ -66,7 +71,7 @@ var runnerGcFactList = []scriptFact{
 	fact("test_toolcache_reaping_is_semver_ordered_and_atomic",
 		has(gcSh, "_tool"),
 		matches(gcSh, `\bsort\s+-V\b`),
-		noLine(gcSh, `^\s*[^#]*\bsort\s+-r?\s*$`, `^\s*[^#]*\bsort\s+-r\b`)),
+		noLine(gcSh, `^\s*(?:[^#]*[^#\w])?sort\s+-r?\s*$`, `^\s*(?:[^#]*[^#\w])?sort\s+-r\b`)),
 	fact("test_toolcache_reaping_never_races_a_running_job",
 		matches(gcSh, `if \[ "\$FORCE" != "1" \] && _foreign_worker`, `(?m)^if _foreign_worker; then$`)),
 	fact("test_workspace_sweep_protects_the_live_checkout",
@@ -78,7 +83,9 @@ var runnerGcFactList = []scriptFact{
 		anyOf(has(gcWin, "LinkType"), has(gcWin, "ResolvedTarget"))),
 	fact("test_the_tests_start_the_windows_gc_as_runner_gc_sh_does", windowsGcStart),
 	fact("test_gc_discards_freed_blocks_back_to_the_host",
-		matches(gcSh, `(?m)^\s*[^#]*\bfstrim\b`, `if\s+fstrim\b|fstrim[^\n]*\|\|`)),
+		// if\s+fstrim\b|…: the \b ends one choice, so it reads the next
+		// character; matches only asks whether there is a match.
+		matches(gcSh, `(?m)^\s*(?:[^#]*[^#\w])?fstrim\b`, `if\s+fstrim(?:\W|\Z)|fstrim[^\n]*\|\|`)),
 	fact("test_windows_dispatch_falls_back_to_the_checkout",
 		matches(gcSh, `if \[ -x /usr/local/bin/runner-gc\.sh \]`)),
 	fact("test_disk_gc_reaches_the_wsl_runner_user",
@@ -176,7 +183,7 @@ func noUnfilteredPrune(path string) factCheck {
 	}
 }
 
-var gciAssignment = regexp.MustCompile(`^\s*\$(\w+)\s*=\s*Get-ChildItem`)
+var gciAssignment = pyRegexp(`^\s*\$(\w+)\s*=\s*Get-ChildItem`)
 
 // countedCollectionsWrapped: under powershell.exe 5.1 a single Get-ChildItem
 // result has no .Count, so a counted collection is wrapped in @().
@@ -201,14 +208,14 @@ func windowsGcStart(files map[string]string) []string {
 	return nil
 }
 
-var underscoreAdd = regexp.MustCompile(`^\s*_add\b`)
+var underscoreAdd = pyCompile(`^\s*_add\b`)
 
 // huggingfaceNotUnconditional: models are opt-in; reporting them is fine,
 // collecting them is gated.
 func huggingfaceNotUnconditional(files map[string]string) []string {
 	var out []string
 	for line := range strings.SplitSeq(files[diskGcSh], "\n") {
-		if strings.Contains(line, "huggingface") && underscoreAdd.MatchString(line) && !strings.Contains(line, "DISK_GC_HUGGINGFACE") {
+		if strings.Contains(line, "huggingface") && underscoreAdd.Search(line) && !strings.Contains(line, "DISK_GC_HUGGINGFACE") {
 			out = append(out, diskGcSh+" collects huggingface unconditionally: "+strings.TrimSpace(line))
 		}
 	}
@@ -216,13 +223,13 @@ func huggingfaceNotUnconditional(files map[string]string) []string {
 }
 
 var (
-	perOSBlock   = regexp.MustCompile(`(?s)if \[ "\$_win" -eq 1 \]; then(.*?)\selse\s(.*?)\sfi\s`)
+	perOSBlock   = pyRegexp(`(?s)if \[ "\$_win" -eq 1 \]; then(.*?)\selse\s(.*?)\sfi\s`)
 	optInAfter   = regexp.MustCompile(`DISK_GC_HUGGINGFACE.*_add "\$HOME/\.cache/huggingface"`)
 	wslDispatch  = regexp.MustCompile(`wsl\.exe -d "\$_distro" -e bash -lc "([^"]*)"`)
 	unsetHook    = "hook: not set in"
 	rejection    = "is not a valid path to a script"
 	hookVariable = regexp.MustCompile(`(?i)\$\{?_?h`)
-	tasklistCall = regexp.MustCompile(`\btasklist\s+/`)
+	tasklistCall = pyCompile(`\btasklist\s+/`)
 )
 
 // huggingfaceOnBothLegs: the opt-in is evaluated on every leg, and the WSL
@@ -393,7 +400,7 @@ func rejectionLiteral(files map[string]string) []string {
 func tasklistGuarded(files map[string]string) []string {
 	var calls []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(files[diskGcSh], "\\\n", " "), "\n") {
-		if tasklistCall.MatchString(line) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+		if tasklistCall.Search(line) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
 			calls = append(calls, line)
 		}
 	}

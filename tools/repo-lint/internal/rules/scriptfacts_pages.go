@@ -28,7 +28,7 @@ func pagesSiteFacts() Rule {
 			fact("test_the_page_keeps_its_script_in_site_copy_js", pageScriptsLiveInCopyJs),
 			fact("test_the_install_commands_are_the_ones_people_should_run", pageInstallCommands),
 			fact("test_copy_buttons_are_ui_buttons_that_hide_until_defined",
-				pyMatches(pagesIndex,
+				matches(pagesIndex,
 					`<ui-button data-copy="cmd-bash"[^>]*>\s*<button class="copy" type="button">`,
 					`<ui-button data-copy="cmd-pwsh"[^>]*>\s*<button class="copy" type="button">`,
 					`ui-button:not\(:defined\)\s*\{\s*display:\s*none;?\s*\}`),
@@ -52,7 +52,7 @@ func pagesSiteFacts() Rule {
 	return r
 }
 
-var pageImports = pyCompile(`from\s+"([^"]+)"`)
+var pageImports = pyRegexp(`from\s+"([^"]+)"`)
 
 func pageVendoredSDK(version string) factCheck {
 	return func(files map[string]string) []string {
@@ -78,7 +78,7 @@ func pageVendoredSDK(version string) factCheck {
 				out = append(out, "the page must reference "+want)
 			}
 		}
-		imports := pageImports.re.FindAllStringSubmatch(files[pagesScript], -1)
+		imports := pageImports.FindAllStringSubmatch(files[pagesScript], -1)
 		if len(imports) == 0 {
 			out = append(out, "site/copy.js imports announce from the vendored core")
 		}
