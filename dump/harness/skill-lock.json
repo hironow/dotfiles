@@ -299,6 +299,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "colab-operator",
+      "upstream_name": "colab-operator",
+      "lock_key": "colab-operator",
+      "source": "googlecolab/google-colab-cli",
+      "skill_path": "skills/colab-operator/SKILL.md",
+      "skill_folder_hash": "234572d42d105c7e2562c7dea40a96fd4b0622e9",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "convert-web-app",
       "upstream_name": "convert-web-app",
       "lock_key": "convert-web-app",
@@ -503,6 +512,15 @@
       "source": "google-gemini/gemini-skills",
       "skill_path": "skills/gemini-omni-flash-api/SKILL.md",
       "skill_folder_hash": "4e4d1e47f40425aae3f1ab1611975f05ba91c424",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "gh",
+      "upstream_name": "gh",
+      "lock_key": "gh",
+      "source": "cli/cli",
+      "skill_path": "skills/gh/SKILL.md",
+      "skill_folder_hash": "5454ba7bc0d38ab96711667a16da08d715777ec1",
       "resolved_by": "installed"
     },
     {
@@ -971,6 +989,15 @@
       "source": "anthropics/skills",
       "skill_path": "skills/mcp-builder/SKILL.md",
       "skill_folder_hash": "ea6e4d7bc108b44b3009129688049e23d801f0f3",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "modern-web-guidance",
+      "upstream_name": "modern-web-guidance",
+      "lock_key": "modern-web-guidance",
+      "source": "GoogleChrome/modern-web-guidance",
+      "skill_path": "skills/modern-web-guidance/SKILL.md",
+      "skill_folder_hash": "94cd548883b7cd735ee0d2bdd723c68a212a0933",
       "resolved_by": "installed"
     },
     {
