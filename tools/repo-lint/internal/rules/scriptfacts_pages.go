@@ -28,7 +28,7 @@ func pagesSiteFacts() Rule {
 			fact("test_the_page_keeps_its_script_in_site_copy_js", pageScriptsLiveInCopyJs),
 			fact("test_the_install_commands_are_the_ones_people_should_run", pageInstallCommands),
 			fact("test_copy_buttons_are_ui_buttons_that_hide_until_defined",
-				pyMatches(pagesIndex,
+				matches(pagesIndex,
 					`<ui-button data-copy="cmd-bash"[^>]*>\s*<button class="copy" type="button">`,
 					`<ui-button data-copy="cmd-pwsh"[^>]*>\s*<button class="copy" type="button">`,
 					`ui-button:not\(:defined\)\s*\{\s*display:\s*none;?\s*\}`),

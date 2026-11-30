@@ -414,40 +414,6 @@ func (p pyPattern) findFrom(text string, from int) []int {
 	return loc
 }
 
-// pyMatches: re.search of each pattern over the file finds a match.
-func pyMatches(path string, patterns ...string) factCheck {
-	compiled := make([]pyPattern, 0, len(patterns))
-	for _, p := range patterns {
-		compiled = append(compiled, pyCompile(p))
-	}
-	return func(files map[string]string) []string {
-		var out []string
-		for i, p := range compiled {
-			if !p.Search(files[path]) {
-				out = append(out, fmt.Sprintf("%s must match %s", path, patterns[i]))
-			}
-		}
-		return out
-	}
-}
-
-// pyNoMatch: re.search of each pattern over the file finds nothing.
-func pyNoMatch(path string, patterns ...string) factCheck {
-	compiled := make([]pyPattern, 0, len(patterns))
-	for _, p := range patterns {
-		compiled = append(compiled, pyCompile(p))
-	}
-	return func(files map[string]string) []string {
-		var out []string
-		for i, p := range compiled {
-			if p.Search(files[path]) {
-				out = append(out, fmt.Sprintf("%s must not match %s", path, patterns[i]))
-			}
-		}
-		return out
-	}
-}
-
 // pyLower is str.lower(): Go's strings.ToLower plus Python's full mappings,
 // the dotted capital I (U+0130 -> "i̇") and the final sigma (a capital
 // sigma after a cased letter and not before one becomes U+03C2).

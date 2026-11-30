@@ -29,9 +29,9 @@ var installFactList = []scriptFact{
 	// tests/unit/test_install_zsh_steps.py
 	fact("test_install_sh_runs_the_zsh_step", matches(installSh, `(?m)^step_zsh$`)),
 	// tests/unit/test_install_os_dispatch.py
-	fact("test_install_sh_identifies_dotfiles_os", pyMatches(installSh, `DOTFILES_OS\s*=\s*`)),
+	fact("test_install_sh_identifies_dotfiles_os", matches(installSh, `DOTFILES_OS\s*=\s*`)),
 	fact("test_install_sh_dispatches_mac_linux_windows", installDispatchesEveryOS),
-	fact("test_install_sh_fails_closed_on_unknown_os", pyMatches(installSh, `\*\)[\s\S]*?exit\s+[1-9][0-9]*`)),
+	fact("test_install_sh_fails_closed_on_unknown_os", matches(installSh, `\*\)[\s\S]*?exit\s+[1-9][0-9]*`)),
 	fact("test_install_sh_defines_required_step_function", installDefinesSteps(installRequiredSteps...)),
 	fact("test_step_functions_are_called", installCallsSteps(installRequiredSteps...)),
 	fact("test_install_sh_honours_legacy_skip_env_vars",
