@@ -63,7 +63,7 @@ func tailnetStatePostureForOS(goos string) Rule {
 }
 
 func tailnetNoPrivateKey(files map[string]string) []string {
-	code := pyCompile(`(?m)#.*$`).re.ReplaceAllString(files[tailnetGlob], "")
+	code := pyRegexp(`(?m)#.*$`).ReplaceAllString(files[tailnetGlob], "")
 	out := runOn(tailnetGlob, code, []factCheck{lacks(tailnetGlob, "gcp_kms", "kms_encryption_key", "state_kms_key")})
 	return append(out, lacks(tailnetVariables, "state_kms_key")(files)...)
 }

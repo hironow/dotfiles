@@ -52,7 +52,7 @@ func pagesSiteFacts() Rule {
 	return r
 }
 
-var pageImports = pyCompile(`from\s+"([^"]+)"`)
+var pageImports = pyRegexp(`from\s+"([^"]+)"`)
 
 func pageVendoredSDK(version string) factCheck {
 	return func(files map[string]string) []string {
@@ -78,7 +78,7 @@ func pageVendoredSDK(version string) factCheck {
 				out = append(out, "the page must reference "+want)
 			}
 		}
-		imports := pageImports.re.FindAllStringSubmatch(files[pagesScript], -1)
+		imports := pageImports.FindAllStringSubmatch(files[pagesScript], -1)
 		if len(imports) == 0 {
 			out = append(out, "site/copy.js imports announce from the vendored core")
 		}

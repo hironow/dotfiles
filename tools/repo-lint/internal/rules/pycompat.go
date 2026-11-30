@@ -201,6 +201,17 @@ func pyCompile(pattern string) pyPattern {
 	return p
 }
 
+// pyRegexp is a Python pattern without \b as a plain regexp. With no \b, Go's
+// leftmost-first match is the one Python's backtracking finds, so every
+// regexp method answers as the re module would.
+func pyRegexp(pattern string) *regexp.Regexp {
+	p := pyCompile(pattern)
+	if p.lead || p.trail {
+		panic(`pyRegexp: \b needs pyCompile: ` + pattern)
+	}
+	return p.re
+}
+
 // Search is re.search: a match whose \b ends sit at Python word boundaries.
 func (p pyPattern) Search(text string) bool {
 	for from := 0; from <= len(text); {

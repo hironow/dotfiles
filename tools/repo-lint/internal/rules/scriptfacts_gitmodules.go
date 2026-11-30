@@ -20,8 +20,8 @@ func gitmodulesSkipAll() Rule {
 }
 
 var (
-	gitmodulesSection = pyCompile(`(?m)^\[submodule "([^"]+)"\]\n((?:[ \t].*\n?)*)`).re
-	gitmodulesUpdate  = pyCompile(`(?m)^\s*update\s*=\s*(\S+)\s*$`).re
+	gitmodulesSection = pyRegexp(`(?m)^\[submodule "([^"]+)"\]\n((?:[ \t].*\n?)*)`)
+	gitmodulesUpdate  = pyRegexp(`(?m)^\s*update\s*=\s*(\S+)\s*$`)
 )
 
 func submodulesSkipUpdates(files map[string]string) []string {

@@ -57,8 +57,8 @@ var (
 	darwinArm   = pyCompile(`\bDarwin\)`)
 	linuxArm    = pyCompile(`\bLinux\)`)
 	windowsArm  = regexp.MustCompile(`MINGW\*\|MSYS\*\|CYGWIN\*\)|MSYS\*\|MINGW\*\|CYGWIN\*\)`)
-	functionDef = pyCompile(`(?m)^[a-z_]+\s*\(\s*\)\s*\{[\s\S]*?^\}\s*$`).re
-	skipWindows = pyCompile(`_skip_windows\s+"([^"]*)"\s+"([^"]*)"`).re
+	functionDef = pyRegexp(`(?m)^[a-z_]+\s*\(\s*\)\s*\{[\s\S]*?^\}\s*$`)
+	skipWindows = pyRegexp(`_skip_windows\s+"([^"]*)"\s+"([^"]*)"`)
 	corepackArm = regexp.MustCompile(`windows\)([\s\S]*?);;`)
 	corepackWhy = regexp.MustCompile(`_skip_windows "step_corepack" "[^"]+"`)
 )
@@ -111,7 +111,7 @@ func installCallsSteps(steps ...string) factCheck {
 // onInstallStep runs checks over a step function's body (the tests'
 // `^step\s*\(\s*\)\s*\{([\s\S]*?)^\}`, MULTILINE).
 func onInstallStep(step string, checks ...factCheck) factCheck {
-	body := pyCompile(`(?m)^` + regexp.QuoteMeta(step) + `\s*\(\s*\)\s*\{([\s\S]*?)^\}`).re
+	body := pyRegexp(`(?m)^` + regexp.QuoteMeta(step) + `\s*\(\s*\)\s*\{([\s\S]*?)^\}`)
 	return func(files map[string]string) []string {
 		m := body.FindStringSubmatch(files[installSh])
 		if m == nil {
