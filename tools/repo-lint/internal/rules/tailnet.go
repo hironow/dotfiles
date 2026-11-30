@@ -75,10 +75,7 @@ func tailnetBlock(header string, exactlyOne bool, checks ...factCheck) factCheck
 	return func(files map[string]string) []string {
 		text := files[tailnetGlob]
 		var bodies []string
-		for _, loc := range pattern.re.FindAllStringIndex(text, -1) {
-			if pattern.lead && !pyBoundaryAt(text, loc[0]) {
-				continue
-			}
+		for _, loc := range pattern.FindAll(text) {
 			depth, end := 1, loc[1]
 			for depth > 0 && end < len(text) {
 				switch text[end] {
