@@ -14,9 +14,9 @@ func TestFactHelpersReadPatternsLikePython(t *testing.T) {
 	}{
 		// é is a word character, so there is no \b before fstrim.
 		{"matches: no boundary after é", matches(f, `\bfstrim\b`), "éfstrim /", 1},
-		{"matches: NBSP is \\s", matches(f, `pgrep\s+-x`), "pgrep -x", 0},
+		{"matches: NBSP is \\s", matches(f, `pgrep\s+-x`), "pgrep\u00a0-x", 0},
 		{"noMatch: no boundary after é", noMatch(f, `\bnpm\b`), "énpm", 0},
-		{"noLine: NBSP is \\s", noLine(f, `^\s*[^#]*&\s+podman\b`), "x\n& podman ps", 1},
+		{"noLine: NBSP is \\s", noLine(f, `^\s*[^#]*&\s+podman\b`), "x\n&\u00a0podman ps", 1},
 	} {
 		if got := c.check(map[string]string{f: c.text}); len(got) != c.problems {
 			t.Errorf("%s: %q gives %q, want %d problems", c.name, c.text, got, c.problems)

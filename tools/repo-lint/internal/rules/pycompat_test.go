@@ -14,7 +14,7 @@ func TestPyCompileReadsShorthandInsideBrackets(t *testing.T) {
 		pattern, text string
 		span          []int // the whole match; nil when Python finds none
 	}{
-		{`dump/[^/\s]*\$?\{?host`, "dump/ ${host}", nil}, // NBSP is \s, so [^/\s] stops at it
+		{`dump/[^/\s]*\$?\{?host`, "dump/\u00a0${host}", nil}, // NBSP is \s, so [^/\s] stops at it
 		{`dump/[^/\s]*\$?\{?host`, "dump/x${host}", []int{0, 12}},
 		{`^@?([A-Za-z_][\w-]*)`, "aé-b x", []int{0, 5}}, // é is \w: the name runs on (5 bytes, 4 characters)
 		{`npm(?:[^\w:-]|$)`, "npmé x", nil},             // é is \w, so it is not the end of the word
@@ -119,8 +119,8 @@ func TestPyRegexpRefusesAWordBoundary(t *testing.T) {
 }
 
 func TestPyRegexpReadsShorthandLikePython(t *testing.T) {
-	// CPython 3.14.5: re.search(r"update\s*=\s*(\S+)", "update =　none").group(1) == "none"
-	m := pyRegexp(`update\s*=\s*(\S+)`).FindStringSubmatch("update =　none")
+	// CPython 3.14.5: re.search(r"update\s*=\s*(\S+)", "update\u00a0=\u3000none").group(1) == "none"
+	m := pyRegexp(`update\s*=\s*(\S+)`).FindStringSubmatch("update\u00a0=\u3000none")
 	if m == nil || m[1] != "none" {
 		t.Errorf("got %q, want the capture none", m)
 	}
