@@ -70,10 +70,10 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"osAttribute", pyOf(osAttribute("windows")), "found", "[windows\u00e9]", "false"},
 		{"bunCheckLine (rewritten)", reOf(bunCheckLine), "found", "\u00e9bun check", "false"},
 		{"importStatement (rewritten)", reOf(importStatement), "all1", "import\u00e9 from 'x'\nimport {a} from 'y'", "y"},
-		{"publishedPort", reOf(publishedPort), "groups", "127.0.0.1:\uff13000:3000", "|\uff13000"},
+		{"publishedPort", reOf(publishedPort), "groups", "127.0.0.1:\uff13000:3000", "<unset>|\uff13000"},
 		{"envLocalhost", reOf(envLocalhost), "allg", "export A\u00e9=localhost:80", "A\u00e9,80"},
 		{"goBuilder", reOf(goBuilder), "group1", "docker.io/library/golang:1.2\u00a03-alpine", "<none>"},
-		{"stageLine", reOf(stageLine), "all1", "FROM a\u00a0b", ""},
+		{"stageLine", reOf(stageLine), "all1", "FROM a\u00a0b", "<none>"},
 		{"runtimeConfig", pyOf(runtimeConfig), "all0", "ENV\u00e9 x\nUSER y", "USER"},
 		{"pgadapterAdds", reOf(pgadapterAdds), "all0", "apt-get\u00a0upgrade", "apt-get\u00a0upgrade"},
 		{"hostDumpPath", reOf(hostDumpPath), "match", "dump/\u00a0${host}", "<none>"},
@@ -92,58 +92,64 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 	}
 }
 
-// reOf answers for a plain regexp, as Python's re functions would.
+// reOf answers for a plain regexp as Python's re would: "<none>" for no
+// match, "<unset>" for a group that took no part.
 func reOf(re *regexp.Regexp) func(op, text string) string {
 	return func(op, s string) string {
 		switch {
 		case op == "found":
 			return strconv.FormatBool(re.MatchString(s))
-		case op == "group1" || op == "groups" || op == "match":
-			m := re.FindStringSubmatch(s)
-			switch {
-			case m == nil:
-				return "<none>"
-			case op == "group1":
-				return m[1]
-			case op == "groups":
-				return strings.Join(m[1:], "|")
-			}
-			return m[0]
-		case op == "all0":
-			return strings.Join(re.FindAllString(s, -1), "|")
-		case op == "all1" || op == "allg":
-			var parts []string
-			for _, m := range re.FindAllStringSubmatch(s, -1) {
-				if op == "all1" {
-					parts = append(parts, m[1])
-				} else {
-					parts = append(parts, strings.Join(m[1:], ","))
-				}
-			}
-			return strings.Join(parts, "|")
 		case strings.HasPrefix(op, "sub="):
 			return re.ReplaceAllLiteralString(s, strings.TrimPrefix(op, "sub="))
 		}
-		panic("unknown op " + op)
+		return answerOf(s, op, re.FindAllStringSubmatchIndex(s, -1))
 	}
 }
 
 // pyOf answers for a pattern with an edge \b.
 func pyOf(p pyPattern) func(op, text string) string {
 	return func(op, s string) string {
-		all := p.FindAllStringSubmatch(s)
-		switch op {
-		case "found":
+		if op == "found" {
 			return strconv.FormatBool(p.Search(s))
-		case "count":
-			return strconv.Itoa(len(all))
-		case "all0", "all1":
-			var parts []string
-			for _, m := range all {
-				parts = append(parts, m[map[string]int{"all0": 0, "all1": 1}[op]])
-			}
-			return strings.Join(parts, "|")
 		}
-		panic("unknown op " + op)
+		return answerOf(s, op, p.FindAll(s))
 	}
+}
+
+// answerOf renders the matches, as index lists, the way the generator
+// renders Python's.
+func answerOf(s, op string, all [][]int) string {
+	if op == "group1" || op == "groups" || op == "match" {
+		all = all[:min(len(all), 1)] // re.search's match is finditer's first
+	}
+	if op == "count" {
+		return strconv.Itoa(len(all))
+	}
+	if len(all) == 0 {
+		return "<none>"
+	}
+	group := func(m []int, i int) string {
+		if m[2*i] < 0 {
+			return "<unset>"
+		}
+		return s[m[2*i]:m[2*i+1]]
+	}
+	var parts []string
+	for _, m := range all {
+		switch op {
+		case "match", "all0":
+			parts = append(parts, group(m, 0))
+		case "group1", "all1":
+			parts = append(parts, group(m, 1))
+		case "groups", "allg":
+			var groups []string
+			for i := 1; i < len(m)/2; i++ {
+				groups = append(groups, group(m, i))
+			}
+			parts = append(parts, strings.Join(groups, map[string]string{"groups": "|", "allg": ","}[op]))
+		default:
+			panic("unknown op " + op)
+		}
+	}
+	return strings.Join(parts, "|")
 }

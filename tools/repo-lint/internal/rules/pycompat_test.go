@@ -49,8 +49,9 @@ func TestPyCompileFindsWhatPythonFindsAtAnEdgeBoundary(t *testing.T) {
 	}{
 		// Go picks "i" first; Python backtracks to "install".
 		{"a longer match at the same start", `\b(?:i|install)\b`, "install x", true},
-		// After "aa" fails before the third a, a search from the next
-		// character must not take that character for a line start.
+		// The third a is a word character, so the only aa at a line start
+		// has no boundary. (pyCompile once cut the text after the failed
+		// match and took the cut for a line start.)
 		{"no line start inside a line", `(?m)^\s*aa\b`, "aaa ", false},
 		{"a word character before", `\bDarwin\)`, "éDarwin)", false},
 		{"a word character after", `\bDarwin\b`, "Darwiné", false},
@@ -81,6 +82,9 @@ func TestPyCompileFindAllIsFinditer(t *testing.T) {
 		},
 		// The second ab follows a word character, so it has no boundary.
 		{"a match right after a match", `\bab`, "abab ab", [][]int{{0, 2}, {5, 7}}},
+		// The next search starts after the first match; its first character
+		// is no line start.
+		{"no line start after a match", `(?m)^\s*aa\b`, "aa aa", [][]int{{0, 2}}},
 	} {
 		if got := pyCompile(c.pattern).FindAll(c.text); !slices.EqualFunc(got, c.want, slices.Equal) {
 			t.Errorf("%s: pyCompile(%q).FindAll(%q) = %v, want %v", c.name, c.pattern, c.text, got, c.want)
