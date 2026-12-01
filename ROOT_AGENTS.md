@@ -157,6 +157,12 @@ the numbers carry the path; list each number's file and line in your reply.
   in-memory version of the port. Tests and local runs use fakes by default; a
   real adapter needs explicit configuration, so nothing calls a real service by
   accident.
+- **Check the split against the glossary.** In a repo with a provable
+  glossary, look for hidden state in the commits since the glossary last
+  changed and in the code you touch, and check that the core makes every
+  business decision. Then update the glossary, refactor the code toward it
+  under tests, or both (docs/agents/core-shell-ports.md). One place for each
+  rule keeps the code easy to extend and easy for a newcomer to read.
 
 ## GRIT (required both ways: show it yourself and demand it of others)
 
@@ -196,7 +202,9 @@ proof of completion. Scoring rubric (1-5): the `grilling:grit-grill` skill.
   `provable-glossary` skill). Code is a mapping of that glossary: the core
   names its types, functions, and values with its terms, so humans and agents
   use the same words. A new domain term goes into the glossary before it goes
-  into code (docs/agents/naming.md).
+  into code. The glossary is the single source of truth for those words: a
+  code comment never restates a term, rule, or state, and such comments are
+  removed (docs/agents/naming.md).
 - **Test what code does, never what a file says.** A test runs code and checks
   the result. No test reads a file (Markdown, a justfile, a workflow, config,
   or source) to check its text. A policy about files is a lint rule with its
@@ -228,7 +236,7 @@ Open the matching file as soon as its trigger applies:
 | naming a package, file, type, function, or variable, or choosing a term for a concept | docs/agents/naming.md |
 | writing or placing tests / asking "mock?"      | docs/agents/testing.md              |
 | converting a hand-rolled TypeScript test harness to `bun:test` | docs/agents/bun-test-migration.md |
-| splitting code, calling anything outside the process, or adding a fake | docs/agents/core-shell-ports.md |
+| splitting code, calling anything outside the process, adding a fake, or changing code in a repo with a provable glossary | docs/agents/core-shell-ports.md |
 | adding telemetry, spans, or a service          | docs/agents/observability.md        |
 | touching `tofu/`, `gcloud`, `kubectl`, Cloud Run | docs/agents/iac-drift-policy.md   |
 | creating a GCP storage sink, build, or compute that runs unattended | docs/agents/gcp-cost-guardrails.md |

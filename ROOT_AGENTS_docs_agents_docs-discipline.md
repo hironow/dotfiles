@@ -32,7 +32,8 @@ them.
   (docs/agents/naming.md).
 - To explain something, write it where the generator reads it: a type, a
   test, a recipe's `[doc]` text, a check, or a glossary term or claim. Do not
-  add a hand-written doc.
+  add a hand-written doc, or a code comment that restates the glossary
+  (docs/agents/naming.md).
 - A README keeps only a few hand-written lines: what the project is, and how
   to generate its docs and where to find them.
 - Hand-written docs that a repo already has stay until generated docs replace
