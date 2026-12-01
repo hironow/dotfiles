@@ -19,6 +19,10 @@
       "url": "https://mcp.vercel.com",
       "claude_plugin": "vercel@claude-plugins-official",
       "sign_in": true
+    },
+    "tradingview": {
+      "url": "https://mcp.tradingview.com/mcp",
+      "sign_in": true
     }
   },
   "guided": {

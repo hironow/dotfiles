@@ -55,7 +55,7 @@ def test_codex_is_never_asked_to_add_a_server_that_needs_a_sign_in() -> None:
     # and waits for it, which an unattended deploy cannot do
     declared = mcp.load(ROOT / "dump/harness/mcp-servers.json")
     sign_in = {name for name, server in declared.servers.items() if server.sign_in}
-    assert {"cloudflare", "vercel"} <= sign_in
+    assert {"cloudflare", "vercel", "tradingview"} <= sign_in
     assert not sign_in & set(mcp.wanted(declared, "codex"))
     assert sign_in <= set(mcp.wanted(declared, "antigravity"))
 
