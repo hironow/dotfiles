@@ -2,9 +2,9 @@
 
 - **id**: ADR-0100
 - **title**: provable glossary のある repo では、隠れた状態を探して core/shell の分離を glossary に照らして確かめ、glossary をなぞるコメントは消す
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-02
-- **decided-date**: (未決)
+- **decided-date**: 2026-12-02
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code(owner session)
@@ -16,7 +16,7 @@
     - [ADR-0080](0080-established-terms-not-private-ones.md): 用語の選び方。
     - [ADR-0091](0091-review-against-requirements-three-rounds.md): 計画のレビュー。
     - [ADR-0093](0093-tests-check-code-not-file-text.md): Markdown の文面はテストしない。
-- **consultation-trace**: 所有者の依頼(2026-12-02 00:47 JST、このセッションのチャット)。計画は `private/tmp/glossary-rules/plan.md`。独立したレビュー(Codex)を 3 回行い、指摘 9 件はすべて確かめて採った。承認は、この記録を足す PR の merge の後に、所有者にチャットでもらう(ADR-0092 と同じ流れ)。
+- **consultation-trace**: 所有者の依頼(2026-12-02 00:47 JST、このセッションのチャット)。計画は `private/tmp/glossary-rules/plan.md`。独立したレビュー(Codex)を 3 回行い、指摘 9 件はすべて確かめて採った。規則は [PR #731](https://github.com/hironow/dotfiles/pull/731) で入り、所有者は merge の後にチャットで承認した(下の「決定」)。
 
 ## やさしい説明
 
@@ -49,7 +49,7 @@ provable glossary(証明可能な用語集)は、業務の言葉とその決ま�
 
 ## Decision
 
-次の D1〜D6 を、必須事項(MUST)として提案する。
+次の D1〜D6 を、必須事項(MUST)として採択する(2026-12-02)。
 
 1. **D1 隠れた状態を探す。** provable glossary のある repo でコードを変えるとき、agent は、用語集が最後に変わった commit から HEAD までの commit と、その commit と今の作業が触るコードから、隠れた状態を探す(MUST)。隠れた状態とは、業務の判断を変えるのに用語集に名前の無い状態を指す。repo 全体を見るのは、人が頼んだときと、用語集を入れた直後だけにする。業務の判断を変えない技術の状態(結果を使い回すだけの cache、connection pool、retry の回数)は、用語集の対象にしない。
 2. **D2 業務の判断がどこで下されるかを確かめる。**
@@ -83,7 +83,7 @@ provable glossary(証明可能な用語集)は、業務の言葉とその決ま�
 
 | 案 | 利点 | 費用・危険 | 結果 |
 | --- | --- | --- | --- |
-| A: 今ある hub と spoke を更新して結びつける(D1〜D6) | 依頼の「少しずつ更新して結びつける」に合う。hub の増加は 1 件 | spoke の文章が増える | 提案 |
+| A: 今ある hub と spoke を更新して結びつける(D1〜D6) | 依頼の「少しずつ更新して結びつける」に合う。hub の増加は 1 件 | spoke の文章が増える | 採択(2026-12-02、所有者) |
 | B: 新しい spoke(`glossary-maintenance.md` など)を作る | 1 か所にまとまる | core/shell と命名の規則が 2 か所に分かれ、同じことを 2 度書く。hub の表の行が増える | 却下 |
 | C: 作業のたびに repo 全体の隠れた状態を探す | 漏れが少ない | 小さな変更でも作業が repo の大きさに比例して増える | 却下(全体は、人が頼んだときと、用語集を入れた直後だけ) |
 | D: 用語集をなぞるコメントを lint 規則で見つける | 機械で止められる | 業務の説明か技術の理由かを、機械では区別できない。誤検出で、残すべきコメントまで消させる | 却下(D6) |
@@ -112,8 +112,8 @@ provable glossary(証明可能な用語集)は、業務の言葉とその決ま�
 - ADR-0088、ADR-0089(CI)と、ADR-0083〜0085(git hook)には触れない。
 - 見つけた不整合: なし。
 
-## 決定(記入待ち)
+## 決定(2026-12-02)
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
-- 決定者・日付: (未決)
-- 採択時にすること: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新する。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-12-02 03:19 JST。規則を入れた #731、hub を整理した #732、repo の `AGENTS.md` を直した #733 が merge され、`just sync-agents all` で各 home に配られた後、承認を求めた Claude に、所有者がチャットで「acceptします」と書いた。決定欄は、この裁定(この記録を Accepted にする PR の説明に引用)に基づいて代理で記入した。
+- 採択時に行ったこと: status を Accepted にし、decided-date を入れ、decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新した。採択時の他の決定記録との整合: #732(hub の整理)と #733(repo の `AGENTS.md`)は、この記録の規則に触れていない。不整合はない。
