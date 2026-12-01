@@ -6,7 +6,7 @@
   "npm:@eko24ive/pi-ask",
   "npm:pi-cursor-auth",
   "npm:@earendil-works/pi-voice",
-  "npm:@ollama/pi-web-search",
+  "npm:pi-web-access",
   "git:github.com/google/elephant-goldfish-model@v0.1.1",
   "npm:pi-blackhole"
 ]

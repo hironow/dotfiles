@@ -14,7 +14,7 @@ To migrate from the existing CLI edition, stop Ollama without deleting models or
 ```powershell
 scoop uninstall ollama
 scoop install extras/ollama-full
-just deploy
+uv run scripts/ollama_host.py --setup
 just doctor
 ```
 
@@ -46,7 +46,7 @@ If `nat`, install the bridge described in this section.
 If `mirrored`, do not install the bridge (see the next section).
 Otherwise, or if unreadable, stop without creating a bridge; update WSL with `wsl --update`.
 
-In NAT WSL, `just deploy` configures the user service `ollama-windows-bridge.service` when installing Pi extensions.
+In NAT WSL, `python3 scripts/ollama_host.py --setup` configures the user service `ollama-windows-bridge.service`. `just deploy` no longer runs it (ADR-0099: no Pi extension needs Ollama).
 Both the full Windows edition and mise-managed Windows Python are required first; if missing, the Linux edition is never installed in WSL.
 If user systemd or Windows interop is unavailable, the missing requirement is reported.
 The helper is installed as a managed file at `~/.local/lib/dotfiles/ollama_host.py` and runs under `/usr/bin/python3`.
@@ -54,7 +54,7 @@ It does not depend on any worktree or temporary venv staying around.
 Unrelated existing files, modified managed files, and symlinks are never overwritten.
 
 ```bash
-just deploy
+python3 scripts/ollama_host.py --setup
 systemctl --user status ollama-windows-bridge.service
 just doctor
 ```
@@ -89,14 +89,14 @@ Connecting to `127.0.0.1:11434` from WSL reaches the Windows runtime directly wi
 Placing a bridge here would contend for the same port as Windows, so none is installed.
 dotfiles never modifies `.wslconfig`.
 
-In mirrored mode, `just deploy` installs only the CLI shim `~/.local/bin/ollama` and the helper, without writing the bridge unit.
+In mirrored mode, `python3 scripts/ollama_host.py --setup` installs only the CLI shim `~/.local/bin/ollama` and the helper, without writing the bridge unit.
 If the bridge unit is enabled or active, a bridge process is running, or anything listens on 11434 in WSL, it stops without changing anything.
 It also stops if those states cannot be read.
 On machines switched from NAT to mirrored, stop the old bridge first.
 
 ```bash
 systemctl --user disable --now ollama-windows-bridge.service
-just deploy
+python3 scripts/ollama_host.py --setup
 just doctor
 ```
 
