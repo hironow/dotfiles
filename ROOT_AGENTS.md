@@ -1,8 +1,3 @@
-<!--
-  AGENTS.md: cross-tool agent instructions. Codex, Cursor, Copilot, Claude Code
-  (through @import), and other tools read it. Keep it SHORT; it is always loaded.
--->
-
 # AGENTS.md
 
 This is production code for an agentic engineering ecosystem. One person runs it
@@ -37,8 +32,7 @@ its reason so you can apply it to cases a check does not list.
   services, CLIs, and tools (and the control plane) in Go, not Python,
   TypeScript, Ruby, shell, C++, or Java. The one exception is GPU work that
   targets CUDA, through PyTorch or another CUDA library, which may be Python.
-  Ship one binary per OS and CPU so the same tool runs on every device. Go 1.27
-  is the minimum; use the newest stable Go the module compiles with. Use Rust
+  Ship one binary per OS and CPU so the same tool runs on every device. Use Rust
   only for no-GC, tight-memory, or WASM targets, or an existing Rust codebase.
   Wanting more speed is not a reason by itself: measure first
   (docs/agents/rust-tooling.md). Code that runs in the browser page (HTML,
@@ -126,24 +120,6 @@ If you are unsure, write a test that pins down the requirement before you code.
   honestly, including failures. For a long or remote command, check that it
   finished and made what you meant (exit code, size, count), not only that it
   returned.
-
-### Hunk reviews
-
-Show the maintainer only the code worth reviewing: core data layouts and
-non-trivial algorithms. Leave out tests, constructors and `#[must_use]`
-accessors, conversions between crates, small helpers, and generated files such
-as `Cargo.lock`. Summarize the manifest changes you leave out in your reply
-instead: dependencies, and any lint, feature, target or workspace changes.
-Narrow to the files that matter with a pathspec (`hunk diff <range> -- <paths>`).
-When a file mixes both, review a curated patch with `hunk patch <file>`.
-Diff a copy of the file with the chosen items removed against the file itself
-(`git diff --no-index`), and name both sides after the real path. Only those
-items then show as changes, at their real line numbers.
-
-Annotate it as a guided tour. Leave one note per stop and prefix each summary
-with its place in the reading order, `3/22: …`: data layouts first, then the
-flow through the algorithms. Hunk's next-comment key follows file order, so
-the numbers carry the path; list each number's file and line in your reply.
 
 ## Design (functional core, imperative shell, ports and adapters)
 
@@ -235,6 +211,7 @@ Open the matching file as soon as its trigger applies:
 | writing a commit message                       | docs/agents/commit-discipline.md    |
 | naming a package, file, type, function, or variable, or choosing a term for a concept | docs/agents/naming.md |
 | writing or placing tests / asking "mock?"      | docs/agents/testing.md              |
+| showing the maintainer code to review with `hunk`, or annotating a hunk review | docs/agents/hunk-review.md |
 | converting a hand-rolled TypeScript test harness to `bun:test` | docs/agents/bun-test-migration.md |
 | splitting code, calling anything outside the process, adding a fake, or changing code in a repo with a provable glossary | docs/agents/core-shell-ports.md |
 | adding telemetry, spans, or a service          | docs/agents/observability.md        |
