@@ -106,6 +106,23 @@ keeps. The docs for humans are generated from the glossary and the code
   glossary entry; the rules above cover it.
 - Leave existing names as they are until the human decides. A rename is a
   structural commit of its own (below).
+- The glossary is the single source of truth for domain words. Code outside
+  the glossary does not restate it in comments. Remove every comment that
+  defines or explains a business term, rule, state, or invariant. Before you
+  remove one, check that the glossary holds what it said (a term, a claim, or
+  an open question), and add it first when it does not, so nothing is lost.
+  Remove such comments in a structural commit (`refactor:`).
+- Keep the comments that other rules ask for: Rust's `// SAFETY:`, the reason
+  next to a lint or type suppression, and generated-file, license, and
+  vendored-file markers. Keep a comment that gives a technical reason the code
+  cannot show, such as a workaround with a link to the upstream issue.
+- An anchor points at code (a declaration, an identifier, an assignment),
+  never at a comment. Before you remove a comment that an anchor points at,
+  move the anchor to the code that implements the term. When no code
+  implements it, drop the anchor and say so in the definition, as the skill
+  does.
+- When you change code in a repo with a glossary, also check the split
+  between core and shell against it (docs/agents/core-shell-ports.md).
 
 ## Keep names consistent
 

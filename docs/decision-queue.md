@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0100 | In a repo with a provable glossary, agents look for hidden state in recent commits, check that the core makes every business decision, update the glossary or refactor toward it, and remove comments that restate the glossary | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2026-12-09 | Proposed | Owner's request on 2026-12-02 00:47 JST (chat), quoted in the ADR and the PR; plan reviewed by Codex in 3 rounds (9 findings, all accepted) | - | Supplements ADR-0092 (D2, D5); rules merge first, approval after merge as with ADR-0092 | [0100](adr/0100-glossary-checks-the-core-shell-split.md) |
 
 ## Decision log
 

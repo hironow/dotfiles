@@ -14,7 +14,9 @@ rule; this file has the full procedure.
    one, format before you lint: `just fmt` → `just lint` → `just semgrep`
    (when `.semgrep/` exists) → `just test`.
 4. **Refactor** — Only on green. Do one refactoring at a time and run the tests
-   after each. Remove duplication and make the intent clear first.
+   after each. Remove duplication and make the intent clear first. In a repo
+   with a provable glossary, refactor toward the glossary
+   (docs/agents/core-shell-ports.md).
 5. **Commit** — Commit structural and behavioral changes *separately*
    (Tidy First). See docs/agents/commit-discipline.md.
 6. Repeat for the next step.

@@ -124,6 +124,7 @@ and what outlived it.
 | 0097 | [crypto-doctor reads each machine and reports what a break of RSA alone and a quantum computer would do](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `justfile` |
 | 0098 | [crypto-doctor reports the signing keys the repository trusts, CI keeps the record equal to the pins, and just doctor counts its WARN lines](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `tools/repo-lint/`, `scripts/doctor.sh` |
 | 0099 | [Pi の web 検索と fetch は pi-web-access に戻し、Ollama の拡張と導入処理をやめる](./0099-pi-web-access-replaces-ollama-web-search.md) | Accepted (2026-12-01; partly supersedes [0058](./0058-pi-web-search-ollama.md)) | 2026-12-01 | `dump/harness/pi-packages.json`、`scripts/install_pi_extensions.py`、`tests/unit/test_install_pi_extensions.py` |
+| 0100 | [provable glossary のある repo では、隠れた状態を探して core/shell の分離を glossary に照らして確かめ、glossary をなぞるコメントは消す](./0100-glossary-checks-the-core-shell-split.md) | Proposed | 2026-12-02 | `ROOT_AGENTS.md`、`ROOT_AGENTS_docs_agents_core-shell-ports.md`、`ROOT_AGENTS_docs_agents_naming.md`、`ROOT_AGENTS_docs_agents_docs-discipline.md`、`ROOT_AGENTS_docs_agents_tdd-workflow.md` |
 
 ## Reading order for newcomers
 
@@ -245,3 +246,4 @@ and what outlived it.
 - 2026-11-30: [ADR-0098](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md)を採択。
   repo が信頼する署名鍵(5 本、すべて RSA)を記録から出し、記録と固定のずれは repo-lint `crypto-anchors` が CI で見る。`just doctor` は crypto-doctor の WARN をそのまま数え、exit 1 は ERR のときだけ。[PR #724 に引用した所有者の裁定](https://github.com/hironow/dotfiles/pull/724)。
 - 2026-12-01: [ADR-0099](./0099-pi-web-access-replaces-ollama-web-search.md)を採択。Pi の web 検索と fetch は `pi-web-access` に戻し、Ollama の拡張の宣言と Ollama の導入処理をやめる([ADR-0058](./0058-pi-web-search-ollama.md) の Decision 1 と 3 を置き換え)。Windows・WSL の持ち主の仕組みは残す。
+- 2026-12-02: [ADR-0100](./0100-glossary-checks-the-core-shell-split.md)を起票（Proposed、決裁待ち）。provable glossary のある repo では、コードを変えるときに隠れた状態を探し、業務の判断が core にあるかを glossary に照らして確かめ、glossary を直すか refactor する。glossary をなぞるコメントは消す。[ADR-0092](./0092-generated-docs-code-as-spec-provable-glossary.md) を補う。
