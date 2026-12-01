@@ -125,6 +125,7 @@ and what outlived it.
 | 0098 | [crypto-doctor reports the signing keys the repository trusts, CI keeps the record equal to the pins, and just doctor counts its WARN lines](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `tools/repo-lint/`, `scripts/doctor.sh` |
 | 0099 | [Pi の web 検索と fetch は pi-web-access に戻し、Ollama の拡張と導入処理をやめる](./0099-pi-web-access-replaces-ollama-web-search.md) | Accepted (2026-12-01; partly supersedes [0058](./0058-pi-web-search-ollama.md)) | 2026-12-01 | `dump/harness/pi-packages.json`、`scripts/install_pi_extensions.py`、`tests/unit/test_install_pi_extensions.py` |
 | 0100 | [provable glossary のある repo では、隠れた状態を探して core/shell の分離を glossary に照らして確かめ、glossary をなぞるコメントは消す](./0100-glossary-checks-the-core-shell-split.md) | Accepted (2026-12-02) | 2026-12-02 | `ROOT_AGENTS.md`、`ROOT_AGENTS_docs_agents_core-shell-ports.md`、`ROOT_AGENTS_docs_agents_naming.md`、`ROOT_AGENTS_docs_agents_docs-discipline.md`、`ROOT_AGENTS_docs_agents_tdd-workflow.md` |
+| 0101 | [TradingView の remote MCP server を、宣言済みの MCP server に足す](./0101-declare-the-tradingview-mcp-server.md) | Accepted (2026-12-02; supplements [0087](./0087-declared-mcp-servers-for-every-agent.md)) | 2026-12-02 | `dump/harness/mcp-servers.json`、`tests/unit/test_agent_mcp.py` |
 
 ## Reading order for newcomers
 
@@ -249,3 +250,4 @@ and what outlived it.
 - 2026-12-02: [ADR-0100](./0100-glossary-checks-the-core-shell-split.md)を起票（Proposed、決裁待ち）。provable glossary のある repo では、コードを変えるときに隠れた状態を探し、業務の判断が core にあるかを glossary に照らして確かめ、glossary を直すか refactor する。glossary をなぞるコメントは消す。[ADR-0092](./0092-generated-docs-code-as-spec-provable-glossary.md) を補う。
 - 2026-12-02: [ADR-0100](./0100-glossary-checks-the-core-shell-split.md)を採択。
   provable glossary のある repo では、コードを変えるときに隠れた状態を探し、業務の判断が core にあるかを glossary に照らして確かめ、glossary を直すか refactor する。glossary をなぞるコメントは消す。所有者の裁定は、この記録を Accepted にする PR に引用した。
+- 2026-12-02: [ADR-0101](./0101-declare-the-tradingview-mcp-server.md)を採択。TradingView の remote MCP server(OAuth でログイン)を、`just deploy` が登録する宣言に足す。[ADR-0087](./0087-declared-mcp-servers-for-every-agent.md) の D1 の一覧を補う。
