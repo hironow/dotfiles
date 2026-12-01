@@ -11,20 +11,15 @@ import os
 import shutil
 import subprocess
 import sys
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from ollama_host import host_policy
-
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "dump/harness/pi-packages.json"
-# The web-search extension talks to a local Ollama (localhost:11434), so the
-# package needs the server on every machine that installs it (ADR 0058).
-OLLAMA_PACKAGE = "npm:@ollama/pi-web-search"
 # Packages dotfiles no longer installs, removed from any settings that still
-# declare them (bare name or pin). pi-web-access is replaced by OLLAMA_PACKAGE
-# (both register a "web_search" tool and Pi refuses to load the second).
+# declare them (bare name or pin). @ollama/pi-web-search is replaced by
+# pi-web-access (both register a web search tool and Pi refuses to load the
+# second; ADR 0099). Ollama's hosted search stops at its usage limit.
 # remote-pi declares the host-provided @earendil-works/* and typebox packages
 # in `dependencies` instead of `peerDependencies`, so npm vendors old 0.79.10
 # copies into the Pi npm dir that extensions then resolve instead of the
@@ -34,7 +29,7 @@ OLLAMA_PACKAGE = "npm:@ollama/pi-web-search"
 # pi-observational-memory was retired on 2026-11-10: npm:pi-blackhole includes
 # observational memory and refuses to load next to it (its README).
 RETIRED_PACKAGES = (
-    "npm:pi-web-access",
+    "npm:@ollama/pi-web-search",
     "npm:remote-pi",
     "npm:pi-memory",
     "npm:pi-observational-memory",
@@ -159,8 +154,6 @@ def install(
         settings_path.write_text(
             json.dumps(settings, indent=2) + "\n", encoding="utf-8"
         )
-    if not egm_only:
-        _ensure_ollama(sources)
     # One extension that cannot be placed must not hold back the others
     refused = []
     extensions = [] if egm_only else sorted(EXTENSIONS_DIR.glob("*.ts"))
@@ -343,88 +336,6 @@ def telemetry_edits(settings: dict) -> dict:
     return {
         key: value for key, value in TELEMETRY_OFF.items() if settings.get(key) != value
     }
-
-
-def _declares_ollama(sources: list) -> bool:
-    """The web-search package is declared, bare or pinned to a version."""
-    wanted = npm_name(OLLAMA_PACKAGE)
-    return any(npm_name(source) == wanted for source in sources)
-
-
-def ollama_missing(sources: list, ollama_on_path: str | None, reachable: bool) -> bool:
-    """The Ollama web-search package is declared and no reachable Ollama serves
-    localhost:11434 — as a binary on this PATH or over the loopback."""
-    return _declares_ollama(sources) and ollama_on_path is None and not reachable
-
-
-def ollama_command(platform: str) -> list[str] | None:
-    """Ollama's own installer per https://ollama.com/download, or None when
-    that page has no installer for the platform (then we only report)."""
-    if platform in ("darwin", "linux"):
-        return ["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"]
-    return None
-
-
-def _ollama_reachable() -> bool:
-    """Does an Ollama already answer on localhost:11434 (any side of it)?"""
-    try:
-        with urllib.request.urlopen(
-            "http://localhost:11434/api/version", timeout=2
-        ) as response:
-            return response.status == 200
-    except OSError:
-        return False
-
-
-def _ensure_ollama(sources: list) -> None:
-    """Install Ollama when the web-search package needs it and it is missing.
-
-    Never fatal: one missing server must not hold back the extension placement,
-    the same way one refused extension does not hold back the others.
-    """
-    if not _declares_ollama(sources):
-        return
-    # Ownership precedes PATH/HTTP shortcuts: a wrong healthy backend must not
-    # legitimize a second install. WSL NEVER falls back to the Linux installer;
-    # Windows NEVER falls back to a standalone/WinGet installer.
-    if host_policy() is not None:
-        failed = True
-        try:
-            result = subprocess.run(
-                [sys.executable, str(ROOT / "scripts/ollama_host.py"), "--setup"],
-                check=False,
-                timeout=90,
-            )
-            failed = result.returncode != 0
-        except (OSError, subprocess.SubprocessError):
-            pass  # A failed setup cannot suppress unrelated extension placement.
-        if failed:
-            print(
-                "WARN: Windows Ollama Full policy/bridge setup incomplete; run just doctor",
-                file=sys.stderr,
-            )
-        return
-    ollama = shutil.which("ollama")
-    if ollama is not None:
-        return
-    if not ollama_missing(sources, ollama, _ollama_reachable()):
-        return
-    print(f"==> Installing Ollama for {OLLAMA_PACKAGE} (https://ollama.com/download)")
-    command = ollama_command(sys.platform)
-    if command is None:
-        print(
-            f"    WARN: no official Ollama installer on {sys.platform};"
-            " install one from https://ollama.com/download",
-            file=sys.stderr,
-        )
-        return
-    if subprocess.run(command, check=False).returncode != 0:
-        print(
-            "    WARN: Ollama install failed; the web_search tool needs"
-            " `ollama serve` on localhost:11434"
-            " (https://ollama.com/download)",
-            file=sys.stderr,
-        )
 
 
 @dataclass(frozen=True)

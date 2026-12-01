@@ -25,16 +25,6 @@ def _fake_package_git_verification(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(installer, "verify_egm", lambda _root: None)
 
 
-def _no_ollama_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the Ollama bootstrap: it would add one more subprocess call."""
-    monkeypatch.setattr(installer, "host_policy", lambda: None)
-    monkeypatch.setattr(
-        installer.shutil,
-        "which",
-        lambda name: "/usr/bin/ollama" if name == "ollama" else None,
-    )
-
-
 def test_deploy_keeps_existing_packages_and_places_extension(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -42,7 +32,6 @@ def test_deploy_keeps_existing_packages_and_places_extension(
     agent.mkdir()
     settings = {"theme": "dark", "packages": ["npm:pi-goal-x", "npm:personal-plugin"]}
     (agent / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-    _no_ollama_bootstrap(monkeypatch)
     install = Mock()
     monkeypatch.setattr(installer.subprocess, "run", install)
     installer.install(agent, symlinks=False)
@@ -71,9 +60,6 @@ def test_egm_only_install_is_scoped_and_preserves_the_selected_home(
     run = Mock()
     monkeypatch.setattr(installer.subprocess, "run", run)
     monkeypatch.setattr(installer, "verify_egm", lambda _root: None, raising=False)
-    monkeypatch.setattr(
-        installer, "_ensure_ollama", lambda _sources: pytest.fail("unrelated bootstrap")
-    )
     installer.install(agent, symlinks=False, egm_only=True)
     assert [call.args[0] for call in run.call_args_list] == [
         ["pi", "install", installer.EGM_SOURCE]
@@ -96,7 +82,6 @@ def test_windows_copy_updates_only_managed_extension(
 ) -> None:
     agent = tmp_path / "agent"
     agent.mkdir()
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     installer.install(agent, symlinks=False)
     extension = agent / "extensions/jev-sonnet-fallback.ts"
@@ -118,7 +103,6 @@ def test_deploy_refuses_user_extension(
     (agent / "extensions/jev-sonnet-fallback.ts").write_text(
         "user extension", encoding="utf-8"
     )
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     with pytest.raises(RuntimeError, match="refusing to replace user extension"):
         installer.install(agent, symlinks=False)
@@ -127,7 +111,6 @@ def test_deploy_refuses_user_extension(
 def _install(
     agent: Path, monkeypatch: pytest.MonkeyPatch, python: str = "/py/bin/python3"
 ) -> None:
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     monkeypatch.setattr(installer.sys, "executable", python)
     installer.install(agent, symlinks=False)
@@ -305,7 +288,6 @@ def test_general_npm_recovery_cannot_change_egm_after_verification(
 
     monkeypatch.setattr(installer, "verify_egm", verify)
     monkeypatch.setattr(installer.subprocess, "run", run)
-    monkeypatch.setattr(installer, "_ensure_ollama", lambda _sources: None)
     with pytest.raises(RuntimeError, match="recovery moved EGM"):
         installer.install(agent, symlinks=False)
     assert not (agent / "docs/agents/egm.md").exists()
@@ -388,7 +370,7 @@ def test_placement_decides_from_what_is_there(
     assert installer.placement(SOURCE, placed, symlinks=symlinks) == action
 
 
-# The retired web extension, remote-pi (ADR 0058, ADR 0059), pi-memory and
+# The retired Ollama web extension (ADR 0099), remote-pi (ADR 0059), pi-memory and
 # pi-observational-memory: still
 # configured entries go, personal declarations and other pins stay.
 
@@ -396,7 +378,7 @@ def test_placement_decides_from_what_is_there(
 @pytest.mark.parametrize(
     ("declared", "removed_source"),
     [
-        ("npm:pi-web-access@0.37.0", "npm:pi-web-access"),
+        ("npm:@ollama/pi-web-search@0.0.5", "npm:@ollama/pi-web-search"),
         ("npm:remote-pi@0.7.0", "npm:remote-pi"),
         ("npm:pi-memory@0.4.2", "npm:pi-memory"),
         ("npm:pi-observational-memory@3.1.4", "npm:pi-observational-memory"),
@@ -411,7 +393,6 @@ def test_a_still_configured_retired_package_is_removed_once(
         json.dumps({"packages": [declared, "npm:personal-plugin"]}),
         encoding="utf-8",
     )
-    _no_ollama_bootstrap(monkeypatch)
     install = Mock()
     monkeypatch.setattr(installer.subprocess, "run", install)
     installer.install(agent, symlinks=False)
@@ -428,9 +409,14 @@ def test_a_still_configured_retired_package_is_removed_once(
     [
         ([], []),
         (["npm:pi-goal-x"], []),
-        (["npm:pi-web-access"], ["npm:pi-web-access"]),
-        (["npm:pi-web-access@0.37.0"], ["npm:pi-web-access"]),
-        ([{"source": "npm:pi-web-access@1.0.0"}], ["npm:pi-web-access"]),
+        (["npm:@ollama/pi-web-search"], ["npm:@ollama/pi-web-search"]),
+        (["npm:@ollama/pi-web-search@0.0.5"], ["npm:@ollama/pi-web-search"]),
+        (
+            [{"source": "npm:@ollama/pi-web-search@1.0.0"}],
+            ["npm:@ollama/pi-web-search"],
+        ),
+        # pi-web-access is the declared web extension again, never retired.
+        (["npm:pi-web-access", "npm:pi-web-access@0.37.0"], []),
         (["npm:remote-pi"], ["npm:remote-pi"]),
         (["npm:remote-pi@0.7.0"], ["npm:remote-pi"]),
         (["npm:pi-memory"], ["npm:pi-memory"]),
@@ -438,8 +424,8 @@ def test_a_still_configured_retired_package_is_removed_once(
         # A name that only starts with a retired one is not retired.
         (["npm:pi-memory-extra"], []),
         (
-            ["npm:pi-web-access@0.37.0", "npm:remote-pi@0.7.0", "npm:pi-goal-x"],
-            ["npm:pi-web-access", "npm:remote-pi"],
+            ["npm:@ollama/pi-web-search@0.0.5", "npm:remote-pi@0.7.0", "npm:pi-goal-x"],
+            ["npm:@ollama/pi-web-search", "npm:remote-pi"],
         ),
     ],
 )
@@ -466,7 +452,6 @@ def test_telemetry_is_written_last_over_a_pi_rewrite_and_is_idempotent(
     settings = {"theme": "dark", "enableAnalytics": True, "packages": []}
     path = agent / "settings.json"
     path.write_text(json.dumps(settings), encoding="utf-8")
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(
         installer.subprocess, "run", Mock(side_effect=lambda *a, **k: None)
     )
@@ -493,104 +478,6 @@ def test_telemetry_edits_are_only_the_keys_that_differ(
     settings: dict, edits: dict
 ) -> None:
     assert installer.telemetry_edits(settings) == edits
-
-
-# The Ollama bootstrap for the web-search extension (ADR 0058), per
-# https://ollama.com/download.
-
-
-@pytest.mark.parametrize(
-    ("sources", "ollama", "reachable", "missing"),
-    [
-        ([], None, False, False),  # not declared: never bootstrap
-        (["npm:@ollama/pi-web-search"], "/usr/bin/ollama", False, False),
-        # a server already answering on localhost:11434 serves the extension
-        (["npm:@ollama/pi-web-search"], None, True, False),
-        (["npm:@ollama/pi-web-search"], None, False, True),
-    ],
-)
-def test_ollama_is_bootstrapped_only_when_declared_and_unserved(
-    sources: list, ollama: str | None, reachable: bool, missing: bool
-) -> None:
-    assert installer.ollama_missing(sources, ollama, reachable) is missing
-
-
-@pytest.mark.parametrize(
-    ("platform", "command"),
-    [
-        (
-            "darwin",
-            ["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"],
-        ),
-        (
-            "linux",
-            ["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"],
-        ),
-        ("win32", None),
-        ("sunos", None),
-    ],
-)
-def test_the_installer_is_ollamas_own_download_page_command(
-    platform: str, command: list[str] | None
-) -> None:
-    assert installer.ollama_command(platform) == command
-
-
-def test_a_missing_ollama_is_installed_and_a_failure_only_warns(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
-) -> None:
-    agent = tmp_path / "agent"
-    agent.mkdir()
-    (agent / "settings.json").write_text(json.dumps({"packages": []}), encoding="utf-8")
-    # Ollama missing (binary and loopback), and the installer fails: the
-    # placement still completes.
-    monkeypatch.setattr(installer.shutil, "which", lambda name: None)
-    monkeypatch.setattr(installer, "_ollama_reachable", lambda: False)
-    monkeypatch.setattr(installer.sys, "platform", "linux")
-    monkeypatch.setattr(installer, "host_policy", lambda: None)
-    failed = Mock(returncode=1)
-    monkeypatch.setattr(installer.subprocess, "run", Mock(return_value=failed))
-    installer.install(agent, symlinks=False)
-    assert (agent / "extensions/jev-sonnet-fallback.ts").is_file()
-    out = capsys.readouterr()
-    assert "Installing Ollama" in out.out
-    assert "WARN: Ollama install failed" in out.err
-
-
-@pytest.mark.parametrize("policy", ["windows-full", "wsl-client"])
-@pytest.mark.parametrize("present", [True, False])
-def test_coexistence_policy_precedes_binary_and_health_shortcuts(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture,
-    policy: str,
-    present: bool,
-) -> None:
-    monkeypatch.setattr(installer, "host_policy", lambda: policy)
-    monkeypatch.setattr(
-        installer.shutil, "which", lambda name: "/wrong/ollama" if present else None
-    )
-    monkeypatch.setattr(installer, "_ollama_reachable", lambda: present)
-    run = Mock(return_value=Mock(returncode=1))
-    monkeypatch.setattr(installer.subprocess, "run", run)
-    installer._ensure_ollama([installer.OLLAMA_PACKAGE])
-    command = run.call_args.args[0]
-    assert command[-1] == "--setup"
-    assert command[-2].endswith("ollama_host.py")
-    assert "ollama.com" not in " ".join(command)
-    assert run.call_count == 1  # No Linux/standalone fallback after failed setup.
-    assert "policy/bridge setup incomplete" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "failure", [OSError("launch unavailable"), subprocess.TimeoutExpired("setup", 90)]
-)
-def test_policy_setup_failure_cannot_suppress_extension_placement(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, failure: Exception
-) -> None:
-    monkeypatch.setattr(installer, "host_policy", lambda: "wsl-client")
-    monkeypatch.setattr(installer.subprocess, "run", Mock(side_effect=failure))
-    installer._ensure_ollama([installer.OLLAMA_PACKAGE])
-    assert "policy/bridge setup incomplete" in capsys.readouterr().err
 
 
 # An extension dotfiles placed whose source is gone (retired or renamed) is
@@ -620,7 +507,6 @@ def test_a_retired_extension_we_placed_is_removed(
     (extensions / "retired-copy.ts").write_text(
         "// dotfiles-managed: retired-copy\nold body\n", encoding="utf-8"
     )
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     installer.install(agent, symlinks=True)
     assert not (extensions / "retired-link.ts").is_symlink()
@@ -645,7 +531,6 @@ def test_files_that_are_not_ours_are_kept(
     # A link to itself: resolving it raises on Python 3.12 and not on 3.13+.
     loop = extensions / "loop.ts"
     loop.symlink_to(loop)
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     installer.install(agent, symlinks=True)
     assert user.read_text(encoding="utf-8") == "export default function () {}\n"
@@ -716,7 +601,6 @@ def test_a_leftover_that_cannot_be_checked_is_kept_and_reported(
         return real_leftover(destination)
 
     monkeypatch.setattr(installer, "_leftover", leftover)
-    _no_ollama_bootstrap(monkeypatch)
     monkeypatch.setattr(installer.subprocess, "run", Mock())
     with pytest.raises(RuntimeError, match=r"locked\.ts"):
         installer.install(agent, symlinks=True)
@@ -773,11 +657,6 @@ def test_npm_name_drops_the_pin_and_keeps_the_scope(
     assert installer.npm_name(source) == name
 
 
-def test_a_pinned_web_search_package_still_needs_ollama() -> None:
-    pinned = [f"{installer.OLLAMA_PACKAGE}@0.4.0"]
-    assert installer.ollama_missing(pinned, None, reachable=False)
-
-
 @pytest.mark.parametrize(
     ("configured", "declared"),
     [
@@ -798,7 +677,6 @@ def test_a_changed_pin_replaces_the_configured_source(
     manifest = tmp_path / "pi-packages.json"
     manifest.write_text(json.dumps([declared]), encoding="utf-8")
     monkeypatch.setattr(installer, "MANIFEST", manifest)
-    _no_ollama_bootstrap(monkeypatch)
     run = Mock()
     monkeypatch.setattr(installer.subprocess, "run", run)
     installer.install(agent, symlinks=False)
@@ -817,7 +695,6 @@ def test_installed_pinned_packages_are_not_reported_missing(
     manifest = tmp_path / "pi-packages.json"
     manifest.write_text(json.dumps(["npm:@scope/pkg@2.0.0"]), encoding="utf-8")
     monkeypatch.setattr(installer, "MANIFEST", manifest)
-    _no_ollama_bootstrap(monkeypatch)
     run = Mock()
     monkeypatch.setattr(installer.subprocess, "run", run)
     installer.install(agent, symlinks=False)
