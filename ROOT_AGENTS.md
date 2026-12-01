@@ -121,24 +121,6 @@ If you are unsure, write a test that pins down the requirement before you code.
   finished and made what you meant (exit code, size, count), not only that it
   returned.
 
-### Hunk reviews
-
-Show the maintainer only the code worth reviewing: core data layouts and
-non-trivial algorithms. Leave out tests, constructors and `#[must_use]`
-accessors, conversions between crates, small helpers, and generated files such
-as `Cargo.lock`. Summarize the manifest changes you leave out in your reply
-instead: dependencies, and any lint, feature, target or workspace changes.
-Narrow to the files that matter with a pathspec (`hunk diff <range> -- <paths>`).
-When a file mixes both, review a curated patch with `hunk patch <file>`.
-Diff a copy of the file with the chosen items removed against the file itself
-(`git diff --no-index`), and name both sides after the real path. Only those
-items then show as changes, at their real line numbers.
-
-Annotate it as a guided tour. Leave one note per stop and prefix each summary
-with its place in the reading order, `3/22: …`: data layouts first, then the
-flow through the algorithms. Hunk's next-comment key follows file order, so
-the numbers carry the path; list each number's file and line in your reply.
-
 ## Design (functional core, imperative shell, ports and adapters)
 
 - **Keep the core pure.** Business logic takes values (including the current
@@ -229,6 +211,7 @@ Open the matching file as soon as its trigger applies:
 | writing a commit message                       | docs/agents/commit-discipline.md    |
 | naming a package, file, type, function, or variable, or choosing a term for a concept | docs/agents/naming.md |
 | writing or placing tests / asking "mock?"      | docs/agents/testing.md              |
+| showing the maintainer code to review with `hunk`, or annotating a hunk review | docs/agents/hunk-review.md |
 | converting a hand-rolled TypeScript test harness to `bun:test` | docs/agents/bun-test-migration.md |
 | splitting code, calling anything outside the process, adding a fake, or changing code in a repo with a provable glossary | docs/agents/core-shell-ports.md |
 | adding telemetry, spans, or a service          | docs/agents/observability.md        |
