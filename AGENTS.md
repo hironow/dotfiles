@@ -21,6 +21,8 @@ One main purpose of this repo is to **distribute global agent instructions**. Th
   Read `docs/agent-sync.md` before touching `scripts/sync_agents.py`, `ROOT_*`, or `.claude/settings.*.json` (covers absolute-path rewriting for spoke references, hook block ownership and preserving third-party hooks, 4-layer settings composition and full ownership of env, skills, and Antigravity).
 - **To change global rules, edit the source and run `just sync-agents`.**
   Direct edits to deployed files (such as `~/.claude/CLAUDE.md`) are overwritten on the next sync.
+- **Sync and its preview read `~/dotfiles` (the main checkout) by default, not the worktree you run them from** (`--dotfiles`, default `DOTFILES_DIR` in `scripts/sync_agents.py`).
+  To preview a branch, run `just sync-agents-preview --dotfiles .` in its worktree. Run the real sync from main after the merge.
 - **Per-repo enforcement lives as a scaffold in `templates/agent-baseline/`** (not applied to dotfiles itself; expand into a new repo with `just scaffold-agent-baseline <dir>`).
 - **This file (`CLAUDE.md`, repo root) is separate** = development rules for the dotfiles repo.
   It is excluded from sync (sync writes only to agent dirs in home and does not touch the repo root). Assistants working in this repo read both the global instructions (`~/.claude/CLAUDE.md` = overlay+base) and this file.
@@ -34,19 +36,19 @@ just sync-agents-preview …  # dry-run
 
 ## Task runner (only one justfile at root)
 
-The justfile follows the justfile rules of `docs/agents/project-structure.md` (spoke), checked by `tests/unit/test_just_canonical.py` and the `justfile-*` rules of `tools/repo-lint` (`just repo-lint`). Every public recipe is in one of these groups, by purpose:
+The justfile follows the justfile rules of `ROOT_AGENTS_docs_agents_project-structure.md` (spoke), checked by `tests/unit/test_just_canonical.py` and the `justfile-*` rules of `tools/repo-lint` (`just repo-lint`). Every public recipe is in one of these groups, by purpose:
 `gate` (whole gates: `check`, `ci`, `lint`, `fmt`, ...), `lint` (one checker each), `test`, `setup` (install, deploy, dump, update, clean), `doctor` (host diagnosis and the `check-*` probes), `agents`, `runner` (disk GC and the Windows runner service), `emulator`, `telemetry`, `tailnet`, `cloud`, `dns`, `site`, `debug`, `meta` (`help`).
 
 | recipe | Description |
 |---|---|
 | `just` / `just help` | List recipes |
-| `just ci` | Fast container-free gate: ruff / shellcheck / markdownlint / meta-semgrep + `lint-claude` + unit tests (`tests/unit/`) + `semgrep --test` + `tofu test` + `instruction-budget` + `skills-lock-check` + `emu-lint` (emulator `ruff format --check` + ruff canonical + ty + markdownlint; the semgrep leg currently has 0 targets due to `.semgrepignore`) + `check-forbidden-tokens-branch`. `check` itself also includes legs for Go, JS/TS (`js-lint` = oxlint, `js-typecheck` = `bun check --no-script`, `vp fmt --check`), Pi extensions, and Quint. The JS/TS legs run after installing root `package.json` dev dependencies with `bun install --frozen-lockfile --ignore-scripts` (ADR-0079) |
+| `just ci` | `just check`, then `lint-claude` + unit tests (`tests/unit/`) + `semgrep --test` + `tofu test` + `instruction-budget` + `skills-lock-check` + `emu-lint` (emulator `ruff format --check` + ruff canonical + ty + markdownlint; the semgrep leg currently has 0 targets due to `.semgrepignore`) + `check-forbidden-tokens-branch` + `check-forbidden-tokens-tree`. No container. `check` itself runs ruff / ty / shellcheck / markdownlint / meta-semgrep and the legs for Go, JS/TS (`js-lint` = oxlint, `js-typecheck` = `bun check --no-script`, `vp fmt --check`), Pi extensions, and Quint. The JS/TS legs run after installing root `package.json` dev dependencies with `bun install --frozen-lockfile --ignore-scripts` (ADR-0079) |
 | `just lint-claude` | Official `claude plugin validate --strict` (skipped when the claude CLI is absent) + stdlib effective-settings validation (ADR 0037/0041). Third-party claudelint is **retired** (ADR 0041, trust decision). In CI, the `Claude Config Lint` workflow runs official validate via pinned `bunx @anthropic-ai/claude-code` (CI does not run `just ci`) |
 | `just ci-all` | `ci` + `test` + `test-install` (including Podman sandbox) |
 | `just check-all` | prek hooks + `ci-all` (manual final gate before push; not a git hook, ADR 0085) |
 | `just test` | devcontainer sandbox tests (see below) |
 | `just semgrep-test` | Run `semgrep --test` on `.semgrep/rules/**` with co-located fixtures |
-| `just dump-skills-lock` / `restore-skills-lock` / `skills-place` / `skills-update` / `skills-lock-check` | Skill declaration (`dump/harness/skill-lock.json`) and placement (ADR 0043, `docs/agent-sync.md`). Tooling for audits, README tables, and fork comparisons lives in the `justfile` on the hironow/skills side. Steps are in `docs/agents/skills-maintenance.md` (spoke) |
+| `just dump-skills-lock` / `restore-skills-lock` / `skills-place` / `skills-update` / `skills-lock-check` | Skill declaration (`dump/harness/skill-lock.json`) and placement (ADR 0043, `docs/agent-sync.md`). Tooling for audits, README tables, and fork comparisons lives in the `justfile` on the hironow/skills side. Steps are in `ROOT_AGENTS_docs_agents_skills-maintenance.md` (spoke) |
 
 ## Python lint scope (repo-side exception)
 
@@ -64,6 +66,7 @@ The justfile follows the justfile rules of `docs/agents/project-structure.md` (s
   Because the socket grants engine control privileges, do not treat it as a security sandbox completely isolated from the host.
   Failures in required tools, connections, builds, or runtime fail the test.
 - **In CI, the dev container tests (`test-just.yaml`) run on pushes to main, on demand, and on the ready pull requests that change anything outside its `paths-ignore` (ADR-0089).** Pull requests get `just check` from `check.yaml` as three parallel jobs (`just check-except-go`, `just go-lint`, `just go-test`; no container; tools from `.devcontainer/ci-bootstrap.sh --tools-only`) behind the gate `just check (no container)`, the unit suite as shards from `unit-test.yaml` (3 Linux, 4 Windows) whose gates prove that the shards ran every collected test once, and `just small-checks` (shellcheck, actionlint, `just semgrep-test`). Refresh `tests/durations/unit.json` and `unit-windows.json` from the `unit-durations` and `unit-windows-durations` artifacts of a main run. `just ci-audit` measures CI per job and per push; `just ci-shard-check` checks shard completeness.
+  To rerun a failed Unit Tests run, rerun the whole run (`gh run rerun <id>`), not `--failed`: the gate then cannot find the shard reports of the jobs that did not rerun.
 - `tests/*.py` are sandbox and image tests (`test_just_sandbox.py` / `test_devcontainer.py`, etc., enumerated and run by `just test`). Put container-free static checks in `tests/unit/` (picked up by `test-unit` in `just ci`; files placed at root are not picked up by any gate). After adding or renaming a recipe, run **full `just test`**, not `just ci`. Keep sandbox assertions environment-independent (on the mount source side) (memory `feedback_just_test_ci_vs_local`).
 - **semgrep**: Validate `.semgrep/rules/**` with `semgrep --test` (`just semgrep-test`, included in `ci`).
   `.semgrep` contains intentional-violation fixtures and is excluded from ruff in `pyproject.toml`.
@@ -88,7 +91,7 @@ ADR 0014 (emulator vendoring) / 0015 (portless) / 0016 (emulate) / 0072 (telemet
 - **emu-api** (`just emu-api`): Runs vercel-labs/emulate via host bunx (4100-4108). `emu-api-stop`.
 - The operator manages starting the Podman machine and service.
   Do not assume automatic recovery after host or VM boot based solely on `restart: unless-stopped`.
-  Run isolated verification through the same manifest in `tests.utils.isolation`, and do not clean it up with shared-stack recipes.
+  Run isolated verification through the same manifest in `emulator/tests/utils/isolation.py` (`uv run --frozen --group dev python -m tests.utils.isolation` from `emulator/`, as the justfile does), and do not clean it up with shared-stack recipes.
 
 ## Repo-specific pitfalls (see memory)
 
