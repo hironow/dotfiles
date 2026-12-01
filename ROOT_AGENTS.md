@@ -1,8 +1,3 @@
-<!--
-  AGENTS.md: cross-tool agent instructions. Codex, Cursor, Copilot, Claude Code
-  (through @import), and other tools read it. Keep it SHORT; it is always loaded.
--->
-
 # AGENTS.md
 
 This is production code for an agentic engineering ecosystem. One person runs it
@@ -37,8 +32,7 @@ its reason so you can apply it to cases a check does not list.
   services, CLIs, and tools (and the control plane) in Go, not Python,
   TypeScript, Ruby, shell, C++, or Java. The one exception is GPU work that
   targets CUDA, through PyTorch or another CUDA library, which may be Python.
-  Ship one binary per OS and CPU so the same tool runs on every device. Go 1.27
-  is the minimum; use the newest stable Go the module compiles with. Use Rust
+  Ship one binary per OS and CPU so the same tool runs on every device. Use Rust
   only for no-GC, tight-memory, or WASM targets, or an existing Rust codebase.
   Wanting more speed is not a reason by itself: measure first
   (docs/agents/rust-tooling.md). Code that runs in the browser page (HTML,
