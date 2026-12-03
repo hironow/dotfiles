@@ -37,15 +37,19 @@ const ed25519Pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsa
 
 const canary = "CANARY-PRIVATE-KEY-BODY-DO-NOT-PRINT"
 
+func privateHeaderFixture(kind string) string {
+	return "-----BEGIN " + kind + " PRIVATE KEY-----"
+}
+
 func machine(t *testing.T) *fake.Inspector {
 	return &fake.Inspector{
 		OS: "linux", HomeDir: "/home/u",
 		Files: map[string]string{
 			"/home/u/.ssh/id_rsa.pub":      rsaPub(t, 2048),
-			"/home/u/.ssh/id_rsa":          "-----BEGIN OPENSSH PRIVATE KEY-----\n" + canary + "\n",
+			"/home/u/.ssh/id_rsa":          privateHeaderFixture("OPENSSH") + "\n" + canary + "\n",
 			"/home/u/.ssh/id_ed25519.pub":  ed25519Pub,
-			"/home/u/.ssh/id_ed25519":      "-----BEGIN OPENSSH PRIVATE KEY-----\n" + canary + "\n",
-			"/home/u/.ssh/legacy":          "-----BEGIN RSA PRIVATE KEY-----\n" + canary + "\n",
+			"/home/u/.ssh/id_ed25519":      privateHeaderFixture("OPENSSH") + "\n" + canary + "\n",
+			"/home/u/.ssh/legacy":          privateHeaderFixture("RSA") + "\n" + canary + "\n",
 			"/home/u/.ssh/config":          "Host *\n",
 			"/home/u/.ssh/authorized_keys": rsaPub(t, 2048) + "\n" + ed25519Pub + "\n" + "command=\"x\" " + rsaPub(t, 2048) + "\n",
 			"/home/u/.ssh/known_hosts":     "github.com " + rsaPub(t, 3072) + "\n|1|abc|def " + ed25519Pub + "\n",
@@ -78,6 +82,41 @@ func TestCollectSSHKeys(t *testing.T) {
 		if strings.Contains(f.Detail, "id_rsa (") || strings.Contains(f.Detail, "id_ed25519 (") {
 			t.Errorf("a private key with a .pub is reported twice: %s", f)
 		}
+	}
+}
+
+func TestCollectSSHPrivateHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		header string
+		level  string
+		detail string
+	}{
+		{"RSA with surrounding whitespace", " \t" + privateHeaderFixture("RSA") + "\r", "WARN", "(RSA,"},
+		{"DSA", privateHeaderFixture("DSA"), "INFO", "(DSA,"},
+		{"EC", privateHeaderFixture("EC"), "INFO", "(ECDSA,"},
+		{"OpenSSH", privateHeaderFixture("OPENSSH"), "INFO", "its type is not read"},
+		{"unsupported type", privateHeaderFixture("OTHER"), "", ""},
+		{"malformed marker", strings.TrimSuffix(privateHeaderFixture("RSA"), "-"), "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := &fake.Inspector{OS: "linux", HomeDir: "/home/u", Files: map[string]string{
+				"/home/u/.ssh/fixture": tc.header + "\n" + canary + "\n",
+			}}
+			finding := find(CollectSSH(context.Background(), in), "crypto-ssh-key", "~/.ssh/fixture")
+			if tc.level == "" {
+				if finding != nil {
+					t.Fatal("an invalid or unsupported header produced a key finding")
+				}
+				return
+			}
+			if finding == nil || finding.Level != tc.level || !strings.Contains(finding.Detail, tc.detail) {
+				t.Fatalf("expected level %s and detail containing %q", tc.level, tc.detail)
+			}
+			if strings.Contains(finding.String(), canary) {
+				t.Fatal("a private key body reached the output")
+			}
+		})
 	}
 }
 

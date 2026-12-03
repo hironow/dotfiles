@@ -164,16 +164,22 @@ func privateKeyFinding(in host.Inspector, path string) (Finding, bool) {
 	if err != nil {
 		return Finding{}, false
 	}
-	line := strings.SplitN(string(b), "\n", 2)[0]
+	line, _, _ := strings.Cut(string(b), "\n")
+	kind, ok := strings.CutPrefix(strings.TrimSpace(line), "-----BEGIN ")
+	if !ok {
+		return Finding{}, false
+	}
+	kind, ok = strings.CutSuffix(kind, " PRIVATE KEY-----")
+	if !ok {
+		return Finding{}, false
+	}
 	where := tilde(in.Home(), path)
-	switch strings.TrimSpace(line) {
-	case "-----BEGIN RSA PRIVATE KEY-----":
-		return Classify(Asset{Source: "ssh-key", Where: where, Algo: "RSA", Kind: Signature, Managed: Self}), true
-	case "-----BEGIN DSA PRIVATE KEY-----":
-		return Classify(Asset{Source: "ssh-key", Where: where, Algo: "DSA", Kind: Signature, Managed: Self}), true
-	case "-----BEGIN EC PRIVATE KEY-----":
+	switch kind {
+	case "RSA", "DSA":
+		return Classify(Asset{Source: "ssh-key", Where: where, Algo: kind, Kind: Signature, Managed: Self}), true
+	case "EC":
 		return Classify(Asset{Source: "ssh-key", Where: where, Algo: "ECDSA", Kind: Signature, Managed: Self}), true
-	case "-----BEGIN OPENSSH PRIVATE KEY-----":
+	case "OPENSSH":
 		return Finding{"INFO", "crypto-ssh-key", where + ": an OpenSSH private key with no .pub next to it; its type is not read. Run `ssh-keygen -y -f` on it yourself to see the type."}, true
 	}
 	return Finding{}, false
