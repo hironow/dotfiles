@@ -76,6 +76,11 @@ eza = "0.23.5"
 # 2026-08-17 on WSL, where brew never provides it). Pinned (not "latest")
 # for cross-machine reproducibility (ADR 0006).
 shellcheck = "0.11.0"
+# jactionlint — a GitHub Actions workflow linter that some repositories this
+# host works on run in `just check` (with shellcheck). Their CI installs 1.8.2,
+# so the host pins the same version; a newer major would lint differently from
+# CI. Declared here so `mise x -- jactionlint` resolves on every host.
+"aqua:jdx/jactionlint" = "1.8.2"
 # starship (prompt) + sheldon (zsh plugin manager). Initialized in .zshrc
 # AFTER `mise activate` (see EOF). Declared here so mise puts them on PATH
 # for every dir; without a config source they stay orphan installs and the
