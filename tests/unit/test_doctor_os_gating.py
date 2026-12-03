@@ -288,10 +288,9 @@ def test_brew_is_required_only_on_macos(
     assert "counts " + counts in out
 
 
-# The macOS check that Homebrew holds no Docker package: `just dump` records
-# whatever Homebrew has, and the Brewfile policy test (ADR 0067) then fails
-# on main. doctor names the packages and the command that removes them.
-BREW_DOCKER = r"(?ms)^# Homebrew must hold no Docker package.*?^fi$"
+# The macOS inventory probe must allow the Docker formula but report disallowed
+# formulae and casks with advice that leaves the standalone client alone.
+BREW_DOCKER = r"(?ms)^# Check for disallowed Homebrew Docker packages.*?^fi$"
 
 
 def _brew_lists(formulae: str, casks: str) -> str:
@@ -304,25 +303,35 @@ def _brew_lists(formulae: str, casks: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("host", "fake", "line", "counts"),
+    ("host", "fake", "line", "counts", "fix"),
     [
         (
             ("Darwin", "25.2.0"),
             _brew_lists("jq\ndocker\ndocker-compose\n", "orbstack\nghostty\n"),
-            "WARN brew-docker - Homebrew has docker docker-compose orbstack",
+            "WARN brew-docker - Homebrew has docker-compose orbstack",
             "0 1 0 0",
+            "brew uninstall --formula docker-compose; brew uninstall --cask orbstack",
         ),
         (
             ("Darwin", "25.2.0"),
-            _brew_lists("jq\npodman\n", "ghostty\n"),
-            "OK   brew-docker - no Docker packages in Homebrew",
+            _brew_lists("jq\npodman\ndocker\n", "ghostty\n"),
+            "OK   brew-docker - no disallowed Docker packages in Homebrew",
             "1 0 0 0",
+            None,
         ),
         (
             ("Darwin", "25.2.0"),
             _brew_lists("jq\n", "docker-desktop\n"),
             "WARN brew-docker - Homebrew has docker-desktop",
             "0 1 0 0",
+            "brew uninstall --cask docker-desktop",
+        ),
+        (
+            ("Darwin", "25.2.0"),
+            _brew_lists("podman\ndocker\n", "docker\n"),
+            "WARN brew-docker - Homebrew has docker (",
+            "0 1 0 0",
+            "brew uninstall --cask docker",
         ),
         (
             # An unchecked list must not read as clean (ADR 0066 Decision 2).
@@ -330,29 +339,42 @@ def _brew_lists(formulae: str, casks: str) -> str:
             "brew(){ return 1; }\n",
             "WARN brew-docker - cannot list Homebrew packages",
             "0 1 0 0",
+            None,
         ),
-        (("Darwin", "25.2.0"), WITHOUT_BREW, None, "0 0 0 0"),
-        (("Linux", "6.8.0-45-generic"), _brew_lists("docker\n", ""), None, "0 0 0 0"),
+        (("Darwin", "25.2.0"), WITHOUT_BREW, None, "0 0 0 0", None),
+        (
+            ("Linux", "6.8.0-45-generic"),
+            _brew_lists("docker\n", ""),
+            None,
+            "0 0 0 0",
+            None,
+        ),
         (
             ("MINGW64_NT-10.0-26100", "3.6.4"),
             _brew_lists("docker\n", ""),
             None,
             "0 0 0 0",
+            None,
         ),
     ],
 )
 def test_macos_doctor_names_docker_packages_homebrew_still_holds(
-    tmp_path: Path, host: tuple[str, str], fake: str, line: str | None, counts: str
+    tmp_path: Path,
+    host: tuple[str, str],
+    fake: str,
+    line: str | None,
+    counts: str,
+    fix: str | None,
 ) -> None:
     out = _harness(tmp_path, BREW_DOCKER, _uname(*host) + fake)
     if line is None:
         assert "brew-docker" not in out
     else:
         assert line in out
-    if line and line.startswith("WARN brew-docker - Homebrew has "):
-        # The advice removes exactly the packages the line names.
-        names = line.removeprefix("WARN brew-docker - Homebrew has ")
-        assert f"brew uninstall {names}\n" in out
+    if fix is None:
+        assert "brew uninstall" not in out
+    else:
+        assert f": {fix}\n" in out
     assert "counts " + counts in out
 
 
