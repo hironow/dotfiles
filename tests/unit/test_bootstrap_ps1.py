@@ -1,9 +1,9 @@
 """The Windows bootstrap one-liner (ADR 0039): what it must keep, and the
 guards that decide what it deploys and which policy it sets.
 
-The checks of what bootstrap.ps1 says (HTTPS clone, no submodules, a login
-Git Bash, the chain order, scoop out of process, winget's exit codes, ...)
-are the `bootstrap-facts` rule of tools/repo-lint (ADR-0093). Two guards are
+The ASCII encoding and other source policies (HTTPS clone, no submodules,
+a login Git Bash, the chain order, scoop out of process, winget's exit codes)
+are checked by the `bootstrap-facts` lint rule (ADR-0093). Two guards are
 authorization, so they are held here by running the script (ADR-0093 D4):
 
 - an existing ~/dotfiles whose origin is not hironow/dotfiles is never
@@ -36,15 +36,6 @@ STRANGER = "https://github.com/someone/dotfiles.git"
 needs_pwsh = pytest.mark.skipif(
     PWSH is None, reason="needs PowerShell to run bootstrap.ps1"
 )
-
-
-def test_ascii_only() -> None:
-    raw = BOOTSTRAP.read_bytes()
-    assert all(b < 128 for b in raw), (
-        "bootstrap.ps1 must be ASCII-only: PowerShell 5.1 reads BOM-less "
-        "UTF-8 as ANSI, and irm|iex decodes without a charset — non-ASCII "
-        "turns into mojibake on the exact machines bootstrap targets."
-    )
 
 
 def test_parses_as_valid_powershell() -> None:
