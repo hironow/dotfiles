@@ -77,6 +77,7 @@ func All() []Rule {
 		emulatorNoExporters(),
 		emulatorEnvPorts(),
 		emulatorMCPInspector(),
+		emulatorA2ABuild(),
 		emulatorGoBuilders(),
 		emulatorHealthDockerfile(),
 		emulatorHealthServices(),
