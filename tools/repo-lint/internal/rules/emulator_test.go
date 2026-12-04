@@ -132,6 +132,30 @@ func TestEmulatorGoBuildersUseTheImageGo(t *testing.T) {
 	})
 }
 
+func TestA2AInspectorBuildKeepsItsLocalPinnedSource(t *testing.T) {
+	const pin = "1234567890abcdef1234567890abcdef12345678"
+	const dockerfile = "ARG A2A_INSPECTOR_REF=" + pin + "\nFROM docker.io/alpine/git AS source\nFROM docker.io/library/python:3.12.16-slim\n"
+	base := func() Inputs {
+		in := emulatorInputs()
+		in[a2aDockerfile] = dockerfile
+		set(in[emuCompose], map[string]any{"build": map[string]any{
+			"context": "./a2a-inspector", "dockerfile": "Dockerfile",
+			"args": map[string]any{"A2A_INSPECTOR_REF": "${A2A_INSPECTOR_REF:-" + pin + "}"},
+		}}, "services", "a2a-inspector")
+		return in
+	}
+	runCases(t, emulatorA2ABuild(), base, []ruleCase{
+		{"context changed", func(in Inputs) { set(in[emuCompose], "./elsewhere", "services", "a2a-inspector", "build", "context") }, "context"},
+		{"Dockerfile overridden", func(in Inputs) { set(in[emuCompose], "Otherfile", "services", "a2a-inspector", "build", "dockerfile") }, "Dockerfile"},
+		{"moving Compose default", func(in Inputs) {
+			set(in[emuCompose], "${A2A_INSPECTOR_REF:-main}", "services", "a2a-inspector", "build", "args", "A2A_INSPECTOR_REF")
+		}, "commit"},
+		{"distinct default commit", edit(a2aDockerfile, pin, strings.Repeat("a", 40)), "same commit"},
+		{"commented-out Dockerfile default", edit(a2aDockerfile, "ARG A2A_INSPECTOR_REF=", "# ARG A2A_INSPECTOR_REF="), "same commit"},
+		{"Python pin only present in a non-runtime stage", edit(a2aDockerfile, "python:3.12.16-slim\n", "python:3.12.16-slim AS old\nFROM docker.io/library/python:3.14-slim\n"), "runtime"},
+	})
+}
+
 func TestHealthDockerfileAddsOnlyTheProbes(t *testing.T) {
 	edit := func(old, new string) func(Inputs) {
 		return func(in Inputs) {
