@@ -85,7 +85,10 @@ usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <di
   --json        print the findings as JSON
   --probe       also make one TLS handshake with each of github.com,
                 raw.githubusercontent.com and storage.googleapis.com (uses the
-                network; no request is sent)
+                network; no request is sent). It reports the key exchange, the
+                server's key, and every CA of the chain this machine verifies
+                with its key type, naming an ECDSA P-256 CA key that Chrome
+                intends to stop trusting (the chrome-p256-ca-distrust policy)
   --summary     fold repeated INFO lines into one (what just doctor prints)
   --source <dir>
                 the tools/crypto-doctor directory; when this binary was not
@@ -138,7 +141,10 @@ What it reads:
 
 Which release added which feature is in internal/doctor/baseline.json, with
 its primary source and the date it was checked; past its reviewBy date the
-doctor warns. The network is used only with --probe.
+doctor warns. The same file holds the outside rules the advice follows, each
+with its source: Chrome intends to stop trusting ECDSA P-256 CA keys as of
+2027-03-15 and asks servers to move off P-256, so a certificate is advised
+onto P-384 (CNSA 1.0), never P-256. The network is used only with --probe.
 
 gpg never runs on your ~/.gnupg (it creates files there even to list): the
 public keyring file is copied to a private temporary directory, gpg runs

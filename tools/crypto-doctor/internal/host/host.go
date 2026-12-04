@@ -79,11 +79,21 @@ type Inspector interface {
 }
 
 // TLSResult is what one TLS handshake showed: the protocol version, the key
-// exchange group the server chose, and the type of the server's certificate key.
+// exchange group the server chose, the type of the server's certificate key,
+// and the CAs of the chain this machine verified, from the issuer of the leaf
+// up to the root.
 type TLSResult struct {
 	Version string
 	Group   string
 	LeafKey string
+	CAs     []ChainCA
+}
+
+// ChainCA is one CA of a verified chain: its name and its key type, written
+// as LeafKey is ("ECDSA P-256", "RSA 4096").
+type ChainCA struct {
+	Name string
+	Key  string
 }
 
 // Prober makes TLS handshakes. It is the only port that uses the network, and
