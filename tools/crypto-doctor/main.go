@@ -21,6 +21,12 @@ func main() { os.Exit(RunCLI(context.Background(), os.Args[1:], os.Stdout)) }
 
 // RunCLI is main with its arguments and output made explicit.
 func RunCLI(ctx context.Context, args []string, out io.Writer) int {
+	return runCLI(ctx, args, out, host.TLSProber{})
+}
+
+// runCLI is RunCLI with the prober given, so tests use no network. The prober
+// is used only when --probe asks for it.
+func runCLI(ctx context.Context, args []string, out io.Writer, prober host.Prober) int {
 	flags := flag.NewFlagSet("crypto-doctor", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	home := flags.String("home", "", "home directory to scan (default: the current user's)")
@@ -31,7 +37,7 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	summary := flags.Bool("summary", false, "fold repeated INFO lines (what just doctor prints)")
 	probe := flags.Bool("probe", false, "also make one TLS handshake with each of a few fixed servers (uses the network)")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <tools/crypto-doctor>]"}})
+		return argumentError(out, "usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <tools/crypto-doctor>]")
 	}
 	if *help {
 		fmt.Fprint(out, helpText)
@@ -47,15 +53,20 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 			return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-home", Detail: "cannot find the home directory; pass --home"}})
 		}
 	}
-	var prober host.Prober
+	var fixed host.Prober
 	if *probe {
-		prober = host.TLSProber{}
+		fixed = prober
 	}
-	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, prober, time.Now())
+	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, fixed, time.Now())
 	if *summary {
 		findings = doctor.Summarize(findings)
 	}
-	if *asJSON {
+	return writeFindings(out, findings, *asJSON)
+}
+
+// writeFindings writes the findings as lines or as JSON and returns the exit code.
+func writeFindings(out io.Writer, findings []doctor.Finding, asJSON bool) int {
+	if asJSON {
 		b, err := json.MarshalIndent(findings, "", "  ")
 		if err != nil {
 			return 2
@@ -64,6 +75,10 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 		return exitCode(findings)
 	}
 	return doctor.Report(out, findings)
+}
+
+func argumentError(out io.Writer, detail string) int {
+	return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: detail}})
 }
 
 func exitCode(fs []doctor.Finding) int {
