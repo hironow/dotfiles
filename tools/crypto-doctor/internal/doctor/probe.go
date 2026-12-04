@@ -2,6 +2,8 @@ package doctor
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/crypto-doctor/internal/host"
 )
@@ -10,9 +12,14 @@ import (
 // code and tools come from. One TLS handshake each; no request is sent.
 var ProbeHosts = []string{"github.com", "raw.githubusercontent.com", "storage.googleapis.com"}
 
-// CollectTLS reports the key exchange and the certificate key of each host.
-// The servers are not ours: what they lack is INFO.
-func CollectTLS(ctx context.Context, p host.Prober, hosts []string) []Finding {
+// p256 is how host names an ECDSA key on the curve P-256 (keyName).
+const p256 = "ECDSA P-256"
+
+// CollectTLS reports the key exchange, the certificate key and the CA keys of
+// the chain of each host, the CA keys against Chrome's distrust of P-256 CA
+// keys (baseline policy chrome-p256-ca-distrust). The servers are not ours:
+// what they lack is INFO.
+func CollectTLS(ctx context.Context, p host.Prober, hosts []string, b Baseline) []Finding {
 	var out []Finding
 	for _, h := range hosts {
 		r, err := p.Probe(ctx, h)
@@ -33,10 +40,37 @@ func CollectTLS(ctx context.Context, p host.Prober, hosts []string) []Finding {
 			}
 			f := Classify(Asset{Source: "tls-cert", Where: h, Algo: firstWord(algo), Bits: bits, Kind: Signature, Managed: Vendor})
 			f.Detail = h + " (" + r.LeafKey + ", signature): " + tail(f.Detail)
+			if r.LeafKey == p256 {
+				f.Detail += " Chrome asks site operators to move server keys off P-256."
+			}
 			out = append(out, f)
 		}
+		out = append(out, chainFinding(h, r.CAs, b))
 	}
 	return out
+}
+
+// chainFinding names every CA of the chain with its key type, then says
+// whether one of them is an ECDSA P-256 CA key that Chrome intends to stop
+// trusting.
+func chainFinding(h string, cas []host.ChainCA, b Baseline) Finding {
+	const name = "crypto-tls-chain"
+	if len(cas) == 0 {
+		return Finding{"INFO", name, h + ": the CAs of its chain are not known; not assessed against Chrome's distrust of ECDSA P-256 CA keys."}
+	}
+	names := make([]string, len(cas))
+	var hasP256 bool
+	for i, c := range cas {
+		names[i] = c.Name + " (" + c.Key + ")"
+		hasP256 = hasP256 || c.Key == p256
+	}
+	detail := h + ": chain as this machine verifies it (a browser with another root store can build another): " + strings.Join(names, " <- ") + "."
+	if !hasP256 {
+		return Finding{"INFO", name, detail + " No CA key in it is ECDSA P-256."}
+	}
+	chrome, _ := b.Policy("chrome-p256-ca-distrust")
+	return Finding{"INFO", name, detail + " It has an ECDSA P-256 CA key: Chrome intends to stop trusting P-256 CA keys as of " +
+		chrome.Effective.Format(time.DateOnly) + " (" + chrome.Source + "), so the site needs a certificate from a CA without a P-256 key before then. The server's owner replaces it; not ours to change."}
 }
 
 func firstWord(s string) string {

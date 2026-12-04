@@ -27,6 +27,22 @@
       "source": "https://raw.githubusercontent.com/gpg/gnupg/master/NEWS"
     }
   ],
+  "policies": [
+    {
+      "name": "chrome-p256-ca-distrust",
+      "statement": "As of March 15, 2027, Chrome intends to stop trusting CA keys using ECDSA P-256 (secp256r1): a site whose certificate chains to a P-256 CA needs a new certificate from a CA without a P-256 key, ideally a CNSA 1.0 one. Site operators are also asked to move their own server keys off P-256 and to adopt X25519MLKEM768",
+      "effective": "2027-03-15",
+      "checked": "2026-12-04",
+      "source": "https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+    },
+    {
+      "name": "cnsa-1.0",
+      "statement": "CNSA 1.0 uses ECDSA and ECDH on the curve P-384, and RSA of 3072 bits or more (CNSSP-15 Annex B; RFC 9151 is its TLS profile)",
+      "effective": "",
+      "checked": "2026-12-04",
+      "source": "https://www.rfc-editor.org/rfc/rfc9151"
+    }
+  ],
   "anchors": [
     {
       "name": "Google Cloud apt",

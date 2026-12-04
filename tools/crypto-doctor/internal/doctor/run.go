@@ -25,7 +25,7 @@ func Run(ctx context.Context, in host.Inspector, p host.Prober, now time.Time) [
 	out = append(out, CollectTools(ctx, in, b)...)
 	out = append(out, AnchorFindings(b, now)...)
 	if p != nil {
-		out = append(out, CollectTLS(ctx, p, ProbeHosts)...)
+		out = append(out, CollectTLS(ctx, p, ProbeHosts, b)...)
 	}
 	return append(out, Finding{"INFO", "crypto-coverage", coverage(in.GOOS(), isWSL(in), storeRead)})
 }

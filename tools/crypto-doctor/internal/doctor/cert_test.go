@@ -70,7 +70,7 @@ func TestPersonalCertificatesAreInfoAndNeverNamed(t *testing.T) {
 	if f == nil || f.Level != "INFO" {
 		t.Fatalf("an RSA certificate is not INFO with its size: %+v", fs)
 	}
-	for _, want := range []string{thumbprintPrefix(rsaCert), "ECDSA P-256", "expires 2027-11-30", `CurrentUser\My`} {
+	for _, want := range []string{thumbprintPrefix(rsaCert), "ECDSA P-384", "expires 2027-11-30", `CurrentUser\My`} {
 		if !strings.Contains(f.Detail, want) {
 			t.Errorf("the RSA certificate line lacks %q: %s", want, f.Detail)
 		}
