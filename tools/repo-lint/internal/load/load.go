@@ -119,7 +119,10 @@ func (f Files) glob(in rules.Input) (any, error) {
 		}
 		v, err := f.one(rules.Input{Path: name, Format: in.Format})
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // in the index but deleted from the worktree: a glob reads the checkout
+			if in.IncludeMissing {
+				files[name] = nil
+			}
+			continue // by default a Git glob reads only the checkout
 		}
 		if err != nil {
 			return nil, err

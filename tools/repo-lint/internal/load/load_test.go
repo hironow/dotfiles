@@ -229,10 +229,15 @@ func TestFilesGlobSkipsATrackedFileDeletedFromTheWorktree(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "b.txt")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Files{Root: root, Git: "git"}.Load(rules.Input{Path: "**", Format: rules.Text, Glob: true})
-	want := map[string]any{"a.txt": "A\n"}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("glob ** = %#v, %v; want %#v (the deleted file skipped)", got, err, want)
+	for _, keep := range []bool{false, true} {
+		got, err := Files{Root: root, Git: "git"}.Load(rules.Input{Path: "**", Format: rules.Text, Glob: true, IncludeMissing: keep})
+		want := map[string]any{"a.txt": "A\n"}
+		if keep {
+			want["b.txt"] = nil
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("glob ** (IncludeMissing = %t) = %#v, %v; want %#v", keep, got, err, want)
+		}
 	}
 }
 

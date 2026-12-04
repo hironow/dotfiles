@@ -15,6 +15,52 @@ from _bash_hook import bash_path, run_bash
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize("install_status", [0, 7])
+def test_on_create_verifies_cached_tools_in_workspace(tmp_path, install_status):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    shutil.copyfile(ROOT / ".devcontainer/post-create.sh", tmp_path / "post-create.sh")
+    driver = tmp_path / "driver.sh"
+    driver.write_text(
+        "#!/usr/bin/env bash\n"
+        'cd() { [[ "$#" == 1 && "$1" == /root/dotfiles ]] || exit 91; builtin cd -- workspace; }\n'
+        "mise() {\n"
+        '  [[ "$PWD" == */workspace ]] || exit 92\n'
+        '  printf "%s|%s|%s\\n" "$*" "${MISE_DATA_DIR:-}" "$MISE_OFFLINE" >> mise.calls\n'
+        '  case "$1" in\n'
+        "    trust) return 5 ;;\n"
+        '    install) [[ -f mise.lock ]] || exit 93; return "$install_status" ;;\n'
+        "    *) exit 94 ;;\n"
+        "  esac\n"
+        "}\n"
+        "source ./post-create.sh\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    env = {
+        **os.environ,
+        "install_status": str(install_status),
+        "MISE_OFFLINE": "1",
+        "MISE_DATA_DIR": "",
+    }
+    env.pop("BASH_ENV", None)
+    result = run_bash(
+        driver,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert result.returncode == install_status, result.stderr
+    assert (workspace / "mise.calls").read_text(encoding="utf-8").splitlines() == [
+        "trust config/mise/config.toml||1",
+        "install|/opt/mise|1",
+    ]
+    assert (workspace / "mise.lock").is_file()
+
+
 def test_missing_engine_is_required_failure_not_skip(monkeypatch):
     spec = importlib.util.spec_from_file_location(
         "podman_sandbox_config_test", ROOT / "tests/test_just_sandbox.py"
