@@ -12,7 +12,7 @@
 - **supersedes**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 の一部(接続先を固定の 3 host に限るところ)。既定で network を使わないこと、`--probe` の 3 host、request を送らないことは変えない
 - **superseded-by**: none
 - **related**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)、[ADR-0066](0066-doctor-warns-only-what-needs-action.md)
-- **consultation-trace**: 所有者の依頼(2026-12-04 17:58 JST、このセッションのチャット)「こういう任意のdomainから調べるためのツールoptを追加できる？」。その直前に、所有者のドメイン(m4k3.co、hironow.dev)を手で調べ、chain の中間 CA が ECDSA P-256 だと分かった。計画は `private/tmp/crypto-chrome/plan-host.md`。独立したレビュー(Codex)を 3 回行い、指摘 6 件はすべて確かめて採った。所有者は、実装と記録を示された後、PR の merge の前に、チャットで承認した(下の「決定」)。
+- **consultation-trace**: 所有者の依頼(2026-12-04 17:58 JST、このセッションのチャット)「こういう任意のdomainから調べるためのツールoptを追加できる？」。その直前に、所有者のドメイン(非公開ホスト、hironow.dev)を手で調べ、chain の中間 CA が ECDSA P-256 だと分かった。計画は `private/tmp/crypto-chrome/plan-host.md`。独立したレビュー(Codex)を 3 回行い、指摘 6 件はすべて確かめて採った。所有者は、実装と記録を示された後、PR の merge の前に、チャットで承認した(下の「決定」)。
 
 ## やさしい説明
 
@@ -26,7 +26,7 @@ crypto-doctor の `--probe` は chain を見られるが、接続先は repo の
 - ADR-0097 D5 は、`--probe` のときだけ、固定の 3 host(`github.com`、`raw.githubusercontent.com`、`storage.googleapis.com`)に TLS の handshake を 1 回ずつ行い、request は送らないと決めた。
 - PR #740 で、`--probe` は chain のすべての CA を鍵の型と一緒に並べ、ECDSA P-256 の CA を Chrome の日付と出典を付けて名指しするようになった。
 - 記事は、サイトの運営者に「chain に ECDSA P-256 の CA の鍵がないか確かめよ」と求めている(<https://blog.google/security/keeping-https-connections-safe-in-chrome/>)。所有者のサイトは、固定の 3 host に入っていない。
-- 2026-12-04 に手で調べた結果、m4k3.co と exe.hironow.dev の chain は `WE1 (ECDSA P-256) <- GTS Root R4 (ECDSA P-384)` だった。
+- 2026-12-04 に手で調べた結果、非公開ホスト と exe.hironow.dev の chain は `WE1 (ECDSA P-256) <- GTS Root R4 (ECDSA P-384)` だった。
 
 ## Decision
 
@@ -55,7 +55,7 @@ crypto-doctor の `--probe` は chain を見られるが、接続先は repo の
 
 ## Consequences
 
-- Positive: 自分のサイトの chain、鍵、鍵交換を、Chrome の日付と出典付きで、1 コマンドで確かめられる(`just crypto-doctor --probe-host m4k3.co`)。
+- Positive: 自分のサイトの chain、鍵、鍵交換を、Chrome の日付と出典付きで、1 コマンドで確かめられる(`just crypto-doctor --probe-host example.com`)。
 - Negative: 任意の host への接続口になる。D2 の上限と request を送らないことで、走査の道具にはしない。
 - Neutral: chain は、この機体の root で組んだものである。browser の root store では違いうると、行に書く。`just doctor` には組み込まない(network を使うため)。
 
