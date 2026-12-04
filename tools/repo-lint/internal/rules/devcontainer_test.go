@@ -14,10 +14,16 @@ func devcontainerConfig() map[string]any {
 		"remoteUser":        "root",
 		"containerUser":     "root",
 		"initializeCommand": "bash .devcontainer/require-podman-socket.sh",
+		"workspaceFolder":   "/root/dotfiles",
+		"onCreateCommand":   "bash .devcontainer/post-create.sh",
+		"postCreateCommand": "if [ -d /root/dotfiles/.git ]; then just install-hooks || echo '[post-create] install-hooks failed; non-fatal'; else echo '[post-create] no .git, skipping install-hooks'; fi",
 		"mounts":            []any{podmanSocketMount},
 		"features": map[string]any{
 			"./features/dotfiles-tools":                     map[string]any{},
 			"ghcr.io/devcontainers/features/common-utils:2": map[string]any{},
+			"ghcr.io/devcontainers/features/github-cli:1":   map[string]any{},
+			"ghcr.io/devcontainers/features/node:1":         map[string]any{},
+			"ghcr.io/devcontainers/features/python:1":       map[string]any{},
 		},
 		"containerEnv": map[string]any{
 			"CONTAINER_HOST":            podmanSocketHost,
@@ -34,8 +40,13 @@ func devcontainerConfig() map[string]any {
 func devcontainerInputs() Inputs {
 	return Inputs{
 		devcontainerPath: devcontainerConfig(),
-		devcontainerLock: map[string]any{"features": map[string]any{"ghcr.io/devcontainers/features/common-utils:2": map[string]any{}}},
-		featureInstall:   featureScriptWithProfile,
+		devcontainerLock: map[string]any{"features": map[string]any{
+			"ghcr.io/devcontainers/features/common-utils:2": map[string]any{},
+			"ghcr.io/devcontainers/features/github-cli:1":   map[string]any{},
+			"ghcr.io/devcontainers/features/node:1":         map[string]any{},
+			"ghcr.io/devcontainers/features/python:1":       map[string]any{},
+		}},
+		featureInstall: featureScriptWithProfile,
 	}
 }
 
@@ -58,11 +69,25 @@ func TestDevcontainerReachesOneExplicitEngineFromOfficialParts(t *testing.T) {
 		}, "docker-outside-of-docker"},
 		{"a community feature", func(in Inputs) { addFeature(in, "ghcr.io/someone/features/x:1", true) }, "ghcr.io/someone/features/x:1"},
 		{"a feature the lock misses", func(in Inputs) {
-			addFeature(in, "ghcr.io/devcontainers/features/node:1", false)
+			delete(in[devcontainerLock].(map[string]any)["features"].(map[string]any), "ghcr.io/devcontainers/features/node:1")
 		}, "devcontainer-lock.json"},
 		{"a lock entry for a removed feature", func(in Inputs) {
-			in[devcontainerLock].(map[string]any)["features"].(map[string]any)["ghcr.io/devcontainers/features/python:1"] = map[string]any{}
+			delete(dc(in)["features"].(map[string]any), "ghcr.io/devcontainers/features/python:1")
 		}, "devcontainer-lock.json"},
+		{"a missing local tool feature", func(in Inputs) {
+			delete(dc(in)["features"].(map[string]any), "./features/dotfiles-tools")
+		}, "required feature ./features/dotfiles-tools"},
+		{"a required feature removed from both declarations", func(in Inputs) {
+			const feature = "ghcr.io/devcontainers/features/github-cli:1"
+			delete(dc(in)["features"].(map[string]any), feature)
+			delete(in[devcontainerLock].(map[string]any)["features"].(map[string]any), feature)
+		}, "required feature ghcr.io/devcontainers/features/github-cli:1"},
+		{"build selector alongside image", func(in Inputs) { dc(in)["build"] = map[string]any{} }, "build"},
+		{"legacy Dockerfile alongside image", func(in Inputs) { dc(in)["dockerFile"] = "JustSandbox.Dockerfile" }, "dockerFile"},
+		{"compose selector alongside image", func(in Inputs) { dc(in)["dockerComposeFile"] = "compose.yaml" }, "dockerComposeFile"},
+		{"workspace mismatch", func(in Inputs) { dc(in)["workspaceFolder"] = "/workspaces/dotfiles" }, "workspaceFolder"},
+		{"only mentions setup script", func(in Inputs) { dc(in)["onCreateCommand"] = "echo .devcontainer/post-create.sh" }, "onCreateCommand"},
+		{"only mentions hooks", func(in Inputs) { dc(in)["postCreateCommand"] = "echo just install-hooks" }, "postCreateCommand"},
 		{"another user", func(in Inputs) { dc(in)["remoteUser"] = "vscode" }, "remoteUser"},
 		{"a second mount", func(in Inputs) { dc(in)["mounts"] = []any{podmanSocketMount, "source=/,target=/host,type=bind"} }, "mounts"},
 		{"a remote engine", func(in Inputs) { containerEnv(in)["CONTAINER_HOST"] = "tcp://10.0.0.1:2375" }, "CONTAINER_HOST"},

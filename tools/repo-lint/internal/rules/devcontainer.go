@@ -16,7 +16,18 @@ const (
 	officialFeature   = "ghcr.io/devcontainers/features/"
 	oldMiseShims      = "/root/.local/share/mise/shims"
 	trustedConfigs    = "/root/dotfiles:/root/sandbox/dotfiles-fresh"
+	workspaceFolder   = "/root/dotfiles"
+	setupWorkspace    = "bash .devcontainer/post-create.sh" //nolint:gosec // G101: literal public command, not a credential.
+	wireWorkspace     = "if [ -d /root/dotfiles/.git ]; then just install-hooks || echo '[post-create] install-hooks failed; non-fatal'; else echo '[post-create] no .git, skipping install-hooks'; fi"
 )
+
+var requiredDevcontainerFeatures = [...]string{
+	"./features/dotfiles-tools",
+	officialFeature + "common-utils:2",
+	officialFeature + "github-cli:1",
+	officialFeature + "node:1",
+	officialFeature + "python:1",
+}
 
 var profileHeredoc = regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'\n(.*?)\nPROFILE`)
 
@@ -42,7 +53,26 @@ func devcontainerEngineAndPaths() Rule {
 			if image, _ := str(cfg, "image"); image != baseImage {
 				r.add("image must be Microsoft's official %s, not %q", baseImage, image)
 			}
+			for _, selector := range []string{"build", "dockerFile", "dockerComposeFile"} {
+				if _, ok := at(cfg, selector); ok {
+					r.add("remove %s: use the official image and features only", selector)
+				}
+			}
+			for _, want := range []struct{ key, value string }{
+				{"workspaceFolder", workspaceFolder},
+				{"onCreateCommand", setupWorkspace},
+				{"postCreateCommand", wireWorkspace},
+			} {
+				if got, _ := str(cfg, want.key); got != want.value {
+					r.add("%s must be %q, not %q", want.key, want.value, got)
+				}
+			}
 			features, _ := table(cfg, "features")
+			for _, id := range requiredDevcontainerFeatures {
+				if _, ok := features[id]; !ok {
+					r.add("missing required feature %s", id)
+				}
+			}
 			locked, _ := table(in[devcontainerLock], "features")
 			var remote []string
 			for _, f := range slices.Sorted(maps.Keys(features)) {
