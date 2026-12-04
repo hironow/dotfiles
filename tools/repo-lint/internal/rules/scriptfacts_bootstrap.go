@@ -12,16 +12,27 @@ import (
 // just chain (ADR 0039).
 const bootstrapPs1 = "bootstrap.ps1"
 
-// bootstrapFacts: bootstrap.ps1 keeps what tests/unit/test_bootstrap_ps1.py's
-// text checks held. They read the file as ASCII; test_ascii_only, which
-// stays, fails on any other byte. "Code" is the lines that are not comments.
+// bootstrapFacts: keep the one-liner safe to decode in Windows PowerShell
+// 5.1 before checking the script's structure. "Code" excludes comment lines.
 func bootstrapFacts() Rule {
-	return factRule(
-		"bootstrap-facts",
+	const id = "bootstrap-facts"
+	rule := factRule(
+		id,
 		"the Windows bootstrap clones over HTTPS, deploys only hironow/dotfiles, runs the just chain in order through a login Git Bash, and isolates scoop and winget",
 		[]string{bootstrapPs1},
 		bootstrapFactList,
 	)
+	check := rule.Check
+	rule.Check = func(in Inputs) []Finding {
+		text, _ := in[bootstrapPs1].(string)
+		for i := range len(text) {
+			if text[i] > 127 {
+				return []Finding{{Path: bootstrapPs1, Rule: id, Message: "must be ASCII-only for Windows PowerShell 5.1"}}
+			}
+		}
+		return check(in)
+	}
+	return rule
 }
 
 // bootstrapChain is the just chain, in the order bootstrap runs it.
