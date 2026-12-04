@@ -14,6 +14,7 @@ const (
 	justfilePath     = "justfile"
 	emuDockerfiles   = "emulator/*/Dockerfile"
 	healthDockerfile = "emulator/healthcheck/Dockerfile"
+	a2aDockerfile    = "emulator/a2a-inspector/Dockerfile"
 )
 
 var (
@@ -199,6 +200,54 @@ func emulatorMCPInspector() Rule {
 			}
 			if _, ok := env["DANGEROUSLY_OMIT_AUTH"]; ok {
 				r.add("remove DANGEROUSLY_OMIT_AUTH; keep the proxy's auth token")
+			}
+			return r.out
+		},
+	}
+}
+
+var (
+	a2aComposeRef = regexp.MustCompile(`^\$\{A2A_INSPECTOR_REF:-([0-9a-f]{40})\}$`)
+	a2aDefaultRef = regexp.MustCompile(`(?m)^[ \t]*(?i:ARG)[ \t]+A2A_INSPECTOR_REF=([^ \t\r\n]+)[ \t\r]*$`)
+	a2aRuntime    = regexp.MustCompile(`^docker\.io/library/python:3\.12(?:\.[0-9]+)?-slim$`)
+)
+
+func emulatorA2ABuild() Rule {
+	const id = "emulator-a2a-inspector-build"
+	return Rule{
+		ID:     id,
+		Why:    "the A2A Inspector uses its local Dockerfile, a matching pinned source commit, and a Python 3.12 slim runtime",
+		Inputs: []Input{{Path: emuCompose, Format: YAML}, {Path: a2aDockerfile, Format: Text}},
+		Check: func(in Inputs) []Finding {
+			r := &report{rule: id, path: emuCompose}
+			build, _ := table(in[emuCompose], "services", "a2a-inspector", "build")
+			if context, _ := str(build, "context"); context != "./a2a-inspector" {
+				r.add("a2a-inspector build context must be ./a2a-inspector")
+			}
+			if file, present := build["dockerfile"]; present && file != "Dockerfile" {
+				r.add("a2a-inspector must build the local Dockerfile")
+			}
+			ref, _ := str(build, "args", "A2A_INSPECTOR_REF")
+			pin := a2aComposeRef.FindStringSubmatch(ref)
+			if pin == nil {
+				r.add("A2A_INSPECTOR_REF must default to a 40-digit commit SHA")
+			}
+			text, _ := in[a2aDockerfile].(string)
+			text = strings.ReplaceAll(text, "\r\n", "\n")
+			stages := dockerStages(text)
+			if len(stages) == 0 || !a2aRuntime.MatchString(stages[len(stages)-1].image) {
+				r.addAt(a2aDockerfile, "the final runtime stage must use python:3.12(.patch)-slim")
+			}
+			if pin != nil {
+				joined := continuation.ReplaceAllString(text, "")
+				first := stageLine.FindStringIndex(joined)
+				if first != nil {
+					joined = joined[:first[0]]
+				}
+				defaults := a2aDefaultRef.FindAllStringSubmatch(joined, -1)
+				if len(defaults) != 1 || defaults[0][1] != pin[1] {
+					r.addAt(a2aDockerfile, "A2A_INSPECTOR_REF must default to the same commit as Compose")
+				}
 			}
 			return r.out
 		},
