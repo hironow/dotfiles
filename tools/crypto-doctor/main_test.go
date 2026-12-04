@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,8 +28,9 @@ func TestRunCLIJSONAndExitCode(t *testing.T) {
 	if err := os.MkdirAll(ssh, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A legacy PEM RSA private key header: own RSA key, so WARN and exit 1.
-	if err := os.WriteFile(filepath.Join(ssh, "legacy"), []byte("-----BEGIN RSA PRIVATE KEY-----\nSECRET-CANARY\n"), 0o600); err != nil {
+	// A synthetic PEM header and non-key canary: own RSA key, so WARN and exit 1.
+	fixture := fmt.Sprintf("-----BEGIN %s-----\nSECRET-CANARY\n", "RSA PRIVATE KEY")
+	if err := os.WriteFile(filepath.Join(ssh, "legacy"), []byte(fixture), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer

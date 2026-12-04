@@ -76,24 +76,32 @@ if [ "$brew_os" = Linux ]; then
 elif [[ $brew_os != MINGW* && $brew_os != MSYS* && $brew_os != CYGWIN* ]]; then
   if has brew; then log_ok 'brew' "$(brew --version | head -n1 2>/dev/null || true)"; else log_warn 'brew' 'missing'; fi
 fi
-# Homebrew must hold no Docker package on macOS: `just dump` records whatever
-# Homebrew has, and the Brewfile policy test (ADR 0067: Podman only) then fails
-# on main. The list is the one that test forbids (a unit test keeps them equal).
-# Every step is an if or a plain assignment: doctor runs under set -euo pipefail.
+# Check for disallowed Homebrew Docker packages on macOS. The standalone
+# docker formula is a client, not a runtime; the same-named cask is not allowed.
+# Keep the list and exception aligned with the Brewfile policy in repo-lint.
 _brew_docker='docker docker-buildx docker-compose docker-credential-helper docker-desktop orbstack'
 if [ "$(uname -s)" = Darwin ] && has brew; then
   if _brew_formulae="$(brew list --formula -1 2>/dev/null)" && _brew_casks="$(brew list --cask -1 2>/dev/null)"; then
     _brew_has=''
-    while IFS= read -r _pkg; do
-      for _bad in $_brew_docker; do
-        if [ "$_pkg" = "$_bad" ]; then _brew_has="$_brew_has $_pkg"; fi
-      done
-    done <<<"$_brew_formulae"$'\n'"$_brew_casks"
-    _brew_has="${_brew_has# }"
+    _brew_fix=''
+    for _kind in formula cask; do
+      if [ "$_kind" = formula ]; then _brew_list="$_brew_formulae"; else _brew_list="$_brew_casks"; fi
+      _brew_kind_has=''
+      while IFS= read -r _pkg; do
+        if [ "$_kind" = formula ] && [ "$_pkg" = docker ]; then continue; fi
+        for _bad in $_brew_docker; do
+          if [ "$_pkg" = "$_bad" ]; then _brew_kind_has="$_brew_kind_has $_pkg"; fi
+        done
+      done <<<"$_brew_list"
+      if [ -n "$_brew_kind_has" ]; then
+        _brew_has="$_brew_has$_brew_kind_has"
+        _brew_fix="${_brew_fix:+$_brew_fix; }brew uninstall --$_kind$_brew_kind_has"
+      fi
+    done
     if [ -n "$_brew_has" ]; then
-      log_warn 'brew-docker' "Homebrew has $_brew_has (ADR 0067: Podman only); the next just dump records them and fails the Brewfile policy test: brew uninstall $_brew_has"
+      log_warn 'brew-docker' "Homebrew has ${_brew_has# } (ADR 0067: use Podman); a new dump would fail repo-lint: $_brew_fix"
     else
-      log_ok 'brew-docker' 'no Docker packages in Homebrew'
+      log_ok 'brew-docker' 'no disallowed Docker packages in Homebrew'
     fi
   else
     log_warn 'brew-docker' 'cannot list Homebrew packages; Docker packages are unchecked'

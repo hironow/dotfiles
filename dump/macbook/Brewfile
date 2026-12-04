@@ -10,6 +10,7 @@ tap "dbt-labs/dbt-cli"
 tap "deploifai/deploifai"
 tap "derailed/k9s"
 tap "dotenvx/brew"
+tap "elevenlabs/tap"
 tap "fastly/tap"
 tap "getsentry/xcodebuildmcp"
 tap "grafana/grafana"
@@ -69,8 +70,6 @@ brew "openssl@3"
 brew "azure-cli"
 # Bourne-Again SHell, a UNIX command interpreter
 brew "bash"
-# C library of Git core methods that is re-entrant and linkable
-brew "libgit2"
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
 # Searches a binary image for embedded files and executable code
@@ -131,6 +130,8 @@ brew "dnscontrol"
 brew "dnstwist"
 # DNS query and resolution tool
 brew "dnsx"
+# Pack, ship and run any application as a lightweight container
+brew "docker"
 # Command-line tool for DigitalOcean
 brew "doctl"
 # Command-line DNS Client for Humans
@@ -141,12 +142,16 @@ brew "doxygen"
 brew "dprint"
 # CLI to manage E2B sandboxes and templates
 brew "e2b"
+# Lean Theorem Prover installer and version manager
+brew "elan-init"
 # Secure your credentials in environment variables
 brew "envchain"
 # Speech synthesizer that supports more than hundred languages and accents
 brew "espeak-ng"
 # Perl lib for reading and writing EXIF metadata
 brew "exiftool"
+# C library of Git core methods that is re-entrant and linkable
+brew "libgit2"
 # Modern, maintained replacement for ls
 brew "eza"
 # Easiest way to build and release mobile apps
@@ -325,8 +330,6 @@ brew "mecab-ipadic"
 brew "media-info"
 # Scalable distributed version control system
 brew "mercurial"
-# Run a Kubernetes cluster locally
-brew "minikube"
 # Simple tool to make locally trusted development certificates
 brew "mkcert"
 # Cross platform, open source .NET development framework
@@ -395,8 +398,6 @@ brew "rkhunter"
 brew "scc"
 # Fast, configurable, shell plugin manager
 brew "sheldon"
-# Easy and Repeatable Kubernetes Development
-brew "skaffold"
 # Forensic toolkit
 brew "sleuthkit"
 # Editor of encrypted files
@@ -519,6 +520,8 @@ brew "deploifai/deploifai/deploifai", trusted: true
 brew "derailed/k9s/k9s", trusted: true
 # Secure dotenv—from the creator of `dotenv`
 brew "dotenvx/brew/dotenvx", trusted: true
+# CLI for the ElevenLabs API
+brew "elevenlabs/tap/elevenlabs", trusted: true
 # A CLI for interacting with the Fastly platform
 brew "fastly/tap/fastly", trusted: true
 # Model Context Protocol server for Xcode project workflows
@@ -577,11 +580,17 @@ cask "copilot-cli"
 cask "deskpad"
 # Developer platform
 cask "dotnet-sdk"
+# Monospaced coding typeface with ligatures for programming operators
 cask "font-fira-code"
+# Hack patched with Nerd Fonts developer icons
 cask "font-hack-nerd-font"
+# JetBrains Mono patched with Nerd Fonts developer icons
 cask "font-jetbrains-mono-nerd-font"
+# Meslo LG patched with Nerd Fonts developer icons
 cask "font-meslo-lg-nerd-font"
+# Five monospaced coding families with matching character widths
 cask "font-monaspace"
+# Japanese monospaced programming font derived from Inconsolata and Circle M+
 cask "font-ricty-diminished"
 # Terminal emulator that uses platform-native UI and GPU acceleration
 cask "ghostty"
@@ -600,7 +609,6 @@ mas "Bitwarden", id: 1352778147
 mas "Brother P-touch Editor", id: 1453365242
 mas "Developer", id: 640199958
 mas "GarageBand", id: 682658836
-mas "Kindle", id: 302584613
 mas "LINE", id: 539883307
 mas "Numbers", id: 409203825
 mas "Pages", id: 361309726

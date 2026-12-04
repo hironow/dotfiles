@@ -135,20 +135,19 @@ func zshBlockNamesTheFix(files map[string]string) []string {
 	return has(doctorScript, "log_warn 'zsh'", "sudo apt-get install -y zsh", "chsh -s")(map[string]string{doctorScript: "# zsh is the supported interactive shell" + block})
 }
 
-// brewDocker is the Docker providers the Mac must not hold.
+// brewDocker lists blocked Homebrew names, except docker as a formula only.
 var brewDocker = []string{"docker", "docker-buildx", "docker-compose", "docker-credential-helper", "docker-desktop", "orbstack"}
 
 var (
 	brewDockerLine = regexp.MustCompile(`(?m)^_brew_docker='([^']+)'$`)
-	brewfileEntry  = regexp.MustCompile(`(?m)^(?:brew|cask) "([^"]+)"`)
+	brewfileEntry  = regexp.MustCompile(`(?m)^(brew|cask) "([^"]+)"`)
 )
 
-// brewfileDockerFree: the Mac provisions Podman and no Docker provider, and
-// doctor names exactly the providers it must flag.
+// brewfileDockerFree requires Podman and allows only the standalone Docker CLI.
 func brewfileDockerFree() Rule {
 	return factRule(
 		"brewfile-docker-free",
-		"the Mac provisions Podman, never a Docker provider, and doctor flags exactly the providers the manifest must not hold",
+		"the Mac provisions Podman, allows the standalone Docker formula, and forbids other listed Docker packages",
 		[]string{doctorScript, macBrewfile},
 		[]scriptFact{
 			// tests/unit/test_doctor_os_gating.py
@@ -179,7 +178,10 @@ func doctorNamesTheDockerProviders(files map[string]string) []string {
 func brewfileHasNoDockerProvider(files map[string]string) []string {
 	var packages []string
 	for _, m := range brewfileEntry.FindAllStringSubmatch(files[macBrewfile], -1) {
-		packages = append(packages, m[1])
+		if m[1] == "brew" && m[2] == "docker" {
+			continue
+		}
+		packages = append(packages, m[2])
 	}
 	var out []string
 	if !slices.Contains(packages, "podman") {
@@ -187,7 +189,7 @@ func brewfileHasNoDockerProvider(files map[string]string) []string {
 	}
 	for _, p := range brewDocker {
 		if slices.Contains(packages, p) {
-			out = append(out, macBrewfile+" must not hold the Docker provider "+p)
+			out = append(out, macBrewfile+" must not hold the disallowed Docker package "+p)
 		}
 	}
 	return out

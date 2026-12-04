@@ -77,10 +77,16 @@ cask "ghostty"
 
 func TestBrewfileDockerFree(t *testing.T) {
 	base := func() Inputs { return Inputs{doctorScript: doctorFixture2, macBrewfile: brewfileFixture} }
-	runCases(t, brewfileDockerFree(), base, []ruleCase{
+	runAcceptanceCases(t, brewfileDockerFree(), base, []ruleCase{
+		{"the Mac installs the standalone Docker CLI alongside Podman", edit(macBrewfile, "brew \"podman\"\n", "brew \"podman\"\nbrew \"docker\"\n"), ""},
 		{"doctor stops flagging orbstack", edit(doctorScript, " docker-desktop orbstack'", " docker-desktop'"), "test_doctor_and_the_brewfile_test_forbid_the_same_packages"},
 		{"the Mac installs Docker Desktop", edit(macBrewfile, "cask \"ghostty\"\n", "cask \"ghostty\"\ncask \"docker-desktop\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
-		{"the Mac has no podman", edit(macBrewfile, "brew \"podman\"\n", ""), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac installs the Docker cask", edit(macBrewfile, "cask \"ghostty\"\n", "cask \"docker\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac installs Docker Compose", edit(macBrewfile, "brew \"podman\"\n", "brew \"podman\"\nbrew \"docker-compose\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac installs Docker Buildx", edit(macBrewfile, "brew \"podman\"\n", "brew \"podman\"\nbrew \"docker-buildx\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac installs the Docker credential helper", edit(macBrewfile, "brew \"podman\"\n", "brew \"podman\"\nbrew \"docker-credential-helper\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac installs OrbStack", edit(macBrewfile, "cask \"ghostty\"\n", "cask \"orbstack\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
+		{"the Mac has only the Docker CLI and no Podman", edit(macBrewfile, "brew \"podman\"\n", "brew \"docker\"\n"), "test_mac_package_manifest_provisions_podman_without_docker_providers"},
 	})
 }
 
