@@ -526,9 +526,12 @@ func justfileOneJSFileList() Rule {
 	}
 }
 
+const uvModeScripts = "scripts/**/*.py"
+
 var (
 	uvRun       = regexp.MustCompile(`(?m)^UV_RUN := "(.*)"$`)
 	uvRunScript = regexp.MustCompile(`(?m)^UV_RUN_SCRIPT := "(.*)"$`)
+	uvScriptUse = regexp.MustCompile(`\{\{[ \t]*(UV_RUN_SCRIPT|UV_RUN)[ \t]*\}\}[ \t]+(scripts/[^ \t\r\n]+\.py)`)
 )
 
 // justfileUVRunModes: project commands run from the frozen lockfile, and PEP
@@ -538,8 +541,8 @@ func justfileUVRunModes() Rule {
 	const id = "justfile-uv-run-modes"
 	return Rule{
 		ID:     id,
-		Why:    "UV_RUN runs from the frozen lockfile; UV_RUN_SCRIPT is the same command without --frozen, for PEP 723 scripts",
-		Inputs: []Input{{Path: justfilePath, Format: Text}},
+		Why:    "UV_RUN runs from the frozen lockfile; only scripts with PEP 723 metadata use UV_RUN_SCRIPT without --frozen",
+		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: uvModeScripts, Format: Text, Glob: true}},
 		Check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
@@ -552,8 +555,39 @@ func justfileUVRunModes() Rule {
 			case script[1] != strings.TrimSuffix(project[1], " --frozen"):
 				r.add("UV_RUN_SCRIPT %q must be UV_RUN without --frozen, %q", script[1], strings.TrimSuffix(project[1], " --frozen"))
 			}
+			files, _ := in[uvModeScripts].(map[string]any)
+			checkUVScriptUses(r, text, files)
 			return r.out
 		},
+	}
+}
+
+func checkUVScriptUses(r *report, justfile string, files map[string]any) {
+	found := false
+	for i, line := range strings.Split(justfile, "\n") {
+		for _, use := range uvScriptUse.FindAllStringSubmatch(dropShellComment(line), -1) {
+			found = true
+			mode, path := use[1], use[2]
+			text, exists := files[path].(string)
+			if !exists {
+				r.add("line %d: %s references missing script %s", i+1, mode, path)
+				continue
+			}
+			head := strings.SplitN(text, "\n", 11)
+			if len(head) == 11 {
+				head = head[:10]
+			}
+			want := "UV_RUN"
+			if slices.ContainsFunc(head, func(line string) bool { return strings.HasPrefix(line, "# /// script") }) {
+				want = "UV_RUN_SCRIPT"
+			}
+			if mode != want {
+				r.add("line %d: %s uses %s; use %s", i+1, path, mode, want)
+			}
+		}
+	}
+	if !found {
+		r.add("the justfile has no direct UV_RUN or UV_RUN_SCRIPT call for a script")
 	}
 }
 

@@ -318,11 +318,27 @@ func TestJustfileNoClaudeCodeLint(t *testing.T) {
 }
 
 func TestJustfileUVRunModes(t *testing.T) {
+	const modes = `UV_RUN := "mise exec -- uv run --frozen"
+UV_RUN_SCRIPT := "mise exec -- uv run"
+`
+	const calls = `gate:
+    @{{ UV_RUN }} scripts/project.py
+    @{{ UV_RUN_SCRIPT }} scripts/nested/standalone.py
+    @{{ UV_RUN }} scripts/marker_too_late.py
+    # {{ UV_RUN }} scripts/nested/standalone.py
+`
 	base := func() Inputs {
-		return Inputs{justfilePath: "UV_RUN := \"mise exec -- uv run --frozen\"\nUV_RUN_SCRIPT := \"mise exec -- uv run\"\n"}
+		return Inputs{justfilePath: modes + calls, uvModeScripts: map[string]any{
+			"scripts/project.py": "", "scripts/nested/standalone.py": strings.Repeat("\n", 9) + "# /// script\n",
+			"scripts/marker_too_late.py": strings.Repeat("\n", 10) + "# /// script\n",
+		}}
 	}
 	j := justfilePath
 	runCases(t, justfileUVRunModes(), base, []ruleCase{
+		{"project runs in script mode", edit(j, "UV_RUN }} scripts/project.py", "UV_RUN_SCRIPT }} scripts/project.py"), "scripts/project.py"},
+		{"PEP 723 script uses project runner", edit(j, "UV_RUN_SCRIPT }} scripts/nested/standalone.py", "UV_RUN }} scripts/nested/standalone.py"), "scripts/nested/standalone.py"},
+		{"missing script", edit(j, "scripts/project.py", "scripts/missing.py"), "scripts/missing.py"},
+		{"no active uses", edit(j, calls, "# {{ UV_RUN }} scripts/project.py\n"), "no direct"},
 		{"the gates leave the lockfile", edit(j, "uv run --frozen", "uv run"), "--frozen"},
 		{"scripts get --frozen", edit(j, "UV_RUN_SCRIPT := \"mise exec -- uv run\"", "UV_RUN_SCRIPT := \"mise exec -- uv run --frozen\""), "UV_RUN_SCRIPT"},
 		{"scripts run another command", edit(j, "UV_RUN_SCRIPT := \"mise exec -- uv run\"", "UV_RUN_SCRIPT := \"uv run\""), "UV_RUN_SCRIPT"},
