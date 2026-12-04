@@ -178,6 +178,29 @@ def runtime(tmp_path, monkeypatch):
             if state["failure"] == "interrupt":
                 raise KeyboardInterrupt
             output = f"DOTFILES_SANDBOX_EXEC_COMPLETE={state['run_id']}\n"
+        elif cmd[:2] == ["podman", "exec"]:
+            assert cmd == [
+                "podman",
+                "exec",
+                CONTAINER_ID,
+                "/usr/bin/printenv",
+                "MISE_TRUSTED_CONFIG_PATHS",
+            ]
+            up_env = next(
+                opts["env"]
+                for argv, opts in state["calls"]
+                if argv[:2] == ["devcontainer", "up"]
+            )
+            assert kwargs["env"] == up_env
+            prepared = json.loads(journal_file().read_text(encoding="utf-8"))["runs"][
+                -1
+            ]
+            assert prepared["exec_state"] == "completed"
+            assert prepared["container_ids"] == [CONTAINER_ID]
+            output = state.get(
+                "trusted_paths", "/root/dotfiles:/root/sandbox/dotfiles-fresh\n"
+            )
+            rc = state.get("printenv_status", 0)
         elif cmd[:2] == ["podman", "create"]:
             state["run_id"] = cmd[cmd.index("--label") + 1].split("=", 1)[1]
             prepared = json.loads(journal_file().read_text(encoding="utf-8"))["runs"][
@@ -473,6 +496,26 @@ def test_fresh_build_actual_up_exec_and_exact_owned_cleanup(runtime):
     assert ["podman", "rm", "-f", CONTAINER_ID] in commands
     assert ["podman", "untag", IMAGE_ID, state["tag"]] in commands
     assert not any("rmi" in cmd or "prune" in cmd for cmd in commands)
+
+
+@pytest.mark.parametrize(
+    ("trusted_paths", "status"), [("/root\n", 0), ("", 1)], ids=["broad", "unreadable"]
+)
+def test_live_trust_probe_rejects_bad_env_and_cleans_up(runtime, trusted_paths, status):
+    module, snapshot, state = runtime
+    state.update(trusted_paths=trusted_paths, printenv_status=status)
+    with (
+        pytest.raises(RuntimeError, match="MISE_TRUSTED_CONFIG_PATHS"),
+        module.devcontainer_session(),
+    ):
+        pytest.fail("a container with unverified trust must not yield")
+    assert not snapshot.exists()
+    commands = [cmd for cmd, _ in state["calls"]]
+    assert ["podman", "rm", "-f", CONTAINER_ID] in commands
+    assert ["podman", "untag", IMAGE_ID, state["tag"]] in commands
+    journal = module.ROOT / ".pi/tasks" / f"devcontainer-{state['run_id']}.json"
+    record = json.loads(journal.read_text(encoding="utf-8"))["runs"][-1]
+    assert record["complete"] is True
 
 
 @pytest.mark.parametrize("failure", ["lookup", "build", "up", "interrupt"])

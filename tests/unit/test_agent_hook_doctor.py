@@ -1226,11 +1226,15 @@ def test_doctor_section_counts_lines_and_warns_when_the_checker_did_not_run(
 ) -> None:
     assert REAL_BASH is not None
     text = (ROOT / "scripts/doctor.sh").read_text(encoding="utf-8")
-    block = re.search(r"(?ms)^# Agent-hook:.*?^fi$", text)
-    assert block is not None
-    assert (
-        text.index("# AI tooling:") < block.start() < text.index("# Canonical Ollama")
-    )
+    blocks = re.findall(r"(?ms)^if has uv; then\n.*?^fi$", text)
+    (block,) = [
+        block
+        for block in blocks
+        if any(
+            "/agent_hook_doctor.py" in line and not line.lstrip().startswith("#")
+            for line in block.splitlines()
+        )
+    ]
     bin_dir = Path(os.environ["PATH"])
     (bin_dir / "dirname").symlink_to("/usr/bin/dirname")
     (bin_dir / "tail").symlink_to("/usr/bin/tail")
@@ -1252,7 +1256,7 @@ ok=0; warn=0; err=0; info=0
 has() { command -v "$1" >/dev/null 2>&1; }
 log_warn() { warn=$((warn+1)); printf 'WARN %s - %s\\n' "$1" "$2"; }
 """
-        + block[0]
+        + block
         + '\nprintf "counts %s %s %s %s\\n" "$ok" "$warn" "$err" "$info"\n',
         encoding="utf-8",
     )

@@ -791,6 +791,23 @@ def devcontainer_session():
             record["exec_state"] = "unknown"
             _journal_record(record)
             raise
+        # The Dev Container CLI may inject variables from a login-shell probe.
+        # Inspect the actual container env without a shell or profile override.
+        trusted = _checked(
+            [
+                "podman",
+                "exec",
+                container_id,
+                "/usr/bin/printenv",
+                "MISE_TRUSTED_CONFIG_PATHS",
+            ],
+            cwd=snapshot,
+            env=env,
+        ).stdout.splitlines()
+        if trusted != ["/root/dotfiles:/root/sandbox/dotfiles-fresh"]:
+            raise RuntimeError(
+                "container MISE_TRUSTED_CONFIG_PATHS must trust only the two workspaces"
+            )
         yield {
             "image_id": image_id,
             "container_id": container_id,

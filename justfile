@@ -65,8 +65,8 @@ SEMGREP := "uvx --python 3.14 semgrep"
 # resolves a script's imports in the script's own environment). uv runs those
 # in their own isolated environment and never
 # touches uv.lock, so --frozen is pointless there -- and rejected: it demands a
-# *script* lockfile that does not exist. tests/unit/test_justfile_uv_run_modes.py
-# keeps every invocation on the right runner.
+# *script* lockfile that does not exist. The justfile-uv-run-modes lint rule
+# keeps invocations on the right runner.
 UV_RUN_SCRIPT := "mise exec -- uv run"
 # The JS/TS files vp formats (`fmt`, and `fmt --check` in `check`): one list,
 # so both agree on which files are ours. vp needs a package, so
