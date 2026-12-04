@@ -132,6 +132,22 @@ func TestACAWithNoNameIsStillListed(t *testing.T) {
 	}
 }
 
+func TestTLSProberTakesThePortFromTheTarget(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the prober sent a request")
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	addr, port, _ := net.SplitHostPort(u.Host)
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	// No Port on the prober: the port comes from the target, and the server
+	// name is the target without it (the test certificate is for example.com).
+	if _, err := (TLSProber{Roots: roots, Dial: addr}).Probe(context.Background(), "example.com:"+port); err != nil {
+		t.Fatalf("a target with a port did not reach that port as example.com: %v", err)
+	}
+}
+
 func TestTLSProberRefusesAnUntrustedCertificate(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()

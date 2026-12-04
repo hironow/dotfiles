@@ -121,11 +121,12 @@ and what outlived it.
 | 0094 | [Vendor the semgrep-guardrails rules into dotfiles](./0094-vendor-semgrep-guardrails.md) | Accepted (2026-11-26) | 2026-11-25 | `.semgrep/rules/guardrails/`, `justfile`, `plugins/autoreview/` |
 | 0095 | [A hook can be declared unregistered; the formatter is unregistered](./0095-agent-hook-unregistered-formatter.md) | Accepted (2026-11-26) | 2026-11-26 | `tools/agent-hooks/manifest.json`, `tools/agent-hooks/internal/registration/`, `.claude/settings.hooks.json`, `scripts/agent_hook_doctor.py` |
 | 0096 | [Retire hookify from the shared Claude plugin set](./0096-retire-hookify-from-the-shared-plugins.md) | Accepted (2026-11-26); partial supersession of 0057 (D3, hookify) | 2026-11-26 | `dump/harness/claude-plugins.json` |
-| 0097 | [crypto-doctor reads each machine and reports what a break of RSA alone and a quantum computer would do](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `justfile` |
+| 0097 | [crypto-doctor reads each machine and reports what a break of RSA alone and a quantum computer would do](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) | Accepted (2026-11-30); partly superseded by [0102](./0102-crypto-doctor-probes-named-hosts.md) | 2026-11-30 | `tools/crypto-doctor/`, `justfile` |
 | 0098 | [crypto-doctor reports the signing keys the repository trusts, CI keeps the record equal to the pins, and just doctor counts its WARN lines](./0098-crypto-doctor-trust-anchors-and-doctor-wiring.md) | Accepted (2026-11-30) | 2026-11-30 | `tools/crypto-doctor/`, `tools/repo-lint/`, `scripts/doctor.sh` |
 | 0099 | [Pi の web 検索と fetch は pi-web-access に戻し、Ollama の拡張と導入処理をやめる](./0099-pi-web-access-replaces-ollama-web-search.md) | Accepted (2026-12-01; partly supersedes [0058](./0058-pi-web-search-ollama.md)) | 2026-12-01 | `dump/harness/pi-packages.json`、`scripts/install_pi_extensions.py`、`tests/unit/test_install_pi_extensions.py` |
 | 0100 | [provable glossary のある repo では、隠れた状態を探して core/shell の分離を glossary に照らして確かめ、glossary をなぞるコメントは消す](./0100-glossary-checks-the-core-shell-split.md) | Accepted (2026-12-02) | 2026-12-02 | `ROOT_AGENTS.md`、`ROOT_AGENTS_docs_agents_core-shell-ports.md`、`ROOT_AGENTS_docs_agents_naming.md`、`ROOT_AGENTS_docs_agents_docs-discipline.md`、`ROOT_AGENTS_docs_agents_tdd-workflow.md` |
 | 0101 | [TradingView の remote MCP server を、宣言済みの MCP server に足す](./0101-declare-the-tradingview-mcp-server.md) | Accepted (2026-12-02; supplements [0087](./0087-declared-mcp-servers-for-every-agent.md)) | 2026-12-02 | `dump/harness/mcp-servers.json`、`tests/unit/test_agent_mcp.py` |
+| 0102 | [crypto-doctor は、operator が名前を書いた host の TLS も `--probe-host` で調べる](./0102-crypto-doctor-probes-named-hosts.md) | Accepted (2026-12-04; partly supersedes [0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)) | 2026-12-04 | `tools/crypto-doctor/` |
 
 ## Reading order for newcomers
 
@@ -251,3 +252,5 @@ and what outlived it.
 - 2026-12-02: [ADR-0100](./0100-glossary-checks-the-core-shell-split.md)を採択。
   provable glossary のある repo では、コードを変えるときに隠れた状態を探し、業務の判断が core にあるかを glossary に照らして確かめ、glossary を直すか refactor する。glossary をなぞるコメントは消す。所有者の裁定は、この記録を Accepted にする PR に引用した。
 - 2026-12-02: [ADR-0101](./0101-declare-the-tradingview-mcp-server.md)を採択。TradingView の remote MCP server(OAuth でログイン)を、`just deploy` が登録する宣言に足す。[ADR-0087](./0087-declared-mcp-servers-for-every-agent.md) の D1 の一覧を補う。
+- 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を起票（Proposed、決裁待ち）。crypto-doctor に `--probe-host` を足し、operator が名前を書いた host の TLS を調べる。[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換える。
+- 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を採択し、[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換えた。所有者の裁定は PR に引用した。

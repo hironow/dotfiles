@@ -15,7 +15,7 @@ func TestCollectTLS(t *testing.T) {
 		"pq.example":  {Version: "TLS 1.3", Group: "X25519MLKEM768", LeafKey: "ECDSA P-256"},
 		"old.example": {Version: "TLS 1.3", Group: "X25519", LeafKey: "RSA 2048"},
 	}, Errs: map[string]error{"down.example": errors.New("dial tcp: connection refused")}}
-	fs := CollectTLS(context.Background(), p, []string{"pq.example", "old.example", "down.example"}, Embedded())
+	fs := CollectTLS(context.Background(), p, []string{"pq.example", "old.example", "down.example"}, Embedded(), Vendor)
 	if f := find(fs, "crypto-tls", "pq.example"); f == nil || f.Level != "OK" {
 		t.Errorf("a hybrid key exchange is not OK: %+v", fs)
 	}
@@ -47,7 +47,7 @@ func TestTheChainNamesEveryCAAndAP256OneAgainstChromesDate(t *testing.T) {
 		}},
 		"nochain.example": {Version: "TLS 1.3", Group: "X25519", LeafKey: "ECDSA P-384"},
 	}}
-	fs := CollectTLS(context.Background(), p, []string{"p256.example", "rsa.example", "nochain.example"}, b)
+	fs := CollectTLS(context.Background(), p, []string{"p256.example", "rsa.example", "nochain.example"}, b, Vendor)
 
 	f := find(fs, "crypto-tls-chain", "p256.example")
 	if f == nil || f.Level != "INFO" {

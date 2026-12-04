@@ -13,22 +13,25 @@ import (
 	"time"
 )
 
-// TLSProber makes one TLS handshake per host on port 443 and closes the
-// connection: no request is sent. Roots and Port are for tests; nil Roots
-// means the system roots.
+// TLSProber makes one TLS handshake per target and closes the connection: no
+// request is sent. A target is a host name, or "name:port". Roots, Port and
+// Dial are for tests; nil Roots means the system roots.
 type TLSProber struct {
 	Roots   *x509.CertPool
-	Port    string // "" means 443
+	Port    string // the port of a target that names none; "" means 443
 	Dial    string // address to dial instead of the host ("" means the host); for tests
 	Timeout time.Duration
 }
 
-func (p TLSProber) Probe(ctx context.Context, host string) (TLSResult, error) {
+func (p TLSProber) Probe(ctx context.Context, target string) (TLSResult, error) {
 	timeout := p.Timeout
 	if timeout == 0 {
 		timeout = 5 * time.Second
 	}
-	port := p.Port
+	host, port := target, p.Port
+	if h, pt, err := net.SplitHostPort(target); err == nil {
+		host, port = h, pt
+	}
 	if port == "" {
 		port = "443"
 	}
