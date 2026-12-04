@@ -2,7 +2,7 @@
 
 - **id**: ADR-0097
 - **title**: crypto-doctor は、RSA が破られた場合と量子計算機の影響を読み取り専用で診断し、置き換えを文章で提案する
-- **status**: Accepted
+- **status**: Accepted; partly superseded by [0102](0102-crypto-doctor-probes-named-hosts.md) (D5 の、接続先を固定の 3 host に限るところだけ。既定で network を使わないこと、`--probe` の 3 host、request を送らないことは維持)
 - **date**: 2026-11-30
 - **decided-date**: 2026-11-30
 - **decision-maker**: Hiroto N.(所有者)
@@ -10,7 +10,7 @@
 - **author**: Claude Code(owner session)
 - **author-contact**: @hironow
 - **supersedes**: none
-- **superseded-by**: none
+- **superseded-by**: [ADR-0102](0102-crypto-doctor-probes-named-hosts.md)(D5 の一部)
 - **related**: [ADR-0066](0066-doctor-warns-only-what-needs-action.md)(WARN は手を動かすべきことだけ、未確認は OK にしない)、[ADR-0065](0065-kernel-cve-is-evidence-only.md)(doctor の所見は報告と助言、`just doctor` に入れるときの上限)、[ADR-0092](0092-generated-docs-code-as-spec-provable-glossary.md)(新しい手書きの文書を足さない)、[ADR-0093](0093-tests-check-code-not-file-text.md)(テストはコードの動きを確かめる)、[ADR-0021](0021-git-config-include-split.md)(`user.signingkey` は機体ごとの git config)、[ADR-0068](0068-pin-the-dev-container-mise.md) と [ADR-0001](0001-devcontainer-debian-features.md)(repo が固定している GnuPG の鍵。段 3 で読む)
 - **consultation-trace**: 所有者の依頼(2026-11-30 00:52 JST、この Claude Code セッション)「RSAの暗号化手法が破られたと仮定したときに、このマシンやこのdotfiles以下を入れているPC(mac,win,linux,winのwslなど)で、その影響対象をread onlyでscanして、ECCや量子耐性のあるものに置き換えるための診断および提案ができるようにしたい」。計画への所有者の返事(01:01)「進めてください」、(01:13)「第2弾はstacked PRで進めてください」「adr はあなた自身でもレビューして問題なければapproveします」。依頼と指示の原文は [PR #723](https://github.com/hironow/dotfiles/pull/723) の説明に写した。承認はその PR で行う。2026-11-30 02:26 JST、所有者がこのセッションで、ADR-0097 の確認依頼(D1〜D8 を A 案として推奨)に「OKです。推奨で進めよう」と書き、A 案で採択した。この裁定も PR #723 の説明に写した。
 

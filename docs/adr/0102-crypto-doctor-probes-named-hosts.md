@@ -2,9 +2,9 @@
 
 - **id**: ADR-0102
 - **title**: crypto-doctor は、operator が名前を書いた host の TLS も `--probe-host` で調べる
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-04
-- **decided-date**: (未決)
+- **decided-date**: 2026-12-04
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code(owner session)
@@ -12,7 +12,7 @@
 - **supersedes**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 の一部(接続先を固定の 3 host に限るところ)。既定で network を使わないこと、`--probe` の 3 host、request を送らないことは変えない
 - **superseded-by**: none
 - **related**: [ADR-0097](0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)、[ADR-0066](0066-doctor-warns-only-what-needs-action.md)
-- **consultation-trace**: 所有者の依頼(2026-12-04 17:58 JST、このセッションのチャット)「こういう任意のdomainから調べるためのツールoptを追加できる？」。その直前に、所有者のドメイン(m4k3.co、hironow.dev)を手で調べ、chain の中間 CA が ECDSA P-256 だと分かった。計画は `private/tmp/crypto-chrome/plan-host.md`。独立したレビュー(Codex)を 3 回行い、指摘 6 件はすべて確かめて採った。承認は、この記録を足す PR の中で、merge の前に所有者にもらう。
+- **consultation-trace**: 所有者の依頼(2026-12-04 17:58 JST、このセッションのチャット)「こういう任意のdomainから調べるためのツールoptを追加できる？」。その直前に、所有者のドメイン(m4k3.co、hironow.dev)を手で調べ、chain の中間 CA が ECDSA P-256 だと分かった。計画は `private/tmp/crypto-chrome/plan-host.md`。独立したレビュー(Codex)を 3 回行い、指摘 6 件はすべて確かめて採った。所有者は、実装と記録を示された後、PR の merge の前に、チャットで承認した(下の「決定」)。
 
 ## やさしい説明
 
@@ -30,7 +30,7 @@ crypto-doctor の `--probe` は chain を見られるが、接続先は repo の
 
 ## Decision
 
-次の D1〜D5 を、必須事項(MUST)として提案する。
+次の D1〜D5 を、必須事項(MUST)として採択する(2026-12-04)。
 
 1. **D1** `--probe-host <host[:port]>` を足す。operator がコマンド行で名前を書いた host にだけ、`--probe` と同じ TLS の handshake を 1 回ずつ行い、request は送らない(MUST)。既定で network を使わないことと、`--probe` の 3 host は変えない。
 2. **D2** 受ける値は、DNS の名前か IPv4 address と、任意の port(1〜65535、既定 443)だけにする。URL、path、user、空白、IPv6、範囲外の port は、理由を付けて ERR `crypto-arguments` で拒み、接続しない(MUST)。一度に 16 host まで、同じ host は 1 回だけ調べる(MUST)。
@@ -47,7 +47,7 @@ crypto-doctor の `--probe` は chain を見られるが、接続先は repo の
 
 | 案 | 利点 | 費用・危険 | 結果 |
 | --- | --- | --- | --- |
-| A: `--probe-host` を足す(D1〜D5) | 自分のサイトを、`--probe` と同じ判定で調べられる。名前を書いたときだけ繋ぐ | 任意の host に繋げるようになる(16 host、request なしで抑える) | 提案 |
+| A: `--probe-host` を足す(D1〜D5) | 自分のサイトを、`--probe` と同じ判定で調べられる。名前を書いたときだけ繋ぐ | 任意の host に繋げるようになる(16 host、request なしで抑える) | 採択(2026-12-04、所有者) |
 | B: 固定の host に所有者のドメインを足す | フラグが増えない | 所有者のドメインを public な repo のコードに書くことになる。ドメインが変わるたびにコードを変える | 却下 |
 | C: `--probe-host` で WARN を出す | 目立つ | doctor は host の運営者を知らず、operator が直せないものに WARN を出しうる(ADR-0066 に反する) | 却下 |
 | D: `--probe-host` に機体の走査も付ける | 1 回で全部見られる | 出力が長くなり、host の行が埋もれる。`--home` との意味があいまいになる | 却下 |
@@ -65,8 +65,8 @@ crypto-doctor の `--probe` は chain を見られるが、接続先は repo の
 - ADR-0066: WARN を出さない(D4)。
 - 見つけた不整合: なし。
 
-## 決定(記入待ち)
+## 決定(2026-12-04)
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
-- 決定者・日付: (未決)
-- 採択時にすること: status を Accepted にし、decided-date を入れる。ADR-0097 の status の行に部分的な置き換えを書く。decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新する。いずれも merge の前に、この PR の中で行う。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-12-04 18:18 JST。Claude が実装(テスト、壊し確認、実機での結果)と、この記録を示して承認を求めたところ、所有者がチャットで「acceptします」と書いた。PR の merge の前である。決定欄は、この裁定(PR の説明に引用)に基づいて代理で記入した。
+- 採択時に行ったこと: status を Accepted にし、decided-date を入れた。ADR-0097 の status の行に部分的な置き換えを書いた。decision-queue の行を決定ログに移し、README の索引と決定変更ログを更新した。いずれも merge の前に、同じ PR の中で行った。
