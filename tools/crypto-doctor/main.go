@@ -9,7 +9,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-json"
@@ -21,6 +26,15 @@ func main() { os.Exit(RunCLI(context.Background(), os.Args[1:], os.Stdout)) }
 
 // RunCLI is main with its arguments and output made explicit.
 func RunCLI(ctx context.Context, args []string, out io.Writer) int {
+	return runCLI(ctx, args, out, host.TLSProber{})
+}
+
+// usage is the line a wrong argument gets.
+const usage = "usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <tools/crypto-doctor>] | crypto-doctor --probe-host <host[:port]>... [--json] [--source <tools/crypto-doctor>]"
+
+// runCLI is RunCLI with the prober given, so tests use no network. The prober
+// is used only when --probe or --probe-host asks for it.
+func runCLI(ctx context.Context, args []string, out io.Writer, prober host.Prober) int {
 	flags := flag.NewFlagSet("crypto-doctor", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	home := flags.String("home", "", "home directory to scan (default: the current user's)")
@@ -30,8 +44,18 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	source := flags.String("source", "", "the tools/crypto-doctor directory: warn and stop when this binary was not built from it")
 	summary := flags.Bool("summary", false, "fold repeated INFO lines (what just doctor prints)")
 	probe := flags.Bool("probe", false, "also make one TLS handshake with each of a few fixed servers (uses the network)")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: "usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <tools/crypto-doctor>]"}})
+	var named probeHosts
+	flags.Var(&named, "probe-host", "check only the TLS of this host[:port] (repeatable, at most 16; uses the network)")
+	if err := flags.Parse(args); err != nil {
+		return argumentError(out, err.Error()+"; "+usage)
+	}
+	if flags.NArg() != 0 {
+		return argumentError(out, usage)
+	}
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["probe-host"] && (*probe || set["home"] || *summary) {
+		return argumentError(out, "--probe-host checks only the hosts it names: it does not take --probe, --home or --summary. "+usage)
 	}
 	if *help {
 		fmt.Fprint(out, helpText)
@@ -40,6 +64,9 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	if *source != "" && !SourceMatches(*source) {
 		return doctor.Report(out, []doctor.Finding{{Level: "WARN", Name: "crypto-build", Detail: "missing or changed source, or a stale binary: run just crypto-doctor-build; no finding is reported until then"}})
 	}
+	if set["probe-host"] {
+		return writeFindings(out, doctor.RunHosts(ctx, prober, named.hosts, time.Now()), *asJSON)
+	}
 	dir := *home
 	if dir == "" {
 		var err error
@@ -47,15 +74,20 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 			return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-home", Detail: "cannot find the home directory; pass --home"}})
 		}
 	}
-	var prober host.Prober
+	var fixed host.Prober
 	if *probe {
-		prober = host.TLSProber{}
+		fixed = prober
 	}
-	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, prober, time.Now())
+	findings := doctor.Run(ctx, host.OS{HomeDir: dir}, fixed, time.Now())
 	if *summary {
 		findings = doctor.Summarize(findings)
 	}
-	if *asJSON {
+	return writeFindings(out, findings, *asJSON)
+}
+
+// writeFindings writes the findings as lines or as JSON and returns the exit code.
+func writeFindings(out io.Writer, findings []doctor.Finding, asJSON bool) int {
+	if asJSON {
 		b, err := json.MarshalIndent(findings, "", "  ")
 		if err != nil {
 			return 2
@@ -66,8 +98,68 @@ func RunCLI(ctx context.Context, args []string, out io.Writer) int {
 	return doctor.Report(out, findings)
 }
 
+func argumentError(out io.Writer, detail string) int {
+	return doctor.Report(out, []doctor.Finding{{Level: "ERR", Name: "crypto-arguments", Detail: detail}})
+}
+
 func exitCode(fs []doctor.Finding) int {
 	return doctor.Report(io.Discard, fs)
+}
+
+// maxProbeHosts keeps --probe-host a check of a few named sites, not a scan.
+const maxProbeHosts = 16
+
+// hostName is a DNS name or an IPv4 address: letters, digits and hyphens in
+// dot-separated labels, no label starting or ending with a hyphen.
+var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+// probeHosts collects the --probe-host values: each checked, lowercased, the
+// default port 443 dropped, and each host kept once.
+type probeHosts struct{ hosts []string }
+
+func (p *probeHosts) String() string { return strings.Join(p.hosts, ",") }
+
+func (p *probeHosts) Set(v string) error {
+	target, err := parseProbeHost(v)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(p.hosts, target) {
+		return nil
+	}
+	if len(p.hosts) == maxProbeHosts {
+		return fmt.Errorf("at most %d hosts", maxProbeHosts)
+	}
+	p.hosts = append(p.hosts, target)
+	return nil
+}
+
+// parseProbeHost accepts "name" or "name:port" (port 1 to 65535) and returns
+// "name" or "name:port", with port 443 dropped. A URL, a path, a user, a space
+// or an IPv6 address is refused.
+func parseProbeHost(v string) (string, error) {
+	name, port := strings.ToLower(v), ""
+	if strings.ContainsAny(name, "/@[] \t") {
+		return "", fmt.Errorf("not a host[:port] (a URL, a path, a user or an IPv6 address is not taken): %q", v)
+	}
+	if strings.Contains(name, ":") {
+		h, pt, err := net.SplitHostPort(name)
+		if err != nil {
+			return "", fmt.Errorf("not a host[:port]: %q", v)
+		}
+		n, err := strconv.Atoi(pt)
+		if err != nil || n < 1 || n > 65535 {
+			return "", fmt.Errorf("not a port: %q", v)
+		}
+		name, port = h, pt
+	}
+	if len(name) > 253 || !hostName.MatchString(name) {
+		return "", fmt.Errorf("not a host name: %q", v)
+	}
+	if port == "" || port == "443" {
+		return name, nil
+	}
+	return name + ":" + port, nil
 }
 
 // helpText is the doctor's documentation: the code is the spec (ADR-0092), so
@@ -78,6 +170,7 @@ never writes: it changes no key, no configuration and no file, and it prints
 the replacements as advice only.
 
 usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <dir>]
+       crypto-doctor --probe-host <host[:port]>... [--json] [--source <dir>]
 
   --home <dir>  scan another home directory (default: the current user's);
                 ssh and GnuPG are still judged with this machine's tools, so
@@ -85,7 +178,17 @@ usage: crypto-doctor [--home <dir>] [--json] [--probe] [--summary] [--source <di
   --json        print the findings as JSON
   --probe       also make one TLS handshake with each of github.com,
                 raw.githubusercontent.com and storage.googleapis.com (uses the
-                network; no request is sent)
+                network; no request is sent). It reports the key exchange, the
+                server's key, and every CA of the chain this machine verifies
+                with its key type, naming an ECDSA P-256 CA key that Chrome
+                intends to stop trusting (the chrome-p256-ca-distrust policy)
+  --probe-host <host[:port]>
+                check only the TLS of the hosts named, your own sites for one
+                (repeat it, at most 16; port 443 when none is named; uses the
+                network): the same handshake and lines as --probe, worded
+                without assuming who runs the server, and no scan of this
+                machine. A name or an IPv4 address; not a URL or IPv6. Not
+                with --probe, --home or --summary
   --summary     fold repeated INFO lines into one (what just doctor prints)
   --source <dir>
                 the tools/crypto-doctor directory; when this binary was not
@@ -138,7 +241,11 @@ What it reads:
 
 Which release added which feature is in internal/doctor/baseline.json, with
 its primary source and the date it was checked; past its reviewBy date the
-doctor warns. The network is used only with --probe.
+doctor warns. The same file holds the outside rules the advice follows, each
+with its source: Chrome intends to stop trusting ECDSA P-256 CA keys as of
+2027-03-15 and asks servers to move off P-256, so a certificate is advised
+onto P-384 (CNSA 1.0), never P-256. The network is used only with --probe
+or --probe-host.
 
 gpg never runs on your ~/.gnupg (it creates files there even to list): the
 public keyring file is copied to a private temporary directory, gpg runs

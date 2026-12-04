@@ -17,8 +17,24 @@ type Baseline struct {
 	Checked  time.Time
 	ReviewBy time.Time
 	Tools    []BaselineTool
+	Policies []Policy
 	Anchors  []Anchor
 }
+
+// Policy is a dated rule from outside that changes what the doctor advises
+// (a browser that stops trusting a key type, a suite that names a curve), with
+// its primary source and the date it was checked.
+type Policy struct {
+	Name      string
+	Statement string
+	Effective time.Time // zero when the rule has no start date
+	Checked   time.Time
+	Source    string
+}
+
+// baselinePolicies are the policies the doctor reads; a baseline without one
+// of them is refused, so a renamed row cannot drop the advice silently.
+var baselinePolicies = []string{"chrome-p256-ca-distrust", "cnsa-1.0"}
 
 // Anchor is a vendor signing key this repository trusts: what it protects,
 // its type, and where the repository pins it (none for a key the platform
@@ -63,7 +79,14 @@ func parseBaseline(data []byte) (Baseline, error) {
 		Checked  string         `json:"checked"`
 		ReviewBy string         `json:"reviewBy"`
 		Tools    []BaselineTool `json:"tools"`
-		Anchors  []Anchor       `json:"anchors"`
+		Policies []struct {
+			Name      string `json:"name"`
+			Statement string `json:"statement"`
+			Effective string `json:"effective"`
+			Checked   string `json:"checked"`
+			Source    string `json:"source"`
+		} `json:"policies"`
+		Anchors []Anchor `json:"anchors"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return Baseline{}, err
@@ -77,6 +100,26 @@ func parseBaseline(data []byte) (Baseline, error) {
 		return Baseline{}, err
 	}
 	b := Baseline{Checked: checked, ReviewBy: review, Tools: raw.Tools, Anchors: raw.Anchors}
+	for _, rp := range raw.Policies {
+		p := Policy{Name: rp.Name, Statement: rp.Statement, Source: rp.Source}
+		if p.Statement == "" || p.Source == "" {
+			return Baseline{}, fmt.Errorf("baseline: incomplete policy %q", rp.Name)
+		}
+		if p.Checked, err = time.Parse(time.DateOnly, rp.Checked); err != nil {
+			return Baseline{}, fmt.Errorf("baseline: policy %q: %w", rp.Name, err)
+		}
+		if rp.Effective != "" {
+			if p.Effective, err = time.Parse(time.DateOnly, rp.Effective); err != nil {
+				return Baseline{}, fmt.Errorf("baseline: policy %q: %w", rp.Name, err)
+			}
+		}
+		b.Policies = append(b.Policies, p)
+	}
+	for _, name := range baselinePolicies {
+		if _, ok := b.Policy(name); !ok {
+			return Baseline{}, fmt.Errorf("baseline: no %q policy", name)
+		}
+	}
 	for _, a := range b.Anchors {
 		if len(a.Fingerprint) != 40 || a.Algorithm == "" || a.Bits == 0 || a.Protects == "" || a.Source == "" {
 			return Baseline{}, fmt.Errorf("baseline: incomplete anchor %q", a.Name)
@@ -104,6 +147,16 @@ func (b Baseline) Tool(name string) (BaselineTool, bool) {
 		}
 	}
 	return BaselineTool{}, false
+}
+
+// Policy returns the policy of that name, and false when there is none.
+func (b Baseline) Policy(name string) (Policy, bool) {
+	for _, p := range b.Policies {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Policy{}, false
 }
 
 // ReviewFinding says whether the baseline is still within its review date.
