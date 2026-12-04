@@ -262,8 +262,6 @@ brew "h3"
 brew "hadolint"
 # World's fastest and most advanced password recovery utility
 brew "hashcat"
-# Utils for conversion of cap/pcap/pcapng WiFi dump files
-brew "hcxtools"
 # Kubernetes package manager
 brew "helm"
 # Client library for huggingface.co hub
