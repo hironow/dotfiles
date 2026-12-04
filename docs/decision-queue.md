@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0102 | crypto-doctor checks the TLS of hosts the operator names with `--probe-host` (one handshake each, no request, at most 16, no machine scan, INFO/OK only); partly supersedes ADR-0097 D5 | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2026-12-11 | Proposed | Owner's request on 2026-12-04 17:58 JST (chat), quoted in the ADR; plan reviewed by Codex in 3 rounds (6 findings, all accepted) | - | Approval is asked for before the PR merges, as it changes an accepted decision | [0102](adr/0102-crypto-doctor-probes-named-hosts.md) |
 
 ## Decision log
 

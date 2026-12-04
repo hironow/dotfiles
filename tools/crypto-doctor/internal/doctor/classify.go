@@ -26,7 +26,12 @@ const (
 	Vendor                // a vendor or OS key (a host key, a root CA)
 	Agent                 // a key an ssh agent holds; where the agent gets it is not known
 	Issued                // a certificate a CA issued; the issuer decides its key type
+	Site                  // the certificate of a server named with --probe-host; who runs it is not known
 )
+
+// siteKey is what to do about the certificate key of a server named with
+// --probe-host: it may be the operator's own site, so it names no owner.
+const siteKey = "Whoever makes the next certificate's key picks its type: the site's operator, or a CDN that manages the certificate for the site."
 
 // Asset is one thing found on the machine. Where is already redacted ("~").
 type Asset struct {
@@ -82,6 +87,9 @@ func Classify(a Asset) Finding {
 		if a.Managed == Vendor {
 			return Finding{"INFO", name, where + ": " + impact + " A vendor or OS key: track the vendor's migration; nothing to change here." + hndl}
 		}
+		if a.Managed == Site {
+			return Finding{"INFO", name, where + ": " + impact + " " + siteKey + hndl}
+		}
 		weak := ""
 		if a.Bits > 0 && a.Bits < 2048 {
 			weak = " under 2048 bits: weak even with no break."
@@ -102,6 +110,8 @@ func Classify(a Asset) Finding {
 			return Finding{"INFO", name, where + ": " + impact + "Not yours to replace; the owner of the key moves when their tools offer a post-quantum form." + hndl}
 		case Vendor:
 			return Finding{"INFO", name, where + ": " + impact + "A vendor or OS key: track the vendor's migration; nothing to change here." + hndl}
+		case Site:
+			return Finding{"INFO", name, where + ": " + impact + siteKey + hndl}
 		case Issued:
 			p256 := ""
 			if a.Algo == "ECDSA" && a.Bits == 256 {

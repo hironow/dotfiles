@@ -97,7 +97,8 @@ type ChainCA struct {
 }
 
 // Prober makes TLS handshakes. It is the only port that uses the network, and
-// the doctor uses it only when --probe is given.
+// the doctor uses it only when --probe or --probe-host is given. A target is a
+// host name, or "name:port" (443 when no port is named).
 type Prober interface {
-	Probe(ctx context.Context, host string) (TLSResult, error)
+	Probe(ctx context.Context, target string) (TLSResult, error)
 }
