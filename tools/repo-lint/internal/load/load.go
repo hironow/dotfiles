@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -171,20 +172,26 @@ func (f Files) one(in rules.Input) (any, error) {
 		}
 		return v, nil
 	case rules.TOML, rules.YAML:
-		var stderr bytes.Buffer
-		// Audited: the executable is the pinned yq the gate names (--yq), and
-		// the arguments are fixed apart from a rule's input path. No shell runs.
-		// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-		cmd := exec.Command(f.YQ, "-p", string(in.Format), "-o", "json", ".", path) //nolint:gosec // G204: audited above.
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("yq %s: %w: %s", in.Path, err, bytes.TrimSpace(stderr.Bytes()))
-		}
-		return decode(in.Path, out)
+		return f.decodeYQ(in.Path, in.Format, path, nil)
+	case rules.AgentDefinitionPair:
+		return f.readAgentDefinitionPair(in.Path, path)
 	default:
 		return nil, fmt.Errorf("%s: unknown format %q", in.Path, in.Format)
 	}
+}
+
+func (f Files) decodeYQ(label string, format rules.Format, source string, input io.Reader) (any, error) {
+	var stderr bytes.Buffer
+	// Audited: the executable is the pinned yq the gate names (--yq). The
+	// input is a rule's path or stdin; no shell parses the content or path.
+	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	cmd := exec.Command(f.YQ, "-p", string(format), "-o", "json", ".", source) //nolint:gosec // G204: audited above.
+	cmd.Stdin, cmd.Stderr = input, &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("yq %s: %w: %s", label, err, bytes.TrimSpace(stderr.Bytes()))
+	}
+	return decode(label, out)
 }
 
 func directoryNames(path string) ([]string, error) {

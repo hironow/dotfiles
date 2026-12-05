@@ -599,13 +599,18 @@ def ci_emu_project(sandbox: Path) -> Path:
         "args = sys.argv[1:]\n"
         "tool = Path(sys.argv[0]).name\n"
         "if tool == 'mise':\n"
-        "    assert args[:2] == ['exec', '--']\n"
+        "    assert args[:3] == ['exec', '--', 'uv']\n"
+        "    os.environ['CI_EMU_TEST_MISE'] = '1'\n"
         "    os.execvp(args[2], args[2:])\n"
         "mode = os.environ['MODE']\n"
         "if tool == 'just':\n"
-        "    assert args == ['emu-lint']\n"
+        "    if args != ['emu-lint']:\n"
+        "        Path(os.environ['HOME'], 'ci-emu-forbidden-just.json').write_text(\n"
+        "            json.dumps(args), encoding='utf-8')\n"
+        "        raise SystemExit(99)\n"
         "    action = 'lint'\n"
         "else:\n"
+        "    assert os.environ.get('CI_EMU_TEST_MISE') == '1'\n"
         "    assert args[:4] == ['run', '--frozen', '--group', 'dev']\n"
         "    cmd = args[4:]\n"
         "    if cmd[0] == 'pytest':\n"
@@ -648,6 +653,7 @@ def _ci_emu(sandbox: Path, project: Path, mode: str = "one", **overrides):
         project=project,
         justfile=project / "justfile",
         env_overrides={
+            "CI_EMU_TEST_MISE": "",
             "DOTFILES_PODMAN_RUN_MANIFEST": "",
             "UV_PROJECT_ENVIRONMENT": str(sandbox / "existing-emulator-env"),
             "UV_NO_SYNC": "1",
@@ -666,6 +672,11 @@ def _ci_emu(sandbox: Path, project: Path, mode: str = "one", **overrides):
     assert not (sandbox / "podman.log").exists(), (
         "only mocked uv owns the engine boundary"
     )
+    forbidden = sandbox / "ci-emu-forbidden-just.json"
+    if forbidden.is_file():
+        pytest.fail(
+            f"ci-emu dispatched an unexpected recipe: {forbidden.read_text(encoding='utf-8')}"
+        )
     return result, events
 
 
@@ -710,6 +721,8 @@ def test_ci_emu_public_dispatch_isolated_order_manifest_and_emulator_project(
         "firebase-emulator,spanner-emulator,pgadapter,postgres",
         "--telemetry",
     ]
+    for event in (events[2], events[3], events[-1]):
+        assert event["args"][7:] == [event["action"], "--manifest", str(manifest)]
     assert [e["args"][5:] for e in events[4:7]] == [
         ["tests/", "-v", "-m", "not e2e"],
         ["tests/e2e", "-v", "-m", "e2e", "-ra"],
