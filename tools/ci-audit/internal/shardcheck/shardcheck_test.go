@@ -31,6 +31,9 @@ func TestKeyOfMapsANodeIDTheWayPytestWritesJUnit(t *testing.T) {
 		{"tests/unit/test_c.py::test_cmd[Help: lists targets]", "tests.unit.test_c", "test_cmd[Help: lists targets]"},
 		{"tests/unit/test_c.py::test_nested[a::b/c[d]]", "tests.unit.test_c", "test_nested[a::b/c[d]]"},
 		{"tests/test_just_sandbox.py::test_x", "tests.test_just_sandbox", "test_x"},
+		{"[suite]/test_probe.py::test_ok[Help: a::b]", "[suite].test_probe", "test_ok[Help: a::b]"},
+		{"tests/unit/[suite]/test_probe.py::test_ok[Help: a::b]", "tests.unit.[suite].test_probe", "test_ok[Help: a::b]"},
+		{"tests/unit/[suite]/test_probe.py", "tests.unit.[suite].test_probe", ""},
 	}
 	for _, c := range cases {
 		got := shardcheck.KeyOf(c.id)
@@ -50,6 +53,14 @@ func TestParseCollectedKeepsNodeIDsAndDropsPytestChatter(t *testing.T) {
 	want := []string{"tests/unit/test_a.py::test_one", "tests/unit/test_c.py::test_cmd[Help: lists targets]"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("ParseCollected = %q, want %q", got, want)
+	}
+}
+
+func TestParseCollectedIgnoresNodeSeparatorsInWarningLines(t *testing.T) {
+	const id = "tests/unit/test_probe.py::test_ok[Help: a::b]"
+	output := id + "\n\n  suite::case: not a test\n  ::another: not a test\n"
+	if got := shardcheck.ParseCollected([]byte(output)); len(got) != 1 || got[0] != id {
+		t.Fatalf("collected %q, want only %q", got, id)
 	}
 }
 

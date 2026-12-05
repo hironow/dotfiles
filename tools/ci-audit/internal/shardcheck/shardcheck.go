@@ -87,29 +87,20 @@ func (r Report) OK() bool { return len(r.Problems) == 0 }
 
 // KeyOf maps a pytest node id to the JUnit (classname, name) pair pytest writes.
 func KeyOf(nodeID string) Key {
-	path, params, hasParams := splitParams(nodeID)
-	parts := strings.Split(path, "::")
-	module := strings.ReplaceAll(parts[0], "/", ".")
-	module = strings.TrimSuffix(module, ".py")
-	name := parts[len(parts)-1]
+	path, members, hasMembers := strings.Cut(nodeID, "::")
+	module := strings.TrimSuffix(strings.ReplaceAll(path, "/", "."), ".py")
+	if !hasMembers {
+		return Key{Class: module}
+	}
+	// Brackets in the path are literal; separators inside parameters are data.
+	members, params, hasParams := strings.Cut(members, "[")
+	parts := strings.Split(members, "::")
+	last := len(parts) - 1
+	name := parts[last]
 	if hasParams {
 		name += "[" + params
 	}
-	classParts := append([]string{module}, parts[1:len(parts)-1]...)
-	if len(parts) == 1 {
-		return Key{Class: module, Name: ""}
-	}
-	return Key{Class: strings.Join(classParts, "."), Name: name}
-}
-
-// splitParams cuts the id at the first "[" that starts the parameter list, so
-// "::" or "/" inside the parameters never reach the path.
-func splitParams(id string) (path, params string, ok bool) {
-	i := strings.Index(id, "[")
-	if i < 0 {
-		return id, "", false
-	}
-	return id[:i], id[i+1:], true
+	return Key{Class: strings.Join(append([]string{module}, parts[:last]...), "."), Name: name}
 }
 
 // ParseCollected reads `pytest --collect-only -q` output and keeps the node ids.
