@@ -7,6 +7,7 @@ Windows branch, which exits early, and the shared Unix tail: a step written in
 the tail alone never reached Windows (headroom's MCP server, on a second host).
 """
 
+import os
 import re
 import shlex
 import shutil
@@ -19,10 +20,27 @@ from _bash_hook import bash_path, resolve_bash
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 JUSTFILE = (ROOT / "justfile").read_text(encoding="utf-8")
-WINDOWS, UNIX = DEPLOY.split("    exit 0", 1)
 STEPS_BLOCK = DEPLOY[
     DEPLOY.index("AGENT_STEPS='") : DEPLOY.index('case "$(uname -s)" in')
 ]
+AGENT_SCRIPTS = (
+    "install_pi_extensions.py",
+    "codex_agy_plugins.py",
+    "claude_plugins.py",
+    "headroom_mcp.py",
+    "agent_mcp.py",
+)
+RECOVERY_RECIPES = (
+    "pi-extensions-install",
+    "codex-agy-plugins-install",
+    "claude-plugins-install",
+    "headroom-mcp-register",
+    "agent-mcp-install",
+)
+
+needs_posix = pytest.mark.skipif(
+    os.name != "posix", reason="uses an isolated POSIX PATH"
+)
 
 
 def _steps() -> list[tuple[str, str]]:
@@ -36,25 +54,110 @@ def _steps() -> list[tuple[str, str]]:
     ]
 
 
-def test_the_steps_are_the_agent_scripts_and_their_recipes() -> None:
-    steps = _steps()
-    assert [script for script, _ in steps] == [
-        "install_pi_extensions.py",
-        "codex_agy_plugins.py",
-        "claude_plugins.py",
-        "headroom_mcp.py",
-        "agent_mcp.py",
-    ]
-    for script, recipe in steps:
+def test_the_agent_step_references_exist() -> None:
+    for script, recipe in _steps():
         assert (ROOT / "scripts" / script).is_file()
         assert re.search(rf"^{re.escape(recipe)}\b.*:", JUSTFILE, re.MULTILINE), recipe
 
 
-def test_windows_deploy_runs_the_steps_after_mise_installs() -> None:
-    assert "MISE_NODE_COREPACK=0 mise -C / install" in WINDOWS
-    call = "(export MISE_NODE_COREPACK=0 && run_agent_steps)"
-    assert call in WINDOWS
-    assert WINDOWS.index("MISE_NODE_COREPACK=0 mise -C / install") < WINDOWS.index(call)
+def _isolated_deploy(
+    tmp_path: Path,
+    *,
+    uname: str,
+    mise: bool,
+    pi: bool = False,
+    python3: bool = False,
+) -> tuple[str, list[list[str]], Path]:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("needs bash")
+    home = tmp_path / "home with spaces"
+    bin_dir = tmp_path / "bin"
+    scratch = tmp_path / "tmp"
+    bin_dir.mkdir()
+    scratch.mkdir()
+    (home / ".local/share/fzf-tab").mkdir(parents=True)
+    for rel in ("starship.toml", "config/mise/config.toml", "dump/gitignore-global"):
+        target = home / "dotfiles" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, target)
+
+    # No ambient PATH, credentials, tools, or startup files. Link only the
+    # filesystem tools the script needs into the otherwise private bin.
+    for name in (
+        "awk",
+        "cat",
+        "cp",
+        "cut",
+        "dirname",
+        "grep",
+        "head",
+        "ln",
+        "mkdir",
+        "touch",
+    ):
+        executable = shutil.which(name, path=os.defpath)
+        assert executable is not None, f"missing core utility: {name}"
+        (bin_dir / name).symlink_to(executable)
+
+    def stub(name: str, body: str) -> None:
+        exe = bin_dir / name
+        exe.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8", newline="\n")
+        exe.chmod(0o755)
+
+    receipt = 'printf "%s" "${0##*/}"; printf "\\t%s" "$@"; printf "\\n"'
+    stub("uname", f'printf "%s\\n" "{uname}"')
+    stub("git", f'{{ {receipt}; }} >> "$CALLS"; exit 91')
+    stub("sheldon", 'test "$#" -eq 1 && [ "$1" = lock ]')
+    if mise:
+        log_mise = f'{{ printf "%s\\t" "${{MISE_NODE_COREPACK:-unset}}"; {receipt}; }} >> "$CALLS"'
+        stub("mise", log_mise)
+    if pi:
+        stub("pi", f'{{ {receipt}; }} >> "$CALLS"; exit 92')
+    if python3:
+        stub("python3", f'{{ {receipt}; }} >> "$CALLS"')
+
+    log = tmp_path / "calls"
+    log.touch()
+    done = subprocess.run(
+        [bash, "--noprofile", "--norc", str(ROOT / "scripts/deploy.sh")],
+        cwd=home,
+        env={
+            "HOME": str(home),
+            "PATH": str(bin_dir),
+            "CALLS": str(log),
+            "TMPDIR": str(scratch),
+            "DOTFILES_PS_PROFILE": str(home / "profile.ps1"),
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=20,
+    )
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    calls = [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()]
+    return done.stdout, calls, home / "dotfiles/scripts"
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    ("uname", "corepack"),
+    [("MINGW64_NT-10.0", "0"), ("Linux", "unset")],
+    ids=["windows", "unix"],
+)
+def test_deploy_runs_the_agent_steps_after_mise_installs(
+    tmp_path: Path, uname: str, corepack: str
+) -> None:
+    _, calls, scripts = _isolated_deploy(tmp_path, uname=uname, mise=True)
+    assert calls == [
+        [corepack, "mise", "-C", "/", "install"],
+        *(
+            [corepack, "mise", "-C", "/", "exec", "--", "python", str(scripts / script)]
+            for script in AGENT_SCRIPTS
+        ),
+    ]
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
@@ -87,29 +190,29 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
     assert done.returncode == 0, done.stderr
     calls = log.read_text(encoding="utf-8").splitlines()
     assert [call.split()[0] for call in calls] == ["0", "0", "0", "0", "0"]
-    assert [call.rsplit("/", 1)[-1] for call in calls] == [
-        "install_pi_extensions.py",
-        "codex_agy_plugins.py",
-        "claude_plugins.py",
-        "headroom_mcp.py",
-        "agent_mcp.py",
-    ]
+    assert tuple(call.rsplit("/", 1)[-1] for call in calls) == AGENT_SCRIPTS
     assert "WARN: claude_plugins.py failed; run 'just claude-plugins-install'" in (
         done.stdout
     )
     assert "==> Registering headroom's MCP server..." in done.stdout
 
 
-def test_without_mise_every_skipped_step_is_named() -> None:
-    # pi and python3 alone install the Pi extensions; the other steps need
-    # mise, and each must still be named (found in review: the refactor
-    # dropped the reminders in that branch)
-    tail = UNIX[UNIX.index("    run_agent_steps\n") :]
-    fallback = tail[: tail.index("\nfi\n")]
-    for recipe in (
-        "codex-agy-plugins-install",
-        "claude-plugins-install",
-        "headroom-mcp-register",
-        "agent-mcp-install",
-    ):
-        assert fallback.count(f"just {recipe}") == 2, recipe
+@needs_posix
+@pytest.mark.parametrize(
+    ("pi", "python3"),
+    [(True, True), (False, True), (True, False)],
+    ids=["both", "no-pi", "no-python"],
+)
+def test_without_mise_installs_pi_if_possible_and_names_each_skipped_step(
+    tmp_path: Path, pi: bool, python3: bool
+) -> None:
+    stdout, calls, scripts = _isolated_deploy(
+        tmp_path, uname="Linux", mise=False, pi=pi, python3=python3
+    )
+    recipes = re.findall(r"'just ([a-z-]+)'", stdout)
+    if pi and python3:
+        assert calls == [["python3", str(scripts / AGENT_SCRIPTS[0])]]
+        assert sorted(recipes) == sorted(RECOVERY_RECIPES[1:])
+    else:
+        assert calls == []
+        assert sorted(recipes) == sorted(RECOVERY_RECIPES)
