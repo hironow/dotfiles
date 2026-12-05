@@ -43,7 +43,8 @@ func TestEmulatorA2ABuildReadsTheGlobalArgumentDefault(t *testing.T) {
 	set(in[emuCompose], map[string]any{"build": map[string]any{
 		"context": "./a2a-inspector", "args": map[string]any{"A2A_INSPECTOR_REF": "${A2A_INSPECTOR_REF:-" + pin + "}"},
 	}}, "services", "a2a-inspector")
-	in[a2aDockerfile] = "ARG A2A_INSPECTOR_REF=" + pin + "\nFROM docker.io/library/python:3.12-slim\nARG A2A_INSPECTOR_REF=" + pin
+	stagePin := strings.Repeat("b", 40)
+	in[a2aDockerfile] = "ARG A2A_INSPECTOR_REF=" + pin + "\nFROM docker.io/library/python:3.12-slim\nARG A2A_INSPECTOR_REF=" + stagePin
 	if got := findingsOf(t, emulatorA2ABuild(), in); len(got) != 0 {
 		t.Errorf("a stage-local declaration changed the global pin: %v", got)
 	}

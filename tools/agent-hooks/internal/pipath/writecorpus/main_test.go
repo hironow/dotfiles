@@ -89,14 +89,16 @@ func TestMainReportsMissingNode(t *testing.T) {
 	}
 }
 
-func TestPrivateDirectoriesReportsMissingHome(t *testing.T) {
-	if _, err := user.Current(); err != nil {
-		t.Skipf("cannot reach the HOME check without an OS account: %v", err)
-	}
+func TestPrivateDirectoriesReportsUnresolvedHome(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("HOME", filepath.Join(root, "missing"))
-	if _, err := privateDirectories(); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("expected the resolution error for the missing HOME")
+	want := os.ErrNotExist
+	if _, err := user.Current(); err != nil {
+		// Account lookup precedes resolving HOME. Preserve that failure too.
+		want = err
+	}
+	if _, err := privateDirectories(); !errors.Is(err, want) {
+		t.Errorf("privateDirectories error = %v, want %v", err, want)
 	}
 }
