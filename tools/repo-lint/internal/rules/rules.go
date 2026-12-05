@@ -33,6 +33,8 @@ type Input struct {
 	Path   string
 	Format Format
 	Glob   bool
+	// IncludeMissing retains tracked-but-missing Git glob matches with a nil value.
+	IncludeMissing bool
 	// FilesystemGlob includes untracked files, like pathlib.Path.glob.
 	// Only one directory is searched; ** is not supported.
 	FilesystemGlob bool
@@ -71,12 +73,15 @@ func All() []Rule {
 		miseHostSettings(),
 		miseAgeExemptPins(),
 		miseImageBakesGoLint(),
+		goModuleFloor(),
+		goFormatterConfig(),
 		misePlaywrightCLIVersion(),
 		caIncidentFloors(),
 		emulatorGroups(),
 		emulatorNoExporters(),
 		emulatorEnvPorts(),
 		emulatorMCPInspector(),
+		emulatorA2ABuild(),
 		emulatorGoBuilders(),
 		emulatorHealthDockerfile(),
 		emulatorHealthServices(),

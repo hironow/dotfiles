@@ -66,6 +66,23 @@ func TestBootstrapFacts(t *testing.T) {
 	})
 }
 
+func TestBootstrapRejectsNonASCIIWithoutEchoingSource(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{
+		{"BOM", "\ufeff" + bootstrapFixture},
+		{"unicode separator", bootstrapFixture + "# explanation\u2028"},
+		{"invalid UTF-8", bootstrapFixture + "# \xff"},
+		{"invalid command with unicode", bootstrapFixture + "scoop install caf\u00e9\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := bootstrapFacts().Check(Inputs{bootstrapPs1: tc.text})
+			want := []Finding{{Path: bootstrapPs1, Rule: "bootstrap-facts", Message: "must be ASCII-only for Windows PowerShell 5.1"}}
+			if !slices.Equal(got, want) {
+				t.Errorf("got %#v; want the encoding error only", got)
+			}
+		})
+	}
+}
+
 func TestPySplitlines(t *testing.T) {
 	for _, c := range []struct {
 		in   string
