@@ -830,6 +830,8 @@ func TestLoadRejectsAnIRMapItCannotRead(t *testing.T) {
 	harness := []byte(`{"name":"h","versions":["1"],"tools":{},"transport":"command","pathResolution":"as-given","hookCwd":"session",` +
 		`"events":{"pre":{"schema":"pre.schema.json","answers":{"pass":{"exit":0}}}}}`)
 	schemas := map[string]string{
+		"a field pointer to the root":           `{"x-ir-tool":"/tool","x-ir":{"w":[""]}}`,
+		"a relative field pointer":              `{"x-ir-tool":"/tool","x-ir":{"w":["name"]}}`,
 		"a list pointer among other candidates": `{"x-ir-tool":"/tool","x-ir":{"w":["/a/*","/b"]}}`,
 		"two stars in one pointer":              `{"x-ir-tool":"/tool","x-ir":{"w":["/a/*/b/*"]}}`,
 		"no tool pointer":                       `{"x-ir":{"command":["/command"]}}`,

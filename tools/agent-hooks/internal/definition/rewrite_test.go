@@ -76,6 +76,15 @@ func TestRewriteWritesTheValueWhereTheDefinitionMapsItsField(t *testing.T) {
 	}
 }
 
+func TestRewriteReportsAListFieldIsNotOneValue(t *testing.T) {
+	pre := load(t, "pi")
+	payload := read(t, "pi/fixtures/pre-edit-two.json")
+	merged, err := pre.Rewrite(payload, ir.Assignment{Field: ir.ListContents, Value: "sample"})
+	if len(merged) != 0 || err == nil || !strings.Contains(err.Error(), "not one value") {
+		t.Errorf("Rewrite: got %d bytes, %v; want no payload and a list-field refusal", len(merged), err)
+	}
+}
+
 func TestRewriteRefusesWhatItCannotWriteOrValidate(t *testing.T) {
 	pre := load(t, "pi")
 	bash := piBash(t, func(map[string]any) {})
@@ -84,7 +93,6 @@ func TestRewriteRefusesWhatItCannotWriteOrValidate(t *testing.T) {
 		set     ir.Assignment
 	}{
 		"a field the definition does not map": {bash, ir.Assignment{Field: "noSuchField", Value: "x"}},
-		"a list field":                        {bash, ir.Assignment{Field: ir.ListContents, Value: "x"}},
 		"a pointer through a string":          {piBash(t, func(r map[string]any) { r["input"] = "git status" }), ir.Assignment{Field: ir.FieldCommand, Value: "x"}},
 		"a pointer through a missing object":  {piBash(t, func(r map[string]any) { delete(r, "input") }), ir.Assignment{Field: ir.FieldCommand, Value: "x"}},
 		"a result outside the schema":         {piBash(t, func(r map[string]any) { delete(r, "cwd") }), ir.Assignment{Field: ir.FieldCommand, Value: "x"}},

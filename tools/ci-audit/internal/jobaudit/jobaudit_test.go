@@ -51,6 +51,44 @@ func TestSplitSeparatesWaitingSetupRunningAndAfter(t *testing.T) {
 	}
 }
 
+func TestWaitingIgnoresMissingOrReversedTimestamps(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		created, started time.Time
+	}{
+		{"no creation time", time.Time{}, at(5)},
+		{"no start time", at(5), time.Time{}},
+		{"start before creation", at(5), at(4)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := jobaudit.Split(jobaudit.Job{Created: tc.created, Started: tc.started})
+			if p.Waiting != 0 {
+				t.Errorf("waiting = %v, want 0 for an unmeasurable interval", p.Waiting)
+			}
+		})
+	}
+}
+
+func TestEqualLongestStepsKeepTheFirstAsTheRecipe(t *testing.T) {
+	j := jobaudit.Job{Conclusion: "success", Steps: []jobaudit.Step{
+		step("build", 0, 10), step("test", 10, 20),
+	}}
+	r := jobaudit.Summarize([]jobaudit.Job{j}, jobaudit.Options{})[0]
+	if r.RecipeStep != "build" || r.Running[0] != 10 || r.After[0] != 10 {
+		t.Errorf("recipe = %q, running = %v, after = %v; want build, 10, 10", r.RecipeStep, r.Running[0], r.After[0])
+	}
+}
+
+func TestIncompleteStepCannotBeTheLongestMeasuredStep(t *testing.T) {
+	j := jobaudit.Job{Conclusion: "success", Steps: []jobaudit.Step{
+		{Name: "unknown duration", Completed: at(5)}, step("measured", 5, 7),
+	}}
+	r := jobaudit.Summarize([]jobaudit.Job{j}, jobaudit.Options{})[0]
+	if r.RecipeStep != "measured" || r.Running[0] != 2 {
+		t.Errorf("running = %q for %v seconds, want measured for 2 seconds", r.RecipeStep, r.Running[0])
+	}
+}
+
 func TestTotalIsTheJobsWallTimeNotTheSumOfItsSteps(t *testing.T) {
 	// Steps that leave 1 s between them: the sum is 8 s, the job took 11 s.
 	j := jobaudit.Job{
@@ -123,6 +161,28 @@ func TestSummarizeGroupsByJobNameAndReadsEachAttemptOnItsOwn(t *testing.T) {
 	}
 	if dev == nil || dev.Samples != 2 {
 		t.Fatalf("the dev container row must hold 2 samples (two attempts), got %+v", dev)
+	}
+}
+
+func TestSummarizeOrdersEqualP95ByJobName(t *testing.T) {
+	a := devcontainerJob()
+	b := a
+	a.Name, b.Name = "a", "b"
+	for _, jobs := range [][]jobaudit.Job{{a, b}, {b, a}} {
+		rows := jobaudit.Summarize(jobs, jobaudit.Options{})
+		if len(rows) != 2 || rows[0].Job != "a" || rows[1].Job != "b" {
+			t.Errorf("first input %q: want a then b, got %+v", jobs[0].Name, rows)
+		}
+	}
+}
+
+func TestSummarizeNamesTheSmallestEquallyFrequentRecipeStep(t *testing.T) {
+	a := jobaudit.Job{Name: "job", Conclusion: "success", Steps: []jobaudit.Step{step("alpha", 0, 1)}}
+	b := a
+	b.Steps = []jobaudit.Step{step("beta", 0, 1)}
+	r := jobaudit.Summarize([]jobaudit.Job{b, a}, jobaudit.Options{})[0]
+	if r.RecipeStep != "alpha" || r.Agree != 1 {
+		t.Errorf("got %q in %d samples, want alpha in 1", r.RecipeStep, r.Agree)
 	}
 }
 
@@ -201,6 +261,20 @@ func TestSeveralNamedStepsMakeOneRunningSpan(t *testing.T) {
 	r := jobaudit.Summarize([]jobaudit.Job{j}, opt)[0]
 	if r.Setup[0] != 30 || r.Running[0] != 28 || r.After[0] != 2 || r.Missing != 0 {
 		t.Fatalf("setup %v running %v after %v missing %d, want 30/28/2/0", r.Setup, r.Running, r.After, r.Missing)
+	}
+}
+
+func TestNamedRecipeSpanCanStartAtTheFirstJobStep(t *testing.T) {
+	j := jobaudit.Job{Name: "extras", Conclusion: "success", Steps: []jobaudit.Step{
+		step("first", 0, 2), step("middle", 2, 4), step("last", 4, 7),
+	}}
+	opt := jobaudit.Options{RecipeSteps: map[string][]string{"extras": {"first", "last"}}}
+	r := jobaudit.Summarize([]jobaudit.Job{j}, opt)[0]
+	if r.RecipeStep != "first .. last" || r.Running[0] != 7 || r.Missing != 0 {
+		t.Fatalf("step %q running %v missing %d, want first .. last/7/0", r.RecipeStep, r.Running, r.Missing)
+	}
+	if out := jobaudit.Render([]jobaudit.Row{r}); strings.Contains(out, "named step missing") {
+		t.Errorf("all named steps were found but the report warns of missing steps:\n%s", out)
 	}
 }
 
@@ -346,11 +420,12 @@ func TestCompleteNeedsEveryRunOfAnAuditedWorkflow(t *testing.T) {
 		runs []jobaudit.RunRef
 		want bool
 	}{
-		{"every audited run was read", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Conclusion: "success"}, {ID: 2, Workflow: "b.yaml", Conclusion: "failure"}}, true},
+		{"every audited run was read", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Status: "completed", Conclusion: "success"}, {ID: 2, Workflow: "b.yaml", Conclusion: "failure"}}, true},
 		{"a run past a workflow's limit", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Conclusion: "success"}, {ID: 9, Workflow: "b.yaml", Conclusion: "success"}}, false},
 		{"a skipped run (a draft) ran nothing", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Conclusion: "success"}, {ID: 9, Workflow: "b.yaml", Conclusion: "skipped"}}, true},
 		{"a workflow that is not audited", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Conclusion: "success"}, {ID: 9, Workflow: "pages.yaml", Conclusion: "success"}}, true},
 		{"a run still in progress", []jobaudit.RunRef{{ID: 1, Workflow: "a.yaml", Conclusion: "success"}, {ID: 9, Workflow: "b.yaml", Status: "in_progress"}}, false},
+		{"a read run still in progress", []jobaudit.RunRef{{ID: 2, Workflow: "b.yaml", Status: "in_progress"}}, false},
 	}
 	for _, c := range cases {
 		if got := jobaudit.Complete(read, c.runs, audited); got != c.want {

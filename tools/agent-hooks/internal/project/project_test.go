@@ -19,6 +19,11 @@ func TestDirectoryPicksTheLongestWorkspaceThenTheGitRootThenTheFilesDirectory(t 
 			"/ws",
 		},
 		{
+			"the same workspace listed twice",
+			project.Candidates{File: "/ws/a.py", Workspaces: []string{"/ws", "/ws"}},
+			"/ws",
+		},
+		{
 			"the longest of nested workspaces",
 			project.Candidates{File: "/ws/sub/a.py", Workspaces: []string{"/ws", "/ws/sub"}},
 			"/ws/sub",
@@ -42,6 +47,11 @@ func TestDirectoryPicksTheLongestWorkspaceThenTheGitRootThenTheFilesDirectory(t 
 			"a prefix that is not a parent",
 			project.Candidates{File: "/ws2/a.py", Workspaces: []string{"/ws"}, GitRoot: gitRoot("/ws2")},
 			"/ws2",
+		},
+		{
+			"a file one letter past a workspace name",
+			project.Candidates{File: "/wsx", Workspaces: []string{"/ws"}},
+			"/",
 		},
 		{
 			"a workspace that is the file itself",

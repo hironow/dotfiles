@@ -27,6 +27,13 @@ func TestDecodeDropsCommentsAndTrailingCommasOutsideStrings(t *testing.T) {
 	}
 }
 
+func TestDecodeKeepsValueAfterEmptyBlockComment(t *testing.T) {
+	got, err := Decode("/**/true")
+	if err != nil || got != true {
+		t.Fatalf("got %#v, %v; want true", got, err)
+	}
+}
+
 func TestDecodeEndsALineCommentAtAnyLineBreak(t *testing.T) {
 	for _, text := range []string{"{\r// comment\r\"a\":1\r}", "{\r\n// comment\r\n\"a\":1\r\n}"} {
 		got, err := Decode(text)

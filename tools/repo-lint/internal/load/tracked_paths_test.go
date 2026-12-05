@@ -58,9 +58,18 @@ func TestFilesTrackedPathsListsIndexEntriesWithoutReadingFiles(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("symlinks = %#v, %v; want %#v", got, err, want)
 	}
-	for _, input := range []rules.Input{{Format: rules.TrackedSymlinks}, {Format: rules.TrackedSymlinks, Glob: true, FilesystemGlob: true}} {
-		if _, err := files.Load(input); err == nil {
-			t.Fatal("index mode inventory requires a Git glob")
+}
+
+func TestFilesTrackedInventoryRequiresGitGlob(t *testing.T) {
+	files := Files{Root: t.TempDir()}
+	for _, format := range []rules.Format{rules.TrackedPaths, rules.TrackedSymlinks} {
+		for _, input := range []rules.Input{
+			{Format: format, Path: "notes.txt"},
+			{Format: format, Path: "*.txt", Glob: true, FilesystemGlob: true},
+		} {
+			if _, err := files.Load(input); err == nil {
+				t.Errorf("Load(%+v) accepted a tracked inventory without a Git glob", input)
+			}
 		}
 	}
 }

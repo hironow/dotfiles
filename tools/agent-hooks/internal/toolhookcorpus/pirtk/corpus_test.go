@@ -107,3 +107,27 @@ func TestCorpusIsASCII(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderOnlyRecordsStringToStringRewrites(t *testing.T) {
+	for _, tt := range []struct {
+		name               string
+		original, observed any
+	}{
+		{"non-string-input", 7, "result"},
+		{"non-string-answer", "input", 7},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			corpus, err := pirtk.Render(nil, []pirtk.Scenario{{Command: tt.original}}, []pirtk.Answer{{Command: tt.observed}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, entries, err := pirtk.Parse(corpus)
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("Parse returned %d entries, %v", len(entries), err)
+			}
+			if cmd := entries[0].BinaryCommand; cmd != nil {
+				t.Errorf("recorded binary rewrite %q; want pass", *cmd)
+			}
+		})
+	}
+}

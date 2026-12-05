@@ -21,7 +21,7 @@ const (
 var required = []string{"LICENSE", "skills/egm_review/SKILL.md"}
 
 func marketplaceJSON(plugin, version string) string {
-	return `{"plugins": [{"name": "` + plugin + `", "version": "` + version + `"}]}`
+	return `{"plugins": [{"name": "` + plugin + `", "source": "./plugins/` + plugin + `", "version": "` + version + `"}]}`
 }
 
 // EGM's marketplace names the plugin with a relative source and no version;
@@ -156,6 +156,31 @@ func TestAFailedInstallRestoresTheDeclarationAndReinstallsIt(t *testing.T) {
 	}
 }
 
+type failingVerification struct {
+	*machine.Fake
+	err error
+}
+
+func (m failingVerification) Verify(context.Context, bump.Item, bump.Target) error { return m.err }
+
+func TestFailedVerificationReportsAFailedReinstall(t *testing.T) {
+	w := newWorld()
+	verifyErr := errors.New("verification failed")
+	w.app.Machine = failingVerification{w.machine, verifyErr}
+	w.machine.FailInstall = map[string]string{"openai-codex": "v1.0.6"}
+	before := w.repo.Files[bump.ClaudePlugins]
+	_, err := w.app.Bump(context.Background(), "openai-codex", "v1.0.5")
+	if !errors.Is(err, verifyErr) {
+		t.Fatalf("want the verification failure, got %v", err)
+	}
+	if !strings.Contains(err.Error(), `install of "v1.0.6" failed`) {
+		t.Errorf("missing failure to reinstall the restored version: %v", err)
+	}
+	if w.repo.Files[bump.ClaudePlugins] != before {
+		t.Error("verification failed but the declaration was not restored")
+	}
+}
+
 func TestEGMMovesEveryPinOnlyWhenTheNewTreeHasTheRequiredFiles(t *testing.T) {
 	w := newWorld()
 	if _, err := w.app.Bump(context.Background(), "egm", ""); err == nil || !strings.Contains(err.Error(), "layout") {
@@ -179,6 +204,20 @@ EGM_COMMIT = "`+egmOld+`"
 	}
 }
 
+func TestBumpingAnUnpinnedPiPackageRefreshesItWithoutPinning(t *testing.T) {
+	w := newWorld()
+	before := w.repo.Files[bump.PiPackages]
+	installed := false
+	w.machine.AfterInstall = func(it bump.Item) { installed = it.Name == "pi-goal-x" }
+	res, err := w.app.Bump(context.Background(), "pi-goal-x", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !installed || len(res.Changed) != 0 || w.repo.Files[bump.PiPackages] != before {
+		t.Fatalf("want a refresh without a declaration change, got installed=%t, changed=%v", installed, res.Changed)
+	}
+}
+
 func TestPiPackagesPinAndUnpin(t *testing.T) {
 	w := newWorld()
 	ctx := context.Background()
@@ -188,8 +227,12 @@ func TestPiPackagesPinAndUnpin(t *testing.T) {
 	if !strings.Contains(w.repo.Files[bump.PiPackages], `"npm:pi-goal-x@1.0.0"`) || w.machine.Installed["pi-goal-x"] != "1.0.0" {
 		t.Fatalf("pin: %s", w.repo.Files[bump.PiPackages])
 	}
-	if _, err := w.app.Bump(ctx, "pi-goal-x", "latest"); err != nil {
+	res, err := w.app.Bump(ctx, "pi-goal-x", "latest")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if res.From != "1.0.0" || res.To != "unpinned" {
+		t.Errorf("unpin reported %q -> %q", res.From, res.To)
 	}
 	if !strings.Contains(w.repo.Files[bump.PiPackages], `"npm:pi-goal-x",`) || w.machine.Installed["pi-goal-x"] != "" {
 		t.Fatalf("unpin: %s", w.repo.Files[bump.PiPackages])
@@ -248,8 +291,8 @@ func TestAnUndeclaredNameIsRefused(t *testing.T) {
 	}
 }
 
-func TestTableShowsCurrentAndNewestForEveryItem(t *testing.T) {
-	w := newWorld()
+func tableByName(t *testing.T, w world) map[string]bump.Row {
+	t.Helper()
 	rows, err := w.app.Table(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +301,11 @@ func TestTableShowsCurrentAndNewestForEveryItem(t *testing.T) {
 	for _, r := range rows {
 		got[r.Name] = r
 	}
+	return got
+}
+
+func TestTableShowsCurrentAndNewestForEveryItem(t *testing.T) {
+	got := tableByName(t, newWorld())
 	for name, want := range map[string][2]string{
 		"openai-codex":          {"v1.0.6", "v1.0.6"},
 		"egm":                   {"v0.1.0", "v0.1.1"},
@@ -269,8 +317,26 @@ func TestTableShowsCurrentAndNewestForEveryItem(t *testing.T) {
 			t.Errorf("%s: got %+v, want current %q latest %q", name, r, want[0], want[1])
 		}
 	}
-	if !got["egm"].Newer || got["openai-codex"].Newer || got["security-audit"].Newer {
+	if !got["egm"].Newer || !got["@ollama/pi-web-search"].Newer || got["openai-codex"].Newer || got["security-audit"].Newer {
 		t.Errorf("newer flags: %+v", got)
+	}
+	if note := got["security-audit"].Note; note != "" {
+		t.Errorf("matching skill tree SHAs reported a problem: %s", note)
+	}
+}
+
+func TestTableReportsLookupErrorsInsteadOfUpdates(t *testing.T) {
+	w := newWorld()
+	w.app.Registry = &registry.Fake{}
+	delete(w.releases.Repos, "cloudflare/security-audit-skill")
+	got := tableByName(t, w)
+	for name, cause := range map[string]string{
+		"@ollama/pi-web-search": "no package",
+		"security-audit":        "no such repository",
+	} {
+		if r := got[name]; r.Newer || !strings.Contains(r.Note, cause) {
+			t.Errorf("%s: want lookup error %q and no update, got %+v", name, cause, r)
+		}
 	}
 }
 
@@ -288,7 +354,7 @@ func TestAFailedBumpKeepsAnEditSavedWhileItRan(t *testing.T) {
 	}
 	w.machine.FailInstall = map[string]string{"openai-codex": "v1.0.5"}
 	_, err := w.app.Bump(context.Background(), "openai-codex", "v1.0.5")
-	if err == nil || !strings.Contains(err.Error(), "changed while the bump ran") {
+	if err == nil || !strings.Contains(err.Error(), "changed while the bump ran") || !strings.Contains(err.Error(), "restored nothing else") {
 		t.Fatalf("got %v", err)
 	}
 	if w.repo.Files[bump.ClaudePlugins] != saved {

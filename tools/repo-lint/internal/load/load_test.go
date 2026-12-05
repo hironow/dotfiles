@@ -260,10 +260,14 @@ func TestFilesReadsUntrackedTopLevelGlob(t *testing.T) {
 	write(t, root, "tofu/tailnet/main.tf", "terraform {}\n")
 	write(t, root, "tofu/tailnet/untracked.tf", "extra\r\n")
 	write(t, root, "tofu/tailnet/.hidden.tf", "hidden\n")
+	write(t, root, "tofu/tailnet/uppercase.TF", "upper\n")
 	write(t, root, "tofu/tailnet/nested/no.tf", "nested\n")
 	write(t, root, "tofu/tailnet/no.tfvars", "vars\n")
 	got, err := (Files{Root: root}).Load(rules.Input{Path: "tofu/tailnet/*.tf", Format: rules.Text, FilesystemGlob: true})
 	want := map[string]any{"tofu/tailnet/main.tf": "terraform {}\n", "tofu/tailnet/untracked.tf": "extra\n", "tofu/tailnet/.hidden.tf": "hidden\n"}
+	if runtime.GOOS == "windows" {
+		want["tofu/tailnet/uppercase.TF"] = "upper\n"
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("glob = %#v, %v; want %#v", got, err, want)
 	}

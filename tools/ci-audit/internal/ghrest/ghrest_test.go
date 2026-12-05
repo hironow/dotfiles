@@ -268,3 +268,69 @@ func TestRealRunsMatchTheOwnersNumbers(t *testing.T) {
 		t.Errorf("devcontainer waiting p95 = %v, want within the 5 s budget", dev.Waiting[1])
 	}
 }
+
+func TestFetchWindowAtAFullPageLimit(t *testing.T) {
+	// Even an empty second page is unknown when the first page fills the limit.
+	runs := make([]string, 100)
+	oldest := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	for i := range runs {
+		created := oldest.Add(time.Duration(len(runs)-1-i) * time.Minute)
+		runs[i] = fmt.Sprintf(`{"id":%d,"conclusion":"skipped","created_at":%q}`, 200-i, created.Format(time.RFC3339))
+	}
+	api := &fakeRuns{bodies: map[string]string{
+		runsPath + "&page=1": `{"workflow_runs":[` + strings.Join(runs, ",") + `]}`,
+		runsPath + "&page=2": `{"workflow_runs":[]}`,
+	}}
+	w, err := ghrest.FetchWindow(context.Background(), api, "o/r", "frontend-ci.yaml", ghrest.Filter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(api.asked) != 1 || api.asked[0] != runsPath+"&page=1" {
+		t.Errorf("requested %v, want only the first page", api.asked)
+	}
+	if !w.WindowStart.Equal(oldest) {
+		t.Errorf("window starts at %v, want oldest sampled run %v", w.WindowStart, oldest)
+	}
+}
+
+func TestCommitRunsIncludesRunsAfterAFullPage(t *testing.T) {
+	const prefix = "repos/o/r/actions/runs?event=push&head_sha=abc&per_page=100&page="
+	api := &fakeRuns{bodies: map[string]string{
+		prefix + "1": runPage(1, 100, "success"),
+		prefix + "2": runPage(101, 101, "failure"),
+	}}
+	runs, err := ghrest.CommitRuns(context.Background(), api, "o/r", jobaudit.Commit{HeadSHA: "abc", Event: "push"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 101 || runs[100].ID != 101 {
+		t.Fatalf("missing the final run; got %d runs", len(runs))
+	}
+}
+
+func TestFetchIncludesJobsAfterAFullPage(t *testing.T) {
+	const prefix = "repos/o/r/actions/runs/7/jobs?per_page=100&filter=all&page="
+	job := oneJob(1, "success")
+	api := &fakeRuns{bodies: map[string]string{
+		runsPath + "&page=1": runPage(7, 7, "success"),
+		prefix + "1":         `{"jobs":[` + strings.Repeat(job+",", 99) + job + `]}`,
+		prefix + "2":         `{"jobs":[` + oneJob(2, "failure") + `]}`,
+	}}
+	jobs, err := ghrest.Fetch(context.Background(), api, "o/r", "frontend-ci.yaml", ghrest.Filter{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 101 || jobs[100].Attempt != 2 {
+		t.Fatalf("missing second-attempt job; got %d jobs", len(jobs))
+	}
+}
+
+func TestGHReportsMissingCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const path = "repos/o/r/actions/runs"
+	if _, err := (ghrest.GH{}).Get(context.Background(), path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("want an error identifying the failed API request, got %v", err)
+	}
+}

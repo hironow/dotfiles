@@ -43,7 +43,7 @@ func TestPathsReadsTheCallAsTheFormatterScriptDoes(t *testing.T) {
 			map[string]ir.Value{ir.FieldFilePath: {Text: `["a.py"]`}, ir.FieldCommand: str(patchFormatting)},
 			nil,
 		},
-		{"a patch that is not a string", map[string]ir.Value{ir.FieldCommand: {Text: `["*** Begin Patch"]`}}, nil},
+		{"a patch that is not a string", map[string]ir.Value{ir.FieldCommand: {Text: `["*** Begin Patch\n*** Add File: b.go\n*** End Patch"]`}}, nil},
 		{"nothing", map[string]ir.Value{}, nil},
 	}
 	for _, c := range cases {

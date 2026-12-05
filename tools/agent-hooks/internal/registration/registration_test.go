@@ -99,11 +99,41 @@ func TestRenderPreservesTemplateAndFirstBlockEventOrder(t *testing.T) {
 	}
 }
 
+func TestRenderRequiresMatchingManifestMetadata(t *testing.T) {
+	def, err := definition.Load(harnesses.FS, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def.Registration.Blocks = []definition.RegistrationBlock{{Event: "post", Matcher: "Write", Hooks: []string{"formatter"}}}
+	for _, test := range []struct {
+		name  string
+		hooks []registration.Hook
+	}{
+		{"missing hook", nil},
+		{"missing failure policy", []registration.Hook{{ID: "formatter", Event: "post"}}},
+		{"different event", []registration.Hook{{ID: "formatter", Event: "pre", Failure: "open"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out, _, err := registration.Render(def, test.hooks, "linux", "", "/dotfiles/agent-hooks/current/claude/agent-hook")
+			if len(out) != 0 || err == nil || !strings.Contains(err.Error(), "manifest entry") {
+				t.Errorf("Render: got %d bytes, %v; want no fragment and a manifest error", len(out), err)
+			}
+		})
+	}
+}
+
+func TestMainExplainsThatAnExecLauncherTakesNoShell(t *testing.T) {
+	var out, report bytes.Buffer
+	exit := registration.Main([]string{"--harness", "claude", "--os", "linux", "--shell", "sh", "--binary", "/state/dotfiles/agent-hooks/current/claude/agent-hook"}, &out, &report)
+	if exit != 2 || out.Len() != 0 || !strings.Contains(report.String(), "no --shell") {
+		t.Errorf("exit %d, stdout bytes %d, stderr %q; want refusal explaining not to pass --shell", exit, out.Len(), &report)
+	}
+}
+
 func TestMainRefusesPathsAndShellsWithoutAFragment(t *testing.T) {
 	const stable = "/state/dotfiles/agent-hooks/current/claude/agent-hook"
 	const windows = `C:\state\dotfiles\agent-hooks\current\codex\agent-hook.exe`
 	tests := []struct{ name, harness, os, shell, binary string }{
-		{"Claude shell", "claude", "linux", "sh", stable},
 		{"Codex POSIX shell", "codex", "linux", "fish", stable},
 		{"Codex Windows needs shell", "codex", "windows", "", windows},
 		{"Codex Windows sh", "codex", "windows", "sh", windows},

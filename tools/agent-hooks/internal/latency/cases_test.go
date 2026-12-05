@@ -47,6 +47,20 @@ func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
 			if parsed["cwd"] != project {
 				t.Errorf("cwd = %v, want %s", parsed["cwd"], project)
 			}
+			if c.Event == "post" {
+				file := filepath.Join(files, c.FileName)
+				switch c.Harness {
+				case "claude":
+					response, ok := parsed["tool_response"].(map[string]any)
+					if !ok || response["type"] != "create" || response["filePath"] != file || response["content"] != c.Content {
+						t.Errorf("expected a Write response for %q, got %v", file, parsed["tool_response"])
+					}
+				case "codex":
+					if parsed["tool_response"] != "Success. Updated the following files:\nA "+file+"\n" {
+						t.Errorf("expected an apply_patch response for %q, got %v", file, parsed["tool_response"])
+					}
+				}
+			}
 			if c.Harness == "codex" && c.Hook == "formatter" {
 				patch := parsed["tool_input"].(map[string]any)["command"].(string)
 				path := strings.TrimPrefix(strings.Split(patch, "\n")[1], "*** Add File: ")
@@ -148,6 +162,8 @@ func TestShowsTellsAnAnswerThatTimesSomethingElse(t *testing.T) {
 		{"a pass with an answer on stdout", claudePass, latency.Answer{Stdout: "{}\n"}, false},
 		{"Claude's block", claudeBlock, latency.Answer{Exit: 2, Stderr: "BLOCKED: x\n"}, true},
 		{"Claude's block that passes", claudeBlock, latency.Answer{}, false},
+		{"Claude's exit code without a reason", claudeBlock, latency.Answer{Exit: 2}, false},
+		{"Claude's reason without the block exit code", claudeBlock, latency.Answer{Stderr: "fixture reason"}, false},
 		{"Codex's block", codexBlock, latency.Answer{Stdout: deny}, true},
 		{"Codex's block that passes", codexBlock, latency.Answer{}, false},
 		{"rtk's rewrite", rtk, latency.Answer{Stdout: rewrite}, true},
