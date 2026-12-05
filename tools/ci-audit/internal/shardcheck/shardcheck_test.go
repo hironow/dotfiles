@@ -140,6 +140,32 @@ func TestCheckFailsWhenOneCaseIsDroppedFromOneShard(t *testing.T) {
 	}
 }
 
+func TestCheckPreviewsUpToFiveMissingTests(t *testing.T) {
+	const ran = "test_sample.py::test_ran"
+	missing := []string{
+		"test_sample.py::test_a", "test_sample.py::test_b", "test_sample.py::test_c",
+		"test_sample.py::test_d", "test_sample.py::test_e", "test_sample.py::test_f",
+	}
+	for _, tc := range []struct {
+		count  int
+		suffix string
+	}{
+		{5, ""},
+		{6, "; and 1 more"},
+	} {
+		s := shardcheck.Shard{
+			Name:      "one",
+			Collected: append([]string{ran}, missing[:tc.count]...),
+			Cases:     []shardcheck.Case{{Key: shardcheck.KeyOf(ran), Outcome: "passed"}},
+		}
+		r := shardcheck.Check([]shardcheck.Shard{s}, shardcheck.Options{})
+		want := fmt.Sprintf("missing: collected but never executed (%d): %s%s", tc.count, strings.Join(missing[:5], "; "), tc.suffix)
+		if len(r.Problems) != 1 || r.Problems[0] != want {
+			t.Errorf("%d missing: got %q, want %q", tc.count, r.Problems, want)
+		}
+	}
+}
+
 func TestCheckPassesForAnyNumberOfShardsThatEachRanSomething(t *testing.T) {
 	for _, n := range []int{1, 2, 4, 6} {
 		r := shardcheck.Check(shardsOf(n), shardcheck.Options{})
