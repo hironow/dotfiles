@@ -1,0 +1,19 @@
+rules:
+  - id: powershell-test-uses-shared-resolver
+    languages: [python]
+    message: Use the shared resolve_pwsh helper so DOTFILES_TEST_PWSH can select the intended PowerShell.
+    severity: ERROR
+    paths:
+      include:
+        - /tests/**/*.py
+      exclude:
+        - "**/_pwsh.py"
+    pattern-either:
+      - pattern: which("pwsh", ...)
+      - pattern: which("pwsh.exe", ...)
+      - pattern: $MODULE.which("pwsh", ...)
+      - pattern: $MODULE.which("pwsh.exe", ...)
+      - pattern: which(cmd="pwsh", ...)
+      - pattern: which(cmd="pwsh.exe", ...)
+      - pattern: $MODULE.which(cmd="pwsh", ...)
+      - pattern: $MODULE.which(cmd="pwsh.exe", ...)

@@ -104,10 +104,15 @@ pdoc port="8888" pkg=".":
 # Project Management
 # ------------------------------
 
-# Run meta semgrep rules against rule files (ROOT_AGENTS.md etc.)
+# Run meta Semgrep rules and the dedicated test-source policy.
 [group('lint')]
 meta-semgrep:
     {{ SEMGREP }} --config .semgrep/rules/meta/ --error .
+    @links="$(find tests -type l -name '*.py' ! -name '_pwsh.py' -print)"; if [ -n "$links" ]; then \
+      printf '%s\n' 'PowerShell test lint requires regular Python sources, not symbolic links under tests/.' >&2; exit 1; \
+    fi
+    # Pass test files explicitly so the repo-wide .semgrepignore stays unchanged.
+    find tests -type f -name '*.py' ! -name '_pwsh.py' -print0 | xargs -0 -r {{ SEMGREP }} --config .semgrep/rules/test-source/ --error --metrics=off
 
 # Unit-test ALL semgrep rules against their co-located test fixtures
 # (.semgrep/rules/**/<rule>.{py,md,...}). `semgrep --test` needs the rules dir
@@ -1122,8 +1127,8 @@ check-except-go:
     just js-typecheck
     @echo '🔎 Pi extension (Bun build + tests; vp has no root JS workspace)...'
     just pi-jev-test
-    @echo '🔎 Meta-semgrep rules against rule files...'
-    {{ SEMGREP }} --config .semgrep/rules/meta/ --error .
+    @echo '🔎 Meta-semgrep and test-source policies...'
+    @just meta-semgrep
     @echo '🔎 Workflow policies (semgrep, ADR-0093)...'
     {{ SEMGREP }} --config .semgrep/rules/workflow/ --error .github/workflows/ justfile
     @echo '🔎 mise config policies (semgrep, ADR-0093)...'
