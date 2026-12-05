@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from _bash_hook import bash_path, resolve_bash
+from _doctor_sandbox import run_doctor
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -153,56 +154,27 @@ def test_failures_are_visible(sandbox: Path, failed: str) -> None:
 
 
 @pytest.mark.parametrize("scenario", ["missing", "no-display", "no-socket", "non-wsl"])
-def test_doctor_clipboard_runtime_warnings(sandbox: Path, scenario: str) -> None:
-    doctor = (ROOT / "scripts/doctor.sh").read_text(encoding="utf-8")
-    block = doctor[
-        doctor.index("# WSLg clipboard tools") : doctor.index("# Rogue npm-global")
-    ]
-    _stub(
-        sandbox / "bin",
-        "uname",
-        'if [ "$1" = -s ]; then echo Linux; else echo '
-        + ("6.8.0-generic" if scenario == "non-wsl" else "microsoft-WSL2")
-        + "; fi",
-    )
+def test_doctor_clipboard_runtime_warnings(tmp_path: Path, scenario: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
     if scenario != "missing":
         for tool in ("wl-copy", "wl-paste"):
-            _stub(
-                sandbox / "bin",
-                tool,
-                'echo "clipboard must not be touched" >&2; exit 99',
-            )
-    env = {
-        **os.environ,
-        "WAYLAND_DISPLAY": "",
-        "XDG_RUNTIME_DIR": "",
-    }
-    if scenario == "no-socket":
-        env.update(WAYLAND_DISPLAY="wayland-0", XDG_RUNTIME_DIR=bash_path(sandbox))
-    result = subprocess.run(
-        [
-            resolve_bash(),
-            "-c",
-            'set -eu\nexport PATH="$PWD/bin" HOME="$PWD"\nhas(){ command -v "$1" >/dev/null 2>&1; }\nlog_warn(){ printf "WARN %s %s\\n" "$1" "$2"; }\nlog_ok(){ printf "OK %s %s\\n" "$1" "$2"; }\n'
-            + block,
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        cwd=sandbox,
-        timeout=15,
+            _stub(bin_dir, tool, ': > "$HOME/clipboard-touched"; exit 99')
+    lines = run_doctor(
+        tmp_path,
+        release="generic" if scenario == "non-wsl" else "microsoft-WSL2",
+        display="wayland-0" if scenario == "no-socket" else "",
     )
-    assert result.returncode == 0, result.stderr
-    assert not result.stderr
+    assert not (tmp_path / "clipboard-touched").exists()
+    rows = [line for line in lines if " wsl-clipboard " in line]
     expected = {
         "missing": "wl-copy/wl-paste missing",
         "no-display": "WAYLAND_DISPLAY/XDG_RUNTIME_DIR missing",
         "no-socket": "Wayland socket missing",
     }
     if scenario == "non-wsl":
-        assert result.stdout == ""
+        assert not rows
     else:
-        assert expected[scenario] in result.stdout
+        (warning,) = rows
+        assert warning.startswith("WARN wsl-clipboard - ")
+        assert expected[scenario] in warning
