@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,6 +90,9 @@ func TestMainReportsMissingNode(t *testing.T) {
 }
 
 func TestPrivateDirectoriesReportsMissingHome(t *testing.T) {
+	if _, err := user.Current(); err != nil {
+		t.Skipf("cannot reach the HOME check without an OS account: %v", err)
+	}
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("HOME", filepath.Join(root, "missing"))
