@@ -127,6 +127,7 @@ and what outlived it.
 | 0100 | [provable glossary のある repo では、隠れた状態を探して core/shell の分離を glossary に照らして確かめ、glossary をなぞるコメントは消す](./0100-glossary-checks-the-core-shell-split.md) | Accepted (2026-12-02) | 2026-12-02 | `ROOT_AGENTS.md`、`ROOT_AGENTS_docs_agents_core-shell-ports.md`、`ROOT_AGENTS_docs_agents_naming.md`、`ROOT_AGENTS_docs_agents_docs-discipline.md`、`ROOT_AGENTS_docs_agents_tdd-workflow.md` |
 | 0101 | [TradingView の remote MCP server を、宣言済みの MCP server に足す](./0101-declare-the-tradingview-mcp-server.md) | Accepted (2026-12-02; supplements [0087](./0087-declared-mcp-servers-for-every-agent.md)) | 2026-12-02 | `dump/harness/mcp-servers.json`、`tests/unit/test_agent_mcp.py` |
 | 0102 | [crypto-doctor は、operator が名前を書いた host の TLS も `--probe-host` で調べる](./0102-crypto-doctor-probes-named-hosts.md) | Accepted (2026-12-04; partly supersedes [0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)) | 2026-12-04 | `tools/crypto-doctor/` |
+| 0103 | [dotfiles の PR は merge commit で取り込む](./0103-use-merge-commits-for-dotfiles-pull-requests.md) | Accepted (2026-12-06) | 2026-12-06 | `AGENTS.md` |
 
 ## Reading order for newcomers
 
@@ -254,3 +255,4 @@ and what outlived it.
 - 2026-12-02: [ADR-0101](./0101-declare-the-tradingview-mcp-server.md)を採択。TradingView の remote MCP server(OAuth でログイン)を、`just deploy` が登録する宣言に足す。[ADR-0087](./0087-declared-mcp-servers-for-every-agent.md) の D1 の一覧を補う。
 - 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を起票（Proposed、決裁待ち）。crypto-doctor に `--probe-host` を足し、operator が名前を書いた host の TLS を調べる。[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換える。
 - 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を採択し、[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換えた。所有者の裁定は PR に引用した。
+- 2026-12-06: [ADR-0103](./0103-use-merge-commits-for-dotfiles-pull-requests.md) を採択。dotfiles の PR は merge commit で取り込む（[裁定](https://github.com/hironow/dotfiles/pull/758#issuecomment-7445220086)）。
