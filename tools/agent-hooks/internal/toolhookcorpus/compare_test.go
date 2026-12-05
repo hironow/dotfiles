@@ -15,6 +15,7 @@ func TestSameJSONComparesValuesAsPythonReadsThem(t *testing.T) {
 		{`"é"`, `"é"`, true},
 		{`[1,2]`, `[2,1]`, false},
 		{`{"a":1}`, `{"a":1,"b":2}`, false},
+		{`{"a":1}`, `{"a":2}`, false},
 		// Python keeps an integer whole: neighbors that round to one double differ.
 		{`9007199254740993`, `9007199254740992`, false},
 		{`12345678901234567890`, `12345678901234567890`, true},
@@ -39,6 +40,14 @@ func TestSameJSONComparesValuesAsPythonReadsThem(t *testing.T) {
 	}
 }
 
+func TestSameJSONRejectsIncompleteNumber(t *testing.T) {
+	for _, pair := range [][2]string{{"1e", "1"}, {"1", "1e"}} {
+		if _, err := toolhookcorpus.SameJSON([]byte(pair[0]), []byte(pair[1])); err == nil {
+			t.Errorf("SameJSON(%s, %s) accepted an incomplete number", pair[0], pair[1])
+		}
+	}
+}
+
 func TestSameJSONComparesAnIntegerAndADoubleExactly(t *testing.T) {
 	// Python: 9007199254740993 == 9007199254740993.0 is False, since the
 	// float rounds to 9007199254740992.0; 2 == 2.0 is True.
@@ -52,6 +61,8 @@ func TestSameJSONComparesAnIntegerAndADoubleExactly(t *testing.T) {
 		{`2`, `2.5`, false},
 		{`1e400`, `1e400`, true},
 		{`1`, `1e400`, false},
+		{`-0.0`, `0`, true},
+		{`-1e400`, `1e400`, false},
 	}
 	for _, c := range cases {
 		for _, pair := range [][2]string{{c.a, c.b}, {c.b, c.a}} {
