@@ -118,7 +118,7 @@ ADR 0014 (emulator vendoring) / 0015 (portless) / 0016 (emulate) / 0072 (telemet
 
 ## Git / PR
 
-- default branch = `main`. feature / fix / chore / docs go through branch → PR → **squash merge** to `main`.
+- default branch = `main`. feature / fix / chore / docs go through branch → PR → **merge commit** to `main` ([ADR-0103](docs/adr/0103-use-merge-commits-for-dotfiles-pull-requests.md)).
 - **CI does not run on draft PRs** (all workflow jobs have `if: … pull_request.draft == false` and trigger on `ready_for_review`). Use `gh pr create --draft` while working, and `gh pr ready` when ready to validate.
   `ci.yaml` in hironow/skills works the same way.
 - Conventional Commits (type encodes structural/behavioral). See `ROOT_AGENTS.md` for details.
