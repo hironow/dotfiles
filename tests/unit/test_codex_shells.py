@@ -31,12 +31,6 @@ def test_doctor_reexports_every_moved_name() -> None:
         assert getattr(agent_hook_doctor, name) is getattr(codex_shells, name), name
 
 
-def test_codex_shells_imports_neither_sync_nor_doctor() -> None:
-    source = Path(codex_shells.__file__).read_text(encoding="utf-8")
-    for module in ("sync_agents", "agent_hook_doctor", "agent_hook_sync"):
-        assert f"import {module}" not in source
-
-
 def _shell(kind: str, *, executable: str | None = "/bin/x", clean: bool = True):
     choice = codex_shells.ShellChoice("session shell", executable, kind, "why")
     outcome = Outcome(stdout="token" if clean else "noise token")

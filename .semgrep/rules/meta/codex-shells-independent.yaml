@@ -1,0 +1,15 @@
+rules:
+  - id: codex-shells-independent
+    languages: [python]
+    message: Keep Codex shell routing independent of doctor and agent sync.
+    severity: ERROR
+    paths:
+      include:
+        - /scripts/codex_shells.py
+    pattern-either:
+      - pattern: import sync_agents
+      - pattern: import agent_hook_doctor
+      - pattern: import agent_hook_sync
+      - pattern: from sync_agents import $NAME
+      - pattern: from agent_hook_doctor import $NAME
+      - pattern: from agent_hook_sync import $NAME
