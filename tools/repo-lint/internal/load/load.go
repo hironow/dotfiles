@@ -35,9 +35,12 @@ type Files struct {
 }
 
 // Load reads one input. A glob input becomes a map from each tracked file
-// the pathspec matches to its decoded value: `git ls-files` lists the files,
-// so nothing untracked (a scratch copy, a dependency folder) is read.
+// the pathspec matches to its decoded value, or a slice with every path when
+// the format is TrackedPaths. Git lists the entries so no untracked files are read.
 func (f Files) Load(in rules.Input) (any, error) {
+	if in.Format == rules.TrackedPaths && (!in.Glob || in.FilesystemGlob) {
+		return nil, fmt.Errorf("%s: tracked paths require a Git glob", in.Path)
+	}
 	if in.FilesystemGlob {
 		return f.filesystemGlob(in)
 	}
@@ -111,11 +114,19 @@ func (f Files) glob(in rules.Input) (any, error) {
 		return nil, fmt.Errorf("git ls-files %s: %w: %s", in.Path, err, bytes.TrimSpace(stderr.Bytes()))
 	}
 	files := map[string]any{}
-	// Each entry is "<mode> <object> <stage>\t<path>". A gitlink (mode 160000)
-	// is a submodule, not a file: in the worktree it is a directory.
+	var trackedPaths []string
+	// Each entry is "<mode> <object> <stage>\t<path>". Inventory sees all
+	// stages and gitlinks. Content globs skip gitlinks (worktree directories).
 	for entry := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		meta, name, ok := strings.Cut(entry, "\t")
-		if !ok || name == "" || strings.HasPrefix(meta, "160000 ") {
+		if !ok || name == "" {
+			continue
+		}
+		if in.Format == rules.TrackedPaths {
+			trackedPaths = append(trackedPaths, name)
+			continue
+		}
+		if strings.HasPrefix(meta, "160000 ") {
 			continue
 		}
 		v, err := f.one(rules.Input{Path: name, Format: in.Format})
@@ -129,6 +140,9 @@ func (f Files) glob(in rules.Input) (any, error) {
 			return nil, err
 		}
 		files[name] = v
+	}
+	if in.Format == rules.TrackedPaths {
+		return trackedPaths, nil
 	}
 	return files, nil
 }
