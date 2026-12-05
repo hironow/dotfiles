@@ -26,11 +26,14 @@ const (
 	Directories Format = "directories"
 	// AgentDefinitionPair reads a Markdown definition and its same-stem TOML sibling.
 	AgentDefinitionPair Format = "agent-definition-pair"
+	// TrackedPaths lists Git index entries without loading worktree files.
+	TrackedPaths Format = "tracked-paths"
 )
 
 // Input is one file a rule reads, relative to the repository root. With Glob
 // set, Path is a git pathspec glob (`**` spans directories), and the input is
-// a map from each tracked file it matches to that file's decoded value.
+// a map from each tracked file it matches to that file's decoded value,
+// or a slice of index paths when Format is TrackedPaths.
 type Input struct {
 	Path   string
 	Format Format
@@ -75,6 +78,7 @@ func All() []Rule {
 		miseHostSettings(),
 		miseAgeExemptPins(),
 		dependencyAgePolicy(),
+		justfileUVQuarantineCoverage(),
 		miseImageBakesGoLint(),
 		goModuleFloor(),
 		goFormatterConfig(),
@@ -111,6 +115,7 @@ func All() []Rule {
 		devcontainerEngineAndPaths(),
 		jsDepsPinned(),
 		jsTypeCheckNotWeakened(),
+		jsTrackedGateInventory(),
 		oxlintStrict(),
 		piExtensionsTypeOnlyImports(),
 		piRtkExtensionScoped(),

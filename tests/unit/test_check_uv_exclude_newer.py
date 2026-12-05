@@ -223,39 +223,3 @@ def test_boolean_false_does_not_hide_a_sibling_expired_cutoff() -> None:
     text = _pyproject("ruff = false", 'mlflow = "2026-08-30T00:00:00Z"')
     found = mod.expired_overrides(text, now=NOW, window=WINDOW)
     assert [pkg for pkg, _c, _a in found] == ["mlflow"]
-
-
-def test_justfile_passes_every_uv_project_to_the_gate() -> None:
-    """The project list is hardcoded in the justfile;
-    a fourth uv project must not slip past both."""
-    import re
-    import subprocess
-
-    repo = Path(__file__).resolve().parents[2]
-    tracked = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "pyproject.toml", "*/pyproject.toml"],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    ).stdout.split()
-    uv_projects = {
-        rel
-        for rel in tracked
-        if re.search(
-            r"^\[\[?tool\.uv", (repo / rel).read_text(encoding="utf-8"), re.MULTILINE
-        )
-    }
-    justfile = (repo / "justfile").read_text(encoding="utf-8")
-    invocations = [
-        line
-        for line in justfile.splitlines()
-        if "scripts/check_uv_exclude_newer.py" in line
-    ]
-    assert invocations, "the gate is not wired into the justfile"
-    for line in invocations:
-        listed = set(line.split("scripts/check_uv_exclude_newer.py", 1)[1].split())
-        assert uv_projects <= listed, (
-            f"missing from {line.strip()!r}: {sorted(uv_projects - listed)}"
-        )

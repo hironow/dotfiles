@@ -447,8 +447,8 @@ rtk-pi-refresh:
 
 # The JS gate (docs/agents/frontend-ci.md, ADR-0079): lint, typecheck, build,
 # and test are four recipes, so CI runs them as four parallel jobs and a
-# machine runs the same commands. tests/unit/test_frontend_ci_conformance.py
-# keeps the recipes, the workflow, and the configs in step.
+# machine runs the same commands. repo-lint checks the tracked JS/TS
+# inventory and the gate configuration.
 # CI has no mise: its jobs set DOTFILES_BUN=bun.
 BUN := env("DOTFILES_BUN", "mise x -- bun")
 
