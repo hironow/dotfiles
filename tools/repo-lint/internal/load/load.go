@@ -38,7 +38,7 @@ type Files struct {
 // the pathspec matches to its decoded value, or a slice with every path when
 // the format is TrackedPaths. Git lists the entries so no untracked files are read.
 func (f Files) Load(in rules.Input) (any, error) {
-	if in.Format == rules.TrackedPaths && (!in.Glob || in.FilesystemGlob) {
+	if (in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks) && (!in.Glob || in.FilesystemGlob) {
 		return nil, fmt.Errorf("%s: tracked paths require a Git glob", in.Path)
 	}
 	if in.FilesystemGlob {
@@ -122,8 +122,10 @@ func (f Files) glob(in rules.Input) (any, error) {
 		if !ok || name == "" {
 			continue
 		}
-		if in.Format == rules.TrackedPaths {
-			trackedPaths = append(trackedPaths, name)
+		if in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks {
+			if in.Format == rules.TrackedPaths || strings.HasPrefix(meta, "120000 ") {
+				trackedPaths = append(trackedPaths, name)
+			}
 			continue
 		}
 		if strings.HasPrefix(meta, "160000 ") {
@@ -141,7 +143,7 @@ func (f Files) glob(in rules.Input) (any, error) {
 		}
 		files[name] = v
 	}
-	if in.Format == rules.TrackedPaths {
+	if in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks {
 		return trackedPaths, nil
 	}
 	return files, nil

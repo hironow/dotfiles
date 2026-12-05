@@ -5,7 +5,10 @@
 its description of what rtk answers is corrected for 0.50.0 by
 [0049](./0049-headroom-mandatory-base-tooling.md) ("Superseding note on ADR
 0047") — rtk no longer sends `permissionDecision` for every rewrite, and the
-wrapper's policy is still required for the rewrites where it does.
+wrapper's policy is still required for the rewrites where it does. Under
+[ADR-0093](0093-tests-check-code-not-file-text.md), repo-lint's
+`rtk-managed-settings-policy` guards tracked fragments; unit tests still check
+the composed environment.
 
 ## Context
 

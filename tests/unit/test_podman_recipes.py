@@ -321,21 +321,48 @@ def test_formal_gate_refuses_an_empty_model_inventory(
     assert not (sandbox / "pytest.json").exists()
 
 
-def test_strict_check_includes_the_required_formal_gate() -> None:
+@pytest.mark.parametrize("spec_status", [0, 23])
+def test_strict_check_propagates_the_formal_gate(
+    sandbox: Path, spec_status: int
+) -> None:
     just = shutil.which("just")
     assert just
-    result = subprocess.run(
-        [just, "--justfile", str(ROOT / "justfile"), "--dump", "--dump-format", "json"],
-        capture_output=True,
-        text=True,
+    justfile = sandbox / "justfile"
+    shutil.copyfile(ROOT / "justfile", justfile)
+    bin_dir = sandbox / "bin"
+    for name in ("git", "mise", "uvx"):
+        stub = bin_dir / name
+        stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        stub.chmod(0o755)
+    dispatch = bin_dir / "just"
+    dispatch.write_text(
+        '#!/bin/sh\nprintf "%s %s\\n" "${PARENT_RECIPE}" "$*" >> "$HOME/dispatch"\n'
+        'case "$*" in\n'
+        '  check-except-go) PARENT_RECIPE=$1 exec "$REAL_JUST" --justfile "$HOME/justfile" "$1" ;;\n'
+        '  spec-check) exit "$SPEC_STATUS" ;;\n'
+        "esac\n",
         encoding="utf-8",
-        errors="replace",
-        check=True,
     )
-    recipes = json.loads(result.stdout)["recipes"]
-    # `check` reaches spec-check through check-except-go (ADR-0089)
-    assert ["@just check-except-go"] in recipes["check"]["body"]
-    assert ["@just spec-check"] in recipes["check-except-go"]["body"]
+    dispatch.chmod(0o755)
+    result = _run(
+        sandbox,
+        recipe="check",
+        project=sandbox,
+        justfile=justfile,
+        env_overrides={
+            "REAL_JUST": just,
+            "SPEC_STATUS": str(spec_status),
+            "PARENT_RECIPE": "check",
+        },
+    )
+    calls = (sandbox / "dispatch").read_text(encoding="utf-8").splitlines()
+    assert calls.count("check check-except-go") == 1
+    assert calls.count("check-except-go spec-check") == 1
+    assert (result.returncode == 0) == (spec_status == 0), result.stderr
+    if spec_status:
+        assert calls[-1] == "check-except-go spec-check"
+    else:
+        assert calls[-2:] == ["check go-lint", "check go-test"]
 
 
 @pytest.fixture
