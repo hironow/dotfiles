@@ -31,6 +31,9 @@ func TestKeyOfMapsANodeIDTheWayPytestWritesJUnit(t *testing.T) {
 		{"tests/unit/test_c.py::test_cmd[Help: lists targets]", "tests.unit.test_c", "test_cmd[Help: lists targets]"},
 		{"tests/unit/test_c.py::test_nested[a::b/c[d]]", "tests.unit.test_c", "test_nested[a::b/c[d]]"},
 		{"tests/test_just_sandbox.py::test_x", "tests.test_just_sandbox", "test_x"},
+		{"[suite]/test_probe.py::test_ok[Help: a::b]", "[suite].test_probe", "test_ok[Help: a::b]"},
+		{"tests/unit/[suite]/test_probe.py::test_ok[Help: a::b]", "tests.unit.[suite].test_probe", "test_ok[Help: a::b]"},
+		{"tests/unit/[suite]/test_probe.py", "tests.unit.[suite].test_probe", ""},
 	}
 	for _, c := range cases {
 		got := shardcheck.KeyOf(c.id)
@@ -50,6 +53,14 @@ func TestParseCollectedKeepsNodeIDsAndDropsPytestChatter(t *testing.T) {
 	want := []string{"tests/unit/test_a.py::test_one", "tests/unit/test_c.py::test_cmd[Help: lists targets]"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("ParseCollected = %q, want %q", got, want)
+	}
+}
+
+func TestParseCollectedIgnoresNodeSeparatorsInWarningLines(t *testing.T) {
+	const id = "tests/unit/test_probe.py::test_ok[Help: a::b]"
+	output := id + "\n\n  suite::case: not a test\n  ::another: not a test\n"
+	if got := shardcheck.ParseCollected([]byte(output)); len(got) != 1 || got[0] != id {
+		t.Fatalf("collected %q, want only %q", got, id)
 	}
 }
 
@@ -129,6 +140,32 @@ func TestCheckFailsWhenOneCaseIsDroppedFromOneShard(t *testing.T) {
 	}
 }
 
+func TestCheckPreviewsUpToFiveMissingTests(t *testing.T) {
+	const ran = "test_sample.py::test_ran"
+	missing := []string{
+		"test_sample.py::test_a", "test_sample.py::test_b", "test_sample.py::test_c",
+		"test_sample.py::test_d", "test_sample.py::test_e", "test_sample.py::test_f",
+	}
+	for _, tc := range []struct {
+		count  int
+		suffix string
+	}{
+		{5, ""},
+		{6, "; and 1 more"},
+	} {
+		s := shardcheck.Shard{
+			Name:      "one",
+			Collected: append([]string{ran}, missing[:tc.count]...),
+			Cases:     []shardcheck.Case{{Key: shardcheck.KeyOf(ran), Outcome: "passed"}},
+		}
+		r := shardcheck.Check([]shardcheck.Shard{s}, shardcheck.Options{})
+		want := fmt.Sprintf("missing: collected but never executed (%d): %s%s", tc.count, strings.Join(missing[:5], "; "), tc.suffix)
+		if len(r.Problems) != 1 || r.Problems[0] != want {
+			t.Errorf("%d missing: got %q, want %q", tc.count, r.Problems, want)
+		}
+	}
+}
+
 func TestCheckPassesForAnyNumberOfShardsThatEachRanSomething(t *testing.T) {
 	for _, n := range []int{1, 2, 4, 6} {
 		r := shardcheck.Check(shardsOf(n), shardcheck.Options{})
@@ -176,6 +213,14 @@ func TestCheckFailsOnAnEmptyShard(t *testing.T) {
 	r := shardcheck.Check(shards, shardcheck.Options{MaxImbalance: 10})
 	if r.OK() || len(r.EmptyShards) != 1 || r.EmptyShards[0] != "shard-4" {
 		t.Fatalf("want shard-4 empty, got ok=%v empty=%v", r.OK(), r.EmptyShards)
+	}
+}
+
+func TestCheckAcceptsImbalanceAtTheLimit(t *testing.T) {
+	shards, _ := evenShards([]float64{3, 1}, 1)
+	r := shardcheck.Check(shards, shardcheck.Options{MaxImbalance: 1.5})
+	if r.Imbalance != 1.5 || !r.OK() {
+		t.Fatalf("at the 1.5 limit: imbalance = %v, problems = %v; want 1.5 and no problems", r.Imbalance, r.Problems)
 	}
 }
 
@@ -267,6 +312,46 @@ func evenShards(speeds []float64, tests int) ([]shardcheck.Shard, map[string]flo
 		}
 	}
 	return shards, baseline
+}
+
+func TestCheckSelectsRunnerSpeedSamples(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		baseline, actual, wantSpeed float64
+	}{
+		{"at minimum duration", 0.30, 0.60, 2},
+		{"below minimum duration", 0.29, 0.58, 1},
+		{"zero measured duration", 0.30, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shards, baseline := evenShards([]float64{2}, 5)
+			s := &shards[0]
+			baseline[s.Collected[4]] = tc.baseline
+			s.Cases[4].Seconds = tc.actual
+			r := shardcheck.Check(shards, shardcheck.Options{Baseline: baseline})
+			if got := r.Speeds[s.Name]; got != tc.wantSpeed {
+				t.Errorf("runner speed = %v, want %v", got, tc.wantSpeed)
+			}
+		})
+	}
+}
+
+func TestCheckNormalizesRunnerSpeedStartingAtFiveSamples(t *testing.T) {
+	for _, tc := range []struct {
+		samples   int
+		imbalance float64
+		ok        bool
+	}{
+		{4, 1.5, false},
+		{5, 1, true},
+	} {
+		shards, baseline := evenShards([]float64{3, 1}, tc.samples)
+		r := shardcheck.Check(shards, shardcheck.Options{MaxImbalance: 1.25, Baseline: baseline})
+		if r.Imbalance != tc.imbalance || r.OK() != tc.ok {
+			t.Errorf("%d samples: imbalance = %v, OK = %v; want %v, %v (problems: %v)",
+				tc.samples, r.Imbalance, r.OK(), tc.imbalance, tc.ok, r.Problems)
+		}
+	}
 }
 
 // One runner ran 2.5 times slower than the others (raw max/mean 2.5/1.5 =
