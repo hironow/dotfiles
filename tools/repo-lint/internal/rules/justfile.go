@@ -13,8 +13,7 @@ const (
 	spokeGlob = "ROOT_AGENTS_docs_agents_*.md"
 )
 
-// gateLeg is one fact a gate keeps. Each was a test that read the justfile
-// (ADR-0093), and each searches what its test searched, comments included.
+// gateLeg matches recipe text, including comments unless noCode is set.
 type gateLeg struct {
 	recipe string
 	// header: the header line, after the name, matches.
@@ -534,9 +533,6 @@ var (
 	uvScriptUse = regexp.MustCompile(`\{\{[ \t]*(UV_RUN_SCRIPT|UV_RUN)[ \t]*\}\}[ \t]+(scripts/[^ \t\r\n]+\.py)`)
 )
 
-// justfileUVRunModes: project commands run from the frozen lockfile, and PEP
-// 723 scripts, which have no project lock, run the same command without
-// --frozen.
 func justfileUVRunModes() Rule {
 	const id = "justfile-uv-run-modes"
 	return Rule{

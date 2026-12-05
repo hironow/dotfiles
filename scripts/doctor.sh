@@ -574,13 +574,8 @@ else
 fi
 # --- end crypto keys ---
 
-# Linux kernel CVE evidence: native Go binary, advisory only. This repository
-# ships, builds and pins no Linux kernel, so nothing here is the repository's
-# to fix. That is why the findings below are added to `warn` and never to
-# `err`: an ERR would make `just doctor` exit 1, which breaks `just self-check`
-# and test_doctor_sandbox over a condition only the operator can fix, and only
-# outside this repository. An ERR from the checker is therefore downgraded to
-# a single WARN. See ADR-0065 and docs/runbook/kernel-doctor.md.
+# Linux kernel CVE evidence: advisory because the repository does not ship the kernel.
+# A checker ERR becomes one WARN, not a failed self-check (ADR-0065; docs/runbook/kernel-doctor.md).
 _kernel_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 _kernel_bin="${_kernel_root}/output/kernel-doctor/kernel-doctor"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) _kernel_bin="${_kernel_bin}.exe" ;; esac
@@ -614,9 +609,7 @@ else
   log_warn 'kernel-build' 'kernel check unavailable -- run: just kernel-doctor-build; then just doctor (docs/runbook/kernel-doctor.md)'
 fi
 
-# AI tooling: rtk, headroom, their telemetry and wiring (Claude / Pi / Codex
-# hooks and extensions, headroom's proxy). The rules live in a tested script;
-# its OK/WARN lines count like the rest of doctor's.
+# AI tooling: count findings from the rtk and headroom checks.
 if has uv; then
   ai_rc=0
   ai_out="$(uv run --frozen "$(dirname "${BASH_SOURCE[0]}")/ai_tools_check.py" 2>&1)" || ai_rc=$?

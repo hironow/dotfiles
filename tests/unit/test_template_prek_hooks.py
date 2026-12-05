@@ -1,16 +1,7 @@
-"""The repo template's git hooks are prek hooks that only check (ADR 0084).
+"""Run the template hooks on staged files in a disposable Git repository.
 
-A hook never writes a file and never runs the whole gate: the template's
-`.pre-commit-config.yaml` holds prek's builtin checks (two of them in their
-non-writing `--check` mode) and ruff in check mode on the staged Python files.
-prek stashes unstaged changes while hooks run, so they see what will be
-committed. `just check` (the whole gate, which never writes) runs in CI.
-
-The repo-lint rule template-prek-check-only holds the hook config. These tests run prek
-itself in a temp git repo: where prek is absent they skip, except under
-DOTFILES_REQUIRE_PREK=1 (the Linux unit-test job), where they fail; a prek older
-than 0.5.4 (the first with `--check`) always fails them. They use POSIX shell
-shims, so they do not run on native Windows.
+Repo-lint checks their configuration. The Linux unit job requires prek;
+these execution tests use POSIX shims.
 """
 
 from __future__ import annotations

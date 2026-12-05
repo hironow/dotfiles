@@ -1,11 +1,4 @@
-"""deploy runs the agent steps (Pi extensions, the Codex and Antigravity
-plugins, Claude plugins, headroom's MCP server, the declared MCP servers) on
-every OS, once mise has installed the tools.
-
-The steps are one list (AGENT_STEPS) run by run_agent_steps in both the native
-Windows branch, which exits early, and the shared Unix tail: a step written in
-the tail alone never reached Windows (headroom's MCP server, on a second host).
-"""
+"""Agent installation and manual recovery on the Windows and Unix deploy paths."""
 
 import os
 import re

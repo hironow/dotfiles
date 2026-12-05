@@ -19,10 +19,7 @@ JUSTFILE = ROOT / "justfile"
     shutil.which("git") is None, reason="needs git to list tracked files"
 )
 def test_the_list_holds_inside_a_git_hook() -> None:
-    # A git hook runs with GIT_DIR set. `git -C site` then takes site/ as the
-    # top of the work tree: paths come back as site/... and `:!vendor/**`
-    # matches nothing, so vp got the vendored files (and none it could open).
-    # --work-tree=.. keeps the paths relative to site/ either way.
+    # GIT_DIR from a hook must not shift the worktree root or defeat :!vendor/**.
     (js_files,) = re.findall(
         r'^JS_FILES := "(.+)"$', JUSTFILE.read_text(encoding="utf-8"), re.MULTILINE
     )
