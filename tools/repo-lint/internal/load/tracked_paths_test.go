@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -42,5 +43,24 @@ func TestFilesTrackedPathsListsIndexEntriesWithoutReadingFiles(t *testing.T) {
 	got, err := files.Load(rules.Input{Path: "**/*", Format: rules.TrackedPaths, Glob: true})
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("paths = %#v, %v; want %#v", got, err, want)
+	}
+
+	// Stage only the modes: Windows does not have to create any links.
+	link := "nested/link with space"
+	if runtime.GOOS != "windows" {
+		link += "\nnewline" // Git for Windows may reject control characters during index validation.
+	}
+	git("", "update-index", "--add", "--cacheinfo", "120000,"+blob+","+link)
+	git("", "update-index", "--add", "--cacheinfo", "100755,"+blob+",executable")
+	git(fmt.Sprintf("120000 %s 2\tconflicted.ts\n", blob), "update-index", "--index-info")
+	want = []string{"conflicted.ts", link}
+	got, err = files.Load(rules.Input{Path: "**/**", Format: rules.TrackedSymlinks, Glob: true})
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("symlinks = %#v, %v; want %#v", got, err, want)
+	}
+	for _, input := range []rules.Input{{Format: rules.TrackedSymlinks}, {Format: rules.TrackedSymlinks, Glob: true, FilesystemGlob: true}} {
+		if _, err := files.Load(input); err == nil {
+			t.Fatal("index mode inventory requires a Git glob")
+		}
 	}
 }

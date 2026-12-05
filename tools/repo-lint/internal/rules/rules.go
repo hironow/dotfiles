@@ -28,6 +28,8 @@ const (
 	AgentDefinitionPair Format = "agent-definition-pair"
 	// TrackedPaths lists Git index entries without loading worktree files.
 	TrackedPaths Format = "tracked-paths"
+	// TrackedSymlinks lists only index entries with symlink mode, without reading targets.
+	TrackedSymlinks Format = "tracked-symlinks"
 )
 
 // Input is one file a rule reads, relative to the repository root. With Glob
@@ -117,6 +119,9 @@ func All() []Rule {
 		jsDepsPinned(),
 		jsTypeCheckNotWeakened(),
 		jsTrackedGateInventory(),
+		trackedRTKSettings(),
+		retiredStackInventory(),
+		noIndexedSymlinks(),
 		oxlintStrict(),
 		piExtensionsTypeOnlyImports(),
 		piRtkExtensionScoped(),

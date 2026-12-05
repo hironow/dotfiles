@@ -6,7 +6,8 @@ operator's explicit GO); the workflow check of `tests/unit/test_no_exe_residue.p
 moved to the Semgrep rule `workflow-no-retired-coder-stack` (#690), per
 [ADR-0093](0093-tests-check-code-not-file-text.md); its operational-file check
 `test_the_named_operational_files_no_longer_mention_it` moved to the repo-lint
-rule `retired-stack-operational-facts`.
+rule `retired-stack-operational-facts`. The retired-path inventory now runs in
+`retired-stack-index-paths`; the test still checks the surviving paths.
 
 ## Context
 
