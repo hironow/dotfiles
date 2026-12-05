@@ -95,7 +95,15 @@ func TestAgentTwinSuffixAndVolumeLookup(t *testing.T) {
 
 func TestAgentFrontMatterRejectsMalformedBoundaries(t *testing.T) {
 	root := t.TempDir()
-	files := Files{Root: root}
+	t.Chdir(root)
+	t.Setenv("HOME", t.TempDir())
+	// Even if the decoder would accept the text, Markdown needs both fences.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REPO_LINT_FAKE_YQ", "1")
+	files := Files{Root: root, YQ: self}
 	const md = "agents/worker.md"
 	for _, text := range []string{
 		"no front matter\n", "---\nname: worker\nnot---\n", "---\n---\n# no header\n", "---\nname: \xff\n---\n",

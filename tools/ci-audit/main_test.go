@@ -140,11 +140,59 @@ func TestShardsNeedsTheCollectedListAndAReport(t *testing.T) {
 	}
 }
 
-func TestARecipeStepThatIsNotJobEqualsStepIsAUsageError(t *testing.T) {
+func TestShardsRequiresAReportEvenWithACollectedList(t *testing.T) {
+	list := write(t, t.TempDir(), "collected.txt", collectedList)
 	var stdout, stderr bytes.Buffer
-	args := []string{"jobs", "--repo", "o/r", "--recipe-step", "no-equals-sign", "x.yaml"}
-	if code := run(context.Background(), args, &stdout, &stderr, noNetwork{}); code != 2 {
-		t.Fatalf("exit %d, want 2\n%s", code, stderr.String())
+	code := run(context.Background(), []string{"shards", "--collected", list}, &stdout, &stderr, noNetwork{})
+	if code != 2 || !strings.Contains(stderr.String(), "usage: ci-audit shards") {
+		t.Fatalf("exit %d, stderr %q; want shards usage", code, &stderr)
+	}
+}
+
+func TestShardsReportsSpeedFromTheSuppliedDurations(t *testing.T) {
+	dir := t.TempDir()
+	list := write(t, dir, "collected.txt", "tests/unit/test_a.py::test_one")
+	report := write(t, dir, "shard.xml", junit(tc("tests.unit.test_a", "test_one", "4")))
+	baseline := write(t, dir, "durations.json", `{"tests/unit/test_a.py::test_one": 4}`)
+	var stdout, stderr bytes.Buffer
+	args := []string{"shards", "--collected", list, "--junit", report, "--durations-in", baseline}
+	if code := run(context.Background(), args, &stdout, &stderr, noNetwork{}); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, &stderr)
+	}
+	if !strings.Contains(stdout.String(), "once each runner's speed is factored out (1.00 before)") || !strings.Contains(stdout.String(), "runner speed 1.00") {
+		t.Errorf("missing speed-adjusted summary or per-runner speed:\n%s", &stdout)
+	}
+}
+
+func TestJobsRejectsInvalidArguments(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{"missing repo", []string{"x.yaml"}, "usage: ci-audit jobs"},
+		{"missing workflow", []string{"--repo", "o/r"}, "usage: ci-audit jobs"},
+		{"zero runs", []string{"--repo", "o/r", "--runs", "0", "x.yaml"}, "usage: ci-audit jobs"},
+		{"missing equals", []string{"--repo", "o/r", "--recipe-step", "no-equals-sign", "x.yaml"}, "not JOB=STEP"},
+		{"missing job", []string{"--repo", "o/r", "--recipe-step", "=step", "x.yaml"}, "not JOB=STEP"},
+		{"missing step", []string{"--repo", "o/r", "--recipe-step", "job=", "x.yaml"}, "not JOB=STEP"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(context.Background(), append([]string{"jobs"}, tt.args...), &stdout, &stderr, fakeAPI{})
+			if code != 2 || !strings.Contains(stderr.String(), tt.message) {
+				t.Fatalf("exit %d, stderr %q; want usage error containing %q", code, &stderr, tt.message)
+			}
+		})
+	}
+}
+
+func TestJobsWithOneRequestedRunReportsAnEmptyWindow(t *testing.T) {
+	api := fakeAPI{"repos/o/r/actions/workflows/x.yaml/runs?per_page=100&page=1": `{"workflow_runs":[]}`}
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{"jobs", "--repo", "o/r", "--runs", "1", "x.yaml"}, &stdout, &stderr, api)
+	if code != 1 || !strings.Contains(stderr.String(), "no completed job was found") {
+		t.Fatalf("exit %d, stderr %q; want no completed job", code, &stderr)
 	}
 }
 

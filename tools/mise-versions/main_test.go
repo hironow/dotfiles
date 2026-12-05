@@ -188,12 +188,25 @@ func TestParseResolvesEscapes(t *testing.T) {
 	}
 }
 
+func TestParseBasicStringAllowsTabAndLargestScalar(t *testing.T) {
+	doc, err := parseTOML("k = \"\t\\U0010FFFF\"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.mustStr("k"); got != "\t\U0010ffff" {
+		t.Errorf("decoded k = %q", got)
+	}
+}
+
 func TestParseRejectsWhatWeDoNotSupport(t *testing.T) {
 	for name, text := range map[string]string{
 		"duplicate key":        "[tools]\nbun = \"1\"\nbun = \"2\"\n",
 		"redefined table":      "[tools]\nbun = \"1\"\n[tools]\ngo = \"1\"\n",
 		"invalid escape":       "[tools]\nk = \"a\\qb\"\n",
 		"unterminated string":  "[tools]\nk = \"a\n",
+		"unterminated array":   `tools = ["uv"`,
+		"surrogate start":      `k = "\uD800"`,
+		"surrogate end":        `k = "\uDFFF"`,
 		"bare value":           "[tools]\nk = 1.4.3\n",
 		"unknown value":        "[tools]\nk = true\n",
 		"dotted key":           "[tools]\na.b = \"1\"\n",
@@ -264,6 +277,35 @@ func TestHostRejectsToolsHeaderRedefinition(t *testing.T) {
 	}
 }
 
+func TestLoadHostToolsSelectsOnlyToolsHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		reject bool
+	}{
+		{`["settings"]`, false}, // Unrelated sections need not fit our subset.
+		{`["tools"]`, true},     // Tools sections must fit it, even after a valid one.
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, hostRel)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("[tools]\na = \"1.2.3\"\n"+tc.header+"\nflag = true\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tools, err := loadHostTools(root)
+			if tc.reject {
+				if err == nil {
+					t.Fatal("accepted unsupported tools header")
+				}
+			} else if err != nil || tools.mustStr("a") != "1.2.3" {
+				t.Fatalf("did not load the tools section: %v", err)
+			}
+		})
+	}
+}
+
 // ---------- the renderer ----------
 
 func TestRenderHeredocRoundTripsThroughOurParser(t *testing.T) {
@@ -282,7 +324,7 @@ func TestRenderHeredocRoundTripsThroughOurParser(t *testing.T) {
 }
 
 func TestRenderEscapesQuotesAndBackslashes(t *testing.T) {
-	doc, err := parseTOML("[settings.npm]\npackage_manager = \"bun\"\n\n[tools]\n\"github:google-antigravity/antigravity-cli\" = { version = \"1.4.2\", rename_exe = \"a\\\"b\\\\c\" }\n")
+	doc, err := parseTOML("[settings.npm]\npackage_manager = \"bun\"\n\n[tools]\n\"github:google-antigravity/antigravity-cli\" = { version = \"1.4.2\", rename_exe = \"a\\\"b\\\\c\\u007F\" }\n")
 	if err != nil {
 		t.Fatalf("parseTOML: %v", err)
 	}
@@ -294,10 +336,23 @@ func TestRenderEscapesQuotesAndBackslashes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("escaped output does not parse: %v", err)
 	}
-	want := "a\"b\\c"
+	want := "a\"b\\c\x7f"
 	inner := got.must("tools").must("github:google-antigravity/antigravity-cli").mustStr("rename_exe")
 	if inner != want {
 		t.Errorf("round trip: got %q, want %q", inner, want)
+	}
+}
+
+func TestEqualDocumentsReportsChangedNestedSetting(t *testing.T) {
+	want, err := parseTOML(`[settings.npm]
+package_manager = "bun"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cloneTable(want)
+	got.must("settings").must("npm").set("package_manager", strValue("other"))
+	if err := equalDocuments(want, got, []string{"settings"}); err == nil || !strings.Contains(err.Error(), "settings.npm.package_manager") {
+		t.Errorf("changed nested setting not reported: %v", err)
 	}
 }
 
@@ -309,6 +364,44 @@ func TestValidateAcceptsTheCommittedSource(t *testing.T) {
 	host := loadHostDoc(t, root)
 	if problems := validate(doc, host); len(problems) != 0 {
 		t.Errorf("committed source has problems: %v", problems)
+	}
+}
+
+func TestValidateRequiresToolsTable(t *testing.T) {
+	for _, tools := range []string{"", `tools = "1.2.3"`} {
+		doc, err := parseTOML(tools + "\n[settings]\n[fetch]\n[bootstrap]\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := validate(doc, newTable()); !strings.Contains(strings.Join(got, "\n"), "[tools] is required") {
+			t.Errorf("source with %q: problems = %v", tools, got)
+		}
+	}
+}
+
+func TestFetchToolsBorrowsNamedToolVersion(t *testing.T) {
+	doc, err := parseTOML(`[tools]
+uv = "1.2.3"
+[fetch]
+mise_tools = ["uv"]
+sheldon = "4.5.6"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fetchTools(doc)
+	if got["uv"].str != "1.2.3" || got["sheldon"].str != "4.5.6" {
+		t.Errorf("fetched versions = %v", got)
+	}
+}
+
+func TestConcreteRefusesPartialBootstrapVersion(t *testing.T) {
+	doc, err := parseTOML(`[bootstrap]
+mise = "1.2"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pin, err := concrete(doc, "bootstrap", "mise"); err == nil {
+		t.Errorf("accepted %q as a frozen version", pin)
 	}
 }
 
@@ -339,6 +432,10 @@ func TestValidateRejects(t *testing.T) {
 		"fetch names a tool that is not in [tools]": {
 			mutate: func(d *table) { d.must("fetch").set("mise_tools", listValue("uv", "nope")) },
 			want:   "mise_tools",
+		},
+		"bootstrap is partial": {
+			mutate: func(d *table) { d.must("bootstrap").set("mise", strValue("1.2")) },
+			want:   "[bootstrap].mise must be a full version",
 		},
 		"bootstrap is a channel": {
 			mutate: func(d *table) { d.must("bootstrap").set("mise", strValue("latest")) },
@@ -389,6 +486,40 @@ func TestCheckReportsEveryOneSidedEdit(t *testing.T) {
 		if !strings.Contains(stdout+stderr, "mise-versions") {
 			t.Errorf("%s: no report (stdout %q, stderr %q)", name, stdout, stderr)
 		}
+	}
+}
+
+func TestFirstDifferenceDescribesDrift(t *testing.T) {
+	for _, tc := range []struct {
+		disk, want string
+		details    []string
+	}{
+		{"a\nb", "a\nc", []string{"line 2", `on disk: "b"`, `want: "c"`}},
+		{"a", "a\nb", []string{"on disk 1 lines, want 2"}},
+		{"a\nb", "a", []string{"on disk 2 lines, want 1"}},
+	} {
+		got := strings.Join(strings.Fields(firstDifference(tc.disk, tc.want)), " ")
+		for _, detail := range tc.details {
+			if !strings.Contains(got, detail) {
+				t.Errorf("firstDifference(%q, %q) = %q, missing %q", tc.disk, tc.want, got, detail)
+			}
+		}
+	}
+}
+
+func TestRunRequiresDirectoryAfterRoot(t *testing.T) {
+	if code, _, stderr := runCLI(t, "check", "--root"); code != 2 || !strings.Contains(stderr, "--root needs a directory") {
+		t.Errorf("missing directory: exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestSyncRestoresDriftedBootstrapConstant(t *testing.T) {
+	root := tree(t)
+	path := filepath.Join(root, bootstrapRel)
+	want := read(t, path)
+	mutate(t, root, bootstrapRel, `_mise_ver="`, `_mise_ver="stale-`)
+	if code, _, stderr := runCLI(t, "sync", "--root", root); code != 0 || read(t, path) != want {
+		t.Errorf("sync did not restore the bootstrap script: exit %d, stderr %q", code, stderr)
 	}
 }
 
