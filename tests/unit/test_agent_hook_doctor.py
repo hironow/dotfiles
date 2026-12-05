@@ -1430,7 +1430,7 @@ def test_every_claude_home_doctor_reads_is_one_sync_knows() -> None:
     assert set(claude_homes.NAMES) <= agents
 
 
-# ---- PR 3d.1: the uninstall mark and unfinished changes ----
+# Uninstall marks and unfinished changes
 
 
 def test_an_uninstalled_home_says_how_to_wire_it_again() -> None:
@@ -1495,7 +1495,7 @@ def test_gather_reads_the_marks_and_journals_sync_writes(isolated: Path) -> None
     assert [home.key for home in facts.homes if home.harness == "claude"] == ["work-a"]
 
 
-# ---- PR 3d.2: the Codex home, its scripts beside agent-hook's guards ----
+# Codex script groups and agent-hook guards
 
 _CODEX_CORPUS = next(
     case
@@ -1521,7 +1521,7 @@ SCRIPT_GROUP = {
 
 
 def _codex_wired(guards: list[dict]) -> check.Home:
-    """A Codex home as PR 3d.2 leaves it: a script group, then G."""
+    """Build a Codex home with a script group followed by the guard."""
     return check.Home(
         "Codex",
         "codex",

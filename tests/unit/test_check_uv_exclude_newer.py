@@ -1,13 +1,4 @@
-"""Unit tests for scripts/check_uv_exclude_newer.py.
-
-`[tool.uv] exclude-newer-package` lets one security fix through the 7-day
-supply-chain quarantine (`exclude-newer = "7 days"`) by giving that package an
-absolute upload-time cutoff. The cutoff never expires on its own: once the
-release is older than the quarantine window the entry is dead weight that
-silently freezes the package at that version, so later bumps become no-ops.
-This gate fails when any entry's cutoff is older than the window, forcing the
-entry to be deleted (and the lock re-resolved) instead of forgotten.
-"""
+"""Expiry and exception boundaries for uv package quarantine overrides."""
 
 from __future__ import annotations
 

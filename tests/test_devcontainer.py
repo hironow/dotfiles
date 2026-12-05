@@ -1,10 +1,4 @@
-"""Shared IDE/host-CLI config, required lifecycle, and saved-image checks.
-
-The shared fixture builds a fresh tracked-only snapshot and completes actual
-Podman devcontainer up -> exec -> nested container roundtrip. Missing tools or
-build/runtime failures are errors. Separately named saved-image checks inspect
-baked tools/trust/offline state; they do not claim lifecycle coverage.
-"""
+"""Check the devcontainer lifecycle separately from the contents of its saved image."""
 
 from __future__ import annotations
 

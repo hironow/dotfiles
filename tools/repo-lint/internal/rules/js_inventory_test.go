@@ -9,8 +9,7 @@ func TestJSTrackedGateInventory(t *testing.T) {
 	const index = "**/*"
 	const extension = "config/pi/extensions/jev-sonnet-fallback.ts"
 	const replacementTest = "tests/unit/rogue.test.ts"
-	// Use the actual accepted inventory shape rather than reading the checkout
-	// or deriving the expectation from the rule's allowlist.
+	// Keep the fixture independent of the rule's allowlist.
 	base := func() Inputs {
 		return Inputs{index: []string{
 			"site/copy.js", extension, "tests/unit/jev_sonnet_fallback.test.ts",

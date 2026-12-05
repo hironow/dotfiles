@@ -31,12 +31,7 @@ var requiredDevcontainerFeatures = [...]string{
 
 var profileHeredoc = regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'\n(.*?)\nPROFILE`)
 
-// devcontainerEngineAndPaths: the dev container is built from Microsoft's
-// official image and features, each remote feature locked; it reaches exactly
-// one engine, the explicitly mounted Podman socket, never a host-forwarded or
-// editor-chosen one; mise trusts only the two checkouts; and the baked mise
-// and Quint trees live outside $HOME, so a mount over /root cannot hide them
-// (ADR 0006).
+// A /root mount must not hide the baked mise and Quint trees (ADR-0006).
 func devcontainerEngineAndPaths() Rule {
 	const id = "devcontainer-engine-and-paths"
 	return Rule{

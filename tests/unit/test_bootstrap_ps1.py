@@ -1,19 +1,7 @@
-"""The Windows bootstrap one-liner (ADR 0039): what it must keep, and the
-guards that decide what it deploys and which policy it sets.
+"""Exercise bootstrap authorization with stubbed commands; nothing is deployed.
 
-The ASCII encoding and other source policies (HTTPS clone, no submodules,
-a login Git Bash, the chain order, scoop out of process, winget's exit codes)
-are checked by the `bootstrap-facts` lint rule (ADR-0093). Two guards are
-authorization, so they are held here by running the script (ADR-0093 D4):
-
-- an existing ~/dotfiles whose origin is not hironow/dotfiles is never
-  deployed from (the justfile hard-codes ~/dotfiles paths);
-- the execution policy is lowered only for the current user, only to
-  RemoteSigned, and only when it is stricter.
-
-The runs use PowerShell (pwsh, or Windows PowerShell) with global functions
-that shadow every command the script reaches before the Git Bash step, where
-a fake `cmd` stops the run. Nothing is installed, cloned or changed.
+An existing checkout needs the expected origin. Only a stricter execution policy
+may be lowered to CurrentUser RemoteSigned (ADR-0039).
 """
 
 from __future__ import annotations
