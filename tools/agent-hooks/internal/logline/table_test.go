@@ -64,6 +64,14 @@ func TestTableHandlesEmptyInputAndTheSkippedCount(t *testing.T) {
 	}
 }
 
+func TestTableLeavesPrintableASCIICellsUnquoted(t *testing.T) {
+	const tool = "Tool!~"
+	text := logline.Table([]logline.Line{{Tool: tool}}, 0)
+	if !slices.Contains(strings.Fields(text), tool) {
+		t.Errorf("want the literal tool column %q in table %q", tool, text)
+	}
+}
+
 func TestTableQuotesUnsafeCells(t *testing.T) {
 	for _, cell := range []string{
 		"\x1b[31mred\x1b[0m", "\x1b]0;title\a", "with\ttab", "with\nnewline", "with space", "\x00", "\x7f", "日本語",

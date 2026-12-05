@@ -34,6 +34,7 @@ func TestLoadChecksRegistration(t *testing.T) {
 		{"unknown hook", `"command-guard"`, `"unknown"`, "hook"},
 		{"missing hook", `"command-guard",`, ``, "hook"},
 		{"duplicate hook", `"command-guard",`, `"command-guard","command-guard",`, "hook"},
+		{"empty native event", `"pre":"PreToolUse"`, `"pre":""`, "registration event"},
 		{"unknown event", `"event":"pre"`, `"event":"absent"`, "event"},
 		{"empty matcher", `"matcher":"Bash"`, `"matcher":""`, "matcher"},
 		// sync owns only a block with hooks, so an empty one would pile up.
@@ -41,6 +42,7 @@ func TestLoadChecksRegistration(t *testing.T) {
 		{"broken template", `{{.Binary}}`, `{{`, "template"},
 		{"unknown function", `{{.Binary}}`, `{{unknown .Binary}}`, "template"},
 		{"unknown value", `{{.Binary}}`, `{{.Absent}}`, "template"},
+		{"unknown shell", `"shell":"exec"`, `"shell":"unknown"`, "shell"},
 		{"duplicate OS shell", `"darwin","linux","windows"`, `"darwin","linux","windows","darwin"`, "launcher"},
 		{"missing OS", `"darwin","linux","windows"`, `"darwin","linux"`, "launcher"},
 		{"unknown OS", `"darwin","linux","windows"`, `"darwin","linux","windows","other"`, "launcher"},

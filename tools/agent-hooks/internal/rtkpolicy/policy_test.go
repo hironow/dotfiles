@@ -261,6 +261,7 @@ func TestCodexLauncherPrefersTheRealBinaryAndNeverAShim(t *testing.T) {
 		{"", "", ""},
 		{"", "/home/u/shims/rtk", ""},
 		{"", "/home/u/Shims/rtk", ""},
+		{"", "shims/rtk", ""},
 		{"", "rtk", "rtk"},
 		{"", `/home/u\shims/rtk`, `/home/u\shims/rtk`},
 	}
@@ -276,6 +277,7 @@ func TestQuoteIsPythonsShlexQuote(t *testing.T) {
 	cases := map[string]string{
 		"":                       "''",
 		"a":                      "a",
+		"Z9":                     "Z9",
 		"a b":                    "'a b'",
 		"a'b":                    `'a'"'"'b'`,
 		"/x/y-z_1.2:3,4@5%6+7=8": "/x/y-z_1.2:3,4@5%6+7=8",
@@ -392,6 +394,11 @@ func TestAsPosixWindowsIsPureWindowsPath(t *testing.T) {
 		`C:\x\.`:                   "C:/x",
 		".":                        ".",
 		`\\?\UNC\server\share\x`:   "//?/UNC/server/share/x",
+		`\\?\UNC\server\share`:     "//?/UNC/server/share/",
+		`\\?\C:`:                   "//?/C:",
+		`\\server\`:                "//server/",
+		`///server/share/./leaf`:   "///server/share/leaf",
+		`//server//folder/./leaf`:  "//server//folder/leaf",
 	}
 	for in, want := range cases {
 		if got := rtkpolicy.AsPosixWindows(in); got != want {

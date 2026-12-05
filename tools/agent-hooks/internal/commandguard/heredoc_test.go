@@ -21,3 +21,12 @@ func TestSplitHeredocsAgreesWithPythonOnTheCorpus(t *testing.T) {
 		})
 	}
 }
+
+func TestHeredocDelimiterAcceptsASCIINameBoundaries(t *testing.T) {
+	for _, name := range []string{"a0", "z9", "Z"} {
+		got, ok := heredocDelimiter("<<" + name)
+		if !ok || got != name {
+			t.Errorf("delimiter for %q = %q, %v; want the complete name", name, got, ok)
+		}
+	}
+}
