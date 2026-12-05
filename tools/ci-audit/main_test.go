@@ -48,6 +48,9 @@ func TestShardsPassesAndWritesDurationsKeyedByNodeID(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
 	}
+	if strings.Contains(stdout.String(), "at collection") {
+		t.Errorf("unexpected collection skip summary:\n%s", stdout.String())
+	}
 	data, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)

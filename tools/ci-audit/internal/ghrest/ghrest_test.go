@@ -270,8 +270,7 @@ func TestRealRunsMatchTheOwnersNumbers(t *testing.T) {
 }
 
 func TestFetchWindowAtAFullPageLimit(t *testing.T) {
-	// The oldest run we read is on the limit. Page two has older runs
-	// outside the sample, so pushes before that time are not comparable.
+	// Even an empty second page is unknown when the first page fills the limit.
 	runs := make([]string, 100)
 	oldest := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	for i := range runs {
@@ -280,11 +279,14 @@ func TestFetchWindowAtAFullPageLimit(t *testing.T) {
 	}
 	api := &fakeRuns{bodies: map[string]string{
 		runsPath + "&page=1": `{"workflow_runs":[` + strings.Join(runs, ",") + `]}`,
-		runsPath + "&page=2": `{"workflow_runs":[{"id":100,"conclusion":"skipped","created_at":"2026-11-22T09:59:00Z"}]}`,
+		runsPath + "&page=2": `{"workflow_runs":[]}`,
 	}}
 	w, err := ghrest.FetchWindow(context.Background(), api, "o/r", "frontend-ci.yaml", ghrest.Filter{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(api.asked) != 1 || api.asked[0] != runsPath+"&page=1" {
+		t.Errorf("requested %v, want only the first page", api.asked)
 	}
 	if !w.WindowStart.Equal(oldest) {
 		t.Errorf("window starts at %v, want oldest sampled run %v", w.WindowStart, oldest)

@@ -40,9 +40,9 @@ const perPage = 100
 // Window is what FetchWindow read.
 type Window struct {
 	Jobs []jobaudit.Job
-	// WindowStart is the creation time of the oldest run read, when the run
-	// limit cut the list (older runs exist and were not read); zero when every
-	// run was read.
+	// WindowStart is the oldest sampled creation time if the limit left runs
+	// unread or was reached on a full page. In the latter case we do not fetch
+	// another page to prove exhaustion. Zero means exhaustion was observed.
 	WindowStart time.Time
 	// Unfinished are the commits with a run of this workflow still in
 	// progress. Their runs do not count toward the limit.

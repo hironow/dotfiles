@@ -129,7 +129,8 @@ func split(j Job, recipe []string) (Parts, string, bool) {
 }
 
 // recipeStep returns the index of the job's own work: the longest step that is
-// neither added by GitHub nor a published action. It returns -1 when there is none.
+// neither added by GitHub nor a published action. Ties keep the first step in job
+// order. It returns -1 when there is no candidate.
 func recipeStep(steps []Step) int {
 	best, bestLen := -1, time.Duration(-1)
 	for i, s := range steps {

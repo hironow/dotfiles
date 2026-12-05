@@ -69,6 +69,16 @@ func TestWaitingIgnoresMissingOrReversedTimestamps(t *testing.T) {
 	}
 }
 
+func TestEqualLongestStepsKeepTheFirstAsTheRecipe(t *testing.T) {
+	j := jobaudit.Job{Conclusion: "success", Steps: []jobaudit.Step{
+		step("build", 0, 10), step("test", 10, 20),
+	}}
+	r := jobaudit.Summarize([]jobaudit.Job{j}, jobaudit.Options{})[0]
+	if r.RecipeStep != "build" || r.Running[0] != 10 || r.After[0] != 10 {
+		t.Errorf("recipe = %q, running = %v, after = %v; want build, 10, 10", r.RecipeStep, r.Running[0], r.After[0])
+	}
+}
+
 func TestIncompleteStepCannotBeTheLongestMeasuredStep(t *testing.T) {
 	j := jobaudit.Job{Conclusion: "success", Steps: []jobaudit.Step{
 		{Name: "unknown duration", Completed: at(5)}, step("measured", 5, 7),
