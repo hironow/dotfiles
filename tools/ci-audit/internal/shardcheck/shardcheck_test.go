@@ -179,6 +179,14 @@ func TestCheckFailsOnAnEmptyShard(t *testing.T) {
 	}
 }
 
+func TestCheckAcceptsImbalanceAtTheLimit(t *testing.T) {
+	shards, _ := evenShards([]float64{3, 1}, 1)
+	r := shardcheck.Check(shards, shardcheck.Options{MaxImbalance: 1.5})
+	if r.Imbalance != 1.5 || !r.OK() {
+		t.Fatalf("at the 1.5 limit: imbalance = %v, problems = %v; want 1.5 and no problems", r.Imbalance, r.Problems)
+	}
+}
+
 func TestCheckFailsWhenTheSlowestShardIsTooFarAboveTheMean(t *testing.T) {
 	shards := shardsOf(3)
 	shards[0].Cases[0].Seconds = 500 // one shard far slower than the others
@@ -267,6 +275,24 @@ func evenShards(speeds []float64, tests int) ([]shardcheck.Shard, map[string]flo
 		}
 	}
 	return shards, baseline
+}
+
+func TestCheckNormalizesRunnerSpeedStartingAtFiveSamples(t *testing.T) {
+	for _, tc := range []struct {
+		samples   int
+		imbalance float64
+		ok        bool
+	}{
+		{4, 1.5, false},
+		{5, 1, true},
+	} {
+		shards, baseline := evenShards([]float64{3, 1}, tc.samples)
+		r := shardcheck.Check(shards, shardcheck.Options{MaxImbalance: 1.25, Baseline: baseline})
+		if r.Imbalance != tc.imbalance || r.OK() != tc.ok {
+			t.Errorf("%d samples: imbalance = %v, OK = %v; want %v, %v (problems: %v)",
+				tc.samples, r.Imbalance, r.OK(), tc.imbalance, tc.ok, r.Problems)
+		}
+	}
 }
 
 // One runner ran 2.5 times slower than the others (raw max/mean 2.5/1.5 =
