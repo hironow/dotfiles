@@ -71,6 +71,21 @@ func TestTelemetryIsOnePinnedLoopbackLGTM(t *testing.T) {
 	})
 }
 
+func TestTelemetryTrackedInventory(t *testing.T) {
+	valid := []string{"telemetry/compose.yaml", "telemetry/README.md", "telemetry/.gitignore"}
+	inputs := func() Inputs { return Inputs{telemetryDir: append([]string(nil), valid...)} }
+	runCases(t, telemetryTrackedInventory(), inputs, []ruleCase{
+		{"nested config", func(in Inputs) {
+			in[telemetryDir] = append(in[telemetryDir].([]string), "telemetry/grafana/config.yaml")
+		}, `"telemetry/grafana/config.yaml"`},
+		{"indexed env", func(in Inputs) { in[telemetryDir] = append(in[telemetryDir].([]string), "telemetry/.env") }, `found ["telemetry/.env"`},
+		{"missing ignore", func(in Inputs) { in[telemetryDir] = valid[:2] }, `found ["telemetry/README.md" "telemetry/compose.yaml"]`},
+		{"duplicate index stage", func(in Inputs) { in[telemetryDir] = append(in[telemetryDir].([]string), valid[2]) }, `found ["telemetry/.gitignore" "telemetry/.gitignore"`},
+		{"parent path only", func(in Inputs) { in[telemetryDir] = []string{"telemetry"} }, `found ["telemetry"]`},
+		{"empty inventory", func(in Inputs) { in[telemetryDir] = []string(nil) }, `found []`},
+	})
+}
+
 func TestDependabotBumpsTheLGTMTagAfterACooldown(t *testing.T) {
 	compose := func(in Inputs) map[string]any { return dependabotEntry(in, "docker-compose") }
 	runCases(t, telemetryDependabot(), telemetryInputs, []ruleCase{

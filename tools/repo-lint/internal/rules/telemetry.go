@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	telCompose       = "telemetry/compose.yaml"
+	telemetryDir     = "telemetry"
+	telCompose       = telemetryDir + "/compose.yaml"
 	pyprojectPath    = "pyproject.toml"
 	markdownlintPath = ".markdownlint-cli2.yaml"
 	precommitPath    = ".pre-commit-config.yaml"
@@ -24,9 +25,28 @@ var (
 	leadingFlags = regexp.MustCompile(`^\(\?([a-zA-Z]+)\)`)
 )
 
-// telemetrySamples are files of telemetry/ that an exclude leaving the
-// directory out, or a kind of file in it, matches.
-var telemetrySamples = []string{"telemetry/compose.yaml", "telemetry/README.md", "telemetry/.gitignore"}
+// telemetryTrackedFiles is ADR 0072's complete inventory. It also samples
+// the file kinds that a root lint exclusion must not leave out.
+var telemetryTrackedFiles = []string{"telemetry/.gitignore", "telemetry/README.md", telCompose}
+
+func telemetryTrackedInventory() Rule {
+	const id = "telemetry-tracked-inventory"
+	return Rule{
+		ID:     id,
+		Why:    "telemetry tracks only the upstream Compose setup, README, and env ignore file (ADR 0072 D2)",
+		Inputs: []Input{{Path: telemetryDir, Format: TrackedPaths, Glob: true}},
+		Check: func(in Inputs) []Finding {
+			entries, _ := in[telemetryDir].([]string)
+			tracked := slices.Sorted(slices.Values(entries))
+			if !slices.Equal(tracked, telemetryTrackedFiles) {
+				r := &report{rule: id, path: telemetryDir}
+				r.add("Git index must contain exactly %q, found %q", telemetryTrackedFiles, tracked)
+				return r.out
+			}
+			return nil
+		},
+	}
+}
 
 // excludeRegexp compiles a prek exclude, a Python regexp that prek searches
 // each path with, as RE2. With the x flag, it first drops what Python's
@@ -224,7 +244,7 @@ func rootLintCoversTelemetry() Rule {
 					r.addAt(precommitPath, "cannot read %s as an RE2 regexp (%v); write it so that this rule can check it", where, err)
 					return
 				}
-				if slices.ContainsFunc(telemetrySamples, re.MatchString) {
+				if slices.ContainsFunc(telemetryTrackedFiles, re.MatchString) {
 					r.addAt(precommitPath, "%s leaves telemetry/ out", where)
 				}
 			}

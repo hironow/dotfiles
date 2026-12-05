@@ -94,6 +94,7 @@ func All() []Rule {
 		emulatorHealthServices(),
 		emulatorWorkflowContract(),
 		telemetryStack(),
+		telemetryTrackedInventory(),
 		telemetryDependabot(),
 		rootLintCoversTelemetry(),
 		dependabotPythonHeld(),
