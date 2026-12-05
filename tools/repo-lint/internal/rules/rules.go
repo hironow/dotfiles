@@ -24,6 +24,8 @@ const (
 	JSONC Format = "jsonc"
 	// Directories lists immediate directory names, following directory symlinks.
 	Directories Format = "directories"
+	// AgentDefinitionPair reads a Markdown definition and its same-stem TOML sibling.
+	AgentDefinitionPair Format = "agent-definition-pair"
 )
 
 // Input is one file a rule reads, relative to the repository root. With Glob
@@ -72,6 +74,7 @@ func All() []Rule {
 		miseMQ(),
 		miseHostSettings(),
 		miseAgeExemptPins(),
+		dependencyAgePolicy(),
 		miseImageBakesGoLint(),
 		goModuleFloor(),
 		goFormatterConfig(),
@@ -85,6 +88,7 @@ func All() []Rule {
 		emulatorGoBuilders(),
 		emulatorHealthDockerfile(),
 		emulatorHealthServices(),
+		emulatorWorkflowContract(),
 		telemetryStack(),
 		telemetryDependabot(),
 		rootLintCoversTelemetry(),
@@ -98,6 +102,7 @@ func All() []Rule {
 		claudePluginsPinned(),
 		marketplaceMatchesManifests(),
 		namedSkillsDeclared(),
+		agentDefinitionsInSync(),
 		egmPinnedBundle(),
 		piEgmReviewerReadOnly(),
 		prekConfidentialityGuards(),

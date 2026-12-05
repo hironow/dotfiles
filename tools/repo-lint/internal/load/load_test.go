@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,20 @@ import (
 // Files calls yq and decodes what yq prints.
 func TestMain(m *testing.M) {
 	if os.Getenv("REPO_LINT_FAKE_YQ") != "" {
-		out, _ := json.Marshal(map[string]any{"args": os.Args[1:]})
+		args := os.Args[1:]
+		value := map[string]any{"args": args}
+		switch filepath.Base(args[len(args)-1]) {
+		case "-":
+			input, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				os.Exit(2)
+			}
+			value["stdin"] = string(input)
+		case "unpaired.toml":
+			// This intentionally malformed scratch file is not an input.
+			os.Exit(3)
+		}
+		out, _ := json.Marshal(value)
 		fmt.Println(string(out))
 		os.Exit(0)
 	}
