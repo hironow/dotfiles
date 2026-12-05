@@ -277,6 +277,28 @@ func evenShards(speeds []float64, tests int) ([]shardcheck.Shard, map[string]flo
 	return shards, baseline
 }
 
+func TestCheckSelectsRunnerSpeedSamples(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		baseline, actual, wantSpeed float64
+	}{
+		{"at minimum duration", 0.30, 0.60, 2},
+		{"below minimum duration", 0.29, 0.58, 1},
+		{"zero measured duration", 0.30, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shards, baseline := evenShards([]float64{2}, 5)
+			s := &shards[0]
+			baseline[s.Collected[4]] = tc.baseline
+			s.Cases[4].Seconds = tc.actual
+			r := shardcheck.Check(shards, shardcheck.Options{Baseline: baseline})
+			if got := r.Speeds[s.Name]; got != tc.wantSpeed {
+				t.Errorf("runner speed = %v, want %v", got, tc.wantSpeed)
+			}
+		})
+	}
+}
+
 func TestCheckNormalizesRunnerSpeedStartingAtFiveSamples(t *testing.T) {
 	for _, tc := range []struct {
 		samples   int
