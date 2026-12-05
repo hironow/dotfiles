@@ -1,10 +1,4 @@
-"""The local telemetry stack is one upstream grafana/otel-lgtm container.
-
-ADR 0072: dotfiles keeps no collector, backend, or Grafana config of its own,
-no dashboards, and no example app. repo-lint holds the policies on the Compose
-file, tracked paths, Dependabot and the lint scopes. This test runs Git to
-check that it ignores local environment files.
-"""
+"""Git ignore behavior for local telemetry credentials."""
 
 from __future__ import annotations
 

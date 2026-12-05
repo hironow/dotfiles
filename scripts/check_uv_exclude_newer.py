@@ -69,9 +69,7 @@ def quarantine_window(pyproject_text: str) -> timedelta | None:
     has no relative quarantine (absent, or an absolute timestamp): then the
     per-package entries are plain pins and nothing can "expire".
 
-    Raises ValueError for a relative span this gate cannot measure (calendar
-    units, unknown words) — guessing 7 days here once told a reviewer to delete
-    a load-bearing override.
+    Raises ValueError for unknown or variable-length units rather than guessing.
     """
     tool_uv = tomllib.loads(pyproject_text).get("tool", {}).get("uv", {})
     raw = tool_uv.get("exclude-newer")
@@ -109,9 +107,7 @@ def expired_overrides(
     overrides = tool_uv.get("exclude-newer-package") or {}
     expired: list[tuple[str, datetime, timedelta]] = []
     for pkg, raw in overrides.items():
-        # uv accepts `pkg = false` to skip the global exclude-newer span so an
-        # exact pin can move without waiting out the window. That is not a
-        # forgotten absolute cutoff.
+        # false bypasses the global span; it is not a timestamp to expire.
         if raw is False:
             continue
         cutoff = _parse_cutoff(pkg, raw)

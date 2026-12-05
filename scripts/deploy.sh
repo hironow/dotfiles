@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Body of `just deploy` (see justfile). Kept OUT of the justfile as a plain
-# script so the recipe stays linewise: shebang recipes bypass
-# the Windows `set shell` and resolve `env bash` to WSL's System32 bash from
-# PowerShell (tests/unit/test_deploy_clean_linewise.py guards this).
-# Windows native (MSYS/MINGW/CYGWIN) gets a cross-platform subset only
-# (starship.toml + gitignore-global). zsh/sheldon/tmux/ghostty/fzf-tab
-# are Unix-only and are skipped. See ADR 0018.
+# Keep the just recipe linewise: from PowerShell, a shebang can resolve bash to WSL.
+# Native Windows deploys only the cross-platform subset (ADR-0018).
 set -eu
 # shellcheck source=scripts/ps_profile_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/ps_profile_lib.sh"
 
 ensure_zprofile_login_path() {
-  # A zsh login shell reads ~/.zprofile, never ~/.profile, and only an
-  # interactive one reads .zshrc: `zsh -lc '...'` (scripts, agents) missed the
-  # ~/.local/bin bash got from ~/.profile. Append a block, not a symlink: a Mac
-  # usually keeps its own lines (brew shellenv) in ~/.zprofile.
+  # Noninteractive zsh login shells skip .zshrc. Preserve existing .zprofile entries.
   marker="# >>> dotfiles managed block: login PATH >>>"
   if grep -qF "$marker" "$HOME/.zprofile" 2>/dev/null; then
     return 0
@@ -27,10 +19,7 @@ ensure_zprofile_login_path() {
   } >>"$HOME/.zprofile"
 }
 
-# Agent steps every OS runs once mise has installed the tools: the script under
-# scripts/, the recipe that re-runs it by hand, and what it does. One list for
-# both paths: the native Windows branch exits early, and a step written only in
-# the shared tail never reached it (headroom's MCP server, once).
+# Share these steps with Windows, which exits before the Unix deploy tail.
 AGENT_STEPS='install_pi_extensions.py pi-extensions-install Installing Pi extensions
 codex_agy_plugins.py codex-agy-plugins-install Installing the Codex and Antigravity plugins
 claude_plugins.py claude-plugins-install Installing Claude Code plugins
@@ -63,13 +52,8 @@ case "$(uname -s)" in
     ps_marker_end="# <<< end dotfiles managed block <<<"
     mkdir -p "$(dirname "$ps_profile")"
     touch "$ps_profile"
-    # mise activate block (ADR 0024, ADR 0086). Written before the starship
-    # block: starship is mise-managed, so its Get-Command needs mise on PATH
-    # first. Its text lives in ps_profile_mise_block; it skips activation in a
-    # GitHub Actions job. Unlike the other blocks, an existing one that differs
-    # from that text is rewritten in place (ADR 0086), so old profiles get the
-    # Actions guard. An unclosed block is left alone: rewriting it could take
-    # the user's lines with it.
+    # Activate mise before starship. Replace stale blocks for the CI guard (ADR-0086),
+    # but never rewrite an unclosed block: it may contain user settings.
     ps_mise_marker_begin="# >>> dotfiles managed block: mise activate >>>"
     if ps_profile_mise_unclosed "$ps_profile"; then
       echo "==> WARNING: PowerShell \$PROFILE has '${ps_mise_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"

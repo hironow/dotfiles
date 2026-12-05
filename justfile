@@ -47,10 +47,7 @@ MARKDOWNLINT := "mise exec -- markdownlint-cli2"
 JUST_FMT := "mise x just@1.59.0 -- just"
 PDOC := "mise exec -- uv run pdoc"
 UV := "mise exec -- uv"
-# --frozen: the root is a uv project now (dev deps pytest/ruff/ty, ADR 0044);
-# a bare `uv run` would re-resolve and rewrite uv.lock whenever pyproject drifts
-# (or machine uv config differs), instead of failing. The lock changes only via
-# an explicit `uv lock`.
+# Project gates must not re-resolve or rewrite uv.lock on drift (ADR-0044).
 UV_RUN := "mise exec -- uv run --frozen"
 QUINT := "mise x npm:@informalsystems/quint@0.33.0 -- quint"
 PODMAN_COMPOSE := "PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --in-pod=false"
@@ -60,23 +57,10 @@ PODMAN_COMPOSE := "PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --in-po
 # positive number instead of -1 (https://github.com/semgrep/semgrep/issues/11979).
 # Without the pin, uvx picks the newest Python (3.15) after a uv upgrade.
 SEMGREP := "uvx --python 3.14 semgrep"
-# Script mode, for scripts/ files with a PEP 723 `# /// script` block (none
-# today: a script that imports the modules beside it cannot be one, since ty
-# resolves a script's imports in the script's own environment). uv runs those
-# in their own isolated environment and never
-# touches uv.lock, so --frozen is pointless there -- and rejected: it demands a
-# *script* lockfile that does not exist. The justfile-uv-run-modes lint rule
-# keeps invocations on the right runner.
+# PEP 723 scripts run outside the project; --frozen would require a script lockfile.
 UV_RUN_SCRIPT := "mise exec -- uv run"
-# The JS/TS files vp formats (`fmt`, and `fmt --check` in `check`): one list,
-# so both agree on which files are ours. vp needs a package, so
-# it runs in site/, the repo's one JS package (site/package.json); the list is
-# relative to it (--work-tree=.. keeps it so inside a git hook, where GIT_DIR
-# is set). site/vendor holds third-party bytes that
-# tests/unit/test_site_vendor.py checks instead. oxlint and bun check read
-# every tracked JS/TS file that is ours (the js-* recipes below). .semgrep/
-# holds Semgrep rule fixtures that break the rules on purpose (ruff skips it
-# for the same reason); semgrep-test checks them.
+# vp runs in site/: exclude vendored bytes there and intentional Semgrep violations.
+# --work-tree=.. preserves site-relative paths when a Git hook sets GIT_DIR.
 JS_FILES := "'*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.mts' '*.cts' ':(top,exclude).semgrep/**' ':!vendor/**'"
 # The gcloud components installed here, one id per line, as `dump` records them
 # and `add-gcloud` compares against. A component with an update waiting is
@@ -445,24 +429,15 @@ agent-mcp-install *args:
 rtk-pi-refresh:
     @{{ UV_RUN }} scripts/rtk_pi_refresh.py
 
-# The JS gate (docs/agents/frontend-ci.md, ADR-0079): lint, typecheck, build,
-# and test are four recipes, so CI runs them as four parallel jobs and a
-# machine runs the same commands. repo-lint checks the tracked JS/TS
-# inventory and the gate configuration.
-# CI has no mise: its jobs set DOTFILES_BUN=bun.
+# CI has no mise and sets DOTFILES_BUN=bun (ADR-0079).
 BUN := env("DOTFILES_BUN", "mise x -- bun")
 
-# Install the gate's pinned dev dependencies (oxlint, and the types bun check
-# reads). The lockfile decides every version; no package script runs.
 [doc('Install the pinned JS/TS dev dependencies the gate needs')]
 [group('setup')]
 js-install:
     @{{ BUN }} install --frozen-lockfile --ignore-scripts
 
-# Every tracked JS/TS file, for oxlint. With no paths oxlint walks the disk, and
-# a checkout with a submodule checked out, or an untracked folder, then fails
-# on files that are not ours. git lists a submodule as one entry.
-# The same extensions as JS_FILES, without its site/-only exclusion.
+# Explicit tracked paths keep untracked directories and submodule contents out of oxlint.
 JS_TRACKED := replace(JS_FILES, " ':!vendor/**'", "")
 
 # Lint every tracked JS/TS file that is ours with oxlint: all seven categories
@@ -1146,15 +1121,7 @@ check-except-go:
     @echo '🔎 Repository policies across files (tools/repo-lint, ADR-0093)...'
     @just repo-lint
 
-# ADR 0028 quarantine: a `[tool.uv] exclude-newer-package` entry lets ONE security
-# fix through the 7-day hold with an absolute cutoff that never expires on its
-# own -- left behind, it silently freezes that package. Fail once the cutoff is
-# older than the window: delete the entry and re-run `uv lock`.
-# ADR 0044: type-check the root tooling (scripts/, tests/) with ty, pinned in
-# [dependency-groups].lint ([tool.ty] in pyproject.toml scopes and configures it).
-# --group lint (not --only-group): ty resolves project imports.
-# Once per platform the tooling runs on: ty narrows `sys.platform`, so a
-# branch for another OS is checked only when ty checks for that OS.
+# ty needs project imports (--group lint) and narrows sys.platform separately for each OS.
 [doc('Check: ty type check of the root tooling, once per OS')]
 [group('lint')]
 check-ty:
@@ -1430,10 +1397,7 @@ check-mcp-node-runner:
 mise-versions-check:
     @mise exec -- go run tools/mise-versions/main.go check
 
-# The repository's file policies that a Semgrep rule cannot hold: a value read
-# from a file's structure, or values compared across files (tools/repo-lint,
-# ADR-0093). TOML and YAML are read through the pinned yq. `--list` names each
-# rule and why it exists.
+# Use --list for rule names and rationales (ADR-0093).
 [doc('Lint: repository policies across files (tools/repo-lint)')]
 [group('lint')]
 repo-lint *args:
