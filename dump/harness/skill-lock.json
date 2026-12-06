@@ -227,6 +227,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "build-webmcp-tools",
+      "upstream_name": "build-webmcp-tools",
+      "lock_key": "build-webmcp-tools",
+      "source": "GoogleChromeLabs/webmcp-tools",
+      "skill_path": "webmcp-skills/skills/build-webmcp-tools/SKILL.md",
+      "skill_folder_hash": "a21d49bcdb5fc647604cee39c13a24d1af3c7a46",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "canvas-design",
       "upstream_name": "canvas-design",
       "lock_key": "canvas-design",
@@ -335,6 +344,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "defuddle",
+      "upstream_name": "defuddle",
+      "lock_key": "defuddle",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/defuddle/SKILL.md",
+      "skill_folder_hash": "e9030ba14bbab9a6607160ef81c9cc4caff68acd",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "deploy-to-vercel",
       "upstream_name": "deploy-to-vercel",
       "lock_key": "deploy-to-vercel",
@@ -407,12 +425,30 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "dubbing",
+      "upstream_name": "dubbing",
+      "lock_key": "dubbing",
+      "source": "elevenlabs/skills",
+      "skill_path": "dubbing/SKILL.md",
+      "skill_folder_hash": "adf0768273be39de6a8d1ce6d7d56654e92ad777",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "edit-article",
       "upstream_name": "edit-article",
       "lock_key": "edit-article",
       "source": "hironow/skills",
       "skill_path": "edit-article/SKILL.md",
       "skill_folder_hash": "ad14eb63aeced025d96046e85ae2de48c568fbbb",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "evaluate-webmcp-tools-with-extension",
+      "upstream_name": "evaluate-webmcp-tools-with-extension",
+      "lock_key": "evaluate-webmcp-tools-with-extension",
+      "source": "GoogleChromeLabs/webmcp-tools",
+      "skill_path": "webmcp-skills/skills/evaluate-webmcp-tools-with-extension/SKILL.md",
+      "skill_folder_hash": "1ab5007e36bfa9ead0cd083e401b6e74bf1f5e8b",
       "resolved_by": "installed"
     },
     {
@@ -956,12 +992,30 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "json-canvas",
+      "upstream_name": "json-canvas",
+      "lock_key": "json-canvas",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/json-canvas/SKILL.md",
+      "skill_folder_hash": "d12c019d3e0601518a6c0d0cd3fe03f85d44e5b0",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "jupyter-notebook",
       "upstream_name": "jupyter-notebook",
       "lock_key": "jupyter-notebook",
       "source": "hironow/skills",
       "skill_path": "jupyter-notebook/SKILL.md",
       "skill_folder_hash": "d65ceaf281d5a5371a6c7344348e9f24c168f0c2",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "knap",
+      "upstream_name": "knap",
+      "lock_key": "knap",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/knap/SKILL.md",
+      "skill_folder_hash": "69479d0ca78c2b3290a16492d5fd04fddd8f239a",
       "resolved_by": "installed"
     },
     {
@@ -1001,6 +1055,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "music",
+      "upstream_name": "music",
+      "lock_key": "music",
+      "source": "elevenlabs/skills",
+      "skill_path": "music/SKILL.md",
+      "skill_folder_hash": "d781a92a35ef506bf1e6cdeb0b50c3df40c6a100",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "no-ai-slop",
       "upstream_name": "no-ai-slop",
       "lock_key": "no-ai-slop",
@@ -1010,12 +1073,57 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "obsidian-bases",
+      "upstream_name": "obsidian-bases",
+      "lock_key": "obsidian-bases",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/obsidian-bases/SKILL.md",
+      "skill_folder_hash": "a8caaad0163e85df56a2383c9ce23e0a98514766",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "obsidian-cli",
+      "upstream_name": "obsidian-cli",
+      "lock_key": "obsidian-cli",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/obsidian-cli/SKILL.md",
+      "skill_folder_hash": "7895d744e94b22beeac2174a3fbe0835420f3697",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "obsidian-headless",
+      "upstream_name": "obsidian-headless",
+      "lock_key": "obsidian-headless",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/obsidian-headless/SKILL.md",
+      "skill_folder_hash": "0b618fb52af5988fab8b31c8892b8b414d143fca",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "obsidian-markdown",
+      "upstream_name": "obsidian-markdown",
+      "lock_key": "obsidian-markdown",
+      "source": "obsidianmd/obsidian-skills",
+      "skill_path": "plugins/obsidian/skills/obsidian-markdown/SKILL.md",
+      "skill_folder_hash": "9b92de4889980e903edfa2865f3401d08d782c3e",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "obsidian-vault",
       "upstream_name": "obsidian-vault",
       "lock_key": "obsidian-vault",
       "source": "hironow/skills",
       "skill_path": "obsidian-vault/SKILL.md",
       "skill_folder_hash": "03dc190329dbd2d03522033fe4c8aaf1937474ba",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "onboarding",
+      "upstream_name": "onboarding",
+      "lock_key": "onboarding",
+      "source": "elevenlabs/skills",
+      "skill_path": "onboarding/SKILL.md",
+      "skill_folder_hash": "0cd0f53415968b970aa1fb2bc231ad5cde80bbb1",
       "resolved_by": "installed"
     },
     {
@@ -1181,6 +1289,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "setup-api-key",
+      "upstream_name": "setup-api-key",
+      "lock_key": "setup-api-key",
+      "source": "elevenlabs/skills",
+      "skill_path": "setup-api-key/SKILL.md",
+      "skill_folder_hash": "920e4a534e72b12e31190c56bf8b38e5339c3b84",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "setup-ts-deep-modules",
       "upstream_name": "setup-ts-deep-modules",
       "lock_key": "setup-ts-deep-modules",
@@ -1217,12 +1334,30 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "sound-effects",
+      "upstream_name": "sound-effects",
+      "lock_key": "sound-effects",
+      "source": "elevenlabs/skills",
+      "skill_path": "sound-effects/SKILL.md",
+      "skill_folder_hash": "217c1caa6ad2a91d8fb445be4d176ec545793b1d",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "spanner-basics",
       "upstream_name": "spanner-basics",
       "lock_key": "spanner-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/spanner-basics/SKILL.md",
       "skill_folder_hash": "8e0f0cc4dd94e65f0ad7c80a1c3f857786be6ab8",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "speech-to-text",
+      "upstream_name": "speech-to-text",
+      "lock_key": "speech-to-text",
+      "source": "elevenlabs/skills",
+      "skill_path": "speech-to-text/SKILL.md",
+      "skill_folder_hash": "1357522e4dbf17c0b8df54f822ce2f57020cca6f",
       "resolved_by": "installed"
     },
     {
@@ -1259,6 +1394,15 @@
       "source": "antonbabenko/terraform-skill",
       "skill_path": "skills/terraform-skill/SKILL.md",
       "skill_folder_hash": "2f7c82800fa963326c156b4d0ff2c0a90162863c",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "text-to-speech",
+      "upstream_name": "text-to-speech",
+      "lock_key": "text-to-speech",
+      "source": "elevenlabs/skills",
+      "skill_path": "text-to-speech/SKILL.md",
+      "skill_folder_hash": "ad6562e4ae788c798a7a777c4a426c5bdb32c6c7",
       "resolved_by": "installed"
     },
     {
@@ -1421,6 +1565,24 @@
       "source": "antfu/skills",
       "skill_path": "skills/vite/SKILL.md",
       "skill_folder_hash": "f2d5f1becc102792babc2d4cc986ab2194c1d654",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "voice-changer",
+      "upstream_name": "voice-changer",
+      "lock_key": "voice-changer",
+      "source": "elevenlabs/skills",
+      "skill_path": "voice-changer/SKILL.md",
+      "skill_folder_hash": "b1673760d6bbdf105469467e8c198172af0a67f7",
+      "resolved_by": "installed"
+    },
+    {
+      "installed_dir": "voice-isolator",
+      "upstream_name": "voice-isolator",
+      "lock_key": "voice-isolator",
+      "source": "elevenlabs/skills",
+      "skill_path": "voice-isolator/SKILL.md",
+      "skill_folder_hash": "0a5d0be73fa781765aeec56913fff9b0e181aef9",
       "resolved_by": "installed"
     },
     {
