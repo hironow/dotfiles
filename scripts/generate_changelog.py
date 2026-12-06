@@ -50,7 +50,6 @@ DISPLAY_NAMES: dict[str, str] = {
 
 SKIP_SUBMODULES = {
     "skills",
-    "knowledge-work-plugins",
     "tools/tmux/plugins/tmux-resurrect",
 }
 

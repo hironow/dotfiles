@@ -24,7 +24,6 @@ exclude: |
   (?x)^(
     emulator/|
     gcloud/|
-    knowledge-work-plugins/|
     protocols/|
     skills/|
     /private/|
