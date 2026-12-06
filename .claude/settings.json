@@ -86,7 +86,6 @@
     "**/gcloud/**",
     "**/payments/**",
     "**/protocols/**",
-    "**/tools/tmux/plugins/**",
-    "**/knowledge-work-plugins/**"
+    "**/tools/tmux/plugins/**"
   ]
 }
