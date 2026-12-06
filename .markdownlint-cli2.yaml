@@ -20,7 +20,6 @@ ignores:
   - templates/**
   - emulator/**
   - gcloud/**
-  - knowledge-work-plugins/**
   - protocols/**
   - skills/**
   - docs/changelogs.md

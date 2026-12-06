@@ -3,9 +3,9 @@
 Dependabot always clones with ``--recurse-submodules`` and stops the job on any
 submodule error it does not expect. Two submodules stopped it:
 
-- the private ``knowledge-work-plugins``, which it cannot read: the failed
-  clone left the other submodules empty and dirty, and its ``git commit``
-  failed;
+- a private submodule, which it cannot read: the failed clone left the other
+  submodules empty and dirty, and its ``git commit`` failed (that submodule
+  is gone now; a new private one would fail the same way);
 - ``protocols/UTCP``, whose pinned commit has a gitlink with no ``.gitmodules``
   entry (``temp/openapi-directory``): ``No url found for submodule path``
   stopped every job.
@@ -16,8 +16,10 @@ still fetch and update them through ``--checkout`` in
 ``just update-all-submodules``.
 
 The tests rebuild that clone from local ``file://`` repositories in tmp_path.
-Each fixture submodule copies the setting of a real submodule in the same role,
-and the recipe commands run only against throwaway checkouts.
+The public and broken fixture submodules copy the setting of a real submodule
+in the same role. No real private submodule is left, so the private fixture
+takes the one setting that every real submodule shares. The recipe commands
+run only against throwaway checkouts.
 """
 
 from __future__ import annotations
@@ -36,9 +38,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # Fixture role -> the real submodule whose .gitmodules setting it copies.
 REAL_SUBMODULE = {
     "public": "protocols/A2A",
-    "private": "knowledge-work-plugins",
     "broken": "protocols/UTCP",
 }
+# Every fixture submodule; "private" has no real submodule behind it.
+ROLES = ("public", "private", "broken")
 # The gitlink inside the broken role that .gitmodules does not list.
 BROKEN_NESTED = "temp/x"
 
@@ -198,8 +201,19 @@ def _superproject(tmp_path: Path, updates: Mapping[str, str | None]) -> str:
     return sup.as_uri()
 
 
+def _shared_update() -> str | None:
+    """The one ``update`` value of every real submodule (None when unset)."""
+    values = {
+        name: _setting(body, "update") for name, body in _gitmodules_sections().items()
+    }
+    assert values, ".gitmodules lists no submodule"
+    assert len(set(values.values())) == 1, f"submodules differ in update: {values}"
+    return next(iter(values.values()))
+
+
 def _real_updates() -> dict[str, str | None]:
-    return {role: _real_update(name) for role, name in REAL_SUBMODULE.items()}
+    updates = {role: _real_update(name) for role, name in REAL_SUBMODULE.items()}
+    return {**updates, "private": _shared_update()}
 
 
 def _dependabot_clone(
@@ -241,13 +255,13 @@ def test_dependabot_clone_skips_every_submodule(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert _ok("-C", dest, "status", "--short", ".").strip() == ""
     status = _ok("-C", dest, "submodule", "status").splitlines()
-    assert len(status) == len(REAL_SUBMODULE)
+    assert len(status) == len(ROLES)
     assert all(line.startswith("-") for line in status), status
 
 
 def test_update_recipe_advances_a_skipped_submodule(tmp_path: Path) -> None:
     checkout = tmp_path / "machine"
-    all_none = dict.fromkeys(REAL_SUBMODULE, "none")
+    all_none = dict.fromkeys(ROLES, "none")
     _ok("clone", "-q", _superproject(tmp_path, all_none), checkout)
     # Initialized after the change, so init copied `none` into the local config.
     _ok("-C", checkout, "submodule", "update", "--init", "--checkout", "-q")
