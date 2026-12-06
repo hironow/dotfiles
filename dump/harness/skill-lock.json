@@ -34,7 +34,7 @@
       "lock_key": "afk",
       "source": "jakubkrehel/skills",
       "skill_path": "skills/afk/SKILL.md",
-      "skill_folder_hash": "637ec04344431e0301b1d167fb52931000013fd0",
+      "skill_folder_hash": "7b2101a32a9ee8ce0fbb2271809a156b7abf3dea",
       "resolved_by": "installed"
     },
     {
@@ -70,7 +70,7 @@
       "lock_key": "alloydb-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/alloydb-basics/SKILL.md",
-      "skill_folder_hash": "666e04a085a06f8d2bd65fbc67b34a4f842be5b5",
+      "skill_folder_hash": "85f7216fccd8718f72643de5bb200bb011a04858",
       "resolved_by": "installed"
     },
     {
@@ -151,7 +151,7 @@
       "lock_key": "bigquery-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/bigquery-basics/SKILL.md",
-      "skill_folder_hash": "de6ab5e07db729fb6907c449df5b612613e6355b",
+      "skill_folder_hash": "3da7c5b7409db481b7dcea5c79f645560e0262a4",
       "resolved_by": "installed"
     },
     {
@@ -160,7 +160,7 @@
       "lock_key": "bigquery-observability",
       "source": "google/skills",
       "skill_path": "skills/cloud/bigquery-observability/SKILL.md",
-      "skill_folder_hash": "89e781ba5e5e1602d4acd1d3a0b910b918fb262a",
+      "skill_folder_hash": "c8143b15b9c1e5db2cc813755ea293ffad5824d2",
       "resolved_by": "installed"
     },
     {
@@ -169,7 +169,7 @@
       "lock_key": "bigquery-optimization",
       "source": "google/skills",
       "skill_path": "skills/cloud/bigquery-optimization/SKILL.md",
-      "skill_folder_hash": "6f406a47d36137a476661ab16763b9eb32c5ddf2",
+      "skill_folder_hash": "8e09f19c530f97e7676795f4511ce06588f2702b",
       "resolved_by": "installed"
     },
     {
@@ -178,7 +178,7 @@
       "lock_key": "bigquery-troubleshooting",
       "source": "google/skills",
       "skill_path": "skills/cloud/bigquery-troubleshooting/SKILL.md",
-      "skill_folder_hash": "9240ec3db368ba1ba693eb12159b81916b14cbb7",
+      "skill_folder_hash": "03a57f13abd21e751a5d1e23afaffb234d224e52",
       "resolved_by": "installed"
     },
     {
@@ -187,7 +187,7 @@
       "lock_key": "bigtable-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/bigtable-basics/SKILL.md",
-      "skill_folder_hash": "d475e657952d4e6a04d95e4bcf8d57b9bc80a39b",
+      "skill_folder_hash": "5459080191131f1af0c6f6eb094e94efff7fd254",
       "resolved_by": "installed"
     },
     {
@@ -259,7 +259,7 @@
       "lock_key": "claude-api",
       "source": "anthropics/skills",
       "skill_path": "skills/claude-api/SKILL.md",
-      "skill_folder_hash": "523da4b0c36e7e79fcbf9e81e748e374efa3a6c1",
+      "skill_folder_hash": "6a34dfbe486f8b9479e8690aceb156f09cb95336",
       "resolved_by": "installed"
     },
     {
@@ -268,7 +268,7 @@
       "lock_key": "cloud-build-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/cloud-build-basics/SKILL.md",
-      "skill_folder_hash": "23ea50c6548317654b8e39f90ca55adec3d092aa",
+      "skill_folder_hash": "65a406008c8c1a0b7f082e3798a0112eb611dcc9",
       "resolved_by": "installed"
     },
     {
@@ -277,7 +277,7 @@
       "lock_key": "cloud-run-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/cloud-run-basics/SKILL.md",
-      "skill_folder_hash": "03d252816fc8e4d2444d2574ad53f0522ab744b2",
+      "skill_folder_hash": "7d8340fae2d5eafd040ce2ef6c843ed3ea956e34",
       "resolved_by": "installed"
     },
     {
@@ -286,7 +286,7 @@
       "lock_key": "cloud-sql-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/cloud-sql-basics/SKILL.md",
-      "skill_folder_hash": "3572f334a85e573fbdac2c2b7c614139a9a8276f",
+      "skill_folder_hash": "b1e69f7e442fd812fe0bbb031ff3270545450f4e",
       "resolved_by": "installed"
     },
     {
@@ -313,7 +313,7 @@
       "lock_key": "colab-operator",
       "source": "googlecolab/google-colab-cli",
       "skill_path": "skills/colab-operator/SKILL.md",
-      "skill_folder_hash": "234572d42d105c7e2562c7dea40a96fd4b0622e9",
+      "skill_folder_hash": "356addedfebc5f08fa5add4a2e2d77bc173718e7",
       "resolved_by": "installed"
     },
     {
@@ -421,7 +421,7 @@
       "lock_key": "domain-modeling",
       "source": "mattpocock/skills",
       "skill_path": "skills/engineering/domain-modeling/SKILL.md",
-      "skill_folder_hash": "ea30ee454ba264543dbe40737973b1a5afb9f0e6",
+      "skill_folder_hash": "e6ad07cda2c7debcb9cdcf796d6101898b4eb158",
       "resolved_by": "installed"
     },
     {
@@ -484,7 +484,7 @@
       "lock_key": "firebase-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/firebase-basics/SKILL.md",
-      "skill_folder_hash": "ebe6a03411d41d7aff8251a1e1c56885fd8e7f4c",
+      "skill_folder_hash": "e41b1ecb227dbf168e8523b64e8619471814e10d",
       "resolved_by": "installed"
     },
     {
@@ -520,7 +520,7 @@
       "lock_key": "gemini-api",
       "source": "google/skills",
       "skill_path": "skills/cloud/gemini-api/SKILL.md",
-      "skill_folder_hash": "cf6779038517a50c30368dddd6350880bf01ad9e",
+      "skill_folder_hash": "63aa9d8ec52edc092e6171cd3892f0716f600105",
       "resolved_by": "installed"
     },
     {
@@ -529,7 +529,7 @@
       "lock_key": "gemini-api-dev",
       "source": "google-gemini/gemini-skills",
       "skill_path": "skills/gemini-api-dev/SKILL.md",
-      "skill_folder_hash": "76b15782559e6950b9816a48c05513f1ce02cc65",
+      "skill_folder_hash": "251d29a323606c575a4addf638b24454543fcad1",
       "resolved_by": "installed"
     },
     {
@@ -538,7 +538,7 @@
       "lock_key": "gemini-live-api-dev",
       "source": "google-gemini/gemini-skills",
       "skill_path": "skills/gemini-live-api-dev/SKILL.md",
-      "skill_folder_hash": "6cce6c510866c2c58ba4db64b2074e702112f2a9",
+      "skill_folder_hash": "e1832c4ceabd822c32e66c2c6fabbcb3cffca31a",
       "resolved_by": "installed"
     },
     {
@@ -592,7 +592,7 @@
       "lock_key": "gke-backup-dr",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-backup-dr/SKILL.md",
-      "skill_folder_hash": "003e2c47ca3e2f10e2be8f9550b681a00ade0004",
+      "skill_folder_hash": "819541ae6c9529bea01c38691e26fed5c0206095",
       "resolved_by": "installed"
     },
     {
@@ -601,7 +601,7 @@
       "lock_key": "gke-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-basics/SKILL.md",
-      "skill_folder_hash": "464038191a0ff6df59fa8a9038ffe0d41239d03e",
+      "skill_folder_hash": "c856f3bae75816294a9b85b63f30a8c3551337c1",
       "resolved_by": "installed"
     },
     {
@@ -610,7 +610,7 @@
       "lock_key": "gke-networking",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-networking/SKILL.md",
-      "skill_folder_hash": "e21a834622a09363f7ed984d457a3406ae9b657b",
+      "skill_folder_hash": "7ad9ff98d460de49446ddecec967d3aa89916b75",
       "resolved_by": "installed"
     },
     {
@@ -619,7 +619,7 @@
       "lock_key": "gke-platform-security",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-platform-security/SKILL.md",
-      "skill_folder_hash": "4690f3eaabb5b6d4ff7197276e025fd3e025e6dc",
+      "skill_folder_hash": "d52672c5d3bd0aba7f4cdcb14b2f94aa83fadf11",
       "resolved_by": "installed"
     },
     {
@@ -628,7 +628,7 @@
       "lock_key": "gke-upgrades",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-upgrades/SKILL.md",
-      "skill_folder_hash": "2f334e7c648c8a441b9529c2d001895d2df4ea09",
+      "skill_folder_hash": "3ab69c0e195836e3f4628591e2cbf1cea351f8f1",
       "resolved_by": "installed"
     },
     {
@@ -637,7 +637,7 @@
       "lock_key": "gke-workload-identity",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-workload-identity/SKILL.md",
-      "skill_folder_hash": "23078b1bd2c40dc9186da08b98eecfcec617100f",
+      "skill_folder_hash": "ee1fb4050a64e9b796ad9d2aa45cfa5f914bf7e4",
       "resolved_by": "installed"
     },
     {
@@ -646,7 +646,7 @@
       "lock_key": "gke-workload-security",
       "source": "google/skills",
       "skill_path": "skills/cloud/gke-workload-security/SKILL.md",
-      "skill_folder_hash": "d184dda13d0d1b1e1739cd5003b8c079a9b7b999",
+      "skill_folder_hash": "4184e08a20afd8f4b9a86789900cb259f0ebc46a",
       "resolved_by": "installed"
     },
     {
@@ -655,7 +655,7 @@
       "lock_key": "google-agents-cli-adk-code",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-adk-code/SKILL.md",
-      "skill_folder_hash": "76ab96455194bff7823c327e437460590e06d368",
+      "skill_folder_hash": "fa0f8fe69af9ad0385b54f0cdbcf073383f2f630",
       "resolved_by": "installed"
     },
     {
@@ -664,7 +664,7 @@
       "lock_key": "google-agents-cli-deploy",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-deploy/SKILL.md",
-      "skill_folder_hash": "7d51d1be03edc34ec3f71576d64b1dc8281565fb",
+      "skill_folder_hash": "51ee90e319bfc5e02034aece243f52cd9a5f738d",
       "resolved_by": "installed"
     },
     {
@@ -673,7 +673,7 @@
       "lock_key": "google-agents-cli-eval",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-eval/SKILL.md",
-      "skill_folder_hash": "c3db1994cc204803ab87c969e2817f1a4357736f",
+      "skill_folder_hash": "07069ee0dfe2d72d82ba0fb31d9c049c68772257",
       "resolved_by": "installed"
     },
     {
@@ -682,7 +682,7 @@
       "lock_key": "google-agents-cli-observability",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-observability/SKILL.md",
-      "skill_folder_hash": "7e73b2828c771f70b4cefe8d3673ea1a043a0a30",
+      "skill_folder_hash": "e4529187ab605b2aae981cc099d90a9fd18cf779",
       "resolved_by": "installed"
     },
     {
@@ -691,7 +691,7 @@
       "lock_key": "google-agents-cli-publish",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-publish/SKILL.md",
-      "skill_folder_hash": "7b5626a57e30fc799541d5384b2e3063c2e639f2",
+      "skill_folder_hash": "0d895d2aa3ca26d2ae3df2fc71b94664190f8938",
       "resolved_by": "installed"
     },
     {
@@ -700,7 +700,7 @@
       "lock_key": "google-agents-cli-scaffold",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-scaffold/SKILL.md",
-      "skill_folder_hash": "076214125f000d1d896f804028060463d3c6059e",
+      "skill_folder_hash": "70a416f3d31ebb661bcc97c1e56e5807de26ce68",
       "resolved_by": "installed"
     },
     {
@@ -709,7 +709,7 @@
       "lock_key": "google-agents-cli-workflow",
       "source": "google/agents-cli",
       "skill_path": "skills/google-agents-cli-workflow/SKILL.md",
-      "skill_folder_hash": "447befe30c6bca61d3c4a8912a1035a1ec738bdc",
+      "skill_folder_hash": "4e38ab78c85f59c3eca0b24c8651b48decbf5729",
       "resolved_by": "installed"
     },
     {
@@ -718,7 +718,7 @@
       "lock_key": "google-cloud-networking-observability",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-networking-observability/SKILL.md",
-      "skill_folder_hash": "8e12c7e3a3f98202fe90a59076a44853b33cf14a",
+      "skill_folder_hash": "d9429ff47233e4a6ee8d60cc3197e2779f933a80",
       "resolved_by": "installed"
     },
     {
@@ -727,7 +727,7 @@
       "lock_key": "google-cloud-recipe-auth",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-recipe-auth/SKILL.md",
-      "skill_folder_hash": "d4d99becf3987748ca6b8221a9e76c724f216b9f",
+      "skill_folder_hash": "519f58b4d9e1b99c91a8b4029ad0d78d8bfaf0ee",
       "resolved_by": "installed"
     },
     {
@@ -736,7 +736,7 @@
       "lock_key": "google-cloud-recipe-onboarding",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-recipe-onboarding/SKILL.md",
-      "skill_folder_hash": "7734d0c82a97791a3e668dd1c6d33a929052e1cc",
+      "skill_folder_hash": "ed3b128276079561b6692489c41a2a3df891b75a",
       "resolved_by": "installed"
     },
     {
@@ -754,7 +754,7 @@
       "lock_key": "google-cloud-waf-cost-optimization",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-waf-cost-optimization/SKILL.md",
-      "skill_folder_hash": "3b98e5ce36c983a75c29b5bfbd942c99b6a3c25f",
+      "skill_folder_hash": "6fbacfd2116b98afdeeb5ecc499cf5f1cd2affd9",
       "resolved_by": "installed"
     },
     {
@@ -763,7 +763,7 @@
       "lock_key": "google-cloud-waf-operational-excellence",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-waf-operational-excellence/SKILL.md",
-      "skill_folder_hash": "7fd3291dbb7e3eed1870def63c3dc6f8473b8565",
+      "skill_folder_hash": "0ee8baa4a5b04c83ef2e6c4f5a6dba2edfb52e69",
       "resolved_by": "installed"
     },
     {
@@ -772,7 +772,7 @@
       "lock_key": "google-cloud-waf-performance-optimization",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-waf-performance-optimization/SKILL.md",
-      "skill_folder_hash": "8e28e9805004f46f5b486126fa127f5d0f90764e",
+      "skill_folder_hash": "34c2c1f9aa7b10ab50eae7b9cf9cdfefd5af8478",
       "resolved_by": "installed"
     },
     {
@@ -781,7 +781,7 @@
       "lock_key": "google-cloud-waf-reliability",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-waf-reliability/SKILL.md",
-      "skill_folder_hash": "dee803fb254b5a6f7f20071acdd701774426bc0e",
+      "skill_folder_hash": "77e4454c78fed0b49790700ca99b13a5c63e9276",
       "resolved_by": "installed"
     },
     {
@@ -790,7 +790,7 @@
       "lock_key": "google-cloud-waf-security",
       "source": "google/skills",
       "skill_path": "skills/cloud/google-cloud-waf-security/SKILL.md",
-      "skill_folder_hash": "8b3bcdd1c459a07f23d6cb2b24bbe63470ec5a16",
+      "skill_folder_hash": "b43f1e38606569b3c46a9865d90ca59ce0985f55",
       "resolved_by": "installed"
     },
     {
@@ -943,7 +943,7 @@
       "lock_key": "implement",
       "source": "mattpocock/skills",
       "skill_path": "skills/engineering/implement/SKILL.md",
-      "skill_folder_hash": "4804b466ab26c9b9d8d42917547db133d1f20a9f",
+      "skill_folder_hash": "40ddffb52da65368e3377acaa3fbc7b5683dc304",
       "resolved_by": "installed"
     },
     {
@@ -1033,7 +1033,7 @@
       "lock_key": "marimo-pair",
       "source": "marimo-team/marimo-pair",
       "skill_path": "skills/marimo-pair/SKILL.md",
-      "skill_folder_hash": "3ed40757654252e134d43baa83da8137ea719349",
+      "skill_folder_hash": "d07ec931f276518fb3ea125af20e436716b7f42a",
       "resolved_by": "installed"
     },
     {
@@ -1051,7 +1051,7 @@
       "lock_key": "modern-web-guidance",
       "source": "GoogleChrome/modern-web-guidance",
       "skill_path": "skills/modern-web-guidance/SKILL.md",
-      "skill_folder_hash": "94cd548883b7cd735ee0d2bdd723c68a212a0933",
+      "skill_folder_hash": "c26284739d4cb94083277681a82e6a8dd8436ed6",
       "resolved_by": "installed"
     },
     {
@@ -1186,7 +1186,7 @@
       "lock_key": "provable-glossary",
       "source": "hironow/skills",
       "skill_path": "provable-glossary/SKILL.md",
-      "skill_folder_hash": "929d99ef56e832be455e0e98c6850254fdc057a9",
+      "skill_folder_hash": "e222aa9202a34db7af16ff7fea58ff087fcd7d43",
       "resolved_by": "installed"
     },
     {
@@ -1312,7 +1312,7 @@
       "lock_key": "shadcn",
       "source": "shadcn/ui",
       "skill_path": "skills/shadcn/SKILL.md",
-      "skill_folder_hash": "900e3dff4bc1b341db90a147bee6dbed4c2add3c",
+      "skill_folder_hash": "b46b6122225d82623f4f5d7865d955a07a6d514c",
       "resolved_by": "installed"
     },
     {
@@ -1348,7 +1348,7 @@
       "lock_key": "spanner-basics",
       "source": "google/skills",
       "skill_path": "skills/cloud/spanner-basics/SKILL.md",
-      "skill_folder_hash": "8e0f0cc4dd94e65f0ad7c80a1c3f857786be6ab8",
+      "skill_folder_hash": "45eb63262bae60df95ec3e5065bb8f372f67ad2e",
       "resolved_by": "installed"
     },
     {
@@ -1447,7 +1447,7 @@
       "lock_key": "to-tickets",
       "source": "mattpocock/skills",
       "skill_path": "skills/engineering/to-tickets/SKILL.md",
-      "skill_folder_hash": "2dee20ad722a31c04ededf9f2d83842473573045",
+      "skill_folder_hash": "bf9012dd0781987ec693a52e3820f0dffc954824",
       "resolved_by": "installed"
     },
     {
@@ -1474,7 +1474,7 @@
       "lock_key": "ui-sdk",
       "source": "vercel-labs/ui",
       "skill_path": "packages/core/skills/ui-sdk/SKILL.md",
-      "skill_folder_hash": "233619047c365fc88e0fbce66ff8ec5cf79c508f",
+      "skill_folder_hash": "134260cfbeee871a40413f48fef9f0524ecc9332",
       "resolved_by": "installed"
     },
     {
@@ -1645,7 +1645,7 @@
       "lock_key": "web-design-guidelines",
       "source": "vercel-labs/agent-skills",
       "skill_path": "skills/web-design-guidelines/SKILL.md",
-      "skill_folder_hash": "3116f3e62dbd02b44a598b1aa690d2a8938e8f89",
+      "skill_folder_hash": "8ff770c9b25b9fdb5a97503fc98d86b723813031",
       "resolved_by": "installed"
     },
     {
