@@ -32,9 +32,12 @@ from skills_lock import (
     SkillRecord,
     build_restore_command,
     check_collisions,
+    missing_from_store,
     normalize_lock,
     place,
+    read_declared,
     restore_order,
+    store_dirs,
 )
 
 
@@ -65,6 +68,71 @@ def _rec(
         skill_folder_hash="deadbeef",
         resolved_by="installed",
     )
+
+
+# --- read_declared / missing_from_store / store_dirs: the doctor probe ---
+
+
+def test_read_declared_reads_the_committed_declaration(tmp_path: Path) -> None:
+    (tmp_path / "dump" / "harness").mkdir(parents=True)
+    (tmp_path / "dump" / "harness" / "skill-lock.json").write_text(
+        json_dumps_records([_rec("review")]), encoding="utf-8"
+    )
+    assert [r.installed_dir for r in read_declared(tmp_path) or []] == ["review"]
+
+
+def test_read_declared_survives_a_missing_file(tmp_path: Path) -> None:
+    assert read_declared(tmp_path) is None
+
+
+def test_read_declared_survives_broken_json(tmp_path: Path) -> None:
+    (tmp_path / "dump" / "harness").mkdir(parents=True)
+    (tmp_path / "dump" / "harness" / "skill-lock.json").write_text(
+        "{not json", encoding="utf-8"
+    )
+    assert read_declared(tmp_path) is None
+
+
+def test_read_declared_survives_a_wrong_shaped_declaration(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "dump" / "harness").mkdir(parents=True)
+    path = tmp_path / "dump" / "harness" / "skill-lock.json"
+    # Valid JSON without "skills" raises KeyError, and a record with unknown
+    # fields raises TypeError; both must degrade to None, or one bad file
+    # would blind the whole ai-tools section of `just doctor`.
+    path.write_text('{"version": 1}', encoding="utf-8")
+    assert read_declared(tmp_path) is None
+    path.write_text(
+        json_dumps_records([_rec("review")]).replace(
+            '"resolved_by": "installed"', '"resolved_by": "installed", "x": 1'
+        ),
+        encoding="utf-8",
+    )
+    assert read_declared(tmp_path) is None
+
+
+def test_missing_from_store_reports_the_sorted_gap() -> None:
+    records = [_rec("zeta"), _rec("alpha"), _rec("held")]
+    assert missing_from_store(records, ["held", "other"]) == ["alpha", "zeta"]
+
+
+def test_missing_from_store_reads_a_missing_store_as_all_missing() -> None:
+    assert missing_from_store([_rec("review")], []) == ["review"]
+
+
+def test_store_dirs_excludes_dot_dirs(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    store = home / ".agents" / "skills"
+    store.mkdir(parents=True)
+    (store / "review").mkdir()
+    (store / ".trash").mkdir()
+    (store / "notes.txt").write_text("x", encoding="utf-8")
+    assert store_dirs(home) == {"review"}
+
+
+def test_store_dirs_of_an_absent_store_is_empty(tmp_path: Path) -> None:
+    assert store_dirs(tmp_path / "home") == set()
 
 
 # --- normalize_lock: two-stage resolution ---
