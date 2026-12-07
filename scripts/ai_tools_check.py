@@ -33,6 +33,7 @@ import claude_homes
 import doctor_lines
 import jev_headroom
 import jev_launch
+import skills_lock
 import windows_env
 from doctor_lines import Line
 
@@ -94,6 +95,14 @@ class JevKey:
 
 
 @dataclass(frozen=True)
+class SkillsStore:
+    """The committed skills declaration against this machine's store."""
+
+    declared: int | None  # records in dump/harness/skill-lock.json; None: unreadable
+    missing: tuple[str, ...]  # declared skills the store does not hold
+
+
+@dataclass(frozen=True)
 class MiseConfig:
     """The mise config this machine actually reads, against origin/main's."""
 
@@ -130,6 +139,7 @@ class Facts:
     claude_bash: ClaudeBash | None  # None off Windows
     jev_key: JevKey
     mise_config: MiseConfig
+    skills_store: SkillsStore
 
 
 # ---- Functional core ----
@@ -343,6 +353,38 @@ def _pi_extensions(facts: Facts) -> Line:
             f"missing {', '.join(absent)}: just pi-extensions-install",
         )
     return ("OK", "pi-extensions", ", ".join(facts.pi_extensions))
+
+
+def _skills_store(facts: Facts) -> Line:
+    """The skills store against the committed declaration (ADR 0038).
+
+    A pull that adds skills to dump/harness/skill-lock.json leaves every other
+    machine's store behind, and nothing notices until skills-update fails;
+    this is that notice, with the repair.
+    """
+    store = facts.skills_store
+    if store.declared is None:
+        return (
+            "WARN",
+            "skills-store",
+            (
+                f"cannot read {skills_lock.DUMP_RELATIVE.as_posix()}: missing, or not "
+                "the expected shape"
+            ),
+        )
+    if store.missing:
+        shown = ", ".join(store.missing[:3])
+        if len(store.missing) > 3:
+            shown += f", +{len(store.missing) - 3} more"
+        return (
+            "WARN",
+            "skills-store",
+            (
+                f"{len(store.missing)} of {store.declared} declared skill(s) missing "
+                f"from the store ({shown}): run: just restore-skills-lock"
+            ),
+        )
+    return ("OK", "skills-store", f"{store.declared} declared skill(s) in the store")
 
 
 def _checkers(facts: Facts) -> list[Line]:
@@ -608,6 +650,7 @@ def report(facts: Facts) -> list[Line]:
         *_headroom_cli(facts),
         _claude_rtk_hook(facts),
         _pi_extensions(facts),
+        _skills_store(facts),
         *_checkers(facts),
         _headroom_proxy(facts),
         _headroom_routing(facts),
@@ -695,6 +738,18 @@ def _text(path: Path) -> str:
         return path.read_text(encoding="utf-8")
     except OSError:
         return ""
+
+
+def _skills_store_facts(home: Path) -> SkillsStore:
+    records = skills_lock.read_declared(ROOT)
+    if records is None:
+        return SkillsStore(declared=None, missing=())
+    return SkillsStore(
+        declared=len(records),
+        missing=tuple(
+            skills_lock.missing_from_store(records, skills_lock.store_dirs(home))
+        ),
+    )
 
 
 def _mise_config_facts(home: Path) -> MiseConfig:
@@ -809,6 +864,7 @@ def gather(home: Path) -> Facts:
         claude_bash=_claude_bash(home, homes.get(".claude", {})),
         jev_key=_jev_key_facts(home),
         mise_config=_mise_config_facts(home),
+        skills_store=_skills_store_facts(home),
     )
 
 
