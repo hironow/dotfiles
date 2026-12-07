@@ -1944,6 +1944,12 @@ validate-path-duplicates:
       # grok CLI installer root (same rationale as .bun/.swiftly: a managed
       # single-tool installer dir that intentionally lives on PATH)
       if (index(p, home "/.grok/bin/") == 1) return "structural"
+      # pi coding agent vendored tool bin (the fd/rg it ships for its own use;
+      # prepended to the PATH of every process it spawns). Same rationale as
+      # .grok/.bun: a managed single-owner dir that intentionally lives on
+      # PATH. Seen live 2026-12-07: doctor run from inside a pi session
+      # flagged fd/rg against mise; a clean login shell has no duplicate.
+      if (index(p, home "/.pi/agent/bin/") == 1) return "structural"
       # XDG user tool bin: uv (`uv tool install`, uv-managed pythons) and pipx
       # put their managed symlink farms here, so shadows are expected/managed
       if (index(p, home "/.local/bin/") == 1) return "structural"
