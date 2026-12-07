@@ -105,12 +105,14 @@ resolve_restore() {
         if [[ "$count" -eq 0 ]]; then
             die "no recorded host under dump/ — run 'just dump' on a source machine first"
         fi
-        die "multiple hosts under dump/ ($(printf '%s' "$candidates" | paste -sd', ' -)); pass one: just add-brew <host>, or export DOTFILES_HOST"
+        # paste takes single-character delimiters; a list like ', ' ROTATES
+        # per join (',' then ' '), which printed "harness,macbook windows".
+        die "multiple hosts under dump/ ($(printf '%s' "$candidates" | paste -sd, -)); pass one: just add-scoop|add-brew|add-gcloud <host>, or export DOTFILES_HOST"
     fi
     # Require a *plain* directory: a symlinked dump/<host> would let brew bundle
     # read a manifest from outside the tree (slug validation already blocks ../).
     if [[ ! -d "$DUMP_DIR/$host" || -L "$DUMP_DIR/$host" ]]; then
-        candidates="$(list_host_dirs | paste -sd', ' - || true)"
+        candidates="$(list_host_dirs | paste -sd, - || true)"
         die "no plain dump/$host/ directory recorded (available: ${candidates:-none})"
     fi
     printf '%s\n' "$host"
