@@ -16,10 +16,21 @@
   //                         console; the rule's destination is a tag on
   //                         purpose, so no address or hostname belongs in
   //                         this public file.
+  //   tag:max-operator      a private stack's Tailscale Kubernetes operator.
+  //                         Its identity is declared by that stack's own tofu.
+  //   tag:max-egress        the egress proxies that operator creates. The
+  //                         operator issues this tag, so no admin key is
+  //                         handed to the cluster.
+  //   tag:max-upstream      the on-tailnet host those proxies read. Per-device
+  //                         state from the admin console, as for
+  //                         tag:steiner-upstream.
   "tagOwners": {
     "tag:owner":            ["autogroup:admin"],
     "tag:steiner":          ["autogroup:admin"],
     "tag:steiner-upstream": ["autogroup:admin"],
+    "tag:max-operator":     ["autogroup:admin"],
+    "tag:max-egress":       ["tag:max-operator"],
+    "tag:max-upstream":     ["autogroup:admin"],
   },
 
   // ----- groups --------------------------------------------------------
@@ -66,6 +77,15 @@
       "action": "accept",
       "src":    ["tag:steiner"],
       "dst":    ["tag:steiner-upstream:8080"],
+    },
+
+    // The max stack's egress proxies reach ONLY their upstream host's single
+    // forwarded port. The operator itself (tag:max-operator) gets no rule: it
+    // talks to Tailscale's control plane, not to devices.
+    {
+      "action": "accept",
+      "src":    ["tag:max-egress"],
+      "dst":    ["tag:max-upstream:18021"],
     },
   ],
 
