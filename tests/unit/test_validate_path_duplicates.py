@@ -106,9 +106,7 @@ def test_vite_plus_fallback_bin_shadow_is_structural(
     )
 
 
-def test_pi_agent_bin_shadow_is_structural(
-    just_binary: str, tmp_path: Path
-) -> None:
+def test_pi_agent_bin_shadow_is_structural(just_binary: str, tmp_path: Path) -> None:
     """The pi coding agent vendors fd/rg into ~/.pi/agent/bin and prepends it
     to the PATH of every process it spawns. Seen live 2026-12-07: doctor run
     from inside a pi session flagged fd and rg as user-actionable duplicates
