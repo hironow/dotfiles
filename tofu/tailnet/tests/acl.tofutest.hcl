@@ -76,6 +76,25 @@ run "the_other_stacks_tags_are_untouched" {
   }
 }
 
+run "the_max_stacks_egress_reaches_one_port" {
+  command = plan
+
+  assert {
+    condition     = strcontains(tailscale_acl.this.acl, "\"tag:max-operator\":     [\"autogroup:admin\"]") && strcontains(tailscale_acl.this.acl, "\"tag:max-egress\":       [\"tag:max-operator\"]") && strcontains(tailscale_acl.this.acl, "\"tag:max-upstream\":     [\"autogroup:admin\"]")
+    error_message = "the max stack's operator carries tag:max-operator (issued by admins) and issues tag:max-egress to the proxies it creates; tag:max-upstream marks the host they read."
+  }
+
+  assert {
+    condition     = strcontains(tailscale_acl.this.acl, "\"src\":    [\"tag:max-egress\"],\n      \"dst\":    [\"tag:max-upstream:18021\"]")
+    error_message = "the max stack's egress proxies reach their upstream's port 18021 and nothing else."
+  }
+
+  assert {
+    condition     = !strcontains(tailscale_acl.this.acl, "\"src\":    [\"tag:max-operator\"]")
+    error_message = "the max stack's operator needs no reach on the tailnet: it only talks to Tailscale's control plane."
+  }
+}
+
 run "the_policy_in_state_wins_over_the_console" {
   command = plan
 

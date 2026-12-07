@@ -1,0 +1,7 @@
+# The reviewed change list for the max stack's tags: tag:max-operator,
+# tag:max-egress and tag:max-upstream join the tag owners, and one rule lets
+# tag:max-egress reach tag:max-upstream on port 18021. Nothing else changes:
+# both break-glass rules, the owner's rule and the steiner rule stay.
+# Until a device carries one of the new tags, the rule matches nothing.
+#   just tailnet-plan && just tailnet-plan-summary --expect-changes expected-changes/max-egress-tags.txt
+~ tailscale_acl.this
