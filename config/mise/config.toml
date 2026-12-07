@@ -119,6 +119,9 @@ witr = "0.3.4"
 "aqua:jqlang/jq" = "1.8.2"
 "aqua:mikefarah/yq" = "4.54.3"
 "aqua:wader/fq" = "0.18.0"
+# gh: GitHub CLI. skills-update/restore and `gh auth` need it (unauthenticated
+# API calls hit the 60/h rate limit).
+gh = "2.106.0"
 # mq: only the main raw CLI, not helper binaries or deb/rpm. Skip Intel macOS
 # (no upstream asset), even in unrestricted `mise install`. Per-platform SHA256
 # pins are checked BEFORE execution: API + checksums.txt agree on integrity,
