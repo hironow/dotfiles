@@ -214,6 +214,7 @@ Because declarations are public, `just dump-skills-lock` omits skills whose sour
 - `just dump-skills-lock`: Rebuild the declaration from the store (rejects changes that would drop hironow/skills entries)
 - `just restore-skills-lock`: On a new machine, restore the store from the declaration and place into homes
 - `just skills-update`: After merging hironow/skills, etc., update the store and place (`--only <name>` for a single skill)
+- A pull that changes `dump/harness/skill-lock.json` leaves this machine's store behind, and `just doctor` warns (`skills-store`) until `just restore-skills-lock` reinstalls what is missing; until then `just skills-update` fails on the same gap
 - `just agent-bump`: Show current and latest versions of declared Claude plugin marketplaces, EGM, Pi packages, and skills. Run `just agent-bump <name> [version]` to bump or downgrade one and install it on this machine (ADR 0074). Declared items skip the 7-day wait. Run from a main checkout (refuses from a worktree). Uncommitted declarations do not stop it, so you can run it repeatedly and commit once (ADR 0075). Other machines run each installer after merge
 
 **EGM**: Distributed not as ordinary store-managed skills, but as full plugins/packages including their references.

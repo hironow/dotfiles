@@ -542,6 +542,39 @@ def _load_dump(dotfiles_dir: Path) -> list[SkillRecord]:
     return [SkillRecord(**item) for item in data["skills"]]
 
 
+def read_declared(dotfiles_dir: Path) -> list[SkillRecord] | None:
+    """The committed declaration, or None when it cannot be read as one.
+
+    The doctor probe (ai_tools_check) reads this without a store around, so a
+    missing, broken-JSON, or wrong-shaped declaration degrades to None instead
+    of ending the whole doctor run (_load_dump raises KeyError/TypeError on a
+    well-formed JSON file that is not the expected shape).
+    """
+    try:
+        return _load_dump(dotfiles_dir)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def missing_from_store(
+    records: Iterable[SkillRecord], store_dirs: Iterable[str]
+) -> list[str]:
+    """Declared skills the store does not hold, sorted.
+
+    store_dirs is the store's skill directories (store_dirs(), dot-dirs such
+    as .trash already excluded), so a missing store reads as every declared
+    skill missing: a fresh machine bootstraps with restore-skills-lock
+    (ADR 0038).
+    """
+    have = set(store_dirs)
+    return sorted(r.installed_dir for r in records if r.installed_dir not in have)
+
+
+def store_dirs(home: Path) -> set[str]:
+    """The skill directories the store holds (dot-dirs excluded)."""
+    return _list_dirs(agents_store(home))
+
+
 def _load_machine_sources(home: Path) -> dict[str, str]:
     """installed dir (or lock key) -> source, from the CLI's machine lock."""
     lock = machine_lock(home)

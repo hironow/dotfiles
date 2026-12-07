@@ -93,6 +93,7 @@ def _facts(**changes: object) -> check.Facts:
             live_path="/home/u/.config/mise/config.toml",
             symlinked_into=None,
         ),
+        skills_store=check.SkillsStore(declared=194, missing=()),
     )
     return replace(good, **changes)
 
@@ -282,6 +283,46 @@ def test_missing_pi_extensions_warn() -> None:
     facts = _facts(pi_extensions={"jev-sonnet-fallback.ts": True, "rtk.ts": False})
     assert _levels(facts)["pi-extensions"] == "WARN"
     assert "rtk.ts" in _detail(facts, "pi-extensions")
+
+
+# --- the skills store --------------------------------------------------------
+#
+# A pull that adds skills to dump/harness/skill-lock.json (2026-12-07: #763 and
+# #764 added 21) leaves every other machine's store behind, and nothing
+# noticed until skills-update exited 1. This is that notice, in doctor.
+
+
+def test_a_complete_skills_store_is_ok() -> None:
+    assert _levels(_facts())["skills-store"] == "OK"
+    assert _detail(_facts(), "skills-store") == "194 declared skill(s) in the store"
+
+
+def test_missing_declared_skills_warn_with_the_fix() -> None:
+    facts = _facts(
+        skills_store=check.SkillsStore(declared=194, missing=("gh", "music"))
+    )
+    assert _levels(facts)["skills-store"] == "WARN"
+    detail = _detail(facts, "skills-store")
+    assert detail == (
+        "2 of 194 declared skill(s) missing from the store (gh, music): "
+        "run: just restore-skills-lock"
+    )
+
+
+def test_a_long_missing_list_is_truncated() -> None:
+    missing = tuple(f"skill-{n}" for n in range(21))
+    detail = _detail(
+        _facts(skills_store=check.SkillsStore(declared=194, missing=missing)),
+        "skills-store",
+    )
+    assert "skill-0, skill-1, skill-2, +18 more" in detail
+    assert detail.endswith("run: just restore-skills-lock")
+
+
+def test_an_unreadable_skills_declaration_warns() -> None:
+    facts = _facts(skills_store=check.SkillsStore(declared=None, missing=()))
+    assert _levels(facts)["skills-store"] == "WARN"
+    assert "dump/harness/skill-lock.json" in _detail(facts, "skills-store")
 
 
 def test_codex_problems_are_passed_through() -> None:
