@@ -254,6 +254,16 @@ else
   printf '%s\n' "$retired_out" | sed 's/^/    /'
 fi
 
+# The dump host alias (ADR 0030) decides which manifest add-scoop/add-brew/
+# add-gcloud restore from. Unset on a machine with several recorded hosts,
+# every restore recipe fails (2026-12-07); the resolver itself stays the
+# single source of truth. WARN, not ERR: only the dump recipes are affected.
+if dump_host="$(bash scripts/dump_host.sh resolve-restore '' 2>/dev/null)" && [ -n "$dump_host" ]; then
+  log_ok 'dump-host' "restores from dump/$dump_host"
+else
+  log_warn 'dump-host' 'cannot resolve the dump host alias; add-scoop/add-brew/add-gcloud would fail -- run: just set-host <alias> (or export DOTFILES_HOST)'
+fi
+
 # Native Windows (MSYS/MINGW) environment assurance. Encodes the known
 # fresh-Windows-host gotchas so the doctor teaches the fix instead of each
 # recipe failing cryptically. WARN, not ERR: Git Bash workflows keep working
