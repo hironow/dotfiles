@@ -104,3 +104,38 @@ def test_vite_plus_fallback_bin_shadow_is_structural(
         f"fallback-bin shadow must be structural, got {result.returncode}.\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+def test_pi_agent_bin_shadow_is_structural(just_binary: str, tmp_path: Path) -> None:
+    """The pi coding agent vendors fd/rg into ~/.pi/agent/bin and prepends it
+    to the PATH of every process it spawns. Seen live 2026-12-07: doctor run
+    from inside a pi session flagged fd and rg as user-actionable duplicates
+    against mise, while a clean login shell had no duplicate at all. A managed
+    single-owner dir that intentionally lives on PATH, like ~/.grok/bin, must
+    not be flagged."""
+    home = tmp_path / "home"
+    mise_bin = home / ".local/share/mise/installs/fd/10.5.2/.mise-bins"
+    pi_bin = home / ".pi/agent/bin"
+    for d in (mise_bin, pi_bin):
+        d.mkdir(parents=True)
+        exe = d / "dupcmd"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+    env = {
+        "PATH": f"{bash_path(Path(just_binary).parent)}:/usr/bin:/bin:/usr/local/bin",
+        "HOME": str(home),
+        "VALIDATE_PATH": f"{pi_bin}:{mise_bin}",
+    }
+    result = subprocess.run(
+        [just_binary, "-f", str(JUSTFILE), "validate-path-duplicates"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert result.returncode == 0, (
+        f"pi agent bin shadow must be structural, got {result.returncode}.\n"
+        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
