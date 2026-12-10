@@ -261,6 +261,9 @@ jobs:
         run: |
           go vet ./...
           go test -count=1 ./internal/logsink/
+      - name: Exercise the Linux process deadline from macOS
+        working-directory: tools/guest-hook-tree
+        run: go test -count=1 -v ./...
   windows-jev:
     name: Jev launcher + just HOME on PowerShell
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
