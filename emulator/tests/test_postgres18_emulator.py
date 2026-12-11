@@ -1,14 +1,17 @@
 import pytest
 
-from tests.utils.helpers import podman_client, service_address
+from tests.utils.helpers import (
+    get_container,
+    podman_client,
+    service_address,
+    wait_for_tcp,
+)
+from tests.utils.result import Error, Ok
 
 
 def test_postgres18_container_starts() -> None:
     host, port = service_address("postgres-18", 5433, "POSTGRES_PORT")
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_tcp
-    from tests.utils.result import Error, Ok
 
     # Check if postgres container exists and is running
     match get_container(client, "postgres-18"):

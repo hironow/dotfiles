@@ -22,10 +22,11 @@ applied to one file (or a small group of related files).
 
 ```bash
 RULES=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-guardrails.sh")
-semgrep --config "${RULES}/<category>/" --json <target_file> 2>/dev/null
+baseline=$(mktemp)
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration.py" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
 ```
 
-Record `findings_before` count.
+Record `primary_count`. Include every file the fix may change; restart the baseline before editing if the file list changes.
 
 **spec-review mode:**
 Read the target file and evaluate against guardrails principles for the
@@ -55,12 +56,11 @@ git commit -m "review(<category>): <concise description>"
 
 ### 5. Rescan (After)
 
-Run the same scan as step 1. Record `findings_after` count.
+For scan-fix repeat Step 1 with `--before "$baseline"` and the same files. Record `after`. A failed or incomplete scan is `crash`, never a zero or a keep. Remove the temporary file afterward. For spec-review repeat the original assessment.
 
 ### 6. Decide
 
-Keep if findings decreased; revert if unchanged or increased. For scan-fix,
-also revert on cross-category regressions. For spec-review, compare LLM
+For scan-fix use the comparison decision. `assess-simplification` permits a keep only if the code is simpler. For spec-review, compare LLM
 quality scores. See `references/decision-logic.md` for the complete decision
 matrix, special cases, and infinite loop prevention rules.
 
@@ -84,4 +84,4 @@ Append to review-results.tsv (tab-separated):
 
 For the detailed keep/revert decision matrix:
 
-- **`references/decision-logic.md`** — Complete decision criteria for both modes
+- [Decision logic](references/decision-logic.md) — Complete decision criteria for both modes

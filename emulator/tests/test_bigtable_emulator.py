@@ -1,6 +1,12 @@
 import pytest
 
-from tests.utils.helpers import podman_client, skip_unless_container_running
+from tests.utils.helpers import (
+    get_container,
+    podman_client,
+    skip_unless_container_running,
+    wait_for_tcp,
+)
+from tests.utils.result import Error, Ok
 
 
 @pytest.fixture(autouse=True)
@@ -11,9 +17,6 @@ def _require_bigtable():
 def test_bigtable_container_starts():
     """Test that the Bigtable emulator container starts and is healthy."""
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_tcp
-    from tests.utils.result import Error, Ok
 
     # Check if bigtable container exists and is running
     match get_container(client, "bigtable-emulator"):

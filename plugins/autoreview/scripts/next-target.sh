@@ -126,6 +126,9 @@ summarize() {
       seen[cat] = 1
       if ($7 == "skip") { retired[cat] = 1; next }
       iters[cat]++
+      if ($7 == "keep") { stall[cat] = 0 } else { stall[cat]++ }
+      s3[cat] = s2[cat]; s2[cat] = s1[cat]; s1[cat] = $7
+      if ($7 == "crash") next  # no measurement; keep the last good count
       f = ($4 == "" ? "-" : $4)
       key = cat SUBSEP f
       if (!(key in known)) {
@@ -134,8 +137,6 @@ summarize() {
         order[cat, nfiles[cat]] = f
       }
       rem[key] = $6 + 0
-      if ($7 == "keep") { stall[cat] = 0 } else { stall[cat]++ }
-      s3[cat] = s2[cat]; s2[cat] = s1[cat]; s1[cat] = $7
     }
     END {
       for (c in seen) {

@@ -79,6 +79,7 @@ def _git(repo: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return result.stdout
@@ -128,6 +129,7 @@ def _run(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         env=env,
         check=False,
     )
@@ -670,6 +672,7 @@ def test_prek_install_really_creates_a_commit_msg_hook(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
     )
     for hook in ("pre-commit", "commit-msg"):

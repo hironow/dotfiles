@@ -11,6 +11,7 @@ from docker.errors import NotFound
 from tests.utils import helpers
 from tests.utils.image_inventory import IMAGE_ID
 from tests.utils.result import Error
+from tests.utils.run_journal import bind_endpoint
 
 
 @pytest.fixture(autouse=True)
@@ -394,8 +395,6 @@ def test_machine_socket_representation_equivalence(monkeypatch, reported):
 def test_explicit_unix_and_persisted_binding_are_canonical(
     monkeypatch, tmp_path, endpoint
 ):
-    from tests.utils.run_journal import bind_endpoint
-
     monkeypatch.setenv("CONTAINER_HOST", endpoint)
     monkeypatch.setattr(helpers, "podman_command", lambda args: "podman version 5.6.0")
     path = tmp_path / "manifest.json"

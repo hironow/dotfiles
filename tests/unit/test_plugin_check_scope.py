@@ -88,6 +88,7 @@ def _just_parses_this_justfile() -> bool:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         cwd=REPO,
         check=False,
     )
@@ -124,6 +125,7 @@ def test_sync_recipe_propagates_canonical(tmp_path: Path) -> None:
         # The justfile carries Japanese comments; `text=True` alone would
         # decode `just`'s echo of them with the locale codec and throw.
         encoding="utf-8",
+        errors="replace",
         cwd=tmp_path,
         check=False,
     )
@@ -147,7 +149,7 @@ def test_no_config_allows_silently(tmp_path: Path) -> None:
 
 
 def test_in_scope_target_allows_silently(tmp_path: Path) -> None:
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=CONFIG_BASIC)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=CONFIG_BASIC)
     assert result.returncode == 0
     assert result.stdout.strip() == ""
 
@@ -164,7 +166,7 @@ def test_out_of_scope_target_asks_with_reason(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("artifact", ["results.tsv", "run.log"])
 def test_whitelisted_artifacts_allow_silently(tmp_path: Path, artifact: str) -> None:
-    result = _run_hook(tmp_path, f"/repo/{artifact}", config=CONFIG_BASIC)
+    result = _run_hook(tmp_path, str(tmp_path / artifact), config=CONFIG_BASIC)
     assert result.returncode == 0
     assert result.stdout.strip() == ""
 
@@ -201,7 +203,7 @@ def test_content_key_before_file_path_is_not_misparsed(tmp_path: Path) -> None:
     (tmp_path / ARGS[0]).write_text(CONFIG_BASIC, encoding="utf-8")
     payload = (
         '{"tool_input":{"content":"see \\"file_path\\": \\"/bogus/out.md\\" in docs",'
-        '"file_path":"/repo/src/algo.py"}}'
+        '"file_path":"src/algo.py"}}'
     )
     result = run_bash(
         CANONICAL,
@@ -217,7 +219,7 @@ def test_content_key_before_file_path_is_not_misparsed(tmp_path: Path) -> None:
 
 def test_escaped_quote_in_file_path_is_decoded(tmp_path: Path) -> None:
     config = 'target_files:\n  - we"ird.py\neval_command: "x"\n'
-    result = _run_hook(tmp_path, '/repo/we"ird.py', config=config)
+    result = _run_hook(tmp_path, 'we"ird.py', config=config)
     assert _decision(result) == "allow"
 
 
@@ -254,17 +256,17 @@ def test_missing_jq_fails_open(tmp_path: Path) -> None:
     ("entry", "file_path", "expected"),
     [
         # file entries match exactly or at a path-segment boundary…
-        ("src/algo.py", "/repo/src/algo.py", "allow"),
+        ("src/algo.py", "/repo/src/algo.py", "ask"),
         ("src/algo.py", "src/algo.py", "allow"),
         # …but not as bare substrings (the old parser allowed both of these)
         ("algo.py", "/repo/myalgo.py", "ask"),
         ("src/foo.go", "/repo/src/foo.gold", "ask"),
         ("src/foo.go", "/repo/src/foo_generated.go", "ask"),
         # leading ./ in the entry is normalized away
-        ("./src/foo.go", "/tmp/repo/src/foo.go", "allow"),
+        ("./src/foo.go", "./src/foo.go", "allow"),
         # directory entries (trailing /) match by prefix or path segment
         ("src/", "src/sub/file.py", "allow"),
-        ("src/", "/repo/src/sub/file.py", "allow"),
+        ("src/", "/repo/src/sub/file.py", "ask"),
         ("src/", "/repo/src2/file.py", "ask"),
     ],
 )
@@ -281,13 +283,13 @@ def test_anchored_matching(
 
 def test_unquoted_entry_is_honored(tmp_path: Path) -> None:
     config = "target_files:\n  - src/algo.py\neval_command: x\n"
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=config)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=config)
     assert _decision(result) == "allow"
 
 
 def test_comment_and_blank_lines_do_not_end_the_list(tmp_path: Path) -> None:
     config = 'target_files:\n  # primary target\n\n  - "src/algo.py"\neval_command: x\n'
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=config)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=config)
     assert _decision(result) == "allow"
 
 
@@ -295,13 +297,13 @@ def test_list_at_end_of_file_keeps_its_last_entry(tmp_path: Path) -> None:
     """The old sed-range parser unconditionally dropped the last line, losing
     the final entry when the list closes the file."""
     config = 'eval_command: x\ntarget_files:\n  - "src/algo.py"\n'
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=config)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=config)
     assert _decision(result) == "allow"
 
 
 def test_empty_list_treats_everything_as_out_of_scope(tmp_path: Path) -> None:
     config = "target_files:\neval_command: x\n"
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=config)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=config)
     assert _decision(result) == "ask"
 
 
@@ -339,5 +341,26 @@ def test_common_yaml_spellings_are_in_scope(
 ) -> None:
     """The config is hand-editable YAML; ordinary valid spellings must not
     push a listed target out of scope."""
-    result = _run_hook(tmp_path, "/repo/src/algo.py", config=config)
+    result = _run_hook(tmp_path, str(tmp_path / "src/algo.py"), config=config)
     assert _decision(result) == "allow", case
+
+
+@pytest.mark.parametrize(
+    "path", ["src/../elsewhere.py", "nested/run.log", "other/src/x.py"]
+)
+def test_scope_checks_resolved_location(tmp_path: Path, path: str) -> None:
+    assert (
+        _decision(_run_hook(tmp_path, path, config="target_files:\n  - src/\n"))
+        == "ask"
+    )
+
+
+@requires_symlinks
+def test_symlink_to_external_directory_asks(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "src").symlink_to(tmp_path, target_is_directory=True)
+    assert (
+        _decision(_run_hook(project, "src/new.py", config="target_files:\n  - src/\n"))
+        == "ask"
+    )

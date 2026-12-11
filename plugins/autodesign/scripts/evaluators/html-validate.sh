@@ -1,22 +1,16 @@
 #!/usr/bin/env bash
-# html-validate.sh - HTML validation
-# Input: file path
-# Output: validation_errors: N
-# No Chrome required
-
 set -euo pipefail
-
-TARGET="$1"
-
-result=$(bun x html-validate "$TARGET" --formatter json 2>/dev/null || echo '{"results":[]}')
-errors=$(echo "$result" | bun -e "
+status=0
+report=$(bun x html-validate "${1:?expected HTML file}" --formatter json) || status=$?
+if (( status != 0 && status != 1 )); then echo "html-validate failed ($status)" >&2; exit "$status"; fi
+printf '%s' "$report" | VALIDATE_STATUS="$status" bun -e '
   const data = JSON.parse(await Bun.stdin.text());
-  const results = data.results || [];
-  let count = 0;
-  for (const r of results) {
-    count += (r.messages || []).filter(m => m.severity === 2).length;
+  const results = Array.isArray(data) ? data : data?.results;
+  if (!Array.isArray(results) || !results.length ||
+      results.some(r => !Array.isArray(r?.messages) || r.messages.some(m => ![1,2].includes(m?.severity)))) {
+    throw Error("invalid html-validate report");
   }
-  console.log(count);
-" 2>/dev/null || echo "0")
-
-echo "validation_errors: $errors"
+  const count = results.flatMap(r => r.messages).filter(m => m.severity === 2).length;
+  if (process.env.VALIDATE_STATUS === "1" && !count) throw Error("html-validate failed without a reported error");
+  console.log("validation_errors: " + count);
+'

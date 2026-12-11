@@ -54,11 +54,11 @@ The config fields, default weights, and constraints are in
 | `readability.sh` | AEO score (0-100) | No |
 | `lighthouse.sh` | Lighthouse average (0-100) | Yes |
 | `completeness.sh` | Placeholder detection (0-100) | No |
-| `html-validate.sh` | HTML validation errors | No |
+
+`html-validate.sh` is a standalone HTML validator, not a composite evaluator.
 
 ## Dependencies
 
-- Required: Git, bun, bc, python3, and jq (without jq the scope hook does
-  nothing).
-- Optional: Chrome or Chromium (for `structure.sh` and `lighthouse.sh`), and
-  yq (the config reader falls back to grep and sed without it).
+- Required: Git, bun, python3, and mikefarah/yq v4. The composite evaluator stops before running any checks if it cannot read the YAML config with yq v4.
+- The scope hook requires jq; without it the hook does nothing.
+- Chrome or Chromium is needed only for `structure.sh` and `lighthouse.sh`. Install Lighthouse in the consumer project before evaluating. A tool failure produces a nonzero exit, not a score; valid zero scores and reported violations remain measurements.

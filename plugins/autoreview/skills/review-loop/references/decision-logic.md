@@ -2,7 +2,7 @@
 
 ## scan-fix Mode
 
-The metric is Semgrep findings count. Lower is better.
+Use the decision from `scan-iteration.py` before consulting the table. A regression in **any file and category** is `revert`, even if the primary count improves. An incomplete scan has no decision. Use the complexity column only for `assess-simplification`.
 
 | findings_before | findings_after | Code Complexity | Decision |
 |----------------|---------------|-----------------|----------|

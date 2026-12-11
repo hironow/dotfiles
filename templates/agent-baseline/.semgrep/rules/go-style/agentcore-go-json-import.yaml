@@ -1,0 +1,18 @@
+rules:
+  - id: agentcore-go-json-import
+    languages: [go]
+    severity: ERROR
+    message: Use the matching github.com/goccy/go-json package in first-party Go code (docs/agents/go-tooling.md).
+    paths:
+      exclude:
+        - "**/vendor/**"
+    patterns:
+      - pattern-either:
+          - pattern: import "$PKG"
+          - pattern: import $ALIAS "$PKG"
+      - metavariable-regex:
+          metavariable: $PKG
+          regex: ^encoding/json(?:/v2|/jsontext)?$
+    metadata:
+      category: go-style
+      ref: docs/agents/go-tooling.md

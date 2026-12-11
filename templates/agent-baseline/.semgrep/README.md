@@ -29,6 +29,10 @@ in `.semgrep/tests/`.
 | ------------------------------------- | ----------------------------------------- |
 | `agentcore-testing-no-mock-in-e2e`    | no mocks or patching in Python test files whose path contains `e2e` |
 | `agentcore-python-no-os-path`         | `pathlib.Path` instead of `os.path`       |
+| `agentcore-python-function-import`    | put static imports outside function and method bodies |
+| `agentcore-go-json-import`            | use `goccy/go-json` rather than the standard JSON packages in owned Go code (excludes `vendor/`) |
+
+Keep additional third-party or generated trees that you do not own out of this Go rule's scan scope before adopting it. A directory name alone cannot establish ownership.
 
 ## Adding a rule
 

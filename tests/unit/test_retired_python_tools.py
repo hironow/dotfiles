@@ -100,6 +100,7 @@ def _run(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
@@ -203,6 +204,7 @@ def test_prune_leaves_a_project_local_node_modules_pyright_alone(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert r.returncode == 0, r.stderr
@@ -247,6 +249,7 @@ def test_unknown_mode_is_a_usage_error() -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert r.returncode == 2 and "usage" in r.stderr

@@ -1,14 +1,12 @@
 import pytest
 
-from tests.utils.helpers import podman_client
+from tests.utils.helpers import get_container, podman_client, wait_for_tcp
+from tests.utils.result import Error, Ok
 
 
 def test_spanner_container_starts():
     """Test that the Spanner container starts and is healthy."""
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_tcp
-    from tests.utils.result import Error, Ok
 
     # Check if spanner container exists and is running
     match get_container(client, "spanner-emulator"):

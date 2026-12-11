@@ -87,6 +87,20 @@ def _next(tmp_path: Path) -> subprocess.CompletedProcess[str]:
 # --- next-target.sh -------------------------------------------------------
 
 
+def test_failed_scan_preserves_last_measured_file(tmp_path: Path) -> None:
+    _setup(
+        tmp_path,
+        _config(["naming"]),
+        [
+            _row("naming", "a.py", 5, 3, "keep"),
+            "b\tscan-fix\tnaming\ta.py\t\t\tcrash\ttimeout\n",
+        ],
+    )
+    decision = _next(tmp_path)
+    assert decision.returncode == 0
+    assert decision.stdout.startswith("naming\ta.py\t3 findings remaining")
+
+
 def test_next_target_picks_category_with_most_remaining_findings(
     tmp_path: Path,
 ) -> None:

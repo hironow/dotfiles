@@ -1,10 +1,13 @@
 import pytest
 
 from tests.utils.helpers import (
+    get_container,
     host_endpoint,
     podman_client,
     skip_unless_container_running,
+    wait_for_http,
 )
+from tests.utils.result import Error, Ok
 
 
 @pytest.fixture(autouse=True)
@@ -18,9 +21,6 @@ async def test_a2a_inspector_container_starts(http_client):
     client = podman_client()
 
     # Check if a2a-inspector container exists and is running
-    from tests.utils.helpers import get_container, wait_for_http
-    from tests.utils.result import Error, Ok
-
     match get_container(client, "a2a-inspector"):
         case Ok(container):
             assert container.status == "running", (

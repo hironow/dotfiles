@@ -23,6 +23,8 @@ Execute these steps in order before starting the exploration loop:
 
 ### 0. Environment Preflight
 
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/eval-composite.sh" --check-yq` before creating the branch. If it fails, stop: the composite evaluator requires mikefarah/yq v4. Do not install it or fall back to parsing YAML as text.
+
 The out-of-scope edit guard (check-scope.sh) requires `jq` and silently
 disables itself (fail-open) without it. Verify:
 
@@ -101,9 +103,10 @@ Every evaluator runs on bun (`bun -e` or `bun x`). For each enabled evaluator, v
 
 - **structure** (Pa11y): Requires bun and Chrome/Chromium
 - **readability**: Requires bun (no Chrome)
-- **lighthouse**: Requires bun and Chrome/Chromium
+- **lighthouse**: Requires bun, Chrome/Chromium, Python 3 and an installed `node_modules/lighthouse/cli/index.js` in the project. Evaluation never installs it.
 - **completeness**: Requires bun (no Chrome)
-- **html-validate**: Requires bun (no Chrome)
+
+`html-validate.sh` is standalone; do not add it to `evaluators` in the composite config.
 
 ```bash
 # Check bun and Chrome availability

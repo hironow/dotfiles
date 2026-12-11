@@ -846,13 +846,13 @@ def sys_tools() -> dict[str, str]:
         if program is None:
             raise SystemExit(f"the tool-hooks corpus needs {name} on PATH")
         found[name] = program
-    major = subprocess.run(
-        [found["bash"], "-c", "echo ${BASH_VERSINFO[0]}"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    ).stdout.strip()
+    major = hook_payload_corpus.checked_tool_identity(
+        subprocess.run(
+            [found["bash"], "-c", "echo ${BASH_VERSINFO[0]}"],
+            capture_output=True,
+            check=False,
+        )
+    )
     if int(major) < 5:
         raise SystemExit(
             f"the tool-hooks corpus needs bash 5 or later (bash 3.2 prints no NUL warning); found {major}"

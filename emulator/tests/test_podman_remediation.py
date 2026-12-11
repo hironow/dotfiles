@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from docker.errors import DockerException, NotFound
 
-from tests.utils import helpers, isolation, postgres
+from tests.utils import helpers, isolation, postgres, run_journal
 from tests.utils.image_inventory import IMAGE_ID, ImageInventory
 from tests.utils.run_journal import cleanup_images, mutate_manifest
 
@@ -822,8 +822,6 @@ def test_cleanup_latches_authorized_producer_before_absent_discovery(
         )
         assert prepared.wait(5)
         # Pause after cleanup has observed absence and released its journal lock.
-        from tests.utils import run_journal
-
         recover = run_journal._recover_images
 
         def after_absence(*args):

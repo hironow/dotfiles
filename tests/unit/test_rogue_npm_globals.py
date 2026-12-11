@@ -48,6 +48,7 @@ def _run(mode: str, installs_dir: str) -> subprocess.CompletedProcess[str]:
         # Explicit: `text=True` alone decodes with the locale codec, which
         # throws on utf-8 output on a Japanese Windows.
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
