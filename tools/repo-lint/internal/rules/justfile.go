@@ -29,60 +29,27 @@ type gateLeg struct {
 	noCode string
 }
 
-// bareGates take no dependency on their header line: the tests found each
-// as a line of its own name.
-var bareGates = []string{"check", "check-except-go", "fmt", "lint"}
+func newRunsHiddenBuild() pyPattern { return pyCompile(`\brun-hidden-build\b`) }
 
-var runsHiddenBuild = pyCompile(`\brun-hidden-build\b`)
-
-// gateLegs are the legs the gates must keep.
-var gateLegs = []gateLeg{
-	// each installer copies run-hidden.exe, so it builds it first
-	{recipe: "runner-watchdog-install", header: &runsHiddenBuild},
-	{recipe: "runner-mode-interactive", header: &runsHiddenBuild},
-	{recipe: "runner-gc-install", header: &runsHiddenBuild},
-	// `check` runs the cheap legs through check-except-go (ADR-0089)
-	{recipe: "check", has: "@just check-except-go"},
-	// the local gates run the JS legs CI runs (ADR-0079)
-	{recipe: "lint", has: "just js-lint"},
-	{recipe: "lint", has: "just js-typecheck"},
-	{recipe: "lint", has: "just pi-jev-test"},
-	{recipe: "check-except-go", has: "just js-lint"},
-	{recipe: "check-except-go", has: "just js-typecheck"},
-	{recipe: "check-except-go", has: "just pi-jev-test"},
-	{recipe: "check-except-go", has: "vp -C site fmt --check"},
-	// text hygiene is a read-only leg of the full check (ADR-0085)
-	{recipe: "check-except-go", has: "@mise exec -- go run tools/text-hygiene/main.go"},
-	{recipe: "check-except-go", noCode: "--fix"},
-	// RTTM is reached by the root gates
-	{recipe: "fmt", has: "just rttm-fmt"},
-	{recipe: "lint", has: "just rttm-lint"},
-	{recipe: "check-except-go", has: "just rttm-check"},
-	{recipe: "rttm-fmt"},
-	{recipe: "rttm-lint"},
-	{recipe: "rttm-typecheck", blockHas: "--group lint ty check"},
-	{recipe: "rttm-typecheck", blockHasNot: "--only-group lint ty"},
-	{recipe: "rttm-check", blockHas: "rttm-typecheck"},
-	{recipe: "rttm-check", blockHas: "--group lint python -m pytest"},
+// goTools: the Go recipes run golangci-lint, somewhere in the file.
+type goToolCheck struct {
+	recipe, call string
+	pattern      *regexp.Regexp
 }
 
-var (
-	// checkRunsGoLint: `check` runs the Go lint leg. The test's
-	// \bgo-lint\b|golangci-lint\s+run, with each \b as the character outside
-	// it, which is the same for a search.
-	checkRunsGoLint = pyRegexp(`(?:\A|\W)go-lint(?:\W|\Z)|golangci-lint\s+run`)
-	// goTools: the Go recipes run golangci-lint, somewhere in the file.
-	goTools = []struct {
-		recipe, call string
-		pattern      *regexp.Regexp
-	}{
+func newGoTools() []goToolCheck {
+	return []goToolCheck{
 		{"go-lint", "golangci-lint run", pyRegexp(`golangci-lint\s+run`)},
 		{"go-fmt", "golangci-lint fmt", pyRegexp(`golangci-lint\s+fmt`)},
 	}
-)
+}
 
-// vpNever: vp only formats; oxlint lints and bun check type checks (ADR-0079).
-var vpNever = []string{"vp -C site lint", "vp -C site check"}
+// checkRunsGoLint: `check` runs the Go lint leg. The test's
+// \bgo-lint\b|golangci-lint\s+run, with each \b as the character outside
+// it, which is the same for a search.
+func newCheckRunsGoLint() *regexp.Regexp {
+	return pyRegexp(`(?:\A|\W)go-lint(?:\W|\Z)|golangci-lint\s+run`)
+}
 
 // recipeBlock is the recipe's header line after the name, and its body.
 func recipeBlock(justfile, name string) (string, string, bool) {
@@ -109,12 +76,49 @@ func codeLines(text string) []string {
 // justfileGateLegs: the gates keep their legs, and a leg that is gone fails
 // nothing on its own, so the table holds them.
 func justfileGateLegs() Rule {
+	checkRunsGoLint := newCheckRunsGoLint()
+
+	runsHiddenBuild := newRunsHiddenBuild()
+
+	// bareGates take no dependency on their header line: the tests found each
+	// as a line of its own name.
+	bareGates := []string{"check", "check-except-go", "fmt", "lint"}
+	// gateLegs are the legs the gates must keep.
+	gateLegs := []gateLeg{
+		// each installer copies run-hidden.exe, so it builds it first
+		{recipe: "runner-watchdog-install", header: &runsHiddenBuild},
+		{recipe: "runner-mode-interactive", header: &runsHiddenBuild},
+		{recipe: "runner-gc-install", header: &runsHiddenBuild},
+		// `check` runs the cheap legs through check-except-go (ADR-0089)
+		{recipe: "check", has: "@just check-except-go"},
+		// the local gates run the JS legs CI runs (ADR-0079)
+		{recipe: "lint", has: "just js-lint"},
+		{recipe: "lint", has: "just js-typecheck"},
+		{recipe: "lint", has: "just pi-jev-test"},
+		{recipe: "check-except-go", has: "just js-lint"},
+		{recipe: "check-except-go", has: "just js-typecheck"},
+		{recipe: "check-except-go", has: "just pi-jev-test"},
+		{recipe: "check-except-go", has: "vp -C site fmt --check"},
+		// text hygiene is a read-only leg of the full check (ADR-0085)
+		{recipe: "check-except-go", has: "@mise exec -- go run tools/text-hygiene/main.go"},
+		{recipe: "check-except-go", noCode: "--fix"},
+		// RTTM is reached by the root gates
+		{recipe: "fmt", has: "just rttm-fmt"},
+		{recipe: "lint", has: "just rttm-lint"},
+		{recipe: "check-except-go", has: "just rttm-check"},
+		{recipe: "rttm-fmt"},
+		{recipe: "rttm-lint"},
+		{recipe: "rttm-typecheck", blockHas: "--group lint ty check"},
+		{recipe: "rttm-typecheck", blockHasNot: "--only-group lint ty"},
+		{recipe: "rttm-check", blockHas: "rttm-typecheck"},
+		{recipe: "rttm-check", blockHas: "--group lint python -m pytest"},
+	}
 	const id = "justfile-gate-legs"
 	return Rule{
 		ID:     id,
 		Why:    "the gates keep the legs that hold the repository's checks: a dropped leg passes silently",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			checkCIScansTheBranch(r, text)
@@ -180,6 +184,11 @@ func checkGateLeg(r *report, leg gateLeg, header, body string) {
 
 // checkFileWideLegs: the facts their tests searched the whole file for.
 func checkFileWideLegs(r *report, text string) {
+	// vpNever: vp only formats; oxlint lints and bun check type checks (ADR-0079).
+	vpNever := []string{"vp -C site lint", "vp -C site check"}
+
+	goTools := newGoTools()
+
 	// supply-chain hardening is one recipe away
 	if _, _, ok := recipeBlock(text, "harden-env"); !ok {
 		r.add("recipe harden-env must exist")
@@ -203,21 +212,6 @@ func checkFileWideLegs(r *report, text string) {
 	}
 }
 
-// bashWrappers are the recipes PowerShell runs: a shebang recipe resolves
-// `env bash` to WSL's bash from PowerShell, so each stays a linewise call of
-// plain bash on its script.
-// Each header pattern is the one its test found the recipe by: doctor may
-// take parameters, the others may not.
-var bashWrappers = []struct {
-	recipe, command string
-	header          *regexp.Regexp
-}{
-	{"deploy", "bash scripts/deploy.sh", regexp.MustCompile(`(?m)^deploy\s*:.*$`)},
-	{"clean", "bash scripts/clean.sh", regexp.MustCompile(`(?m)^clean\s*:.*$`)},
-	{"doctor", "bash scripts/doctor.sh", regexp.MustCompile(`(?m)^doctor[^:\n]*:.*$`)},
-	{"prune-rogue-npm-globals", "bash scripts/rogue_npm_globals.sh prune", regexp.MustCompile(`(?m)^prune-rogue-npm-globals:.*$`)},
-}
-
 // bodyAfter is the indented body below the header the pattern finds.
 func bodyAfter(justfile string, header *regexp.Regexp) (string, bool) {
 	loc := header.FindStringIndex(justfile)
@@ -234,18 +228,11 @@ func bodyAfter(justfile string, header *regexp.Regexp) (string, bool) {
 	return strings.Join(body, "\n"), true
 }
 
-// The Windows prelude each OS setting runs: /usr/bin first on PATH, then the
-// real shell, keeping errexit, nounset and pipefail for recipes.
-var (
-	shellPrelude      = regexp.MustCompile(`exec /usr/bin/sh .*-c "\$0"`)
-	interpreterRunner = regexp.MustCompile(`exec /usr/bin/bash "\$0" "\$@"$`)
-)
-
-var quotedArg = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
-
 // osSetting is the argv of a list setting (`shell`, `script-interpreter`)
 // under the OS attribute, or false when the justfile sets none.
 func osSetting(justfile, osAttr, setting string) ([]string, bool) {
+	quotedArg := regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+
 	m := regexp.MustCompile(`(?m)^\[` + osAttr + `\]\nset ` + setting + ` := \[(.+)\]$`).FindStringSubmatch(justfile)
 	if m == nil {
 		return nil, false
@@ -274,12 +261,32 @@ func shebangRecipes(justfile string) []string {
 // recipe has one; the PowerShell entry points call plain bash; and the
 // template runs scripts with the same interpreters.
 func justfileShellSafety() Rule {
+	// The Windows prelude each OS setting runs: /usr/bin first on PATH, then the
+	// real shell, keeping errexit, nounset and pipefail for recipes.
+	shellPrelude := regexp.MustCompile(`exec /usr/bin/sh .*-c "\$0"`)
+
+	interpreterRunner := regexp.MustCompile(`exec /usr/bin/bash "\$0" "\$@"$`)
+
+	// bashWrappers are the recipes PowerShell runs: a shebang recipe resolves
+	// `env bash` to WSL's bash from PowerShell, so each stays a linewise call of
+	// plain bash on its script.
+	// Each header pattern is the one its test found the recipe by: doctor may
+	// take parameters, the others may not.
+	bashWrappers := []struct {
+		recipe, command string
+		header          *regexp.Regexp
+	}{
+		{"deploy", "bash scripts/deploy.sh", regexp.MustCompile(`(?m)^deploy\s*:.*$`)},
+		{"clean", "bash scripts/clean.sh", regexp.MustCompile(`(?m)^clean\s*:.*$`)},
+		{"doctor", "bash scripts/doctor.sh", regexp.MustCompile(`(?m)^doctor[^:\n]*:.*$`)},
+		{"prune-rogue-npm-globals", "bash scripts/rogue_npm_globals.sh prune", regexp.MustCompile(`(?m)^prune-rogue-npm-globals:.*$`)},
+	}
 	const id = "justfile-shell-safety"
 	return Rule{
 		ID:     id,
 		Why:    "a shebang recipe runs WSL's bash from PowerShell; recipes stay linewise or [script], and the template uses the same interpreters",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: templateJustfile, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			tpl, _ := in[templateJustfile].(string)
@@ -341,21 +348,26 @@ func justfileShellSafety() Rule {
 }
 
 // deprecatedJust are settings and functions the pinned just deprecates.
-var deprecatedJust = []struct {
+type deprecatedSetting struct {
 	label   string
 	pattern pyPattern
-}{
-	{"set windows-shell", pyCompile(`(?m)^\s*set\s+windows-shell\b`)},
-	{"set windows-powershell", pyCompile(`(?m)^\s*set\s+windows-powershell\b`)},
-	{"env_var()", pyCompile(`\benv_var\s*\(`)},
-	{"env_var_or_default()", pyCompile(`\benv_var_or_default\s*\(`)},
 }
 
-var justBlock = regexp.MustCompile("(?ms)^```just\n(.*?)^```$")
+func newDeprecatedJust() []deprecatedSetting {
+	return []deprecatedSetting{
+		{"set windows-shell", pyCompile(`(?m)^\s*set\s+windows-shell\b`)},
+		{"set windows-powershell", pyCompile(`(?m)^\s*set\s+windows-powershell\b`)},
+		{"env_var()", pyCompile(`\benv_var\s*\(`)},
+		{"env_var_or_default()", pyCompile(`\benv_var_or_default\s*\(`)},
+	}
+}
 
 // justfileNoDeprecated: neither justfile, nor a spoke's ```just block that
 // other repositories copy, uses a deprecated just setting or function.
 func justfileNoDeprecated() Rule {
+	deprecatedJust := newDeprecatedJust()
+
+	justBlock := regexp.MustCompile("(?ms)^```just\n(.*?)^```$")
 	const id = "justfile-no-deprecated"
 	return Rule{
 		ID:  id,
@@ -365,7 +377,7 @@ func justfileNoDeprecated() Rule {
 			{Path: templateJustfile, Format: Text},
 			{Path: spokeGlob, Format: Text, Glob: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			type source struct{ path, text string }
 			var sources []source
@@ -397,22 +409,28 @@ func justfileNoDeprecated() Rule {
 // notRecipeHeader is a justfile line that does not start a recipe: a comment,
 // an attribute, a setting, an alias, an export, an import, a module, a body
 // line, a closing brace, a blank line, or a variable or function definition.
-var notRecipeHeader = pyRegexp(`^(#|\[|set |alias |export |import |mod |\s|\}|$)` +
-	`|^[A-Za-z_][\w-]*\s*:=` +
-	`|^[A-Za-z_][\w-]*\([^)]*\)\s*:=`)
+func newNotRecipeHeader() *regexp.Regexp {
+	return pyRegexp(`^(#|\[|set |alias |export |import |mod |\s|\}|$)` +
+		`|^[A-Za-z_][\w-]*\s*:=` +
+		`|^[A-Za-z_][\w-]*\([^)]*\)\s*:=`)
+}
 
-var recipeName = pyRegexp(`^@?([A-Za-z_][\w-]*)`)
+func newRecipeName() *regexp.Regexp { return pyRegexp(`^@?([A-Za-z_][\w-]*)`) }
 
 // justfileRecipeDoc: `just --list` shows only the comment line right above a
 // recipe. Under a block of explanation that line is a fragment, so such a
 // recipe gives its summary with [doc('...')].
 func justfileRecipeDoc() Rule {
+	notRecipeHeader := newNotRecipeHeader()
+
+	recipeName := newRecipeName()
+
 	const id = "justfile-recipe-doc"
 	return Rule{
 		ID:     id,
 		Why:    "a public recipe under a block of comments gives its one-line summary with [doc('...')]",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: templateJustfile, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			for _, path := range []string{justfilePath, templateJustfile} {
 				text, _ := in[path].(string)
@@ -448,27 +466,31 @@ func justfileRecipeDoc() Rule {
 // backtick, after a command-introducing word, or after `mise x ... --` or
 // `xargs`. RE2 has no lookahead, so the tool's end is a character that cannot
 // continue its name (a `:` continues a mise backend such as npm:pkg).
-var (
-	// The test's patterns, with each \b as the character outside it (the
-	// same for a search): \bmise as (?:\A|\W)mise, and so on.
-	nodeToolInCommand = pyRegexp("(?:^|[;&|({`]\\s*" +
+// The test's patterns, with each \b as the character outside it (the
+// same for a search): \bmise as (?:\A|\W)mise, and so on.
+func newNodeToolInCommand() *regexp.Regexp {
+	return pyRegexp("(?:^|[;&|({`]\\s*" +
 		`|(?:\A|\W)mise\s+(?:x|exec)\s+(?:[^\s;&|]+\s+)*?--\s+` +
 		`|(?:\A|\W)(?:then|do|exec|command -v|x|sudo|env|time|nice)\s+(?:--\s+)?(?:\w+=\S+\s+)*` +
 		`|(?:\A|\W)xargs\s+(?:-\S+\s+)*)(?:npm|npx|pnpm|yarn)(?:[^\w:-]|$)`)
-	// nodeToolHint tells the operator to run one, e.g. "npm i -g x".
-	nodeToolHint = pyRegexp(`(?:\A|\W)(?:npm|pnpm|yarn)\s+(?:i|install|add|dlx|run|ls|exec)(?:\W|\Z)|(?:\A|\W)npx\s`)
-)
+}
+
+// nodeToolHint tells the operator to run one, e.g. "npm i -g x".
+func newNodeToolHint() *regexp.Regexp {
+	return pyRegexp(`(?:\A|\W)(?:npm|pnpm|yarn)\s+(?:i|install|add|dlx|run|ls|exec)(?:\W|\Z)|(?:\A|\W)npx\s`)
+}
 
 // justfileBunOnly: Node tooling runs through bun only (two resolvers put the
 // lockfile out of sync). A comment, a [doc] attribute, or a name that only
 // mentions npm runs nothing and stays allowed.
 func justfileBunOnly() Rule {
+	nodeToolInCommand, nodeToolHint := newNodeToolInCommand(), newNodeToolHint()
 	const id = "justfile-bun-only"
 	return Rule{
 		ID:     id,
 		Why:    "the justfile runs Node tooling through bun only: no npm, npx, pnpm or yarn invocation or hint",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			for n, raw := range strings.Split(text, "\n") {
@@ -486,17 +508,21 @@ func justfileBunOnly() Rule {
 	}
 }
 
-var vpGateLine = pyRegexp(`^\s+git -C site --work-tree=\.\. ls-files -z (.+?) \| xargs -0 -r mise x -- vp -C site (fmt(?: --check)?)\s*$`)
+func newVpGateLine() *regexp.Regexp {
+	return pyRegexp(`^\s+git -C site --work-tree=\.\. ls-files -z (.+?) \| xargs -0 -r mise x -- vp -C site (fmt(?: --check)?)\s*$`)
+}
 
 // justfileOneJSFileList: `fmt` and the check hand vp the same JS/TS files, so
 // an exclusion added to one cannot be missed in the other.
 func justfileOneJSFileList() Rule {
+	vpGateLine := newVpGateLine()
+
 	const id = "justfile-one-js-file-list"
 	return Rule{
 		ID:     id,
 		Why:    "every vp gate reads the one JS_FILES list, inside site/",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			specs := map[string]string{}
@@ -527,19 +553,15 @@ func justfileOneJSFileList() Rule {
 
 const uvModeScripts = "scripts/**/*.py"
 
-var (
-	uvRun       = regexp.MustCompile(`(?m)^UV_RUN := "(.*)"$`)
-	uvRunScript = regexp.MustCompile(`(?m)^UV_RUN_SCRIPT := "(.*)"$`)
-	uvScriptUse = regexp.MustCompile(`\{\{[ \t]*(UV_RUN_SCRIPT|UV_RUN)[ \t]*\}\}[ \t]+(scripts/[^ \t\r\n]+\.py)`)
-)
-
 func justfileUVRunModes() Rule {
+	uvRun := regexp.MustCompile(`(?m)^UV_RUN := "(.*)"$`)
+	uvRunScript := regexp.MustCompile(`(?m)^UV_RUN_SCRIPT := "(.*)"$`)
 	const id = "justfile-uv-run-modes"
 	return Rule{
 		ID:     id,
 		Why:    "UV_RUN runs from the frozen lockfile; only scripts with PEP 723 metadata use UV_RUN_SCRIPT without --frozen",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: uvModeScripts, Format: Text, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			project, script := uvRun.FindStringSubmatch(text), uvRunScript.FindStringSubmatch(text)
@@ -559,6 +581,8 @@ func justfileUVRunModes() Rule {
 }
 
 func checkUVScriptUses(r *report, justfile string, files map[string]any) {
+	uvScriptUse := regexp.MustCompile(`\{\{[ \t]*(UV_RUN_SCRIPT|UV_RUN)[ \t]*\}\}[ \t]+(scripts/[^ \t\r\n]+\.py)`)
+
 	found := false
 	for i, line := range strings.Split(justfile, "\n") {
 		for _, use := range uvScriptUse.FindAllStringSubmatch(dropShellComment(line), -1) {
@@ -600,7 +624,7 @@ func justfileAWSCLI() Rule {
 		ID:     id,
 		Why:    "aws runs from the checkout's mise, except on Windows, where the http:aws build has no asset and the standalone aws runs",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			if !strings.Contains(text, awsCLI) {
@@ -622,7 +646,7 @@ func justfileNoClaudeCodeLint() Rule {
 		ID:     id,
 		Why:    "the distrusted third-party claude-code-lint never returns to the justfile (ADR-0041)",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			if text, _ := in[justfilePath].(string); strings.Contains(text, "claude-code-lint") {
 				r.add("the justfile invokes the retired claude-code-lint; only `claude plugin validate` remains (ADR-0041)")

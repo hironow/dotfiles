@@ -22,6 +22,48 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      - name: Set up Go policy checks
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/commitmarkers/go.mod
+          cache: false
+
+      - name: Check tracked checkout layout
+        env:
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+        run: go -C tools/consumerpolicy run . layout --root ../..
+
+      - name: Check committed uv locks before installing project dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ github.sha }}
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          go -C tools/consumerpolicy run . locks --root ../.. "$PR_BASE" "$PR_HEAD"
+          go -C tools/consumerpolicy run . locks --root ../.. "$PR_BASE" "$MERGE"
+
+      - name: Check workflow draft gates
+        env:
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+        run: go -C tools/draftci run . --root ../..
+
+      - name: Check breaking-change markers on PR commits
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+        run: go -C tools/commitmarkers run . --root ../.. "$PR_BASE" "$PR_HEAD"
+
       - name: Install uv
         uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
 
@@ -32,7 +74,7 @@ jobs:
         run: uv tool install semgrep
 
       - name: Sync dependencies
-        run: uv sync --all-extras --dev
+        run: uv sync --locked --all-extras --dev
 
       # Single source of truth for "green": the same recipe humans run locally.
       - name: Run the gate

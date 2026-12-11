@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"time"
 
@@ -27,6 +26,12 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	for _, arg := range args {
+		if arg == "--help" || arg == "-h" {
+			fmt.Fprintln(stdout, "usage: hooklatency [--root DIR | --project DIR] [--binary PATH] [--runs N] [--only REGEXP] [--budget DURATION] [--claude-hooks DIR] [--codex-hooks DIR]\nMeasure hook timings in the selected local checkout. --project is the legacy name.")
+			return 0
+		}
+	}
 	config, cases, err := parse(args)
 	if err == nil && runtime.GOOS == "windows" {
 		err = errors.New("there is no file log on Windows yet, so the log check cannot run")
@@ -40,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "hooklatency:", err)
 		return 2
 	}
-	if _, err := io.WriteString(stdout, latency.Table(rows, config.budget, runtime.GOOS, runtime.GOARCH, runtime.Version(), config.runs)); err != nil {
+	if _, err := io.WriteString(stdout, table(rows, config.budget, runtime.GOOS, runtime.GOARCH, runtime.Version(), config.runs)); err != nil {
 		fmt.Fprintln(stderr, "hooklatency: write report:", err)
 		return 2
 	}
@@ -63,28 +68,23 @@ func parse(args []string) (options, []latency.Case, error) {
 	flags.IntVar(&config.runs, "runs", 200, "rounds per case")
 	flags.StringVar(&config.claudeHooks, "claude-hooks", filepath.Join(home, ".claude", "hooks"), "deployed Claude hooks directory")
 	flags.StringVar(&config.codexHooks, "codex-hooks", filepath.Join(home, ".codex", "hooks"), "deployed Codex hooks directory")
-	flags.StringVar(&config.project, "project", "", "project directory (default: git root)")
+	root := flags.String("root", "", "local checkout (default: git root)")
+	flags.StringVar(&config.project, "project", "", "legacy name for --root")
 	flags.StringVar(&config.binary, "binary", "", "agent-hook path (default: build once)")
 	flags.StringVar(&config.only, "only", "", "case name regexp")
 	flags.DurationVar(&config.budget, "budget", 15*time.Millisecond, "allowed p95 increase")
 	if err := flags.Parse(args); err != nil {
 		return config, nil, err
 	}
+	if *root != "" {
+		if config.project != "" && config.project != *root {
+			return config, nil, errors.New("conflicting --root and --project")
+		}
+		config.project = *root
+	}
 	if flags.NArg() != 0 || config.runs <= 0 || config.budget < 0 {
 		return config, nil, errors.New("expected flags only, positive --runs, and nonnegative --budget")
 	}
-	pattern, err := regexp.Compile(config.only)
-	if err != nil {
-		return config, nil, fmt.Errorf("--only: %w", err)
-	}
-	var cases []latency.Case
-	for _, c := range latency.Cases() {
-		if pattern.MatchString(c.Name) {
-			cases = append(cases, c)
-		}
-	}
-	if len(cases) == 0 {
-		return config, nil, errors.New("--only matches no cases")
-	}
-	return config, cases, nil
+	cases, err := latency.Select(config.only)
+	return config, cases, err
 }

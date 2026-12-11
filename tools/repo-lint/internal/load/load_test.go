@@ -109,6 +109,25 @@ func TestFilesOptionalTextSkipsMissingAndNonFiles(t *testing.T) {
 	}
 }
 
+func TestJSONCSourceIncludesNormalizedTextAndDecodeResult(t *testing.T) {
+	root := t.TempDir()
+	text := "// reason\r\n{\"k\":1,}\r\n"
+	write(t, root, "config", text)
+	in := rules.Input{Path: "config", Format: rules.JSONCSource}
+	files := Files{Root: root}
+	got, err := files.Load(in)
+	want := rules.JSONCDocument{Text: strings.ReplaceAll(text, "\r\n", "\n"), Value: map[string]any{"k": float64(1)}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v,%v; want %#v", got, err, want)
+	}
+	write(t, root, "config", "[}")
+	got, err = files.Load(in)
+	doc, ok := got.(rules.JSONCDocument)
+	if err != nil || !ok || doc.Text != "[}" || !strings.Contains(doc.DecodeError, "decode JSONC:") {
+		t.Fatalf("malformed JSONC: %#v, %v", got, err)
+	}
+}
+
 func TestFilesReadsJSONWithComments(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ".devcontainer/devcontainer.json", "// the spec\n{\n  \"image\": \"x\", // inline\n}\n")
@@ -300,5 +319,18 @@ func TestFilesystemGlobWindowsIncludesLongS(t *testing.T) {
 	want := map[string]any{"scripts/gc.pſ1": "# é\n", "scripts/other.PS1": "# ASCII\n"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Windows glob = %#v, %v; want %#v", got, err, want)
+	}
+}
+
+func TestCorpusRowsKeepValidLinesAfterAMalformedOne(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "corpus.jsonl", "{\"runs\":[]}\n{oops}\n{\"runs\":[]}\n")
+	got, err := (Files{Root: root}).Load(rules.Input{Path: "corpus.jsonl", Format: rules.CorpusJSONL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, ok := got.(rules.CorpusRows)
+	if !ok || !rows.Encoded || len(rows.Lines) != 3 || rows.Lines[1].DecodeProblem == "" || rows.Lines[2].Entry == nil {
+		t.Fatalf("rows = %#v, %v", got, err)
 	}
 }

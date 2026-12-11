@@ -53,7 +53,7 @@ go-lint:
     (golangci-lint fmt --diff ./...)
 
 agent-bump *args:
-    go -C tools/agent-bump run . --root {{ justfile_directory() }} {{ args }}
+    go -C tools/agent-bump run -exec "bash ../../scripts/just_cli_cwd.sh" . --root {{ quote(justfile_directory()) }} "$@"
 
 js-lint:
     git ls-files -z -- {{ JS_TRACKED }} | xargs -0 -r {{ BUN }}x --no-install oxlint
@@ -157,8 +157,8 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"go-lint drops a GOOS", edit(j, "for goos in windows linux darwin", "for goos in linux darwin"), "GOOS"},
 		{"go-lint lints without GOOS", edit(j, `(GOOS="$goos" golangci-lint run ./...)`, "(golangci-lint run ./...)"), "GOOS"},
 		{"go-lint formats per GOOS", edit(j, `(GOOS="$goos" golangci-lint run ./...)`, `(GOOS="$goos" golangci-lint run ./... && golangci-lint fmt ./...)`), "golangci-lint fmt"},
-		{"agent-bump runs elsewhere", edit(j, "go -C tools/agent-bump run . --root", "go run ./tools/agent-bump"), "agent-bump"},
-		{"agent-bump drops the arguments", edit(j, " {{ args }}\n\njs-lint", "\n\njs-lint"), "{{ args }}"},
+		{"agent-bump runs elsewhere", edit(j, "go -C tools/agent-bump run -exec", "go run ./tools/agent-bump"), "agent-bump"},
+		{"agent-bump drops the arguments", edit(j, `--root {{ quote(justfile_directory()) }} "$@"`, `--root {{ quote(justfile_directory()) }}`), `"$@"`},
 		{"oxlint walks the disk", edit(j, "git ls-files -z -- {{ JS_TRACKED }} | xargs -0 -r {{ BUN }}x --no-install oxlint", "{{ BUN }}x --no-install oxlint ."), "oxlint"},
 		{"JS_TRACKED is spelled out", edit(j, `JS_TRACKED := replace(JS_FILES, " ':!vendor/**'", "")`, `JS_TRACKED := "'*.ts'"`), "JS_TRACKED"},
 		{"JS_FILES drops an extension", edit(j, " '*.mts'", ""), "JS_FILES"},

@@ -1,0 +1,32 @@
+checkout.go	checkout.LinkedWorktree	filepath.Clean(dirs[0]) != filepath.Clean(dirs[1])	branch	Compare the paths Git returned for its common and checkout directories after native normalization.
+checkout.go	checkout.LinkedWorktree	len(dirs) != 2	branch	Reject malformed git output before indexing its two paths.
+github.go	gitHub.Tree	e.Type == "tree"	branch	Translate the GitHub tree type into a directory fact.
+github.go	gitHub.Tree	r.Truncated	branch	Reject an incomplete GitHub tree response rather than presenting partial upstream evidence.
+github.go	gitHub.get	resp.StatusCode != http.StatusOK	branch	Reject a failed HTTP request before decoding its payload.
+github.go	newGitHub	token == ""	branch	Ask gh for its token only if GITHUB_TOKEN is empty.
+github.go	newGitHub	token == ""	branch	Refuse the request when neither token source provided credentials.
+host.go	host.execute	if steps.StopOnError	nesting	Follow the core plan’s stop-on-error setting when an installer or verifier fails.
+host.go	host.execute	steps.StopOnError	branch	Follow the core plan’s stop-on-error setting when an installer or verifier fails.
+host.go	host.executeOne	switch action	switch	Translate a planned action to its fixed installer or verifier invocation.
+host.go	piAgentDir	dir != ""	branch	Honor the explicit Pi home before resolving the default user home.
+host.go	piInstalled	len(problems) > 0	branch	Return the specific discrepancies reported by the core as an adapter error.
+internal/update/shell.go	App.Table	!ok	branch	Avoid a second upstream tree request for a repository already visited in this report.
+internal/update/shell.go	App.Table	if !ok	nesting	Avoid a second upstream tree request for a repository already visited in this report.
+internal/update/shell.go	App.Table	switch it.Kind	nesting	Choose the release, registry or Git tree adapter for this declared item.
+internal/update/shell.go	App.Table	switch it.Kind	switch	Choose the release, registry or Git tree adapter for this declared item.
+internal/update/shell.go	App.target	it.Kind == bump.EGM	branch	Collect installer-required paths and the upstream tree for EGM layout verification.
+internal/update/shell.go	App.target	it.Kind == bump.PiPackage	branch	Collect npm versions from the registry instead of querying Git tag metadata for an npm package.
+internal/update/shell.go	App.target	version == ""	branch	Fetch a latest release tag only when no explicit tag was requested.
+main.go	printResult	len(r.Changed) > 0	branch	Print the changed-path list and commit instructions only when files changed.
+main.go	run	*dry	branch	Dispatch a preview before constructing any network or installer adapters.
+main.go	run	*dry && flags.NArg() == 0	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	*root == ""	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	err != nil || *root == ""	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	err != nil || *root == "" || flags.NArg() > 2	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	err != nil || *root == "" || flags.NArg() > 2 || *dry && flags.NArg() == 0	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	flags.NArg() == 0	branch	Use operand count to reject nameless previews and select the no-operand listing mode.
+main.go	run	flags.NArg() == 0	branch	Use operand count to reject nameless previews and select the no-operand listing mode.
+main.go	run	flags.NArg() == 2	branch	Pass the explicit version operand when it is present.
+main.go	run	flags.NArg() > 2	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
+main.go	run	linked	branch	Refuse to run machine installers from a linked checkout so live agent homes do not point into its worktree.
+npm.go	npmRegistry.Versions	resp.StatusCode != http.StatusOK	branch	Reject a failed registry HTTP request before decoding its payload.

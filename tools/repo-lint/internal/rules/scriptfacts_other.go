@@ -29,20 +29,26 @@ func exactLines(path string, want []string) factCheck {
 	}
 }
 
-var retiredOperationalFiles = []struct {
+type retiredFile struct {
 	path    string
 	needles []string
-}{
-	{".pre-commit-config.yaml", []string{"coder", "tofu/exe"}},
-	{"pyproject.toml", []string{`"exe:`}},
-	{".github/workflows/iac-test.yaml", []string{"Coder template", "tofu/exe/", "exe-platform", "exe-cluster"}},
-	{"config/mise/config.toml", []string{"google/ax", "ko-build/ko"}},
-	{".github/dependabot.yaml", []string{"exe-reaper"}},
-	{".gitignore", []string{"exe-reaper"}},
-	{"ROOT_AGENTS_hooks_block-prohibited-commands.py", []string{"cdr"}},
+}
+
+func newRetiredOperationalFiles() []retiredFile {
+	return []retiredFile{
+		{".pre-commit-config.yaml", []string{"coder", "tofu/exe"}},
+		{"pyproject.toml", []string{`"exe:`}},
+		{".github/workflows/iac-test.yaml", []string{"Coder template", "tofu/exe/", "exe-platform", "exe-cluster"}},
+		{"config/mise/config.toml", []string{"google/ax", "ko-build/ko"}},
+		{".github/dependabot.yaml", []string{"exe-reaper"}},
+		{".gitignore", []string{"exe-reaper"}},
+		{"ROOT_AGENTS_hooks_block-prohibited-commands.py", []string{"cdr"}},
+	}
 }
 
 func retiredStackOperationalFacts() Rule {
+	retiredOperationalFiles := newRetiredOperationalFiles()
+
 	var paths []string
 	var checks []factCheck
 	for _, entry := range retiredOperationalFiles {
@@ -65,7 +71,7 @@ func rttmToolingFacts() Rule {
 		ID:     "rttm-tooling-facts",
 		Why:    "RTTM shares the root lint pins and cooldown, with its own type-check scope",
 		Inputs: []Input{{Path: pyprojectPath, Format: TOML}, {Path: rttmPyproject, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: "rttm-tooling-facts", path: rttmPyproject}
 			root, rttm := in[pyprojectPath], in[rttmPyproject]
 			lintValue, _ := at(rttm, "dependency-groups", "lint")

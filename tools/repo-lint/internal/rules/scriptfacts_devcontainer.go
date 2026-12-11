@@ -116,12 +116,12 @@ func featureCommands(text string) []string {
 	return out
 }
 
-// curlKeywords may stand before a curl that starts a command.
-var curlKeywords = []string{"if", "then", "do", "else", "elif", "while", "until"}
-
 // runsCurl is the test's curls() filter: curl followed by whitespace, at the
 // start, after one of `;&|(!`, or after a keyword that is a whole word.
 func runsCurl(command string) bool {
+	// curlKeywords may stand before a curl that starts a command.
+	curlKeywords := []string{"if", "then", "do", "else", "elif", "while", "until"}
+
 	for from := 0; ; {
 		i := strings.Index(command[from:], "curl")
 		if i < 0 {
@@ -291,11 +291,11 @@ func featureGitFetchesRetry(files map[string]string) []string {
 	return out
 }
 
-var verifyFunctionBody = regexp.MustCompile(`(?ms)^` + verifyFunction + `\(\) \{\n.*?^\}\n`)
-
 // verifyNeedsOnlyImageTools: the check uses gpg, sha256sum, mktemp, awk and
 // grep, which the image has before mise.
 func verifyNeedsOnlyImageTools(files map[string]string) []string {
+	verifyFunctionBody := regexp.MustCompile(`(?ms)^` + verifyFunction + `\(\) \{\n.*?^\}\n`)
+
 	body := verifyFunctionBody.FindString(files[featureInstall])
 	if body == "" {
 		return []string{verifyFunction + " not found"}
@@ -303,13 +303,13 @@ func verifyNeedsOnlyImageTools(files map[string]string) []string {
 	return has(featureInstall, "gpg ", "sha256sum", "mktemp", "awk", "grep")(map[string]string{featureInstall: body})
 }
 
-var homeShareMise = []*regexp.Regexp{
-	regexp.MustCompile(`/root/\.local/share/mise`),
-	regexp.MustCompile(`\$HOME/\.local/share/mise`),
-}
-
 // featureCodeKeepsOffHomeShare: no code line names the old data dir.
 func featureCodeKeepsOffHomeShare(files map[string]string) []string {
+	homeShareMise := []*regexp.Regexp{
+		regexp.MustCompile(`/root/\.local/share/mise`),
+		regexp.MustCompile(`\$HOME/\.local/share/mise`),
+	}
+
 	code := strings.Join(pyCodeLines(files[featureInstall]), "\n")
 	var out []string
 	for _, re := range homeShareMise {
@@ -320,14 +320,13 @@ func featureCodeKeepsOffHomeShare(files map[string]string) []string {
 	return out
 }
 
-var (
-	featureProfileHeredoc = regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'(.*?)PROFILE`)
-	exportDataDir         = pyCompile(`export\s+MISE_DATA_DIR=/opt/mise`)
-)
-
 // featureProfileExportsDataDir: the profile.d file exports the data dir and
 // puts its shims on PATH.
 func featureProfileExportsDataDir(files map[string]string) []string {
+	exportDataDir := pyCompile(`export\s+MISE_DATA_DIR=/opt/mise`)
+
+	featureProfileHeredoc := regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'(.*?)PROFILE`)
+
 	m := featureProfileHeredoc.FindStringSubmatch(files[featureInstall])
 	if m == nil {
 		return []string{"could not locate the profile.d heredoc"}
@@ -428,9 +427,6 @@ func cursorStaysRootless(files map[string]string) []string {
 	return append(out, lacks(cursorStart, "sudo podman")(files)...)
 }
 
-// hardenTelemetryOff is test_agent_tool_telemetry.py's TELEMETRY_OFF.
-var hardenTelemetryOff = [][2]string{{"RTK_TELEMETRY_DISABLED", "1"}, {"HEADROOM_BEACON", "off"}, {"DO_NOT_TRACK", "1"}}
-
 // hardenEnvFacts: on native Windows harden-env repairs the persisted User
 // PATH and turns the tools' telemetry off, and never writes the Machine
 // scope.
@@ -463,6 +459,9 @@ func hardenEnvLeavesMachineScope(files map[string]string) []string {
 }
 
 func hardenEnvTurnsTelemetryOff(files map[string]string) []string {
+	// hardenTelemetryOff is test_agent_tool_telemetry.py's TELEMETRY_OFF.
+	hardenTelemetryOff := [][2]string{{"RTK_TELEMETRY_DISABLED", "1"}, {"HEADROOM_BEACON", "off"}, {"DO_NOT_TRACK", "1"}}
+
 	var out []string
 	for _, kv := range hardenTelemetryOff {
 		re := regexp.MustCompile(`SetEnvironmentVariable\('` + kv[0] + `', '` + kv[1] + `', 'User'\)`)
@@ -472,11 +471,6 @@ func hardenEnvTurnsTelemetryOff(files map[string]string) []string {
 	}
 	return out
 }
-
-var (
-	quintRev     = regexp.MustCompile(`\A[0-9a-f]{40}\z`)
-	quintVersion = pyCompile(`\Av\d+\.\d+\.\d+\z`)
-)
 
 // featureAssignment is the test's assignment(): the first `NAME="..."` at
 // a line start.
@@ -491,6 +485,10 @@ func featureAssignment(text, name string) (string, bool) {
 // quintEvaluatorPinned: quint's evaluator is built from a pinned commit of a
 // released version, with its lockfile, into the path quint checks first.
 func quintEvaluatorPinned(files map[string]string) []string {
+	quintRev := regexp.MustCompile(`\A[0-9a-f]{40}\z`)
+
+	quintVersion := pyCompile(`\Av\d+\.\d+\.\d+\z`)
+
 	text := files[featureInstall]
 	var out []string
 	if rev, ok := featureAssignment(text, "QUINT_EVALUATOR_REV"); !ok || !quintRev.MatchString(rev) {

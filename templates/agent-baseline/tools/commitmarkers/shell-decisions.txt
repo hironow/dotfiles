@@ -1,0 +1,7 @@
+main.go	run	dir == ""	branch	Require a target directory and two range endpoints before invoking Git.
+main.go	run	dir == "" || len(args) != 2	branch	Require a target directory and two range endpoints before invoking Git.
+main.go	run	dir == "" || len(args) != 2 || !commitID.MatchString(args[0])	branch	Allow only immutable hex IDs before passing the requested range to Git.
+main.go	run	dir == "" || len(args) != 2 || !commitID.MatchString(args[0]) || !commitID.MatchString(args[1])	branch	Allow only immutable hex IDs before passing the requested range to Git.
+main.go	run	err != nil || strings.TrimSpace(shallow) != "false"	branch	Reject incomplete Git history before enumerating commits.
+main.go	run	len(args) != 2	branch	Validate the CLI arity before indexing the two commit arguments.
+main.go	run	strings.TrimSpace(shallow) != "false"	branch	Reject incomplete Git history before enumerating commits.

@@ -152,6 +152,18 @@ func (f Files) glob(in rules.Input) (any, error) {
 func (f Files) one(in rules.Input) (any, error) {
 	path := filepath.Join(f.Root, filepath.FromSlash(in.Path))
 	switch in.Format {
+	case rules.CorpusKeys, rules.CorpusJSONL:
+		data, err := os.ReadFile(path) //nolint:gosec // G304: the registered corpus rule supplies this path.
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", in.Path, err)
+		}
+		text, valid := rules.CorpusText(strings.ReplaceAll(string(data), "\r\n", "\n"))
+		if in.Format == rules.CorpusKeys {
+			return corpusRegistry(text, valid), nil
+		}
+		return corpusRows(text, valid), nil
+	case rules.GoCoreFiles:
+		return coreUnits(f.Root, in.Path)
 	case rules.Directories:
 		return directoryNames(path)
 	case rules.Text:
@@ -177,17 +189,27 @@ func (f Files) one(in rules.Input) (any, error) {
 			return nil, fmt.Errorf("read %s: %w", in.Path, err)
 		}
 		return decode(in.Path, data)
-	case rules.JSONC:
+	case rules.JSONC, rules.JSONCSource:
 		data, err := os.ReadFile(path) //nolint:gosec // G304: as above.
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", in.Path, err)
 		}
-		v, err := jsonc.Decode(string(data))
+		text := string(data)
+		if in.Format == rules.JSONCSource {
+			text = strings.ReplaceAll(text, "\r\n", "\n")
+			v, err := decodeJSONC(text)
+			doc := rules.JSONCDocument{Text: text, Value: v}
+			if err != nil {
+				doc.DecodeError = err.Error()
+			}
+			return doc, nil
+		}
+		v, err := decodeJSONC(text)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", in.Path, err)
 		}
 		return v, nil
-	case rules.TOML, rules.YAML:
+	case rules.TOML, rules.YAML, rules.WorkflowUses:
 		return f.decodeYQ(in.Path, in.Format, path, nil)
 	case rules.AgentDefinitionPair:
 		return f.readAgentDefinitionPair(in.Path, path)
@@ -201,7 +223,12 @@ func (f Files) decodeYQ(label string, format rules.Format, source string, input 
 	// Audited: the executable is the pinned yq the gate names (--yq). The
 	// input is a rule's path or stdin; no shell parses the content or path.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	cmd := exec.Command(f.YQ, "-p", string(format), "-o", "json", ".", source) //nolint:gosec // G204: audited above.
+	expr := "."
+	if format == rules.WorkflowUses {
+		format = rules.YAML
+		expr = `[explode(.) | .jobs[] | (.uses, .steps[]?.uses) | select(. != null) | {"action": ., "version": line_comment, "flowVersion": (parent | line_comment), "line": line, "parentLine": (parent | line)}]`
+	}
+	cmd := exec.Command(f.YQ, "-p", string(format), "-o", "json", expr, source) //nolint:gosec // G204: audited above.
 	cmd.Stdin, cmd.Stderr = input, &stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -224,6 +251,10 @@ func directoryNames(path string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+func decodeJSONC(text string) (any, error) {
+	return decode("JSONC", []byte(jsonc.Strip(text)))
 }
 
 func decode(path string, data []byte) (any, error) {

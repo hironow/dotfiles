@@ -15,7 +15,7 @@ import (
 )
 
 func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
-	project := t.TempDir()
+	project := filepath.Join(string(filepath.Separator), "fixture")
 	files := filepath.Join(project, "temporary files")
 	cases := latency.Cases()
 	var names []string
@@ -25,10 +25,10 @@ func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
 				t.Fatalf("duplicate case %q", c.Name)
 			}
 			names = append(names, c.Name)
-			if c.OldCommand("/claude/hooks", "/codex/hooks") == "" || c.BinaryCommand("/bin/agent-hook") == "" {
+			if c.OldCommand(filepath.Join(c.ScriptDirectory("/claude/hooks", "/codex/hooks"), c.Script)) == "" || c.BinaryCommand("/bin/agent-hook") == "" {
 				t.Fatal("both command strings are required")
 			}
-			payload, err := c.Payload(project, files)
+			payload, err := json.Marshal(c.Payload(project, filepath.Join(files, c.FileName), filepath.Join(files, "transcript.jsonl")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestCommandsUseRegisteredWrappers(t *testing.T) {
 		"formatter":     "format-after-edit.sh",
 	}
 	for _, c := range latency.Cases() {
-		got := c.OldCommand("/claude hooks", "/codex hooks")
+		got := c.OldCommand(filepath.Join(c.ScriptDirectory("/claude hooks", "/codex hooks"), c.Script))
 		script := scripts[c.Hook]
 		argument := ""
 		if c.Hook == "rtk" {

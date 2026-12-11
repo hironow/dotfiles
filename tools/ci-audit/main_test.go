@@ -60,6 +60,35 @@ func TestShardsPassesAndWritesDurationsKeyedByNodeID(t *testing.T) {
 	}
 }
 
+func TestFailedCheckStillWritesObservedDurations(t *testing.T) {
+	dir := t.TempDir()
+	list := write(t, dir, "nodes.txt", collectedList)
+	xml := write(t, dir, "part.xml", junit(tc("tests.unit.test_a", "test_one", "1")))
+	out := write(t, dir, "timings", "previous")
+	var stdout, stderr bytes.Buffer
+	if code := runShards([]string{"--durations-out", out, "--collected", list, "--junit", xml}, &stdout, &stderr); code != 1 {
+		t.Fatalf("expected failed check: %d %s", code, &stderr)
+	}
+	b, e := os.ReadFile(out)
+	if e != nil || !strings.Contains(string(b), `"tests/unit/test_a.py::test_one": 1`) {
+		t.Fatalf("observed timings: %s %v", b, e)
+	}
+}
+
+func TestDryRunReportsFailureWithoutReplacingDurations(t *testing.T) {
+	dir := t.TempDir()
+	list := write(t, dir, "nodes.txt", collectedList)
+	xml := write(t, dir, "part.xml", junit(tc("tests.unit.test_a", "test_one", "1")))
+	out := write(t, dir, "timings", "unchanged")
+	var stdout, stderr bytes.Buffer
+	if code := runShards([]string{"--dry-run", "--durations-out", out, "--collected", list, "--junit", xml}, &stdout, &stderr); code != 1 || !strings.Contains(stdout.String(), "would write") {
+		t.Fatalf("%d: %s %s", code, &stdout, &stderr)
+	}
+	if b, e := os.ReadFile(out); e != nil || string(b) != "unchanged" {
+		t.Fatalf("overwritten: %q %v", b, e)
+	}
+}
+
 func TestShardsFailsWhenACaseWasDropped(t *testing.T) {
 	dir := t.TempDir()
 	list := write(t, dir, "all.txt", collectedList)

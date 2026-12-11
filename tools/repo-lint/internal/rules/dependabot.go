@@ -3,6 +3,7 @@ package rules
 import (
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -15,16 +16,17 @@ const (
 // registryHost is a domain of two or more dot-joined components with an
 // optional port: dependabot-core's REGISTRY in
 // docker/lib/dependabot/shared/shared_file_parser.rb.
-var registryHost = pyRegexp(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?$`)
-
-// heldPythonUpdates is what the docker ignore skips for a python base image.
-var heldPythonUpdates = []string{"version-update:semver-major", "version-update:semver-minor"}
+func newRegistryHost() *regexp.Regexp {
+	return pyRegexp(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?$`)
+}
 
 // dependabotName is the dependency name Dependabot gives an image reference.
 // The digest and the tag are dropped (a tag is a colon in the last path
 // component; one in the first is a registry port), and so is a leading
 // registry: the FROM docker.io/library/python:3.12.15-slim is library/python.
 func dependabotName(ref string) string {
+	registryHost := newRegistryHost()
+
 	ref, _, _ = strings.Cut(ref, "@")
 	head, last := "", ref
 	if i := strings.LastIndex(ref, "/"); i >= 0 {
@@ -93,6 +95,8 @@ func dirMatch(pattern, names []string) bool {
 // bump builds them from sdist and fails in a slim image. The ignore matches
 // Dependabot's dependency name, not the FROM text (PR #652).
 func dependabotPythonHeld() Rule {
+	// heldPythonUpdates is what the docker ignore skips for a python base image.
+	heldPythonUpdates := []string{"version-update:semver-major", "version-update:semver-minor"}
 	const id = "dependabot-python-images-held-on-minor"
 	return Rule{
 		ID:  id,
@@ -101,7 +105,7 @@ func dependabotPythonHeld() Rule {
 			{Path: dependabotPath, Format: YAML},
 			{Path: allDockerfiles, Format: Text, Glob: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: dependabotPath}
 			var docker map[string]any
 			for _, entry := range tables(in[dependabotPath], "updates") {
@@ -160,7 +164,7 @@ func dependabotUVSyncedTools() Rule {
 		ID:     id,
 		Why:    "ruff and ty are bumped in four places together by `just bump-tool`, so every uv Dependabot entry ignores them",
 		Inputs: []Input{{Path: dependabotPath, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: dependabotPath}
 			uv := map[string]map[string]any{}
 			for _, entry := range tables(in[dependabotPath], "updates") {

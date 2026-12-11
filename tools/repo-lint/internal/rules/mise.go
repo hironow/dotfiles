@@ -12,20 +12,21 @@ const (
 	imageConfig = "config/mise/image-tools.toml"
 )
 
-var (
-	exactVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	sha256Sum    = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-)
+func newExactVersion() *regexp.Regexp { return regexp.MustCompile(`^\d+\.\d+\.\d+$`) }
+
+func newSha256Sum() *regexp.Regexp { return regexp.MustCompile(`^sha256:[0-9a-f]{64}$`) }
 
 // mqAssets is the release asset of mq for each platform mise installs it on.
 // Explicit assets keep the os()/arch() templates out (they expand for the host
 // and lock the wrong asset for the others) and leave out mq's helper CLIs.
-var mqAssets = map[string]string{
-	"macos-arm64":   "mq-aarch64-apple-darwin",
-	"linux-x64":     "mq-x86_64-unknown-linux-gnu",
-	"linux-arm64":   "mq-aarch64-unknown-linux-gnu",
-	"windows-x64":   "mq-x86_64-pc-windows-msvc.exe",
-	"windows-arm64": "mq-aarch64-pc-windows-msvc.exe",
+func newMqAssets() map[string]string {
+	return map[string]string{
+		"macos-arm64":   "mq-aarch64-apple-darwin",
+		"linux-x64":     "mq-x86_64-unknown-linux-gnu",
+		"linux-arm64":   "mq-aarch64-unknown-linux-gnu",
+		"windows-x64":   "mq-x86_64-pc-windows-msvc.exe",
+		"windows-arm64": "mq-aarch64-pc-windows-msvc.exe",
+	}
 }
 
 func hostTool(in Inputs, name string) (any, bool) {
@@ -40,7 +41,7 @@ func miseAgentTools() Rule {
 		ID:     "mise-agent-tools-on-every-os",
 		Why:    "rtk and headroom (with its proxy) run in every agent session, on every OS (ADR 0047)",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: "mise-agent-tools-on-every-os", path: hostConfig}
 			for _, name := range []string{"rtk", "pypi:headroom-ai"} {
 				spec, ok := hostTool(in, name)
@@ -66,12 +67,16 @@ func miseAgentTools() Rule {
 // miseAWSCLI: the AWS CLI comes from AWS's own host as the archive for each
 // CPU, checked against a pinned SHA-256, and no install script runs.
 func miseAWSCLI() Rule {
+	exactVersion := newExactVersion()
+
+	sha256Sum := newSha256Sum()
+
 	const id = "mise-aws-cli-verified"
 	return Rule{
 		ID:     id,
 		Why:    "the AWS CLI is AWS's official archive per CPU, checksum-pinned, with no install script",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: hostConfig}
 			spec, ok := hostTool(in, "http:aws")
 			if !ok {
@@ -139,12 +144,16 @@ func miseAWSCLI() Rule {
 }
 
 func miseMQ() Rule {
+	mqAssets := newMqAssets()
+
+	sha256Sum := newSha256Sum()
+
 	const id = "mise-mq-checksummed"
 	return Rule{
 		ID:     id,
 		Why:    "mq installs one explicit, checksum-pinned asset per platform",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: hostConfig}
 			spec, ok := hostTool(in, "github:harehare/mq")
 			if !ok {
@@ -185,17 +194,16 @@ func miseMQ() Rule {
 	}
 }
 
-// telemetryOff is the whole [env] of the host config: the agent tools'
-// telemetry stays off, and no cooldown variable comes back.
-var telemetryOff = map[string]any{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off", "DO_NOT_TRACK": "1"}
-
 func miseHostSettings() Rule {
+	// telemetryOff is the whole [env] of the host config: the agent tools'
+	// telemetry stays off, and no cooldown variable comes back.
+	telemetryOff := map[string]any{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off", "DO_NOT_TRACK": "1"}
 	const id = "mise-host-settings"
 	return Rule{
 		ID:     id,
 		Why:    "the host keeps mise's own cooldown off, installs npm tools with bun, tracks the newest release, and turns telemetry off",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: hostConfig}
 			cfg := in[hostConfig]
 			if v, _ := str(cfg, "settings", "minimum_release_age"); v != "0d" {
@@ -232,12 +240,14 @@ func miseHostSettings() Rule {
 }
 
 func miseAgeExemptPins() Rule {
+	exactVersion := newExactVersion()
+
 	const id = "mise-age-exempt-pins"
 	return Rule{
 		ID:     id,
 		Why:    "the tools that skip the release-age cooldown are exact pins, the same on host and image",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}, {Path: imageConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: imageConfig}
 			const cli = "npm:@devcontainers/cli"
 			var versions []string
@@ -286,7 +296,7 @@ func miseImageBakesGoLint() Rule {
 		ID:     id,
 		Why:    "the image bakes Go and golangci-lint, so `just check` runs go-lint inside it",
 		Inputs: []Input{{Path: imageConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: imageConfig}
 			for _, name := range []string{"go", "aqua:golangci/golangci-lint"} {
 				if _, ok := at(in[imageConfig], "tools", name); !ok {
@@ -298,15 +308,19 @@ func miseImageBakesGoLint() Rule {
 	}
 }
 
-var playwrightVersion = pyRegexp(`^(latest|\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$`)
+func newPlaywrightVersion() *regexp.Regexp {
+	return pyRegexp(`^(latest|\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$`)
+}
 
 func misePlaywrightCLIVersion() Rule {
+	playwrightVersion := newPlaywrightVersion()
+
 	const id = "mise-playwright-cli-version"
 	return Rule{
 		ID:     id,
 		Why:    "the playwright-cli skill runs `playwright-cli` from PATH; it is `latest` or an exact pin, never a range or `next`",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: hostConfig}
 			spec, ok := hostTool(in, "npm:@playwright/cli")
 			if !ok {

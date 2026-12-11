@@ -1,4 +1,4 @@
-package bump_test
+package update_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-bump/fake/releases"
 	"github.com/hironow/dotfiles/tools/agent-bump/fake/repo"
 	"github.com/hironow/dotfiles/tools/agent-bump/internal/bump"
+	"github.com/hironow/dotfiles/tools/agent-bump/internal/update"
 )
 
 const (
@@ -31,7 +32,7 @@ const egmMarketplace = `{"plugins": [{"name": "egm", "source": "./"}]}`
 func egmPluginJSON(version string) string { return `{"name": "egm", "version": "` + version + `"}` }
 
 type world struct {
-	app      bump.App
+	app      update.App
 	repo     *repo.Fake
 	machine  *machine.Fake
 	releases *releases.Fake
@@ -87,10 +88,24 @@ EGM_COMMIT = "` + egmOld + `"
 		Required:  required,
 	}
 	return world{
-		app:      bump.App{Releases: rel, Registry: reg, Repo: r, Machine: m},
+		app:      update.App{Releases: rel, Registry: reg, Repo: r, Machine: m},
 		repo:     r,
 		machine:  m,
 		releases: rel,
+	}
+}
+
+func TestPreviewNeedsOnlyDeclarations(t *testing.T) {
+	w := newWorld()
+	app := update.App{Repo: w.repo}
+	for _, tc := range []struct{ name, version, path string }{{"egm", "v0.1.2", bump.PiInstaller}, {"security-audit", "", bump.SkillLock}, {"pi-goal-x", "2.0.0", bump.PiPackages}} {
+		var out strings.Builder
+		if err := app.Preview(&out, tc.name, tc.version); err != nil || !strings.Contains(out.String(), tc.path) {
+			t.Fatalf("%s: %v: %s", tc.name, err, &out)
+		}
+	}
+	if !strings.Contains(w.repo.Files[bump.PiInstaller], egmOld) {
+		t.Fatal("preview rewrote EGM declaration")
 	}
 }
 

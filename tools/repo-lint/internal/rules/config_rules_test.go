@@ -79,7 +79,7 @@ func TestOxlintStrictRequiresMoreThanTwentyReasonCharacters(t *testing.T) {
 	for _, n := range []int{20, 21} {
 		in := jsInputs()
 		entry := `"rules": {` + "\n// " + strings.Repeat("x", n) + "\n" + `"eqeqeq": "off",`
-		in[oxlintPath] = strings.Replace(oxlintText, `"rules": {`, entry, 1)
+		in[oxlintPath] = oxlintDocument(strings.Replace(oxlintText, `"rules": {`, entry, 1))
 		got := findingsOf(t, oxlintStrict(), in)
 		if (len(got) == 0) != (n > 20) {
 			t.Errorf("%d-character reason: findings %v", n, got)

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestTailnetStatePosture(t *testing.T) {
 		adopt      = "test_the_new_stack_imports_the_live_acl"
 		protect    = "test_the_new_stack_cannot_destroy_the_acl"
 	)
-	runCases(t, tailnetStatePosture(), tailnetBase, []ruleCase{
+	runCases(t, tailnetStatePostureForOS(runtime.GOOS), tailnetBase, []ruleCase{
 		{"KMS provider", tailnetEdit("terraform {", "gcp_kms\nterraform {"), private},
 		{"backend KMS", tailnetEdit("terraform {", "kms_encryption_key\nterraform {"), private},
 		{"KMS variable reference", tailnetEdit("terraform {", "state_kms_key\nterraform {"), private},
@@ -109,7 +110,7 @@ func TestTailnetPythonReading(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			in := tailnetBase()
 			change(in)
-			if got := tailnetStatePosture().Check(in); len(got) != 0 {
+			if got := tailnetStatePostureForOS(runtime.GOOS).Check(in); len(got) != 0 {
 				t.Fatal(got)
 			}
 		})

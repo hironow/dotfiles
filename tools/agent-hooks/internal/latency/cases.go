@@ -2,10 +2,7 @@ package latency
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
-
-	json "github.com/goccy/go-json/v2"
 )
 
 // Case describes one payload and the commands that must answer it alike.
@@ -127,13 +124,17 @@ func script(hook string) string {
 	}
 }
 
-// OldCommand matches the command registered for this harness on this Mac.
-func (c Case) OldCommand(claudeHooks, codexHooks string) string {
-	dir := claudeHooks
+// ScriptDirectory selects the directory for this case's registered harness.
+func (c Case) ScriptDirectory(claudeHooks, codexHooks string) string {
 	if c.Harness == "codex" {
-		dir = codexHooks
+		return codexHooks
 	}
-	command := "bash " + quote(filepath.Join(dir, c.Script))
+	return claudeHooks
+}
+
+// OldCommand builds the registered shell command with a native path supplied by the caller.
+func (c Case) OldCommand(scriptPath string) string {
+	command := "bash " + quote(scriptPath)
 	if c.Argument != "" {
 		command += " " + c.Argument
 	}
@@ -151,10 +152,9 @@ func quote(path string) string {
 }
 
 // Payload uses absolute temporary paths, including in Codex's patches.
-func (c Case) Payload(project, files string) ([]byte, error) {
+func (c Case) Payload(project, path, transcript string) map[string]any {
 	tool := "Bash"
 	input := map[string]any{"command": c.Command}
-	path := filepath.Join(files, c.FileName)
 	if c.FileName != "" {
 		tool = "Write"
 		input = map[string]any{"file_path": path, "content": c.Content}
@@ -169,7 +169,7 @@ func (c Case) Payload(project, files string) ([]byte, error) {
 		event = "PostToolUse"
 	}
 	payload := map[string]any{
-		"session_id": "latency-session", "transcript_path": filepath.Join(files, "transcript.jsonl"),
+		"session_id": "latency-session", "transcript_path": transcript,
 		"cwd": project, "hook_event_name": event, "permission_mode": "default",
 		"tool_name": tool, "tool_input": input, "tool_use_id": "latency-call",
 	}
@@ -184,5 +184,5 @@ func (c Case) Payload(project, files string) ([]byte, error) {
 			payload["tool_response"] = "Success. Updated the following files:\nA " + path + "\n"
 		}
 	}
-	return json.Marshal(payload)
+	return payload
 }

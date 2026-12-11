@@ -35,9 +35,9 @@ func pagesSiteFacts() Rule {
 				pageButtonsUseTextNames),
 		},
 	)
-	check := r.Check
+	check := r.check
 	r.Inputs = append(r.Inputs, Input{Path: pagesVendor, Format: Directories})
-	r.Check = func(in Inputs) []Finding {
+	r.check = func(in Inputs) []Finding {
 		out := check(in)
 		const name = "test_ui_sdk_loads_only_from_the_vendored_version_by_relative_path"
 		dirs, _ := in[pagesVendor].([]string)
@@ -52,9 +52,9 @@ func pagesSiteFacts() Rule {
 	return r
 }
 
-var pageImports = pyRegexp(`from\s+"([^"]+)"`)
-
 func pageVendoredSDK(version string) factCheck {
+	pageImports := pyRegexp(`from\s+"([^"]+)"`)
+
 	return func(files map[string]string) []string {
 		for _, path := range []string{pagesIndex, pagesScript} {
 			if !utf8.ValidString(files[path]) {
@@ -94,9 +94,9 @@ func pageVendoredSDK(version string) factCheck {
 	}
 }
 
-var pageNavOpening = regexp.MustCompile(`<nav[^>]*>`)
-
 func pageButtonsUseTextNames(files map[string]string) []string {
+	pageNavOpening := regexp.MustCompile(`<nav[^>]*>`)
+
 	// The old test removed only matching opening nav tags before searching.
 	return lacks(pagesIndex, "aria-label")(map[string]string{
 		pagesIndex: pageNavOpening.ReplaceAllString(files[pagesIndex], ""),
@@ -150,25 +150,15 @@ type page struct {
 
 type openElement struct{ tag, id string }
 
-// pageVoid are the tags the test never opened.
-var pageVoid = map[string]bool{"meta": true, "link": true, "br": true, "img": true, "input": true}
-
-// The content models of Python 3.14's html.parser: raw text, and escapable
-// raw text (character references still apply).
-var (
-	pageRawText    = map[string]bool{"script": true, "style": true, "xmp": true, "iframe": true, "noembed": true, "noframes": true, "plaintext": true}
-	pageRCData     = map[string]bool{"textarea": true, "title": true}
-	pageAmpPending = regexp.MustCompile(`[\t\n\r\f ;]`)
-	pageAttrRef    = regexp.MustCompile(`&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*)[;=]?`)
-)
-
 // pageReader holds the parser's state and the subclass's collections.
 type pageReader struct {
-	src       string
-	pg        page
-	open      []openElement
-	cdata     string
-	escapable bool
+	refs       htmlReferences
+	ampPending *regexp.Regexp
+	src        string
+	pg         page
+	open       []openElement
+	cdata      string
+	escapable  bool
 }
 
 // readPage is the test's parser run over src with feed() alone (it never
@@ -177,7 +167,7 @@ type pageReader struct {
 // would wait on more input for (an unclosed tag or comment, raw text with no
 // end tag) ends the reading there, as it did.
 func readPage(src string) page {
-	r := &pageReader{src: src, pg: page{text: map[string]string{}}, escapable: true}
+	r := &pageReader{refs: newHTMLReferences(), ampPending: regexp.MustCompile(`[\t\n\r\f ;]`), src: src, pg: page{text: map[string]string{}}, escapable: true}
 	for i := 0; i < len(src); {
 		j := r.textEnd(i)
 		if j < 0 {
@@ -185,7 +175,7 @@ func readPage(src string) page {
 		}
 		if i < j {
 			if r.escapable {
-				r.data(pyUnescape(src[i:j]))
+				r.data(r.refs.pyUnescape(src[i:j]))
 			} else {
 				r.data(src[i:j])
 			}
@@ -218,7 +208,7 @@ func (r *pageReader) textEnd(i int) int {
 	// Text that may end in a character reference cut in half waits. The
 	// window is the last 34 characters, as Python counts them.
 	from := max(i, pageLastChars(src, 34))
-	if amp := strings.LastIndexByte(src[from:], '&'); amp >= 0 && !pageAmpPending.MatchString(src[from+amp:]) {
+	if amp := strings.LastIndexByte(src[from:], '&'); amp >= 0 && !r.ampPending.MatchString(src[from+amp:]) {
 		return -1
 	}
 	return n
@@ -259,7 +249,7 @@ func (r *pageReader) startTag(i int) int {
 	if r.src[end-1] != '>' {
 		return -1
 	}
-	tag, attrs, closing := pageStartTag(r.src, i, end)
+	tag, attrs, closing := r.refs.pageStartTag(r.src, i, end)
 	switch closing {
 	case "":
 		r.data(r.src[i:end])
@@ -268,9 +258,11 @@ func (r *pageReader) startTag(i int) int {
 		r.endTag(tag)
 	default:
 		r.open1(tag, attrs)
-		if pageRawText[tag] {
+		// Python HTMLParser raw text and escapable raw text tags.
+		switch tag {
+		case "script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext":
 			r.cdata, r.escapable = tag, false
-		} else if pageRCData[tag] {
+		case "textarea", "title":
 			r.cdata, r.escapable = tag, true
 		}
 	}
@@ -309,7 +301,8 @@ func (r *pageReader) open1(tag string, attrs []pageAttr) {
 	if tag == "script" {
 		r.pg.scripts = append(r.pg.scripts, s)
 	}
-	if pageVoid[tag] {
+	switch tag {
+	case "meta", "link", "br", "img", "input":
 		return
 	}
 	id := s.attrs["id"]
@@ -404,7 +397,7 @@ type pageAttr struct {
 // pageStartTag is parse_starttag between i ('<') and end: the tag, its
 // attributes, and how it closes (">", "/>", or "" when the rest is not a
 // tag end, which the parser hands on as text).
-func pageStartTag(src string, i, end int) (string, []pageAttr, string) {
+func (refs htmlReferences) pageStartTag(src string, i, end int) (string, []pageAttr, string) {
 	k := i + 1
 	for k < end && !pageIn(pageSpace+"/>", src[k]) {
 		k++
@@ -430,7 +423,7 @@ func pageStartTag(src string, i, end int) (string, []pageAttr, string) {
 			if len(raw) >= 2 && (raw[0] == '\'' || raw[0] == '"') && raw[len(raw)-1] == raw[0] {
 				raw = raw[1 : len(raw)-1]
 			}
-			attr.value = pageUnescapeAttr(raw)
+			attr.value = refs.pageUnescapeAttr(raw)
 		}
 		attrs = append(attrs, attr)
 		k = pageSkipSpaceAndSlash(src, valueEnd)
@@ -454,10 +447,10 @@ func pageSkipSpaceAndSlash(src string, k int) int {
 
 // pageUnescapeAttr is _unescape_attrvalue: numeric references always, a
 // named one only when it is a whole entity name not followed by '='.
-func pageUnescapeAttr(v string) string {
-	return pageAttrRef.ReplaceAllStringFunc(v, func(ref string) string {
+func (refs htmlReferences) pageUnescapeAttr(v string) string {
+	return refs.attr.ReplaceAllStringFunc(v, func(ref string) string {
 		if strings.HasPrefix(ref, "&#") {
-			return pyUnescape(ref)
+			return refs.pyUnescape(ref)
 		}
 		if strings.HasSuffix(ref, "=") {
 			return ref
@@ -466,7 +459,7 @@ func pageUnescapeAttr(v string) string {
 		if ref == "&fjlig;" {
 			return "fj"
 		}
-		u := pyUnescape(ref)
+		u := refs.pyUnescape(ref)
 		if u == ref || strings.IndexFunc(u, func(r rune) bool {
 			return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
 		}) >= 0 {

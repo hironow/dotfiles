@@ -104,7 +104,7 @@ func TestPageAttributeEntitiesKeepWholeNameSemantics(t *testing.T) {
 		{"&#102;&#106;", "fj"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			if got := pageUnescapeAttr(tc.input); got != tc.want {
+			if got := newHTMLReferences().pageUnescapeAttr(tc.input); got != tc.want {
 				t.Fatalf("attribute = %q, want %q", got, tc.want)
 			}
 		})

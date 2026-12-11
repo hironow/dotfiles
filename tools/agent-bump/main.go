@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/hironow/dotfiles/tools/agent-bump/internal/bump"
+	"github.com/hironow/dotfiles/tools/agent-bump/internal/update"
 )
 
 func main() {
@@ -27,16 +28,33 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("agent-bump", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	root := flags.String("root", "", "the dotfiles checkout")
-	if err := flags.Parse(args); err != nil || *root == "" || flags.NArg() > 2 {
+	dry := flags.Bool("dry-run", false, "describe a named change without contacting upstream, writing files or running installers")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "usage: agent-bump --root DIR [--dry-run] [NAME [VERSION]]")
+		flags.PrintDefaults()
+	}
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil || *root == "" || flags.NArg() > 2 || *dry && flags.NArg() == 0 {
 		fmt.Fprintln(stderr, "usage: agent-bump --root DIR [NAME [VERSION]]")
 		return 2
+	}
+	if *dry {
+		app := update.App{Repo: checkout{root: *root}}
+		if err := app.Preview(stdout, flags.Arg(0), flags.Arg(1)); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	}
 	gh, err := newGitHub(ctx)
 	if err != nil {
 		fmt.Fprintln(stderr, "agent-bump:", err)
 		return 1
 	}
-	app := bump.App{
+	app := update.App{
 		Releases: gh,
 		Registry: newNpmRegistry(),
 		Repo:     checkout{root: *root},
@@ -83,15 +101,8 @@ func printTable(w io.Writer, rows []bump.Row) {
 	fmt.Fprintln(tw, "KIND\tNAME\tDECLARED\tNEWEST\t")
 	current := 0
 	for _, r := range rows {
-		mark := ""
-		if r.Newer {
-			mark = "newer available"
-		}
-		if r.Note != "" {
-			mark = r.Note
-		}
-		// 170-odd skills: list only those that are behind or unknown.
-		if r.Kind == bump.Skill && mark == "" {
+		mark, hide := r.TableMark()
+		if hide {
 			current++
 			continue
 		}
@@ -103,7 +114,7 @@ func printTable(w io.Writer, rows []bump.Row) {
 }
 
 func printResult(w io.Writer, r bump.Result) {
-	if len(r.Changed) == 0 && r.Item.Kind != bump.PiPackage {
+	if r.AlreadyCurrent() {
 		fmt.Fprintf(w, "%s is already at %s.\n", r.Item.Name, r.To)
 		return
 	}

@@ -21,18 +21,16 @@ const (
 	wireWorkspace     = "if [ -d /root/dotfiles/.git ]; then just install-hooks || echo '[post-create] install-hooks failed; non-fatal'; else echo '[post-create] no .git, skipping install-hooks'; fi"
 )
 
-var requiredDevcontainerFeatures = [...]string{
-	"./features/dotfiles-tools",
-	officialFeature + "common-utils:2",
-	officialFeature + "github-cli:1",
-	officialFeature + "node:1",
-	officialFeature + "python:1",
-}
-
-var profileHeredoc = regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'\n(.*?)\nPROFILE`)
-
 // A /root mount must not hide the baked mise and Quint trees (ADR-0006).
 func devcontainerEngineAndPaths() Rule {
+	requiredDevcontainerFeatures := [...]string{
+		"./features/dotfiles-tools",
+		officialFeature + "common-utils:2",
+		officialFeature + "github-cli:1",
+		officialFeature + "node:1",
+		officialFeature + "python:1",
+	}
+	profileHeredoc := regexp.MustCompile(`(?s)cat > /etc/profile\.d/dotfiles-mise\.sh <<'PROFILE'\n(.*?)\nPROFILE`)
 	const id = "devcontainer-engine-and-paths"
 	return Rule{
 		ID:  id,
@@ -42,7 +40,7 @@ func devcontainerEngineAndPaths() Rule {
 			{Path: devcontainerLock, Format: JSON},
 			{Path: featureInstall, Format: Text},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: devcontainerPath}
 			cfg := in[devcontainerPath]
 			if image, _ := str(cfg, "image"); image != baseImage {

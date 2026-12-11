@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
+	json "github.com/goccy/go-json/v2"
+
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/latency"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/toolhookcorpus"
@@ -105,7 +107,7 @@ type preparedCase struct {
 func (m measurement) warm(cases []latency.Case) ([]preparedCase, error) {
 	var prepared []preparedCase
 	for _, c := range cases {
-		payload, err := c.Payload(m.config.project, m.files)
+		payload, err := json.Marshal(c.Payload(m.config.project, filepath.Join(m.files, c.FileName), filepath.Join(m.files, "transcript.jsonl")))
 		if err != nil {
 			return nil, fmt.Errorf("%s payload: %w", c.Name, err)
 		}
@@ -119,8 +121,8 @@ func (m measurement) warm(cases []latency.Case) ([]preparedCase, error) {
 		if err := c.Shows(latency.Answer{Exit: expected.exit, Stdout: expected.stdout, Stderr: expected.stderr}); err != nil {
 			return nil, fmt.Errorf("%s warm-up old: %w", c.Name, err)
 		}
-		if c.Changes && after == c.Content {
-			return nil, fmt.Errorf("%s warm-up old: today's formatter left %s as it was: is its program on PATH?", c.Name, c.FileName)
+		if err := c.WarmFile(after); err != nil {
+			return nil, err
 		}
 		p.expected, p.formatted = expected, after
 		if _, err := m.checked(p, true); err != nil {
@@ -139,7 +141,7 @@ func (m measurement) run(cases []latency.Case) ([]latency.Row, error) {
 	for round := 1; round <= m.config.runs; round++ {
 		for i := range prepared {
 			p := &prepared[i]
-			for _, binary := range []bool{round%2 == 1, round%2 != 1} {
+			for _, binary := range latency.BinaryOrder(round) {
 				elapsed, err := m.checked(*p, binary)
 				if err != nil {
 					return nil, fmt.Errorf("%s round %d: %w", p.Name, round, err)
@@ -164,12 +166,8 @@ func (m measurement) checked(p preparedCase, binary bool) (time.Duration, error)
 	if err != nil {
 		return 0, err
 	}
-	if p.Reset && after != p.formatted {
-		side := "today's script"
-		if binary {
-			side = "the binary"
-		}
-		return 0, fmt.Errorf("%s left %s as %q; today's formatter left %q", side, p.FileName, after, p.formatted)
+	if err := p.CheckFile(after, p.formatted, binary); err != nil {
+		return 0, err
 	}
 	if !sameAnswer(got, p.expected) {
 		return 0, fmt.Errorf("answer mismatch (binary=%t):\n- old warm-up: exit=%d stdout=%q stderr=%q\n+ got: exit=%d stdout=%q stderr=%q",
@@ -184,10 +182,10 @@ func (m measurement) checked(p preparedCase, binary bool) (time.Duration, error)
 // parity corpora compare). Python's json.dumps spaces its separators, and the
 // binary does not.
 func sameAnswer(a, b answer) bool {
-	if a.exit != b.exit || a.stderr != b.stderr {
+	switch latency.CompareAnswer(latency.Answer{Exit: a.exit, Stdout: a.stdout, Stderr: a.stderr}, latency.Answer{Exit: b.exit, Stdout: b.stdout, Stderr: b.stderr}) {
+	case latency.Different:
 		return false
-	}
-	if a.stdout == b.stdout {
+	case latency.Equal:
 		return true
 	}
 	same, err := toolhookcorpus.SameJSON([]byte(a.stdout), []byte(b.stdout))
@@ -204,7 +202,7 @@ func (m measurement) sample(p preparedCase, binary bool) (answer, string, time.D
 			return answer{}, "", 0, fmt.Errorf("reset formatter file: %w", err)
 		}
 	}
-	command := p.OldCommand(m.config.claudeHooks, m.config.codexHooks)
+	command := p.OldCommand(filepath.Join(p.ScriptDirectory(m.config.claudeHooks, m.config.codexHooks), p.Script))
 	before := 0
 	if binary {
 		command = p.BinaryCommand(m.config.binary)
@@ -223,8 +221,8 @@ func (m measurement) sample(p preparedCase, binary bool) (answer, string, time.D
 		if err != nil {
 			return answer{}, "", 0, err
 		}
-		if after-before != 1 {
-			return answer{}, "", 0, fmt.Errorf("binary log grew by %d lines, want exactly 1", after-before)
+		if err := latency.CheckLogGrowth(before, after); err != nil {
+			return answer{}, "", 0, err
 		}
 	}
 	left := ""

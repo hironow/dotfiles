@@ -144,7 +144,7 @@ func recipeStep(steps []Step) int {
 	return best
 }
 
-var publishedAction = regexp.MustCompile(`^Run [\w.-]+/[\w./-]+@\S+`)
+const publishedAction = `^Run [\w.-]+/[\w./-]+@\S+`
 
 // isPlatformStep reports whether GitHub added the step or it runs a published action.
 func isPlatformStep(name string) bool {
@@ -154,7 +154,7 @@ func isPlatformStep(name string) bool {
 	case strings.HasPrefix(name, "Post "):
 		return true
 	}
-	return publishedAction.MatchString(name)
+	return regexp.MustCompile(publishedAction).MatchString(name)
 }
 
 func seconds(from, to time.Time) float64 {
@@ -276,16 +276,16 @@ func mostCommon(counts map[string]int) string {
 
 // Render prints the rows as text, slowest p95 first.
 func Render(rows []Row) string {
-	var b strings.Builder
+	var b []byte
 	for _, r := range rows {
-		fmt.Fprintf(&b, "%s\n  n=%d  waiting %s  setup %s  running %s  after %s  total %s  runner seconds %.0f  running = %q (%d of %d)",
+		b = fmt.Appendf(b, "%s\n  n=%d  waiting %s  setup %s  running %s  after %s  total %s  runner seconds %.0f  running = %q (%d of %d)",
 			r.Job, r.Samples, pair(r.Waiting), pair(r.Setup), pair(r.Running), pair(r.After), pair(r.Total), r.RunnerSeconds, r.RecipeStep, r.Agree, r.Samples)
 		if r.Missing > 0 {
-			fmt.Fprintf(&b, "  named step missing in %d of %d", r.Missing, r.Samples)
+			b = fmt.Appendf(b, "  named step missing in %d of %d", r.Missing, r.Samples)
 		}
-		b.WriteString("\n")
+		b = append(b, '\n')
 	}
-	return b.String()
+	return string(b)
 }
 
 // Commit is one commit tested for one event: what a push is keyed by.
@@ -461,23 +461,23 @@ func Pushes(jobs []Job, opt PushOptions) PushSummary {
 
 // RenderPushes prints the push summary and the commits it counted.
 func RenderPushes(s PushSummary) string {
-	var b strings.Builder
+	var b []byte
 	left := fmt.Sprintf("left out: %d with a run still in progress, %d cancelled, %d with a run that was not read, %d before the window, %d with a workflow that ran twice",
 		s.Unfinished, s.Cancelled, s.Incomplete, s.OutsideWindow, s.Ambiguous)
 	if len(s.Pushes) == 0 {
-		fmt.Fprintf(&b, "no push could be measured (%s)\n", left)
-		return b.String()
+		b = fmt.Appendf(b, "no push could be measured (%s)\n", left)
+		return string(b)
 	}
-	fmt.Fprintf(&b, "pushes n=%d (%s)  result %s  runner seconds per push %s  runner seconds of every job read %.0f\n",
+	b = fmt.Appendf(b, "pushes n=%d (%s)  result %s  runner seconds per push %s  runner seconds of every job read %.0f\n",
 		len(s.Pushes), left, pair(s.Result), pair(s.RunnerSeconds), s.TotalRunnerSeconds)
 	for _, p := range s.Pushes {
 		sha := p.HeadSHA
 		if len(sha) > 12 {
 			sha = sha[:12]
 		}
-		fmt.Fprintf(&b, "  %s %-13s result %4.0fs  runner %5.0fs\n", sha, p.Event, p.Result, p.RunnerSeconds)
+		b = fmt.Appendf(b, "  %s %-13s result %4.0fs  runner %5.0fs\n", sha, p.Event, p.Result, p.RunnerSeconds)
 	}
-	return b.String()
+	return string(b)
 }
 
 func pair(v [2]float64) string { return fmt.Sprintf("%.0f/%.0fs", v[0], v[1]) }

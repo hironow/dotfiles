@@ -15,14 +15,14 @@ func TestEmulatorHealthContextFacts(t *testing.T) {
 
 func TestRetiredStackOperationalFacts(t *testing.T) {
 	var cases []ruleCase
-	for _, entry := range retiredOperationalFiles {
+	for _, entry := range newRetiredOperationalFiles() {
 		for _, needle := range entry.needles {
 			cases = append(cases, ruleCase{entry.path + needle, func(in Inputs) { in["./"+entry.path] = "# " + needle }, "test_the_named_operational_files_no_longer_mention_it"})
 		}
 	}
 	runCases(t, retiredStackOperationalFacts(), func() Inputs {
 		in := Inputs{}
-		for _, entry := range retiredOperationalFiles {
+		for _, entry := range newRetiredOperationalFiles() {
 			in["./"+entry.path] = nil
 		}
 		return in

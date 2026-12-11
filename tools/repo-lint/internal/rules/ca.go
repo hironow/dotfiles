@@ -15,17 +15,16 @@ const (
 )
 
 // caRequired are the tools whose pins the CA incident reviewed.
-var caRequired = []string{"bun", "go", "mise", "node", "rustup", "uv"}
-
-var (
-	rustupVersion = regexp.MustCompile(`(?m)^RUSTUP_VERSION="([^"]+)"$`)
-	rustToolchain = regexp.MustCompile(`(?m)^RUST_TOOLCHAIN="([^"]+)"$`)
-)
+func newCaRequired() []string { return []string{"bun", "go", "mise", "node", "rustup", "uv"} }
 
 // checkFixedPins checks each pin against the incident's floors: every
 // required tool has a floor and a pin, and each pin is a stable x.y.z on
 // exactly one reviewed branch, at or above that branch's minimum.
 func checkFixedPins(pins map[string]string, floors map[string]any) []string {
+	caRequired := newCaRequired()
+
+	exactVersion := newExactVersion()
+
 	var errs []string
 	for _, tool := range caRequired {
 		list, _ := at(floors, tool)
@@ -83,12 +82,16 @@ func less(a, b string) bool {
 // image and every exact pin of the host is at or above the version the
 // incident reviewed (tools/ca-doctor/incidents/emudhra-2026.json).
 func caIncidentFloors() Rule {
+	caRequired := newCaRequired()
+
+	rustupVersion := regexp.MustCompile(`(?m)^RUSTUP_VERSION="([^"]+)"$`)
+	rustToolchain := regexp.MustCompile(`(?m)^RUST_TOOLCHAIN="([^"]+)"$`)
 	const id = "ca-incident-floors"
 	return Rule{
 		ID:     id,
 		Why:    "frozen and exact pins stay at or above the CA incident's reviewed floors",
 		Inputs: []Input{{Path: imageConfig, Format: TOML}, {Path: hostConfig, Format: TOML}, {Path: featureInstall, Format: Text}, {Path: caIncident, Format: JSON}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			add := r.addAt
 			floors, _ := table(in[caIncident], "floors")

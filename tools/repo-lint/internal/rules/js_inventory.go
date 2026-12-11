@@ -15,7 +15,7 @@ func jsTrackedGateInventory() Rule {
 		ID:     id,
 		Why:    "every tracked first-party JS/TS path is accounted for by the frontend gates",
 		Inputs: []Input{{Path: jsInventoryPathspec, Format: TrackedPaths, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: "Git index"}
 			entries, _ := in[jsInventoryPathspec].([]string)
 			// Exact inventory, not typeCheckedFiles: tsconfig intentionally

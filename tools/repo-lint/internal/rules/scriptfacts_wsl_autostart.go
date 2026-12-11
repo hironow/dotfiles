@@ -14,6 +14,38 @@ const autostartPs1 = "scripts/wsl_autostart.ps1"
 // that judge it keep what tests/unit/test_wsl_autostart.py's text checks held.
 // Findings name the removed test.
 func wslAutostartFacts() Rule {
+	wslAutostartFactList := []scriptFact{
+		fact("test_installer_registers_logon_autostart_task",
+			has(gcInstallWin, "dotfiles-wsl-autostart", "-AtLogOn", "IgnoreNew", "wsl_autostart.ps1")),
+		fact("test_installer_bakes_distro_into_the_task_command_line",
+			matches(gcInstallWin, `-Distro \{\d\}'[^\n]*\$Distro\)`)),
+		fact("test_installer_starts_both_tasks_through_run_hidden",
+			matches(gcInstallWin, gcTaskAction, autostartTaskAction),
+			lacks(gcInstallWin, "-Execute (Get-Command powershell.exe).Source")),
+		fact("test_installer_copies_the_launcher_before_it_removes_any_task",
+			order(gcInstallWin, "Install-RunHidden", "Unregister-ScheduledTask")),
+		fact("test_installers_never_stop_a_running_task",
+			lacks(gcInstallWin, "Stop-ScheduledTask"),
+			lacks(runnerWatchdogWin, "Stop-ScheduledTask")),
+		fact("test_status_warns_about_a_task_that_starts_a_console_program_directly", statusChecksTaskLaunchers),
+		fact("test_installer_does_not_claim_the_smoke_fire_proves_recovery", has(gcInstallWin, "after the next reboot")),
+		fact("test_installer_survives_an_unreplaceable_s4u_task", has(gcInstallWin, "keeping it as-is")),
+		fact("test_bash_dispatcher_passes_the_resolved_distro", has(gcInstallSh, `-Distro "$_distro"`)),
+		fact("test_payload_is_fail_open_on_wsl_list_errors", has(autostartPs1, "$ErrorActionPreference = 'Continue'", "WSL_UTF8")),
+		fact("test_payload_matches_the_distro_exactly", has(autostartPs1, "-contains $Distro", "--quiet")),
+		fact("test_payload_ends_as_a_blocking_keepalive_client", has(autostartPs1, "dotfiles-wsl-keepalive", "keepaliv[e]")),
+		fact("test_installer_gives_the_keepalive_task_no_time_limit",
+			has(gcInstallWin, "-ExecutionTimeLimit (New-TimeSpan -Seconds 0)")),
+		fact("test_payload_enforces_the_systemd_contract", has(autostartPs1, "is-system-running", "list-units")),
+		fact("test_status_checks_the_autostart_task_by_trigger_shape", has(gcStatusScript, "MSFT_TaskLogonTrigger")),
+		fact("test_status_does_not_flag_a_running_keepalive_as_failure", has(gcStatusScript, "267009")),
+		fact("test_status_does_not_flag_a_running_gc_task_as_failure", has(gcStatusScript, "running now (result 267009")),
+		fact("test_status_captures_distro_running_state_once_up_front",
+			order(gcStatusScript, "--quiet --running", "_windows_status() {")),
+		fact("test_status_counts_runner_listeners_without_killing_set_e",
+			has(gcStatusScript, "pgrep -cx Runner.Listener || true")),
+		fact("test_status_exempts_a_refused_duplicate_start_while_the_keepalive_lives", refusedStartExempted),
+	}
 	return factRule(
 		"wsl-autostart-facts",
 		"the WSL autostart task starts once per logon through run-hidden, never stops a running task, and its payload keeps the distro alive with one keepalive",
@@ -33,46 +65,13 @@ const (
 		`-File "\{1\}" -Distro \{2\}' -f \$powershell, \$autoPayload, \$Distro\)`
 )
 
-var wslAutostartFactList = []scriptFact{
-	fact("test_installer_registers_logon_autostart_task",
-		has(gcInstallWin, "dotfiles-wsl-autostart", "-AtLogOn", "IgnoreNew", "wsl_autostart.ps1")),
-	fact("test_installer_bakes_distro_into_the_task_command_line",
-		matches(gcInstallWin, `-Distro \{\d\}'[^\n]*\$Distro\)`)),
-	fact("test_installer_starts_both_tasks_through_run_hidden",
-		matches(gcInstallWin, gcTaskAction, autostartTaskAction),
-		lacks(gcInstallWin, "-Execute (Get-Command powershell.exe).Source")),
-	fact("test_installer_copies_the_launcher_before_it_removes_any_task",
-		order(gcInstallWin, "Install-RunHidden", "Unregister-ScheduledTask")),
-	fact("test_installers_never_stop_a_running_task",
-		lacks(gcInstallWin, "Stop-ScheduledTask"),
-		lacks(runnerWatchdogWin, "Stop-ScheduledTask")),
-	fact("test_status_warns_about_a_task_that_starts_a_console_program_directly", statusChecksTaskLaunchers),
-	fact("test_installer_does_not_claim_the_smoke_fire_proves_recovery", has(gcInstallWin, "after the next reboot")),
-	fact("test_installer_survives_an_unreplaceable_s4u_task", has(gcInstallWin, "keeping it as-is")),
-	fact("test_bash_dispatcher_passes_the_resolved_distro", has(gcInstallSh, `-Distro "$_distro"`)),
-	fact("test_payload_is_fail_open_on_wsl_list_errors", has(autostartPs1, "$ErrorActionPreference = 'Continue'", "WSL_UTF8")),
-	fact("test_payload_matches_the_distro_exactly", has(autostartPs1, "-contains $Distro", "--quiet")),
-	fact("test_payload_ends_as_a_blocking_keepalive_client", has(autostartPs1, "dotfiles-wsl-keepalive", "keepaliv[e]")),
-	fact("test_installer_gives_the_keepalive_task_no_time_limit",
-		has(gcInstallWin, "-ExecutionTimeLimit (New-TimeSpan -Seconds 0)")),
-	fact("test_payload_enforces_the_systemd_contract", has(autostartPs1, "is-system-running", "list-units")),
-	fact("test_status_checks_the_autostart_task_by_trigger_shape", has(gcStatusScript, "MSFT_TaskLogonTrigger")),
-	fact("test_status_does_not_flag_a_running_keepalive_as_failure", has(gcStatusScript, "267009")),
-	fact("test_status_does_not_flag_a_running_gc_task_as_failure", has(gcStatusScript, "running now (result 267009")),
-	fact("test_status_captures_distro_running_state_once_up_front",
-		order(gcStatusScript, "--quiet --running", "_windows_status() {")),
-	fact("test_status_counts_runner_listeners_without_killing_set_e",
-		has(gcStatusScript, "pgrep -cx Runner.Listener || true")),
-	fact("test_status_exempts_a_refused_duplicate_start_while_the_keepalive_lives", refusedStartExempted),
-}
-
-// statusTaskLoop is the status loop over dotfiles' tasks (no DOTALL: the list
-// is on one line).
-var statusTaskLoop = regexp.MustCompile(`foreach \(\\\$n in @\((.*?)\)\)`)
-
 // statusChecksTaskLaunchers: status names every dotfiles task whose action
 // still starts a console program directly.
 func statusChecksTaskLaunchers(files map[string]string) []string {
+	// statusTaskLoop is the status loop over dotfiles' tasks (no DOTALL: the list
+	// is on one line).
+	statusTaskLoop := regexp.MustCompile(`foreach \(\\\$n in @\((.*?)\)\)`)
+
 	text := files[gcStatusScript]
 	m := statusTaskLoop.FindStringSubmatch(text)
 	if m == nil {

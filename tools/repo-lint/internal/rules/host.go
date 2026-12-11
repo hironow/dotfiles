@@ -15,22 +15,18 @@ const (
 	antigravityTool   = "github:google-antigravity/antigravity-cli"
 )
 
-var (
-	antigravityNames = regexp.MustCompile(`(?m)^ANTIGRAVITY_NAMES = \(\s*"([^"]+)"`)
-	justFmtLine      = regexp.MustCompile(`(?m)^JUST_FMT := "([^"]*)"$`)
-)
-
 // codexAgyNamesFollowMise: deploy looks for the Antigravity CLI by the name
 // mise installs it as. #604 looked only for `agy` while mise named the
 // executable `antigravity`, so deploy skipped Antigravity on every machine
 // without saying so.
 func codexAgyNamesFollowMise() Rule {
+	antigravityNames := regexp.MustCompile(`(?m)^ANTIGRAVITY_NAMES = \(\s*"([^"]+)"`)
 	const id = "codex-agy-names-follow-mise"
 	return Rule{
 		ID:     id,
 		Why:    "deploy searches first for the executable name mise gives the Antigravity CLI (#604)",
 		Inputs: []Input{{Path: codexAgyScript, Format: Text}, {Path: hostConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: codexAgyScript}
 			text, _ := in[codexAgyScript].(string)
 			m := antigravityNames.FindStringSubmatch(text)
@@ -54,12 +50,13 @@ func codexAgyNamesFollowMise() Rule {
 // justFmtPinned: `just fmt` and the gate's format check run the just the image
 // pins, so a local format and CI's check agree on one formatter.
 func justFmtPinned() Rule {
+	justFmtLine := regexp.MustCompile(`(?m)^JUST_FMT := "([^"]*)"$`)
 	const id = "just-fmt-pinned"
 	return Rule{
 		ID:     id,
 		Why:    "JUST_FMT runs the just version config/mise/image-tools.toml pins",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: imageConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			pinned, _ := str(in[imageConfig], "tools", "just")
@@ -96,7 +93,7 @@ func repoClaudeMdImportsAgents() Rule {
 		ID:     id,
 		Why:    "CLAUDE.md imports AGENTS.md, where this repository's rules live",
 		Inputs: []Input{{Path: repoClaudeMd, Format: Text}, {Path: repoAgentsMd, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: repoClaudeMd}
 			text, _ := in[repoClaudeMd].(string)
 			if !slices.Contains(strings.Split(text, "\n"), "@AGENTS.md") {
@@ -146,7 +143,7 @@ func wslConfHardens() Rule {
 		ID:     id,
 		Why:    "the WSL distro template sets appendWindowsPath=false (no Windows PATH leak) and systemd=true",
 		Inputs: []Input{{Path: wslConf, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: wslConf}
 			text, _ := in[wslConf].(string)
 			keys := iniKeys(text)
@@ -161,23 +158,22 @@ func wslConfHardens() Rule {
 	}
 }
 
-// wslconfigRejected are keys the shared Windows template never sets:
-// sparseVhd (this repository does not turn sparse on, ADR 0035), vmIdleTimeout
-// (tested live: it does not govern distro lifetime), per-machine limits, and
-// the networking keys that are an explicit local opt-in.
-var wslconfigRejected = []string{
-	"sparseVhd", "vmIdleTimeout", "memory", "processors", "networkingMode", "dnsTunneling", "autoProxy",
-}
-
 // wslconfigSafeSubset: the shared .wslconfig template carries only the safe
 // subset every machine can take.
 func wslconfigSafeSubset() Rule {
+	// wslconfigRejected are keys the shared Windows template never sets:
+	// sparseVhd (this repository does not turn sparse on, ADR 0035), vmIdleTimeout
+	// (tested live: it does not govern distro lifetime), per-machine limits, and
+	// the networking keys that are an explicit local opt-in.
+	wslconfigRejected := []string{
+		"sparseVhd", "vmIdleTimeout", "memory", "processors", "networkingMode", "dnsTunneling", "autoProxy",
+	}
 	const id = "wslconfig-template-safe-subset"
 	return Rule{
 		ID:     id,
 		Why:    "the shared .wslconfig template sets autoMemoryReclaim=gradual and none of the rejected or per-machine keys",
 		Inputs: []Input{{Path: wslconfigTemplate, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: wslconfigTemplate}
 			text, _ := in[wslconfigTemplate].(string)
 			keys := iniKeys(text)
@@ -228,7 +224,7 @@ func ghosttyKeysReachZsh() Rule {
 		ID:     id,
 		Why:    "Ghostty sends Option+arrows as meta-b/f and Ctrl+Enter as CSI-u, and .zshrc binds CSI-u",
 		Inputs: []Input{{Path: ghosttyConfig, Format: Text}, {Path: zshrcPath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: ghosttyConfig}
 			ghostty, _ := in[ghosttyConfig].(string)
 			var lines []string

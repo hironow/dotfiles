@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
+
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/latency"
 )
 
 type answer struct {
@@ -49,8 +52,8 @@ func (s shellRunner) Run(command string, payload []byte) (answer, time.Duration,
 	if exit != nil {
 		result.exit = exit.ExitCode()
 	}
-	if result.exit == 126 || result.exit == 127 || result.exit < 0 {
-		return answer{}, 0, fmt.Errorf("command could not run: exit %d, stderr %q", result.exit, result.stderr)
+	if !latency.SampleStatus(result.exit) {
+		return answer{}, 0, fmt.Errorf("not a measurement sample: exit %d, stderr %q", result.exit, result.stderr)
 	}
 	return result, elapsed, nil
 }
@@ -70,6 +73,11 @@ func buildBinary(path string, env []string) error {
 	// flags. The sole variable argument is an output path in its temp dir.
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", path, "./cmd/agent-hook") //nolint:gosec // G204: audited above
+	_, src, _, ok := runtime.Caller(0)
+	if !ok || !filepath.IsAbs(src) {
+		return errors.New("cannot locate agent-hook sources: pass --binary PATH")
+	}
+	cmd.Dir = filepath.Join(filepath.Dir(src), "..", "..")
 	cmd.Env = environmentWith(env, "CGO_ENABLED", "0")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build agent-hook: %w\n%s", err, output)
