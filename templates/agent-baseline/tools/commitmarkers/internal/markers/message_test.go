@@ -15,6 +15,8 @@ func TestMessage(t *testing.T) {
 		{"marker in prose", "fix!: change\n\nExample:\nBREAKING CHANGE: not the actual footer\n\nEnd of explanation.", false},
 		{"quoted footer", "fix!: change\n\n> BREAKING CHANGE: this is a quote", false},
 		{"unrelated legacy message", "Update docs!", true},
+		{"breaking-change line as the whole message", "BREAKING CHANGE: x", true},
+		{"marked subject with an unrelated footer", "feat!: x\n\nCloses: #1", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ValidMessage(tc.msg); got != tc.ok {

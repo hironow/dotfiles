@@ -23,6 +23,8 @@ func TestADRInventory(t *testing.T) {
 		{"wrong queue source", row, strings.Replace(queue, "adr/0103-merge.md", "adr/0099-other.md", 1), nil, true},
 		{"duplicate file ID", row, queue, []string{"docs/adr/0103-also.md"}, true},
 		{"invalid filename", row, queue, []string{"docs/adr/no-number.md"}, true},
+		{"queue row without a link", row, "| ADR-0103 | no link |", nil, true},
+		{"adoption boundary ADR needs a queue row", "| 0051 | [first](./0051-first.md) | Accepted |", "", []string{"docs/adr/0051-first.md"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := Inputs{adrIndex: "## Index\n| # | Title |\n| --- | --- |\n" + tc.index + "\n## Elsewhere\n" + row, decisionQueue: tc.queue, adrFiles: append([]string{adrIndex, "docs/adr/0103-merge.md"}, tc.extra...)}
@@ -59,6 +61,14 @@ func TestEmulateAliases(t *testing.T) {
 		{"alias absent", just, strings.Replace(good, "portless alias google", "# portless alias google", 1), true},
 		{"duplicate registration", just, good + "portless alias github 4100 --force", true},
 		{"extra in range", just, good + "portless alias stray 4100 --force", true},
+		{"tab indented body", strings.Replace(just, "    bunx", "\tbunx", 1), good, false},
+		{"body without a port line", "emu-api services='github,google':\n    echo hi\n", good, true},
+		{"base port zero", strings.Replace(just, "4100", "0", 1), "portless alias github 0 --force\nportless alias google 1 --force\n", true},
+		{"base port one is in range", strings.Replace(just, "4100", "1", 1), "portless alias github 1 --force\nportless alias google 2 --force\n", false},
+		{"last valid base port", strings.Replace(just, "4100", "65534", 1), "portless alias github 65534 --force\nportless alias google 65535 --force\n", false},
+		{"duplicate default service", strings.Replace(just, "github,google", "github,github", 1), "portless alias github 4101 --force\n", true},
+		{"bash fence", just, "```bash\n" + good + "\n```", false},
+		{"alias just past the shared range", just, good + "portless alias stray 4102 --force", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := emulateAliases().Check(Inputs{justfilePath: tc.recipe, portlessGuide: "```sh\n" + tc.commands + "\n```"}); (len(got) > 0) != tc.bad {

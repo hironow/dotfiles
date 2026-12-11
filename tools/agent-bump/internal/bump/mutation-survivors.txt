@@ -1,0 +1,1 @@
+plans.go	short	len(sha) > 12	> -> >=	A 12-character SHA sliced to 12 characters is the same string.

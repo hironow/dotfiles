@@ -1,0 +1,1 @@
+lock.go	capped	n < cap[i]	< -> <=	The branch runs only when n differs from cap[i], so the boundary value is unreachable here.

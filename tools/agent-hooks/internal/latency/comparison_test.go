@@ -31,3 +31,21 @@ func TestSampleAcceptance(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareAnswerVerdicts(t *testing.T) {
+	base := latency.Answer{Exit: 0, Stdout: "{\"a\":1}\n", Stderr: ""}
+	for _, tc := range []struct {
+		name string
+		alt  latency.Answer
+		want latency.AnswerComparison
+	}{
+		{"identical", base, latency.Equal},
+		{"exit only", latency.Answer{Exit: 1, Stdout: base.Stdout, Stderr: base.Stderr}, latency.Different},
+		{"stderr only", latency.Answer{Exit: 0, Stdout: base.Stdout, Stderr: "boom"}, latency.Different},
+		{"stdout only", latency.Answer{Exit: 0, Stdout: "{\"a\":2}\n", Stderr: base.Stderr}, latency.CompareJSON},
+	} {
+		if got := latency.CompareAnswer(base, tc.alt); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

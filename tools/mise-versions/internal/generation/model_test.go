@@ -397,3 +397,138 @@ func sameStrings(got, want []string) bool {
 	}
 	return true
 }
+
+func TestDriftAndValidateWrappers(t *testing.T) {
+	if !Drift("a", "b") || Drift("a", "a") {
+		t.Fatal("drift is inequality")
+	}
+	doc := loadSourceDoc(t, repoRoot(t))
+	host := loadHostDoc(t, repoRoot(t))
+	if err := Validate(doc, host); err != nil {
+		t.Fatalf("committed source: %v", err)
+	}
+	bad := cloneTable(doc)
+	bad.must("tools").set(`npm:cf`, strValue("latest"))
+	err := Validate(bad, host)
+	if err == nil || !strings.Contains(err.Error(), SourcePath+": ") {
+		t.Fatalf("wrapped problems: %v", err)
+	}
+}
+
+func TestConcreteReadsFullPinsAndRejectsMissingPaths(t *testing.T) {
+	doc, err := parseTOML("[bootstrap]\nmise = \"1.2.3\"\n[tools]\nuv = \"4.5.6\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pin, err := concrete(doc, "bootstrap", "mise"); err != nil || pin != "1.2.3" {
+		t.Fatalf("bootstrap: %q %v", pin, err)
+	}
+	if pin, err := concrete(doc, "tools", "uv"); err != nil || pin != "4.5.6" {
+		t.Fatalf("tools.uv: %q %v", pin, err)
+	}
+	if _, err := concrete(doc, "tools", "nope"); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("missing key: %v", err)
+	}
+	if _, err := concrete(doc, "tools", "uv", "x"); err == nil || !strings.Contains(err.Error(), "not a table") {
+		t.Fatalf("string in the middle: %v", err)
+	}
+}
+
+func TestParseRejectsUnescapedControlsAndEndEscapes(t *testing.T) {
+	for _, s := range []string{"\"a\x01b\"", "\"a\x7fb\""} {
+		if _, _, err := parseBasicString(s, 1); err == nil || !strings.Contains(err.Error(), "control character in basic string") {
+			t.Errorf("%q parsed: %v", s, err)
+		}
+	}
+	if got, _, err := parseBasicString("\"a\tb\"", 1); err != nil || got != "a\tb" {
+		t.Errorf("a literal tab is allowed: %q %v", got, err)
+	}
+	if got, _, err := parseBasicString("\"a\\u0041\"", 1); err != nil || got != "aA" {
+		t.Errorf("escape at the end of the string: %q %v", got, err)
+	}
+	if _, err := parseTOML("x = \"\\u1234"); err == nil || !strings.Contains(err.Error(), "unterminated string") {
+		t.Errorf("an unterminated string: %v", err)
+	}
+}
+
+func TestParseRejectsUnsupportedTableHeaders(t *testing.T) {
+	for _, text := range []string{"[ ]\nx = 1", "[a\"b]\nx = 1", "[a[b]\nx = 1"} {
+		if _, err := parseTOML(text); err == nil || !strings.Contains(err.Error(), "unsupported table header") {
+			t.Errorf("%q parsed: %v", text, err)
+		}
+	}
+}
+
+func TestTableTextAcceptsOnlyStrings(t *testing.T) {
+	doc, err := parseTOML("x = [\"a\"]\n[tab]\ny = \"s\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.text("x"); ok {
+		t.Error("an array is not a string")
+	}
+	if _, ok := doc.text("nope"); ok {
+		t.Error("a missing key is not a string")
+	}
+	if _, ok := doc.text("tab"); ok {
+		t.Error("a table is not a string")
+	}
+	tab, ok := doc.child("tab")
+	if !ok {
+		t.Fatal("the [tab] table is missing")
+	}
+	if got, ok := tab.text("y"); !ok || got != "s" {
+		t.Errorf("a real string: %q %t", got, ok)
+	}
+}
+
+func TestFetchToolsSurvivesAMissingToolsTable(t *testing.T) {
+	doc, err := parseTOML("[fetch]\nmise_tools = [\"uv\"]\nsheldon = \"4.5.6\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fetchTools(doc)
+	if got["sheldon"].str != "4.5.6" {
+		t.Errorf("fetched versions = %v", got)
+	}
+	if _, borrowed := got["uv"]; borrowed {
+		t.Error("a borrowed name without [tools] is not fetched")
+	}
+}
+
+func TestRenderFeatureAndBootstrapReproduceTheCommittedScripts(t *testing.T) {
+	root := repoRoot(t)
+	doc := loadSourceDoc(t, root)
+	for _, tc := range []struct {
+		name   string
+		rel    string
+		render func(string, *table) (string, error)
+		consts []string
+	}{
+		{"feature", FeatureInstallPath, RenderFeature, []string{"UV_VERSION", "JUST_VERSION", "SHELDON_VERSION", "MISE_VERSION"}},
+		{"bootstrap", BootstrapInstallPath, RenderBootstrap, []string{"_mise_ver", "_just_ver"}},
+	} {
+		text, err := os.ReadFile(filepath.Join(root, tc.rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tc.render(string(text), doc)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if out != string(text) {
+			t.Fatalf("%s: rendering drifted from the committed script:\n%s", tc.name, FirstDifference(string(text), out))
+		}
+		for _, c := range tc.consts {
+			if !strings.Contains(out, c+"=\"") {
+				t.Errorf("%s: %s is not pinned in the output", tc.name, c)
+			}
+		}
+	}
+	if _, err := RenderFeature("no heredoc here", doc); err == nil || !strings.Contains(err.Error(), "EOF") {
+		t.Errorf("a script without the heredoc: %v", err)
+	}
+	if _, err := RenderBootstrap("text without the constants", doc); err == nil || !strings.Contains(err.Error(), "expected exactly one") {
+		t.Errorf("a script without the pinned constants: %v", err)
+	}
+}

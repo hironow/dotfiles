@@ -124,3 +124,27 @@ func runAcceptanceCases(t *testing.T, rule Rule, base func() Inputs, cases []rul
 		})
 	}
 }
+
+func TestInstallerEvidenceNamesACallMissingOnlyWhenItIsAbsent(t *testing.T) {
+	p := installerDockerfile
+	joined := func(text string) string {
+		return strings.Join(installerEvidence(map[string]string{p: text}), "\n")
+	}
+	atStart := strings.Join([]string{
+		installerCall,
+		"USER testuser",
+		"ARG " + acceptanceNonce,
+		installerCall,
+		`test "$(wc -l`,
+		"DOTFILES_INSTALL_PASS1:%s",
+		"DOTFILES_INSTALL_PASS2:%s",
+		"DOTFILES_INSTALL_TRIPWIRE:%s",
+		"",
+	}, "\n")
+	if got := joined(atStart); strings.Contains(got, "first installer call is missing") || strings.Contains(got, `tripwire must follow test "$(wc -l`) {
+		t.Fatalf("a call and an anchor at the start of the file were reported: %s", got)
+	}
+	if got := joined("USER testuser\n"); !strings.Contains(got, "first installer call is missing") {
+		t.Fatalf("an absent call was not named: %s", got)
+	}
+}

@@ -1,0 +1,2 @@
+shardcheck.go	isParamID	i < 0	< -> <=	An id whose '::' starts at position 0 leaves an empty head, which already fails the '.py' suffix check.
+shardcheck.go	imbalance	s > slowest	> -> >=	A duration equal to the recorded slowest rewrites it with the same value.

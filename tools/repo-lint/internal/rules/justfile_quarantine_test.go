@@ -53,3 +53,9 @@ func TestJustfileUVQuarantineCoverage(t *testing.T) {
 		}
 	})
 }
+
+func TestQuarantineRecipeCallsIgnoresNonRecipeLines(t *testing.T) {
+	if got := quarantineRecipeCalls("!not-a-recipe\n"); len(got) != 0 {
+		t.Fatalf("non-recipe line: %v", got)
+	}
+}

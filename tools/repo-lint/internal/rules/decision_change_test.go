@@ -63,3 +63,13 @@ func TestPlanDecisionChecksPreservesQueueStrictness(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckRecordRevisionReportsQueueFieldsForAnAdoptedRecord(t *testing.T) {
+	const file = "docs/adr/0104-one.md"
+	const proposed = "**ID:** ADR-0104\n**Title:** R\n**Status:** Proposed\n**Author:** A\n**Author-contact:** @a\n**Decision-maker:** B\n**Decision-maker-contact:** @b\n**Consultation-trace:** PR\n**Deadline:** 2027-01-02\n"
+	const accepted = "**ID:** ADR-0104\n**Title:** R\n**Status:** Accepted\n**Author:** A\n**Author-contact:** @a\n**Decision-maker:** B\n**Decision-maker-contact:** @b\n**Consultation-trace:** PR\n**Decided-date:** 2027-01-02\n"
+	got := CheckRecordRevision(RecordRevision{File: file, Before: proposed, After: accepted, Queue: "", Existed: true, Exists: true})
+	if len(got) != 1 || !strings.Contains(got[0], "requires one queue row") {
+		t.Fatalf("adopted record without a queue row: %v", got)
+	}
+}

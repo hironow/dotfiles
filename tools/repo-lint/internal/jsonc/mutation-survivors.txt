@@ -1,0 +1,1 @@
+jsonc.go	Strip	end < 0	< -> <=	A line comment starts at '#' or '//', so its CR/LF index is never 0; -1 means the comment runs to end of file under both operators.

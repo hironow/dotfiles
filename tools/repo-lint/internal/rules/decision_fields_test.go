@@ -26,3 +26,21 @@ func TestDecisionFields(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDecisionFieldsNamesTheMismatchedColumn(t *testing.T) {
+	const file = "docs/adr/0104-probe.md"
+	const header = "**ID:** ADR-0104\n**Title:** Probe\n**Status:** Proposed\n**Author:** Author\n**Author-contact:** @author\n**Decision-maker:** Owner\n**Decision-maker-contact:** @owner\n**Deadline:** 2027-01-01\n**Consultation-trace:** open PR\n"
+	const pending = "## Quick reference (pending approval)\n| ADR-0104 | choose | tech | A | @author | O | @owner | 2027-01-01 | Proposed | https://github.com/hironow/dotfiles/pull/800 | - | note | [source](adr/0104-probe.md) |\n"
+	for _, tc := range []struct{ name, queue, want string }{
+		{"author contact", strings.Replace(pending, "@author", "@other", 1), "contacts, date or public consultation PR"},
+		{"date", strings.Replace(pending, "2027-01-01", "2027-01-02", 1), "contacts, date or public consultation PR"},
+		{"column count", strings.Replace(pending, " | [source](adr/0104-probe.md)", "", 1), "columns"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := DecisionFields(file, "", header, tc.queue)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,7 @@
+jobaudit.go	Pushes	j.Completed.After(g.last)	After -> !Before	A job finishing exactly at the recorded latest instant replaces it with the same value.
+jobaudit.go	Pushes	j.RunCreated.Before(g.first)	Before -> !After	A run created exactly at the recorded earliest instant replaces it with the same value.
+jobaudit.go	RenderPushes	len(sha) > 12	> -> >=	A 12-character SHA sliced to 12 characters is the same string.
+jobaudit.go	seconds	to.Before(from)	Before -> !After	Equal start and end times have a zero duration either way.
+jobaudit.go	split	i < first	< -> <=	Assigning a recipe index that is already first rewrites first with the same value.
+window.go	LaterWindow	b.After(a)	After -> !Before	For equal instants both arguments hold the same parsed timestamp, so either return value is the same time.
+window.go	RunWindow.Observe	created.Before(w.oldest)	Before -> !After	A run created exactly at the recorded oldest instant replaces it with the same value.

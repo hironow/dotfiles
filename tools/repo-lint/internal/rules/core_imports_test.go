@@ -45,3 +45,30 @@ func TestCoreValueCalls(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionGoFileExcludesTestsAndNonGo(t *testing.T) {
+	for _, name := range []string{"x_test.go", "readme.md", "x.go.txt"} {
+		if ProductionGoFile(name) {
+			t.Fatalf("%s is not production Go", name)
+		}
+	}
+	if !ProductionGoFile("x.go") {
+		t.Fatal("x.go is production Go")
+	}
+}
+
+func TestRequireProductionCoreUnitsAcceptsProjections(t *testing.T) {
+	if err := RequireProductionCoreUnits("pkg", []CoreUnit{{File: "pkg/x.go"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireProductionCoreUnits("pkg", nil); err == nil || !strings.Contains(err.Error(), "no production Go files") {
+		t.Fatalf("empty projection: %v", err)
+	}
+}
+
+func TestCoreValueAPIRejectsSelfAliases(t *testing.T) {
+	u := CoreUnit{Imports: []GoImport{{Path: "html", Alias: "."}}}
+	if got := coreImportProblems(u); len(got) != 1 || !strings.Contains(got[0], "requires a named import") {
+		t.Fatalf("dot import: %v", got)
+	}
+}

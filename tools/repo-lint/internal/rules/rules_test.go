@@ -22,3 +22,19 @@ func TestCheckAllKeepsRuleAndFindingOrder(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestPathsDeduplicatesAndSorts(t *testing.T) {
+	inputs := []Rule{
+		{Inputs: []Input{{Path: "b", Format: Text}, {Path: "a", Format: Text}}},
+		{Inputs: []Input{{Path: "b", Format: YAML}, {Path: "c", Format: Text}}},
+	}
+	got := Paths(inputs)
+	if len(got) != 3 {
+		t.Fatalf("want a, b, c once each: %v", got)
+	}
+	for i, want := range []string{"a", "b", "c"} {
+		if got[i].Path != want {
+			t.Fatalf("path %d = %q, want %q", i, got[i].Path, want)
+		}
+	}
+}

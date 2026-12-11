@@ -460,13 +460,22 @@ func (refs htmlReferences) pageUnescapeAttr(v string) string {
 			return "fj"
 		}
 		u := refs.pyUnescape(ref)
-		if u == ref || strings.IndexFunc(u, func(r rune) bool {
-			return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
-		}) >= 0 {
+		if u == ref || hasASCIINameRune(u) {
 			return ref // not a whole entity name
 		}
 		return u
 	})
+}
+
+// hasASCIINameRune reports whether s holds an ASCII letter or digit. No named
+// entity but fjlig (handled above) expands to one, so such a rune can only
+// come from the unescaped remainder of a longer reference.
+func hasASCIINameRune(s string) bool {
+	return strings.IndexFunc(s, asciiNameRune) >= 0
+}
+
+func asciiNameRune(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
 }
 
 // pageEndTag is parse_endtag at i ("</"): the end, or -1 when the parser

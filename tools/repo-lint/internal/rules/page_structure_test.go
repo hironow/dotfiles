@@ -77,3 +77,46 @@ func TestPageASCIITagNameCaseFolding(t *testing.T) {
 		t.Error("tag names AZ and az must compare equal in either order")
 	}
 }
+
+func TestReadPageKeepsReadingPastEmptyDeclarations(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"an empty processing instruction", `<p id=k><?>after</p>`, "after"},
+		{"an empty end tag", `<p id=k></>after</p>`, "after"},
+		{"a bogus end tag does not pop the element", `<div id=k></ x>after</div>`, "after"},
+		{"an empty CDATA section ends at once", `<p id=k><![CDATA[]]>after</p>`, "after"},
+		{"an empty doctype ends at once", `<p id=k><!doctype>after</p>`, "after"},
+		{"an empty bogus comment ends at once", `<p id=k><!>after</p>`, "after"},
+		{"a bogus comment does not become a doctype", `<p id=k><!a>bcd>after</p>`, "bcd>after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := readPage(tc.src).text["k"]; got != tc.want {
+				t.Errorf("text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadPageToleratesIncompleteTags(t *testing.T) {
+	// Each input stops the reading at the construct it cannot finish; the
+	// parser must not read past the input to decide that.
+	for _, src := range []string{
+		"<p", "<p ", "<p>", "<p a", "<p a=", "<p a= ", "<p a=b", "<p a= ", "<p a='x", "<p a=x/", "<p /", "</p", "<!-", "<!",
+	} {
+		if got := readPage(src).text; len(got) != 0 {
+			t.Errorf("%q collected text %v", src, got)
+		}
+	}
+}
+
+func TestASCIINameRuneCoversLettersAndDigits(t *testing.T) {
+	for _, r := range []rune{'a', 'z', 'A', 'Z', '0', '9'} {
+		if !asciiNameRune(r) {
+			t.Errorf("%q is an ASCII name rune", r)
+		}
+	}
+	for _, r := range []rune{'`', '{', '@', '[', '/', ':', '-', ' ', 0xE3} {
+		if asciiNameRune(r) {
+			t.Errorf("%q is not an ASCII name rune", r)
+		}
+	}
+}

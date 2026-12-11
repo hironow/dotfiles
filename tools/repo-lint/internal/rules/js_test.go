@@ -218,3 +218,13 @@ func TestTheVendoredRTKExtensionOnlyRewritesBashAndFailsOpen(t *testing.T) {
 		{"no sentinel constant", func(in Inputs) { in[piInstaller] = "x = 1\n" }, "VENDORED_SENTINEL"},
 	})
 }
+
+func TestOxlintEmptyRuleListIsReported(t *testing.T) {
+	empty := oxlintDocument(strings.Replace(oxlintText, `"one-var": ["error", "never"]`, `"one-var": []`, 1))
+	for _, f := range findingsOf(t, oxlintStrict(), Inputs{oxlintPath: empty}) {
+		if strings.Contains(f.Message, "one-var") {
+			return
+		}
+	}
+	t.Fatal("an empty rule list was accepted")
+}
