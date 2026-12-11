@@ -77,3 +77,15 @@ func TestEmulateAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestADRInventoryRequiresAQueueRowAtTheAdoptionBoundary(t *testing.T) {
+	in := Inputs{
+		adrIndex:        "## Index\n| 0051 | [first](./0051-first.md) | Accepted |\n",
+		adrFiles:        []string{adrIndex, "docs/adr/0051-first.md"},
+		"docs/pdr/*.md": []string{},
+		decisionQueue:   "## Decision log\n",
+	}
+	if got := adrInventory().Check(in); len(got) != 1 || !strings.Contains(got[0].Message, "ADR-0051") {
+		t.Fatalf("adoption boundary ADR: %v", got)
+	}
+}

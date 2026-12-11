@@ -44,3 +44,7 @@ scriptfacts_windows_host.go	orderIn	b < 0	< -> <=	At b == 0 the order test a >= 
 scriptfacts_windows_host.go	watchdogCopiesBeforeRemoving	copyAt >= removeAt	>= -> >	The copy call and the removal command are different literals, so their first offsets cannot be equal.
 js.go	oxlintStrict	above >= 0	>= -> >	At -1 both stop scanning the comment block, and at 0 both test the same line, so the loop leaves the same index.
 js.go	oxlintStrict	above >= 0	>= -> >	An index of 0 only arises when the document opens with a brace, which is not a reason comment, so both paths report the same finding.
+claude.go	commandLines	quote == 0 && !comment	&& -> ||	The mutant keeps the grouping, so wordStart differs only at a space inside a comment or a quote; a '#' there is either already in a comment or is skipped while the quote is open.
+scriptfacts_pages.go	readPage	i < j	< -> <=	At i == j the slice is empty and data("") appends nothing, so both paths leave the page as it is.
+scriptfacts_pages.go	readPage	i < len(src)	< -> <=	At i == len(src) textEnd returns the end of the input, so the extra iteration takes the same break.
+scriptfacts_pages.go	readPage	k < 0	< -> <=	markup returns either -1 or a position after the '<' it read, so it never returns 0.
