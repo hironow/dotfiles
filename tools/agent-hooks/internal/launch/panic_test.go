@@ -131,20 +131,3 @@ func TestAnOpenHookThatPanicsPasses(t *testing.T) {
 		}
 	}
 }
-
-func TestFailedOutcomeBlocksOnlyForAClosedHook(t *testing.T) {
-	// fixed-guard-failure: the answers above do not show the rule, so the
-	// outcome itself is pinned here.
-	closed := failedOutcome(hookSpec{ID: "files-guard", Failure: failClosed})
-	want := ir.Outcome{
-		Action: ir.Block,
-		Rule:   "hook.failed",
-		Reason: "agent-hook's files-guard hook failed, so it could not check the call.",
-	}
-	if closed != want {
-		t.Errorf("closed hook: %+v, want %+v", closed, want)
-	}
-	if open := failedOutcome(hookSpec{ID: "rtk", Failure: failOpen}); open != (ir.Outcome{}) {
-		t.Errorf("open hook: %+v, want a pass", open)
-	}
-}

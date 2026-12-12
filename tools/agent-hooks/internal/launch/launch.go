@@ -22,6 +22,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/commandguard"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/definition"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/fileguard"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/hookpolicy"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logline"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
@@ -92,52 +93,24 @@ var hooks = map[string]hook{
 	"formatter":     formatterHook,
 }
 
-// hookSpec is one hook of manifest.json.
-type hookSpec struct {
-	ID              string `json:"id"`
-	Event           string `json:"event"`
-	Failure         string `json:"failure"`
-	DeadlineSeconds int    `json:"deadlineSeconds"`
-	// Registered false leaves the hook out of every registration; the binary
-	// still runs it when called (selftest, corpora). Absent means true.
-	Registered *bool `json:"registered,omitempty"`
-}
-
-// The failure modes of manifest.json.
-const (
-	failClosed = "closed" // input the hook cannot read blocks the call
-	failOpen   = "open"   // input the hook cannot read lets the call go on
-)
-
 // manifest reads manifest.json.
-func manifest() ([]hookSpec, error) {
+func manifest() ([]hookpolicy.Spec, error) {
 	return decodeManifest(agenthooks.Manifest)
 }
 
-func decodeManifest(encoded []byte) ([]hookSpec, error) {
+func decodeManifest(encoded []byte) ([]hookpolicy.Spec, error) {
 	var file struct {
-		Hooks []hookSpec `json:"hooks"`
+		Hooks []hookpolicy.Spec `json:"hooks"`
 	}
 	if err := json.Unmarshal(encoded, &file, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("manifest.json: %w", err)
 	}
 	for _, spec := range file.Hooks {
-		if spec.DeadlineSeconds <= 0 || uint64(spec.DeadlineSeconds) > uint64((1<<63-1)/time.Second) {
-			return nil, fmt.Errorf("manifest.json: hook %s needs a positive deadline in seconds that fits a duration", spec.ID)
-		}
-		if spec.Failure != failClosed && spec.Failure != failOpen {
-			return nil, fmt.Errorf("manifest.json: hook %s has failure mode %q", spec.ID, spec.Failure)
+		if err := spec.Validate(); err != nil {
+			return nil, err
 		}
 	}
 	return file.Hooks, nil
-}
-
-// unreadable is the outcome for a payload that is not one JSON value: no
-// guard can read it, so none runs, and the call is blocked.
-var unreadable = ir.Outcome{
-	Action: ir.Block,
-	Rule:   ir.RuleInputUnreadable,
-	Reason: "agent-hook could not read the hook input as one JSON value, so no guard ran.",
 }
 
 // Run runs the binary with its arguments (without the program's name):
@@ -180,7 +153,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, machine Machi
 	answered, finished, timedOut := awaitStage(worker, deadline)
 	if timedOut {
 		firing.Error = logline.ErrHookTimeout
-		firing.Outcome = timeoutOutcome(spec)
+		firing.Outcome = spec.Timeout()
 		answered = stageAnswer{}
 		answered.answer, answered.err = event.Answer(firing.Outcome)
 	} else {
@@ -229,11 +202,11 @@ type stageAnswer struct {
 	err         error
 }
 
-func decideStage(event definition.Event, spec hookSpec, decide hook, stdin io.Reader, machine Machine) (result stageAnswer) {
+func decideStage(event definition.Event, spec hookpolicy.Spec, decide hook, stdin io.Reader, machine Machine) (result stageAnswer) {
 	var diagnostics bytes.Buffer
 	defer func() {
 		if failure := recover(); failure != nil {
-			result.firing.Outcome = failedOutcome(spec)
+			result.firing.Outcome = spec.Failed()
 			result.firing.Error = logline.ErrHookFailed
 			_, _ = fmt.Fprintf(&diagnostics, "agent-hook: the %s hook failed: %v\n", spec.ID, failure)
 			result.answer, result.err = event.Answer(result.firing.Outcome)
@@ -245,17 +218,6 @@ func decideStage(event definition.Event, spec hookSpec, decide hook, stdin io.Re
 	result.firing.Outcome = decideInput(event, spec, decide, payload, readErr, machine, &diagnostics, &result.firing)
 	result.answer, result.err = event.Answer(result.firing.Outcome)
 	return result
-}
-
-func timeoutOutcome(spec hookSpec) ir.Outcome {
-	if spec.Failure != failClosed {
-		return ir.Outcome{}
-	}
-	return ir.Outcome{
-		Action: ir.Block,
-		Rule:   ir.RuleHookTimeout,
-		Reason: "agent-hook's " + spec.ID + " hook did not finish in time, so the call is blocked.",
-	}
 }
 
 // stageMachine gives every child the stage's absolute deadline.
@@ -288,45 +250,37 @@ func writeAnswer(answer definition.Answer, err error, stdout, stderr io.Writer) 
 // decideInput is the hook's outcome on the payload the harness sent. It
 // records the decoded call and what went wrong (a logline.Err* code) in the
 // firing, for the log.
-func decideInput(event definition.Event, spec hookSpec, decide hook, payload []byte, readErr error,
+func decideInput(event definition.Event, spec hookpolicy.Spec, decide hook, payload []byte, readErr error,
 	machine Machine, stderr io.Writer, firing *logline.Firing,
 ) ir.Outcome {
 	if event.Transport() == ir.TransportShim {
 		if err := shimRequestError(event, payload, readErr); err != nil {
 			_, _ = fmt.Fprintf(stderr, "agent-hook: a broken shim exchange: %v\n", err)
 			firing.Error = logline.ErrShimBroken
-			return brokenExchange(spec)
+			return spec.BrokenExchange()
 		}
-	}
-	// A guard blocks input it cannot read; rtk and the formatter let it go on
-	// and run nothing, as their scripts failed open.
-	unread := ir.Outcome{}
-	if spec.Failure == failClosed {
-		unread = unreadable
 	}
 	if readErr != nil {
 		firing.Error = logline.ErrInputUnreadable
-		return unread
+		return spec.Unreadable()
 	}
 	call, err := event.Decode(payload)
 	if err != nil {
 		firing.Error = logline.ErrInputUnreadable
-		return unread
+		return spec.Unreadable()
 	}
 	call.Native = payload
 	if call.PathResolution == ir.PathsPi {
 		call = resolvePiPath(call, machine)
 	}
 	firing.Call = &call
-	if call.ToolFailed {
-		// A post hook acts on what the tool call did; a call that failed did
-		// nothing to act on.
+	if !hookpolicy.Dispatch(call) {
 		firing.Error = logline.ErrToolFailed
 		return ir.Outcome{}
 	}
 	outcome, failure := decideSafely(decide, call, machine)
 	if failure != nil {
-		outcome = failedOutcome(spec)
+		outcome = spec.Failed()
 		what := "so the call goes on"
 		if outcome.Action == ir.Block {
 			what = "so the call is blocked"
@@ -356,20 +310,7 @@ type validation struct {
 // mismatch is the log's validation result for a decoded call: the first of
 // envelope, input, mapping, and unchecked that applies, or "".
 func (v *validation) mismatch(call ir.Call) string {
-	conformance := v.event.Conform(v.payload)
-	switch conformance {
-	case definition.EnvelopeMismatch:
-		return logline.MismatchEnvelope
-	case definition.InputMismatch:
-		return logline.MismatchInput
-	}
-	if call.MappingMismatch() {
-		return logline.MismatchMapping
-	}
-	if conformance == definition.Unchecked {
-		return logline.MismatchUnchecked
-	}
-	return ""
+	return hookpolicy.Mismatch(v.event.Conform(v.payload).String(), call.MappingMismatch())
 }
 
 // logRun writes the run's line to the sink, after the answer: the
@@ -444,78 +385,47 @@ func shimRequestError(event definition.Event, payload []byte, readErr error) err
 	return event.CheckShimRequest(payload)
 }
 
-// brokenExchange is the outcome of a shim request that breaks the shim
-// protocol: the shim and the binary are out of step, so no hook can trust
-// what it reads. Before the tool, every hook blocks, open ones (rtk)
-// included; after it, nothing runs.
-func brokenExchange(spec hookSpec) ir.Outcome {
-	if spec.Event != "pre" {
-		return ir.Outcome{}
-	}
-	return ir.Outcome{
-		Action: ir.Block,
-		Rule:   ir.RuleShimBroken,
-		Reason: "agent-hook could not read the shim's request, so no hook ran: the shim and the binary are out of step.",
-	}
-}
-
 // parse reads the arguments: the harness, the event, and --hook, which must
 // name a hook of the manifest for that event.
-func parse(args []string, hooks map[string]hook) (definition.Event, hookSpec, hook, error) {
+func parse(args []string, hooks map[string]hook) (definition.Event, hookpolicy.Spec, hook, error) {
 	if len(args) < 2 {
-		return definition.Event{}, hookSpec{}, nil, errors.New("a harness and an event are needed")
+		return definition.Event{}, hookpolicy.Spec{}, nil, errors.New("a harness and an event are needed")
 	}
 	flags := flag.NewFlagSet("agent-hook", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	id := flags.String("hook", "", "the hook to run")
 	if err := flags.Parse(args[2:]); err != nil {
-		return definition.Event{}, hookSpec{}, nil, err
+		return definition.Event{}, hookpolicy.Spec{}, nil, err
 	}
 	if flags.NArg() > 0 {
-		return definition.Event{}, hookSpec{}, nil, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return definition.Event{}, hookpolicy.Spec{}, nil, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	specs, err := manifest()
 	if err != nil {
-		return definition.Event{}, hookSpec{}, nil, err
+		return definition.Event{}, hookpolicy.Spec{}, nil, err
 	}
-	at := slices.IndexFunc(specs, func(s hookSpec) bool { return s.ID == *id })
+	at := slices.IndexFunc(specs, func(s hookpolicy.Spec) bool { return s.ID == *id })
 	decide, ok := hooks[*id]
 	if at < 0 || !ok {
-		return definition.Event{}, hookSpec{}, nil, fmt.Errorf("no hook %q", *id)
+		return definition.Event{}, hookpolicy.Spec{}, nil, fmt.Errorf("no hook %q", *id)
 	}
 	spec := specs[at]
-	if spec.Event != args[1] {
-		return definition.Event{}, hookSpec{}, nil, fmt.Errorf("hook %s runs on %s, not %s", spec.ID, spec.Event, args[1])
+	if err := spec.CheckEvent(args[1]); err != nil {
+		return definition.Event{}, hookpolicy.Spec{}, nil, err
 	}
 	def, err := definition.Load(harnesses.FS, args[0])
 	if err != nil {
-		return definition.Event{}, hookSpec{}, nil, fmt.Errorf("no harness %q: %w", args[0], err)
+		return definition.Event{}, hookpolicy.Spec{}, nil, fmt.Errorf("no harness %q: %w", args[0], err)
 	}
 	event, ok := def.Event(args[1])
 	if !ok {
-		return definition.Event{}, hookSpec{}, nil, fmt.Errorf("harness %s has no event %q", args[0], args[1])
+		return definition.Event{}, hookpolicy.Spec{}, nil, fmt.Errorf("harness %s has no event %q", args[0], args[1])
 	}
 	return event, spec, decide, nil
 }
 
-// failedOutcome is the outcome of a hook that failed (panicked).
-//
-// fixed-guard-failure: a guard blocks the call, as it blocks input it cannot
-// read. The old Python guard's own exceptions exited 1, which Claude and Codex
-// let through. rtk and the formatter let the call go on, as their scripts did.
-func failedOutcome(spec hookSpec) ir.Outcome {
-	if spec.Failure != failClosed {
-		return ir.Outcome{}
-	}
-	return ir.Outcome{
-		Action: ir.Block,
-		Rule:   ir.RuleHookFailed,
-		Reason: "agent-hook's " + spec.ID + " hook failed, so it could not check the call.",
-	}
-}
-
 // decideSafely runs a hook. A hook that panics decides nothing; the panic is
-// returned, for the caller to answer with failedOutcome and to tell.
+// returned, for the caller to answer with the hook failure policy and to tell.
 func decideSafely(decide hook, call ir.Call, machine Machine) (outcome ir.Outcome, failure any) {
 	defer func() {
 		if failure = recover(); failure != nil {
