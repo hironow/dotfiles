@@ -13,6 +13,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/formatter"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/process"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkjson"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkpolicy"
 )
 
@@ -111,7 +112,7 @@ func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
 		return ir.Outcome{}
 	}
 	cwdValue, present := call.Fields[ir.FieldCwd]
-	edited, ok := rtkpolicy.Claude(answer, rtkpolicy.VetoCwd(cwdValue, present, machine.Getwd()), miseLauncher)
+	edited, ok := rtkjson.Claude(answer, rtkpolicy.VetoCwd(cwdValue, present, machine.Getwd()), miseLauncher)
 	if !ok {
 		return ir.Outcome{}
 	}
@@ -152,7 +153,7 @@ func codexRTK(call ir.Call, machine Machine) ir.Outcome {
 	if !ok {
 		return ir.Outcome{}
 	}
-	edited, ok := rtkpolicy.Codex(answer, launcher)
+	edited, ok := rtkjson.Codex(answer, launcher)
 	if !ok {
 		return ir.Outcome{}
 	}

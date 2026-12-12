@@ -2,12 +2,6 @@ package commandguard
 
 import "strings"
 
-// interpreters run a heredoc fed to them as code (Python's INTERPRETERS).
-var interpreters = []string{
-	"bash", "bun", "dash", "deno", "ksh", "node", "npx", "perl",
-	"python", "python3", "ruby", "sh", "uv", "uvx", "zsh",
-}
-
 // splitHeredocs is Python's split_heredocs. It drops every heredoc body from
 // the text, and returns the bodies fed to an interpreter, which the guard
 // reads as code. Only the first heredoc opened on a line counts; a body ends
@@ -96,6 +90,11 @@ func isNameStart(r rune) bool {
 // `(^|[\s;&|(])(<interpreter>)\b`, with Python's Unicode \s and \b (Go's \b is
 // ASCII only).
 func mentionsInterpreter(line string) bool {
+	// interpreters run a heredoc fed to them as code (Python's INTERPRETERS).
+	interpreters := []string{
+		"bash", "bun", "dash", "deno", "ksh", "node", "npx", "perl",
+		"python", "python3", "ruby", "sh", "uv", "uvx", "zsh",
+	}
 	return containsName([]rune(line), interpreters,
 		func(r rune) bool { return isPythonSpace(r) || strings.ContainsRune(";&|(", r) },
 		func(r rune) bool { return !isPythonWord(r) })

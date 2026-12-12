@@ -8,6 +8,7 @@ import (
 	json "github.com/goccy/go-json/v2"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkjson"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkpolicy"
 )
 
@@ -107,7 +108,7 @@ func TestClaudeForwardsWhatTheClaudeScriptPrints(t *testing.T) {
 		{"an answer that is not an object", jsontext.Value(`[1]`), plain, "", ""},
 	}
 	for _, c := range cases {
-		got, ok := rtkpolicy.Claude(c.answer, c.cwd, c.offPath)
+		got, ok := rtkjson.Claude(c.answer, c.cwd, c.offPath)
 		switch {
 		case c.want == "" && ok:
 			t.Errorf("%s: Claude printed %s, want nothing", c.python, got)
@@ -148,7 +149,7 @@ func TestTheVetoFindsRTKBeforeGitAnywhere(t *testing.T) {
 		{"rtkgit status", false},
 	}
 	for _, c := range cases {
-		if _, ok := rtkpolicy.Claude(answer(c.rewrite), worktree, ""); ok == c.vetoed {
+		if _, ok := rtkjson.Claude(answer(c.rewrite), worktree, ""); ok == c.vetoed {
 			t.Errorf("rewrite %q in a worktree: printed %v, want vetoed %v", c.rewrite, ok, c.vetoed)
 		}
 	}
@@ -169,7 +170,7 @@ func TestOnlyAnIsolationWorktreeVetoes(t *testing.T) {
 		{plain, false},
 	}
 	for _, c := range cases {
-		if _, ok := rtkpolicy.Claude(answer("rtk git status"), c.cwd, ""); ok == c.vetoed {
+		if _, ok := rtkjson.Claude(answer("rtk git status"), c.cwd, ""); ok == c.vetoed {
 			t.Errorf("cwd %q: printed %v, want vetoed %v", c.cwd, ok, c.vetoed)
 		}
 	}
@@ -192,7 +193,7 @@ func TestCodexForwardsRTKsAnswerNamingTheRealBinary(t *testing.T) {
 		{"test_anything_else_forwards_nothing", "rtk ls && rtk git status", realRTK, ""},
 	}
 	for _, c := range cases {
-		got, ok := rtkpolicy.Codex(answer(c.command), c.launcher)
+		got, ok := rtkjson.Codex(answer(c.command), c.launcher)
 		if c.named == "" {
 			if ok {
 				t.Errorf("%s: Codex(%q, %q) printed %s, want nothing", c.python, c.command, c.launcher, got)
@@ -204,7 +205,7 @@ func TestCodexForwardsRTKsAnswerNamingTheRealBinary(t *testing.T) {
 		}
 	}
 	for _, malformed := range []string{`{}`, `{"hookSpecificOutput":"x"}`, `{"hookSpecificOutput":{"updatedInput":{}}}`, `[1]`} {
-		if got, ok := rtkpolicy.Codex(jsontext.Value(malformed), realRTK); ok {
+		if got, ok := rtkjson.Codex(jsontext.Value(malformed), realRTK); ok {
 			t.Errorf("test_anything_else_forwards_nothing: Codex(%s) printed %s", malformed, got)
 		}
 	}
@@ -217,7 +218,7 @@ func TestCodexKeepsRTKsDecisionAndEverythingElse(t *testing.T) {
 			`,"permissionDecisionReason":"x","additionalContext":"y","updatedInput":{"command":"rtk ls","timeout":5}}}`
 		want := `{"continue":true,"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":` + decision +
 			`,"permissionDecisionReason":"x","additionalContext":"y","updatedInput":{"command":"/r/rtk ls","timeout":5}}}`
-		got, ok := rtkpolicy.Codex(jsontext.Value(in), "/r/rtk")
+		got, ok := rtkjson.Codex(jsontext.Value(in), "/r/rtk")
 		if !ok || canonical(t, string(got)) != canonical(t, want) {
 			t.Errorf("decision %s: Codex = %s, %v; want %s", decision, got, ok, want)
 		}
@@ -227,7 +228,7 @@ func TestCodexKeepsRTKsDecisionAndEverythingElse(t *testing.T) {
 func TestEditedAnswersKeepEveryOtherValueAsWritten(t *testing.T) {
 	// Values the hook does not touch keep their text: no float rounding.
 	in := `{"hookSpecificOutput":{"updatedInput":{"command":"rtk ls","n":12345678901234567890,"f":1e2}},"x":1.50}`
-	got, ok := rtkpolicy.Codex(jsontext.Value(in), "/r/rtk")
+	got, ok := rtkjson.Codex(jsontext.Value(in), "/r/rtk")
 	if !ok {
 		t.Fatal("no answer")
 	}
@@ -241,8 +242,8 @@ func TestEditedAnswersKeepEveryOtherValueAsWritten(t *testing.T) {
 func TestCodexAndClaudeKeepTheSameRewrites(t *testing.T) {
 	// test_codex_and_claude_keep_the_same_rewrites: one rule in two hooks.
 	for _, command := range []string{"rtk ls -la", "rtk read a.txt", "rtk ls && rtk git status", "cat rtk", "rtk"} {
-		_, keptByCodex := rtkpolicy.Codex(answer(command), realRTK)
-		_, keptByClaude := rtkpolicy.Claude(answer(command), plain, realRTK)
+		_, keptByCodex := rtkjson.Codex(answer(command), realRTK)
+		_, keptByClaude := rtkjson.Claude(answer(command), plain, realRTK)
 		if keptByCodex != keptByClaude {
 			t.Errorf("%q: kept by Codex %v, by Claude %v", command, keptByCodex, keptByClaude)
 		}
@@ -358,8 +359,8 @@ func TestVetoCwdReadsTheCwdAsTheClaudeScriptDoes(t *testing.T) {
 func TestRTKsAnswerIsNotMutated(t *testing.T) {
 	// test_rtks_answer_is_not_mutated: the hook edits a copy.
 	for _, edit := range []func(jsontext.Value) (jsontext.Value, bool){
-		func(a jsontext.Value) (jsontext.Value, bool) { return rtkpolicy.Claude(a, plain, miseRTK) },
-		func(a jsontext.Value) (jsontext.Value, bool) { return rtkpolicy.Codex(a, realRTK) },
+		func(a jsontext.Value) (jsontext.Value, bool) { return rtkjson.Claude(a, plain, miseRTK) },
+		func(a jsontext.Value) (jsontext.Value, bool) { return rtkjson.Codex(a, realRTK) },
 	} {
 		given := answer("rtk read a.txt")
 		before := string(given)
