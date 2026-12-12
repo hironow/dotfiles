@@ -297,6 +297,10 @@ func TestDurationsFileLeavesOutIDsThatHoldCredentialShapedText(t *testing.T) {
 	out := filepath.Join(dir, "durations.json")
 	var stdout, stderr bytes.Buffer
 	args := []string{"shards", "--collected", list, "--junit", one, "--max-imbalance", "0", "--durations-out", out}
+	if code := run(context.Background(), append(args, "--dry-run"), &stdout, &stderr, noNetwork{}); code != 0 || !strings.Contains(stdout.String(), "would write "+out+" (tests: 1)") {
+		t.Fatalf("preview: exit %d, %s %s", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
 	if code := run(context.Background(), args, &stdout, &stderr, noNetwork{}); code != 0 {
 		t.Fatalf("exit %d\n%s", code, stderr.String())
 	}

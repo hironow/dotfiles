@@ -210,10 +210,11 @@ func runShards(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%d %s %s at collection: %s\n", n, noun, verb, strings.Join(report.SkippedModules, ", "))
 	}
+	durations := shardcheck.PublishableDurations(report.Durations)
 	if *dry {
-		fmt.Fprintf(stdout, "would write %s (%d tests)\n", *durationsOut, len(report.Durations))
+		fmt.Fprintf(stdout, "would write %s (tests: %d)\n", *durationsOut, len(durations))
 	} else if *durationsOut != "" {
-		data, err := json.MarshalIndent(shardcheck.PublishableDurations(report.Durations), "", "  ")
+		data, err := json.MarshalIndent(durations, "", "  ")
 		if err != nil {
 			fmt.Fprintln(stderr, "ci-audit:", err)
 			return 1

@@ -25,6 +25,10 @@ func CheckLayout(out string) error {
 		}
 		name := strings.ToLower(path.Base(p))
 		switch {
+		case strings.HasSuffix(name, ".yml"):
+			return fmt.Errorf("use .yaml instead of .yml: %q", p)
+		case name == "docker-compose.yaml", name == "compose.yaml" && p != "compose.yaml":
+			return fmt.Errorf("expected compose.yaml at the root: %q", p)
 		case p == "justfile":
 			entry = fields[0] == "100644" || fields[0] == "100755"
 		case strings.TrimPrefix(name, ".") == "justfile" || strings.HasSuffix(name, ".just") && p != "glossary/mod.just":
