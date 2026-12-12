@@ -17,6 +17,7 @@ func TestPathsReadsTheCallAsTheShellGuardDoes(t *testing.T) {
 		fields map[string]ir.Value
 		want   []string
 	}{
+		{"a non-string command is not a patch", map[string]ir.Value{ir.FieldCommand: {Text: patchAddingYML}}, nil},
 		{"a file path", map[string]ir.Value{ir.FieldFilePath: str("a.yml")}, []string{"a.yml"}},
 		{
 			"a file path wins over a patch",

@@ -16,6 +16,7 @@ func TestContentsReadsTheCallAsTheShellGuardDoes(t *testing.T) {
 		fields map[string]ir.Value
 		want   []string
 	}{
+		{"a non-string command is not a patch", map[string]ir.Value{ir.FieldCommand: {Text: patch}}, nil},
 		{"content", map[string]ir.Value{ir.FieldContent: str("text")}, []string{"text"}},
 		{"NULs go, then trailing newlines", map[string]ir.Value{ir.FieldContent: str("a\x00b\n\n")}, []string{"ab"}},
 		{

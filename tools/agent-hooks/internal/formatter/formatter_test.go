@@ -19,6 +19,7 @@ func TestPathsReadsTheCallAsTheFormatterScriptDoes(t *testing.T) {
 		fields map[string]ir.Value
 		want   []string
 	}{
+		{"a non-string command is not a patch", map[string]ir.Value{ir.FieldCommand: {Text: patchFormatting}}, nil},
 		{"a file path", map[string]ir.Value{ir.FieldFilePath: str("/p/a.py")}, []string{"/p/a.py"}},
 		{
 			"a file path wins over a patch",

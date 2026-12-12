@@ -19,6 +19,11 @@ func TestDirectoryPicksTheLongestWorkspaceThenTheGitRootThenTheFilesDirectory(t 
 			"/ws",
 		},
 		{
+			"the workspace separator alone is not a file",
+			project.Candidates{File: "/ws/", Workspaces: []string{"/ws"}, GitRoot: gitRoot("/")},
+			"/",
+		},
+		{
 			"the same workspace listed twice",
 			project.Candidates{File: "/ws/a.py", Workspaces: []string{"/ws", "/ws"}},
 			"/ws",
