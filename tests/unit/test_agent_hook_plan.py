@@ -210,6 +210,18 @@ def test_install_and_uninstall_never_call_the_shared_merge(operation: str) -> No
     assert json.loads(observed.settings)["keep"] == 1
 
 
+def test_each_journal_field_can_require_a_write_on_its_own() -> None:
+    base = plan.plan_home("sync", facts(equal=True))
+    assert not base.changed
+    for field, value in (
+        ("settings", b"{}"),
+        ("state", b"{}"),
+        ("new_target", None),
+        ("new_mark", True),
+    ):
+        assert replace(base, **{field: value}).changed, field
+
+
 def test_state_only_change_is_not_nothing_to_do() -> None:
     before = replace(
         facts(equal=True), shared_merge=lambda s, y: (s, {"retired": ["migration"]})

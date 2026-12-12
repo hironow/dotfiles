@@ -134,7 +134,19 @@ def test_worker_selection_precedes_the_effort_request() -> None:
         )
         assert request is not None and request.codex is codex
         decision = core.worker_decision(request, "high", "model" if codex else None)
-        assert decision is not None and decision.record["effort"] == "high"
+        assert decision is not None
+        if codex:
+            assert decision.record == {
+                "kind": "codex-rescue",
+                "model": "model",
+                "effort": "high",
+            }
+        else:
+            assert decision.record == {
+                "from": "worker",
+                "to": "worker-high",
+                "effort": "high",
+            }
 
 
 def test_parse_task_joins_arguments_and_rejects_bad_usage() -> None:
