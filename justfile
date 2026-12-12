@@ -1624,7 +1624,7 @@ ci-emu:
     {{ UV_RUN }} --group dev python -m tests.utils.isolation wait --manifest "$DOTFILES_PODMAN_RUN_MANIFEST"
     {{ UV_RUN }} --group dev pytest tests/ -v -m 'not e2e'
     {{ UV_RUN }} --group dev pytest tests/e2e -v -m e2e -ra
-    {{ UV_RUN }} --group dev pytest tests/test_postgres18_features.py tests/test_postgres18_emulator.py -v
+    {{ UV_RUN }} --group dev pytest tests/test_postgres_features.py tests/test_postgres_emulator.py -v
 
 # CI-equivalent gate: prek hooks plus the full non-emulator suite (= pre-commit + ci-all)
 [group('gate')]
@@ -2766,10 +2766,10 @@ emu-port-check:
     done
     echo '✅ Port check finished.'
 
-# Verify PostgreSQL 18 basics (version, uuidv7)
+# Verify PostgreSQL 19 basics (version, uuidv7)
 [group('emulator')]
 emu-pg-verify:
-    cd emulator && bash scripts/verify-postgres18.sh
+    cd emulator && bash scripts/verify-postgres.sh
 
 # Check gcloud auth (detailed + strict) for emulator usage
 [group('emulator')]

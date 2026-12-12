@@ -10,7 +10,7 @@ def conn_params() -> dict:
     if manifest:
         if manifest.get("services", {}).get(
             "emulator/postgres"
-        ) != "postgres-18" or "postgres-18" not in manifest.get(
+        ) != "postgres-19" or "postgres-19" not in manifest.get(
             "selected_containers", []
         ):
             raise RuntimeError("Manifest must select emulator/postgres")

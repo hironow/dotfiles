@@ -106,7 +106,7 @@ def test_all_canonical_declarations_and_shared_network_are_isolated(prepared):
     assert len(allocated) == len(set(allocated)) == len(manifest["host_ports"])
     assert manifest["network"] != "shared-otel-net"
     assert "spanner-emulator" in manifest["selected_containers"]
-    assert "postgres-18" in manifest["selected_containers"]
+    assert "postgres-19" in manifest["selected_containers"]
     telemetry = yaml.safe_load(
         (snapshot / "telemetry/compose.yaml").read_text(encoding="utf-8")
     )
@@ -551,11 +551,15 @@ def test_prepared_postgres_record_comes_from_canonical_service_not_environment(
         "password": "password",
         "database": "postgres",
     }
-    canonical = yaml.safe_load(
+    compose = yaml.safe_load(
         (Path(manifest["snapshot"]) / "emulator/compose.yaml").read_text(
             encoding="utf-8"
         )
-    )["services"]["postgres"]
+    )
+    canonical = compose["services"]["postgres"]
+    assert "postgres_data" not in compose["volumes"]
+    assert "postgres19_data" in compose["volumes"]
+    assert canonical["volumes"] == ["postgres19_data:/var/lib/postgresql"]
     assert "POSTGRES_USER=postgres" in canonical["environment"]
     assert "POSTGRES_PASSWORD=password" in canonical["environment"]
     assert "POSTGRES_DB=postgres" in canonical["environment"]

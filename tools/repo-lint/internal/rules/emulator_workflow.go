@@ -14,7 +14,7 @@ const (
 	emulatorPytest   = "uv run --frozen pytest "
 	prepareEmulator  = isolationCommand + `prepare --source "$GITHUB_WORKSPACE" --manifest ` + emulatorManifest +
 		" --services firebase-emulator,spanner-emulator,pgadapter,postgres --telemetry"
-	postgresSelection = emulatorPytest + "tests/test_postgres18_features.py tests/test_postgres18_emulator.py -v"
+	postgresSelection = emulatorPytest + "tests/test_postgres_features.py tests/test_postgres_emulator.py -v"
 	unitSelection     = emulatorPytest + "tests/ -v -m "
 	e2eSelection      = emulatorPytest + "tests/e2e -v -m e2e -ra"
 )
@@ -213,7 +213,7 @@ func hasEmulatorSharedHelper(lines []string) bool {
 func hasUnrecognizedEmulatorRun(lines []string) bool {
 	emulatorLintOnly := regexp.MustCompile(`^uv run --frozen --(?:only-group|group) lint (?:ruff (?:format --check|check) \.|ty check)$`)
 
-	emulatorRunCandidate := regexp.MustCompile(`\b(?:uv run\b|tests\.utils\.isolation\b|pytest (?:tests/(?: |$)|tests/e2e\b|tests/test_postgres18_(?:features|emulator)\.py\b))`)
+	emulatorRunCandidate := regexp.MustCompile(`\b(?:uv run\b|tests\.utils\.isolation\b|pytest (?:tests/(?: |$)|tests/e2e\b|tests/test_postgres_(?:features|emulator)\.py\b))`)
 
 	return slices.ContainsFunc(lines, func(line string) bool {
 		return emulatorRunCandidate.MatchString(line) && !emulatorLintOnly.MatchString(line)

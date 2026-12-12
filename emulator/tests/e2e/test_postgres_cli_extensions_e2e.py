@@ -1,4 +1,4 @@
-"""E2E for PostgreSQL 18 extensions via the Go CLI.
+"""E2E for PostgreSQL 19 extensions via the Go CLI.
 
 These tests try pgvector and PostGIS through the interactive CLI. If the
 extensions are not available in the image, they skip gracefully.
@@ -26,7 +26,7 @@ def test_postgres_cli_pgvector(
     ensure_network, require_services, build_image, run_shell
 ):
     ensure_network()
-    require_services(["postgres-18"])
+    require_services(["postgres-19"])
     build_image(path="postgres-cli", tag="postgres-cli:local")
 
     env = {
@@ -53,7 +53,7 @@ def test_postgres_cli_pgvector(
     if _should_skip_for_missing_extension(out, "vector"):
         pytest.skip("pgvector extension not available in the Postgres image")
 
-    assert ("PostgreSQL 18 CLI" in out) or ("Connected to PostgreSQL 18" in out)
+    assert ("PostgreSQL 19 CLI" in out) or ("Connected to PostgreSQL 19" in out)
     # Look for the computed distances 3.742 (rounded 3.742) and 0.000 for NN row
     assert " dist " in out or "dist" in out
     assert "3.742" in out or "3.741" in out
@@ -63,7 +63,7 @@ def test_postgres_cli_pgvector(
 @pytest.mark.e2e
 def test_postgres_cli_postgis(ensure_network, require_services, build_image, run_shell):
     ensure_network()
-    require_services(["postgres-18"])
+    require_services(["postgres-19"])
     build_image(path="postgres-cli", tag="postgres-cli:local")
 
     env = {
@@ -85,5 +85,5 @@ def test_postgres_cli_postgis(ensure_network, require_services, build_image, run
     if _should_skip_for_missing_extension(out, "postgis"):
         pytest.skip("postgis extension not available in the Postgres image")
 
-    assert ("PostgreSQL 18 CLI" in out) or ("Connected to PostgreSQL 18" in out)
+    assert ("PostgreSQL 19 CLI" in out) or ("Connected to PostgreSQL 19" in out)
     assert "POLYGON" in out or "POINT" in out

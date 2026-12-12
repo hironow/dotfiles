@@ -48,7 +48,7 @@ func main() {
 }
 
 func run() int {
-	fmt.Println("🚀 PostgreSQL 18 CLI")
+	fmt.Println("🚀 PostgreSQL 19 CLI")
 	fmt.Println("=====================")
 
 	connStr := getConnStr()
@@ -75,7 +75,7 @@ func run() int {
 		return 1
 	}
 
-	fmt.Println("✅ Connected to PostgreSQL 18")
+	fmt.Println("✅ Connected to PostgreSQL 19")
 	fmt.Println("\nType 'help' for commands, or enter SQL queries")
 	fmt.Println("Type 'exit' or 'quit' to leave")
 	fmt.Println()
@@ -124,7 +124,7 @@ func run() int {
 }
 
 func printHelp() {
-	fmt.Println("\nPostgreSQL 18 CLI Commands:")
+	fmt.Println("\nPostgreSQL 19 CLI Commands:")
 	fmt.Println("  \\h, help     Show help")
 	fmt.Println("  \\q, quit     Exit")
 	fmt.Println("  \\dt, tables  List tables")

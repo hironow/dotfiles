@@ -22,16 +22,16 @@ def endpoint_manifest(tmp_path, monkeypatch):
     manifest = {
         "run_id": "owned-run",
         "containers": {
-            "postgres-18": "run-postgres",
+            "postgres-19": "run-postgres",
             "pgadapter-emulator": "run-pgadapter",
             "mlflow-server": "run-mlflow",
         },
         "services": {
-            "emulator/postgres": "postgres-18",
+            "emulator/postgres": "postgres-19",
             "emulator/pgadapter": "pgadapter-emulator",
             "emulator/mlflow": "mlflow-server",
         },
-        "selected_containers": ["postgres-18", "pgadapter-emulator", "mlflow-server"],
+        "selected_containers": ["postgres-19", "pgadapter-emulator", "mlflow-server"],
         "host_ports": {"5433": 45433, "55432": 45432, "5252": 45252},
         "postgres_connection": {
             "host": "127.0.0.1",
@@ -341,7 +341,7 @@ async def test_postgres_malformed_or_unselected_manifest_never_connects(
 ):
     manifest, path = endpoint_manifest
     if damage == "unselected":
-        manifest["selected_containers"].remove("postgres-18")
+        manifest["selected_containers"].remove("postgres-19")
     elif damage == "service":
         manifest["services"].pop("emulator/postgres")
     elif damage == "missing":
@@ -366,7 +366,7 @@ async def test_postgres_malformed_or_unselected_manifest_never_connects(
     "probe",
     [
         ("tests.test_pgadapter_emulator", "PGADAPTER_PORT", "55432", 45432),
-        ("tests.test_postgres18_emulator", "POSTGRES_PORT", "5433", 45433),
+        ("tests.test_postgres_emulator", "POSTGRES_PORT", "5433", 45433),
     ],
 )
 @pytest.mark.parametrize("use_allocated", [False, True])
@@ -397,7 +397,7 @@ def test_database_public_probes_reach_only_their_loopback_allocation(
     if variable == "PGADAPTER_PORT":
         module.test_pgadapter_container_starts()
     else:
-        module.test_postgres18_container_starts()
+        module.test_postgres_container_starts()
     assert calls == [("127.0.0.1", allocated)]
 
 
@@ -738,7 +738,7 @@ async def test_mlflow_public_consumers_validate_before_http_or_tracking_client(
     "consumer,variable,value",
     [
         ("tests.test_pgadapter_emulator", "PGADAPTER_PORT", "5433"),
-        ("tests.test_postgres18_emulator", "POSTGRES_PORT", "55432"),
+        ("tests.test_postgres_emulator", "POSTGRES_PORT", "55432"),
     ],
 )
 def test_database_probe_rejects_other_service_port_before_socket(
@@ -765,7 +765,7 @@ def test_database_probe_rejects_other_service_port_before_socket(
         if variable == "PGADAPTER_PORT":
             module.test_pgadapter_container_starts()
         else:
-            module.test_postgres18_container_starts()
+            module.test_postgres_container_starts()
     assert calls == []
 
 

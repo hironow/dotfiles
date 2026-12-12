@@ -316,23 +316,23 @@ services:
     profiles:
       - cli  # Only run when explicitly requested
 
-  # PostgreSQL 18 (pure Postgres)
-  # Note: PG 18+ uses major-version-specific directories (e.g., /var/lib/postgresql/18/data)
+  # PostgreSQL 19 (pure Postgres)
+  # Note: PG 18+ uses major-version-specific directories (e.g., /var/lib/postgresql/19/data)
   # Mount at /var/lib/postgresql (not /data subdir) for pg_upgrade compatibility.
   postgres:
     build:
       context: ./postgres
       dockerfile: Dockerfile
-    container_name: postgres-18
+    container_name: postgres-19
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"  # PostgreSQL port (avoid 5432 conflict with pgAdapter)
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=password
       - POSTGRES_DB=postgres
-      # PGDATA is automatically set to /var/lib/postgresql/18/data by the image
+      # PGDATA is automatically set to /var/lib/postgresql/19/data by the image
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - postgres19_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 30s
@@ -411,7 +411,7 @@ volumes:
   neo4j_plugins:
   qdrant_data:
   elasticsearch_data:
-  postgres_data:
+  postgres19_data:
 
 networks:
   default:

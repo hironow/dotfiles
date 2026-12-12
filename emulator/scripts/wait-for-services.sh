@@ -76,22 +76,22 @@ wait_postgres() {
   echo "- Waiting for ${name} at ${host}:${port}"
   for ((i=1; i<=max; i++)); do
     local status
-    status=$(podman inspect -f '{{.State.Status}}' postgres-18 2>/dev/null || echo "not-found")
+    status=$(podman inspect -f '{{.State.Status}}' postgres-19 2>/dev/null || echo "not-found")
     case "$status" in
       running)
-        podman exec postgres-18 pg_isready -U postgres >/dev/null 2>&1 && { echo "  ${name} is ready"; return 0; }
+        podman exec postgres-19 pg_isready -U postgres >/dev/null 2>&1 && { echo "  ${name} is ready"; return 0; }
         restart_count=0 ;;
       restarting)
-        ((++restart_count >= 5)) && { echo "  ERROR: ${name} in restart loop" >&2; podman logs postgres-18 --tail 30 >&2; return 1; } ;;
+        ((++restart_count >= 5)) && { echo "  ERROR: ${name} in restart loop" >&2; podman logs postgres-19 --tail 30 >&2; return 1; } ;;
       exited|dead)
-        echo "  ERROR: ${name} stopped (${status})" >&2; podman logs postgres-18 --tail 30 >&2; return 1 ;;
+        echo "  ERROR: ${name} stopped (${status})" >&2; podman logs postgres-19 --tail 30 >&2; return 1 ;;
       not-found)
-        echo "  ERROR: postgres-18 container not found" >&2; return 1 ;;
+        echo "  ERROR: postgres-19 container not found" >&2; return 1 ;;
     esac
     sleep 1
   done
   echo "  ERROR: ${name} not ready in time" >&2
-  podman logs postgres-18 --tail 30 >&2 || true
+  podman logs postgres-19 --tail 30 >&2 || true
   return 1
 }
 
@@ -145,6 +145,6 @@ guard mlflow-server          wait_http          "MLflow"        "http://localhos
 guard spanner-emulator       wait_tcp           "Spanner gRPC"  localhost "$SPANNER_GRPC_PORT"                           "$DEFAULT_WAIT"
 guard pgadapter-emulator     wait_tcp           "pgAdapter"     localhost "$PGADAPTER_PORT"                              "$DEFAULT_WAIT"
 guard bigtable-emulator      wait_tcp           "Bigtable"      localhost "$BIGTABLE_PORT"                               "$DEFAULT_WAIT"
-guard postgres-18            wait_postgres      "PostgreSQL 18" localhost "$POSTGRES_PORT"                               "$POSTGRES_WAIT"
+guard postgres-19            wait_postgres      "PostgreSQL 19" localhost "$POSTGRES_PORT"                               "$POSTGRES_WAIT"
 
 echo "All running services reported ready."
