@@ -58,24 +58,26 @@ type Formatting struct {
 	Reported int
 }
 
-// Suffix identifies candidates before the shell probes the filesystem.
-func Suffix(path string) string {
-	for _, suffix := range []string{".py", ".go"} {
-		if strings.HasSuffix(path, suffix) {
-			return suffix
-		}
-	}
-	return ""
+type Candidate struct {
+	path, suffix string
 }
 
-// For returns how a regular file is formatted, by its suffix: .py through ruff under
-// uv (format, fix, then the check whose findings are reported), .go through
-// gofmt. ok is false for any other path.
-func For(path string, regular bool) (Formatting, bool) {
+// Select rejects unsupported paths before the shell probes the filesystem.
+func Select(path string) (Candidate, bool) {
+	for _, suffix := range []string{".py", ".go"} {
+		if strings.HasSuffix(path, suffix) {
+			return Candidate{path, suffix}, true
+		}
+	}
+	return Candidate{}, false
+}
+
+func (c Candidate) Plan(regular bool) (Formatting, bool) {
 	if !regular {
 		return Formatting{}, false
 	}
-	switch Suffix(path) {
+	path := c.path
+	switch c.suffix {
 	case ".py":
 		// --frozen: never touch uv.lock; the lint group holds ruff.
 		ruff := []string{"uv", "run", "--frozen", "--only-group", "lint", "ruff"}

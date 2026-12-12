@@ -216,10 +216,11 @@ func formatterHook(call ir.Call, machine Machine) ir.Outcome {
 				continue
 			}
 		}
-		if formatter.Suffix(target) == "" {
+		candidate, ok := formatter.Select(target)
+		if !ok {
 			continue
 		}
-		formatting, ok := formatter.For(target, machine.IsRegularFile(target))
+		formatting, ok := candidate.Plan(machine.IsRegularFile(target))
 		if !ok {
 			continue
 		}
