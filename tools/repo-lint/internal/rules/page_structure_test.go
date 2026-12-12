@@ -108,6 +108,12 @@ func TestReadPageToleratesIncompleteTags(t *testing.T) {
 	}
 }
 
+func TestASCIINameRuneAtStartOfRemainder(t *testing.T) {
+	if !hasASCIINameRune("a-") {
+		t.Fatal("missed leading letter")
+	}
+}
+
 func TestASCIINameRuneCoversLettersAndDigits(t *testing.T) {
 	for _, r := range []rune{'a', 'z', 'A', 'Z', '0', '9'} {
 		if !asciiNameRune(r) {

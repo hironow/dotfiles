@@ -219,6 +219,18 @@ func TestTheVendoredRTKExtensionOnlyRewritesBashAndFailsOpen(t *testing.T) {
 	})
 }
 
+func TestOxlintReasonBeforeLoneCarriageReturn(t *testing.T) {
+	doc := oxlintDocument("// explanation exceeding twenty characters\r{\"rules\":{\n\"x\":\"off\"}}")
+	if doc.DecodeError != "" {
+		t.Fatal(doc.DecodeError)
+	}
+	for _, f := range findingsOf(t, oxlintStrict(), Inputs{oxlintPath: doc}) {
+		if strings.Contains(f.Message, "off with no reason") {
+			t.Fatal(f.Message)
+		}
+	}
+}
+
 func TestOxlintEmptyRuleListIsReported(t *testing.T) {
 	empty := oxlintDocument(strings.Replace(oxlintText, `"one-var": ["error", "never"]`, `"one-var": []`, 1))
 	for _, f := range findingsOf(t, oxlintStrict(), Inputs{oxlintPath: empty}) {

@@ -1,6 +1,16 @@
 package shardcheck
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
+
+func TestImbalanceKeepsZeroFloorForNegativeTimings(t *testing.T) {
+	got := imbalance(map[string]float64{"a": math.Copysign(0, -1), "b": -1})
+	if got != 0 || !math.Signbit(got) {
+		t.Fatalf("zero floor divided by a negative mean: got %v, want -0", got)
+	}
+}
 
 func TestOutcomePrecedence(t *testing.T) {
 	marked := &struct{}{}
