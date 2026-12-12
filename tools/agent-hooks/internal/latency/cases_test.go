@@ -15,7 +15,7 @@ import (
 )
 
 func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
-	project := filepath.Join(string(filepath.Separator), "fixture")
+	project := t.TempDir()
 	files := filepath.Join(project, "temporary files")
 	cases := latency.Cases()
 	var names []string
