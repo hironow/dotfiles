@@ -970,7 +970,9 @@ def _snapshot_tracked_worktree(src: str) -> str:
         raise
 
 
-def run_in_sandbox(image: str, script: str) -> subprocess.CompletedProcess:
+def run_in_sandbox(
+    image: str, script: str, *, boundary: bool = False
+) -> subprocess.CompletedProcess:
     # The dev container image does NOT bake /root/dotfiles into its layers —
     # that path is the workspace mount. A fresh `podman run` starts empty, so we
     # recreate it. Under outside Podman the mount source must be
@@ -985,6 +987,21 @@ def run_in_sandbox(image: str, script: str) -> subprocess.CompletedProcess:
         {script}
         """
     ).strip()
+    boundary_args: list[str] = []
+    if boundary:
+        checker = Path(os.environ["CORE_SHELL_GATE_LINUX"])
+        if not checker.is_absolute() or not checker.is_file() or checker.is_symlink():
+            raise ValueError("CORE_SHELL_GATE_LINUX must be an absolute regular file")
+        boundary_args.extend(
+            [
+                "--mount",
+                f"type=bind,source={checker},destination=/opt/core-shell-gate,readonly",
+                "-e",
+                "CORE_SHELL_GATE=/opt/core-shell-gate",
+                "-e",
+                f"CORE_SHELL_GATE_SHA256={os.environ['CORE_SHELL_GATE_LINUX_SHA256']}",
+            ]
+        )
     src = _host_workspace_path()
     snapshot_dir = None
     if _mount_mode(os.environ) == "bind":
@@ -1025,6 +1042,7 @@ def run_in_sandbox(image: str, script: str) -> subprocess.CompletedProcess:
         "-e",
         "MISE_OFFLINE=0",
     ]
+    docker_args.extend(boundary_args)
     # Forward GITHUB_TOKEN so mise's `latest` resolution against
     # api.github.com hits the authenticated 5000/hr quota. CI
     # surfaces it via the workflow's `env:` block; locally it is
@@ -1726,7 +1744,9 @@ def test_just_fmt_passes_on_clean_tree(docker_image):
 @pytest.mark.check
 def test_just_check_passes_on_clean_tree(docker_image):
     """`just check` is the strict gate (no writes). Must pass on as-shipped tree."""
-    result = run_in_sandbox(docker_image, _MISE_STUB + _GIT_INIT + "just check")
+    result = run_in_sandbox(
+        docker_image, _MISE_STUB + _GIT_INIT + "just check", boundary=True
+    )
     assert result.returncode == 0, (
         f"just check failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )

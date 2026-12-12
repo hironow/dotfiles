@@ -789,6 +789,16 @@ def test_transport_error_absence_never_completes_creation(
     assert path.exists()
 
 
+def _resume_on_missing_image(get, tag, prepared, absent, resume):
+    try:
+        return get(tag)
+    except NotFound:
+        if prepared.is_set() and not absent.is_set():
+            absent.set()
+            resume.set()
+        raise
+
+
 def test_cleanup_latches_authorized_producer_before_absent_discovery(
     image_run, monkeypatch
 ):
@@ -803,16 +813,7 @@ def test_cleanup_latches_authorized_producer_before_absent_discovery(
         return result
 
     def inspect(tag):
-        if absent.is_set():
-            return get(tag)
-        try:
-            return get(tag)
-        except Exception:
-            # Only cleanup's inspection, after preparation, resumes the producer.
-            if prepared.is_set():
-                absent.set()
-                resume.set()
-            raise
+        return _resume_on_missing_image(get, tag, prepared, absent, resume)
 
     monkeypatch.setattr(images, "build", paused_build)
     monkeypatch.setattr(images, "get", inspect)

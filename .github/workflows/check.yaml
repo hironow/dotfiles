@@ -39,6 +39,9 @@ jobs:
         if: github.event_name == 'pull_request'
         run: just repo-lint --check-adr-parent
       - name: Run just check-except-go
+        env:
+          CORE_SHELL_GATE: ${{ vars.CORE_SHELL_GATE_LINUX }}
+          CORE_SHELL_GATE_SHA256: ${{ vars.CORE_SHELL_GATE_LINUX_SHA256 }}
         run: just check-except-go
 
   go-lint:

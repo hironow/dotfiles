@@ -1150,6 +1150,7 @@ check-except-go:
     @mise exec -- go run tools/text-hygiene/main.go
     @echo '🔎 Repository policies across files (tools/repo-lint, ADR-0093)...'
     @just repo-lint
+    @{{ UV_RUN }} scripts/cli_boundary.py check
 
 # ty needs project imports (--group lint) and narrows sys.platform separately for each OS.
 [doc('Check: ty type check of the root tooling, once per OS')]
@@ -2814,6 +2815,7 @@ emu-fmt:
 [script]
 emu-lint:
     set -euo pipefail
+    uvx pytest -q tests/unit/test_emulator_exception_handlers.py
     eval "$(mise activate bash)"
     cd emulator
     # --frozen: install from the committed lock, never rewrite it (same three

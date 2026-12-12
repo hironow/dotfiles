@@ -77,3 +77,67 @@ def test_preflight_controls_checker_launch(tmp_path, monkeypatch, binaries):
     shutil.rmtree(module / "internal/jsonc")
     assert check_repo_lint(module, lint, spy, digest, go) == 2
     assert not receipt.exists()
+
+
+def test_cli_inventory_covers_every_decision_and_survivor_list(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    targets = importlib.import_module("cli_boundary").TARGETS
+    decisions = {Path(t.module) / t.decisions for t in targets}
+    survivors = {
+        Path(t.module) / "internal" / name / "mutation-survivors.txt"
+        for t in targets
+        for name in t.cores + t.extra_sweeps
+    }
+    assert len(decisions) == len(targets) == 9
+    assert len(survivors) == 12
+    for files, name in [
+        (decisions, "shell-decisions.txt"),
+        (survivors, "mutation-survivors.txt"),
+    ]:
+        assert files == {
+            p.relative_to(ROOT)
+            for directory in ("tools", "templates/agent-baseline/tools")
+            for p in (ROOT / directory).glob(f"*/**/{name}")
+        }
+
+
+@pytest.mark.parametrize(
+    "mode,key", [("check", "CORE_SHELL_GATE"), ("mutation", "MUTATION_SWEEP")]
+)
+def test_gate_requires_admin_digest_and_executable(monkeypatch, tmp_path, mode, key):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    gate = importlib.import_module("cli_boundary")
+    monkeypatch.setattr(gate, "_revision", lambda: b"fixture")
+    monkeypatch.delenv(key + "_SHA256", raising=False)
+    with pytest.raises(KeyError, match="SHA256"):
+        gate.run(mode, 1)
+    monkeypatch.setenv(key + "_SHA256", "0" * 64)
+    path = tmp_path / "missing"
+    monkeypatch.setenv(key, str(path))
+    with pytest.raises(FileNotFoundError):
+        gate.run(mode, 1)
+    path.write_bytes(b"not an approved tool")
+    with pytest.raises(ValueError, match="digest"):
+        gate.run(mode, 1)
+
+
+def test_checker_does_not_run_on_changed_snapshot(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    gate = importlib.import_module("cli_boundary")
+    module = tmp_path / "tools/repo-lint"
+    module.mkdir(parents=True)
+
+    def change(args, **kwargs):
+        assert "--check-core-imports" in args
+        (Path(args[-1]) / "tools/repo-lint/changed.go").write_bytes(b"package changed")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", change)
+    with pytest.raises(ValueError, match="snapshot changed"):
+        gate.check_repo_lint(
+            module,
+            tmp_path / "preflight",
+            Path(__file__).resolve(),
+            hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            tmp_path / "go",
+        )

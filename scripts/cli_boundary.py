@@ -1,19 +1,52 @@
-"""Run repo-lint's narrow import preflight before its package boundary checker.
-
-The caller supplies an administrator-approved SHA-256, never one discovered
-from the binary under inspection. The preflight is a separately built native
-repo-lint executable, not a command loaded from the snapshot.
-"""
+"""Run the nine CLI boundaries or the local mutation sweep (see docs/cli-gates.md)."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class Target:
+    module: str
+    cores: tuple[str, ...]
+    shells: tuple[str, ...] = (".",)
+    decisions: str = "shell-decisions.txt"
+    extra_sweeps: tuple[str, ...] = ()
+
+
+REPO_LINT = Target("tools/repo-lint", ("rules", "jsonc"), (".", "./internal/load"))
+TARGETS = (
+    Target(
+        "tools/agent-bump",
+        ("bump",),
+        (".", "./internal/update"),
+        extra_sweeps=("update",),
+    ),
+    Target("tools/ci-audit", ("jobaudit", "shardcheck"), (".", "./internal/ghrest")),
+    Target(
+        "tools/agent-hooks",
+        ("latency",),
+        ("./cmd/hooklatency",),
+        "cmd/hooklatency/shell-decisions.txt",
+    ),
+    Target("tools/mise-versions", ("generation",)),
+    Target("tools/text-hygiene", ("hygiene",)),
+    REPO_LINT,
+    Target("templates/agent-baseline/tools/commitmarkers", ("markers",)),
+    Target("templates/agent-baseline/tools/draftci", ("draft",)),
+    Target("templates/agent-baseline/tools/consumerpolicy", ("policy",)),
+)
 
 
 def _snapshot(source: Path, destination: Path) -> None:
@@ -23,7 +56,6 @@ def _snapshot(source: Path, destination: Path) -> None:
     if stat.S_ISDIR(mode):
         destination.mkdir(mode=0o700, parents=True)
         for entry in source.iterdir():
-            # Neither VCS records nor agent state is a Go package input.
             if entry.name not in {".git", ".pi"}:
                 _snapshot(entry, destination / entry.name)
     elif stat.S_ISREG(mode):
@@ -32,64 +64,199 @@ def _snapshot(source: Path, destination: Path) -> None:
         raise ValueError(f"not a snapshot input: {source}")
 
 
-def check_repo_lint(
-    module: Path, preflight: Path, checker: Path, trusted_digest: str, go: Path
+def _digest(path: Path) -> str:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"expected a regular file: {path}")
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _manifest(root: Path) -> dict[Path, str]:
+    result = {}
+    for folder, dirs, files in root.walk(on_error=_raise_walk_error):
+        for name in dirs:
+            if (folder / name).is_junction():
+                raise ValueError(f"unexpected junction: {folder / name}")
+        for name in files:
+            result[folder / name] = _digest(folder / name)
+    return result
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _verify(binary: Path, trusted: str) -> None:
+    if _digest(binary) != trusted:
+        raise ValueError(f"inspection tool digest mismatch: {binary}")
+
+
+def _go_env() -> dict[str, str]:
+    env = dict(
+        os.environ,
+        GOENV="off",
+        GOWORK="off",
+        GOFLAGS="-mod=readonly",
+        GOTOOLCHAIN="local",
+    )
+    for key in ("GOOS", "GOARCH"):
+        env.pop(key, None)
+    return env
+
+
+def _check(
+    target: Target,
+    module: Path,
+    binary: Path,
+    digest: str,
+    go: Path,
+    preflight: Path | None = None,
 ) -> int:
-    """Return the first failed gate's status. A setup error raises before launch."""
-    if not all(p.is_absolute() for p in (preflight, checker, go)):
-        raise ValueError("checker, preflight and go paths must be absolute")
-    with tempfile.TemporaryDirectory(prefix="repo-lint-gate-") as tmp:
-        private = Path(tmp)
-        root = private / "snapshot"
-        captured = root / "tools" / "repo-lint"
-        _snapshot(module, captured)
-        binary = private / ("checker.exe" if os.name == "nt" else "checker")
-        _snapshot(checker, binary)
-        with binary.open("rb") as handle:
-            if hashlib.file_digest(handle, "sha256").hexdigest() != trusted_digest:
-                raise ValueError("core-shell checker digest mismatch")
-        binary.chmod(0o700)
-        env = {
-            **os.environ,
-            "GOENV": "off",
-            "GOWORK": "off",
-            "GOFLAGS": "-mod=readonly",
-            "GOPROXY": "off",
-            "GOTOOLCHAIN": "local",
-            "GOOS": "linux",
-            "GOARCH": "amd64",
-        }
+    env = dict(_go_env(), GOPROXY="off", GOOS="linux", GOARCH="amd64")
+    args = [str(binary), "-go", str(go), "-module", str(module)]
+    for core in target.cores:
+        args.extend(["-core", "./internal/" + core])
+    for shell in target.shells:
+        args.extend(["-shell", shell])
+    if target == REPO_LINT:
+        if preflight is None:
+            raise ValueError("repo-lint requires an import preflight")
+        root = module.parents[1]
+        before = _manifest(module)
         pre = subprocess.run(
             [preflight, "--check-core-imports", "--root", root],
             cwd=root,
             env=env,
             check=False,
         )
-        if pre.returncode != 0:
+        if pre.returncode:
             return pre.returncode
-        return subprocess.run(
-            [
-                binary,
-                "-go",
-                go,
-                "-module",
-                captured,
-                "-core",
-                "./internal/rules",
-                "-core",
-                "./internal/jsonc",
-                "-shell",
-                ".",
-                "-shell",
-                "./internal/load",
-                "-allow-import",
-                "go/version",
-                "-allow-import",
-                "html",
-                "-decisions",
-                captured / "shell-decisions.txt",
-            ],
-            cwd=root,
-            env=env,
-            check=False,
-        ).returncode
+        if before != _manifest(module):
+            raise ValueError("snapshot changed during import preflight")
+        args.extend(["-allow-import", "go/version", "-allow-import", "html"])
+    _verify(binary, digest)
+    return subprocess.run(
+        [*args, "-decisions", module / target.decisions],
+        cwd=module,
+        env=env,
+        check=False,
+    ).returncode
+
+
+def _copy_tool(checker: Path, digest: str, private: Path) -> Path:
+    if not checker.is_absolute():
+        raise ValueError("inspection tool path must be absolute")
+    binary = private / ("checker.exe" if os.name == "nt" else "checker")
+    _snapshot(checker, binary)
+    _verify(binary, digest)
+    binary.chmod(0o700)
+    return binary
+
+
+def check_repo_lint(
+    module: Path, preflight: Path | None, checker: Path, trusted_digest: str, go: Path
+) -> int:
+    if (preflight is not None and not preflight.is_absolute()) or not go.is_absolute():
+        raise ValueError("preflight and go paths must be absolute")
+    with tempfile.TemporaryDirectory(prefix="repo-lint-gate-") as tmp:
+        private = Path(tmp)
+        binary = _copy_tool(checker, trusted_digest, private)
+        captured = private / "snapshot" / REPO_LINT.module
+        _snapshot(module, captured)
+        if preflight is None:
+            preflight = private / ("lint.exe" if os.name == "nt" else "lint")
+            subprocess.run(
+                [go, "build", "-o", preflight, "."],
+                cwd=captured,
+                env=_go_env(),
+                check=True,
+            )
+        return _check(REPO_LINT, captured, binary, trusted_digest, go, preflight)
+
+
+def _revision() -> bytes:
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        raise ValueError("mutation sweep requires a clean checkout")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).strip()
+
+
+def run(mode: str, workers: int) -> int:
+    mutation = mode == "mutation"
+    key = "MUTATION_SWEEP" if mutation else "CORE_SHELL_GATE"
+    digest = os.environ[key + "_SHA256"]
+    revision = _revision() if mutation else None
+    launcher = shutil.which("go")
+    if not launcher:
+        raise ValueError("go not found")
+    env = _go_env()
+    goroot = subprocess.check_output([launcher, "env", "GOROOT"], cwd=ROOT, env=env)
+    go = (
+        Path(os.fsdecode(goroot.strip()))
+        / "bin"
+        / ("go.exe" if os.name == "nt" else "go")
+    )
+    with tempfile.TemporaryDirectory(prefix="cli-gates-") as tmp:
+        private = Path(tmp)
+        binary = _copy_tool(Path(os.environ[key]), digest, private)
+        for target in TARGETS:
+            module = ROOT / target.module
+            print(mode, target.module, flush=True)
+            if mutation:
+                for core in target.cores + target.extra_sweeps:
+                    pkg = "./internal/" + core
+                    survivors = module / pkg / "mutation-survivors.txt"
+                    if not survivors.is_file():
+                        raise ValueError(f"missing survivor list: {survivors}")
+                    _verify(binary, digest)
+                    subprocess.run(
+                        [
+                            binary,
+                            "-go",
+                            go,
+                            "-module",
+                            module,
+                            "-package",
+                            pkg,
+                            "-survivors",
+                            survivors,
+                            "-workers",
+                            str(workers),
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        check=True,
+                    )
+                continue
+
+            if target == REPO_LINT:
+                rc = check_repo_lint(module, None, binary, digest, go)
+            else:
+                # Populate a cold cache without writing module manifests.
+                packages = [
+                    *target.shells,
+                    *("./internal/" + core for core in target.cores),
+                ]
+                subprocess.run(
+                    [go, "list", "-deps", *packages],
+                    cwd=module,
+                    env=dict(env, GOOS="linux", GOARCH="amd64"),
+                    stdout=subprocess.DEVNULL,
+                    check=True,
+                )
+                rc = _check(target, module, binary, digest, go)
+            if rc:
+                return rc
+    if mutation and _revision() != revision:
+        raise ValueError("HEAD changed during mutation sweep")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "mutation"))
+    parser.add_argument("--workers", type=int, default=2)
+    args = parser.parse_args()
+    try:
+        sys.exit(run(args.mode, args.workers))
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"CLI gate failed: {exc}")
