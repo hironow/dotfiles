@@ -12,7 +12,7 @@ writers and the readers in step.
 
 from collections.abc import Iterable
 
-Line = tuple[str, str, str]  # (level, name, detail)
+type Line = tuple[str, str, str]  # (level, name, detail)
 FAILING = ("WARN", "ERR")
 
 

@@ -22,11 +22,12 @@ from jev_core import (
     build_command,
     build_env,
     build_request_body,
-    claude_session_args,
+    claude_settings,
     codex_from_answers,
     effort_from_answers,
     parse_args,
     windows_acl_is_private,
+    worker_agents,
 )
 from jev_headroom import (
     claude_env,
@@ -226,6 +227,15 @@ def pi_route() -> str:
         if check.returncode == 0 and check.stdout.strip() == "ready":
             return f"{provider}/{model}"
     raise SystemExit("Jev: no authenticated Pi Sonnet 5.5 provider (run pi /login)")
+
+
+def claude_session_args(hook_command: str) -> list[str]:
+    return [
+        "--settings",
+        json.dumps(claude_settings(hook_command)),
+        "--agents",
+        json.dumps(worker_agents()),
+    ]
 
 
 def hook_command() -> str:

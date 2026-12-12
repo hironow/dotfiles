@@ -450,6 +450,18 @@ def _hooks_of(result: plan.HomePlan) -> dict:
     return json.loads(result.settings)["hooks"]
 
 
+def test_install_preserves_render_failure_with_a_present_release() -> None:
+    result = codex.plan_codex("install", _facts(rendered=None, reason="no render"))
+    assert (result.action, result.reason) == ("stop", "no release: no render")
+
+
+def test_hook_change_matches_the_written_settings() -> None:
+    result = codex.plan_codex("sync", _facts())
+    assert result.hooks == _hooks_of(result)
+    again = codex.plan_codex("sync", _facts(settings=result.settings))
+    assert again.hooks is plan.UNCHANGED
+
+
 def test_row0_a_missing_scripts_fragment_stops() -> None:
     result = codex.plan_codex("sync", _facts(scripts=None))
     assert (result.action, result.reason) == ("stop", "missing scripts fragment")

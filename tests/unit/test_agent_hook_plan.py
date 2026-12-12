@@ -158,6 +158,24 @@ def test_every_decision_table_row(operation: str, options: dict, action: str) ->
     )
 
 
+def test_install_stops_before_reading_settings_if_render_failed() -> None:
+    before = replace(facts(), rendered=None, settings=b"not JSON", reason="no render")
+    result = plan.plan_home("install", before)
+    assert (result.action, result.reason) == ("stop", "no release: no render")
+    assert not result.changed
+
+
+def test_sync_stop_still_merges_shared_settings() -> None:
+    before = replace(
+        facts(wired=True, marked=True),
+        shared_merge=lambda settings, state: ({**settings, "shared": True}, state),
+    )
+    result = plan.plan_home("sync", before)
+    assert result.action == "stop"
+    assert isinstance(result.settings, bytes)
+    assert json.loads(result.settings)["shared"] is True
+
+
 def test_keep_preserves_bytes_and_user_block_positions() -> None:
     before = facts(wired=True, available=False)
     observed = plan.plan_home("sync", before)
