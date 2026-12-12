@@ -1,9 +1,9 @@
-adr_parent.go	compareDecisionCommits	changed == ""	branch	A record with no diff blob is unchanged; the core sees no revision to judge.
-adr_parent.go	compareDecisionCommits	if indexPath != ""	nesting	The index blob exists only for tracked records; absence reaches core as an empty index side.
-adr_parent.go	compareDecisionCommits	indexPath != ""	branch	The index blob exists only for tracked records; absence reaches core as an empty index side.
+adr_parent.go	compareDecisionCommits	changed == ""	branch	Stop before reading blobs when Git reports no changed record or queue paths.
+adr_parent.go	compareDecisionCommits	if indexPath != ""	nesting	Fetch the index blob only when the core requests its path.
+adr_parent.go	compareDecisionCommits	indexPath != ""	branch	Fetch the index blob only when the core requests its path.
 adr_parent.go	compareDecisionCommits	range rules.CheckDecisionRecord(rules.RecordRevision{File: file, Before: a, After: b, Queue: q, Existed: old.files[file], Exists: next.files[file], Strict: strict}, index)	nesting	Concatenate the core findings per record; which findings and their order stay in the core.
 adr_parent.go	decisionSnapshot.blob	!s.files[file]	branch	A side missing from a snapshot contributes no blob; the core handles absent record states.
-adr_parent.go	decisionSnapshot.blob	ok	branch	A side missing from a snapshot contributes no blob; the core handles absent record states.
+adr_parent.go	decisionSnapshot.blob	ok	branch	Reuse the cached blob instead of invoking Git again.
 adr_parent.go	newDecisionSnapshot	if name != ""	nesting	Skip empty names projected from the Git path list.
 adr_parent.go	newDecisionSnapshot	name != ""	branch	Skip empty names projected from the Git path list.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!opened || !closed	branch	A definition without a nonempty front matter block is a load error, not a rule finding.
@@ -11,65 +11,65 @@ internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!opened || !clo
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!utf8.Valid(data)	branch	Reject invalid bytes before decoding; the load error wording is a loader contract.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	err == nil && !info.Mode().IsRegular()	branch	A missing or nonregular twin contributes no Codex half; only regular files are decoded.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	os.IsNotExist(err) || (err == nil && !info.Mode().IsRegular())	branch	A missing or nonregular twin contributes no Codex half; only regular files are decoded.
-internal/load/agent_definitions.go	Files.readAgentDefinitionPair	strings.TrimSpace(header) == ""	branch	A missing or nonregular twin contributes no Codex half; only regular files are decoded.
-internal/load/core_imports.go	coreUnits	!e.Type().IsRegular()	branch	Enumerate regular files only; which files the preflight protects is core policy.
-internal/load/core_imports.go	coreUnits	if !e.Type().IsRegular()	nesting	Enumerate regular files only; which files the preflight protects is core policy.
+internal/load/agent_definitions.go	Files.readAgentDefinitionPair	strings.TrimSpace(header) == ""	branch	Reject an empty Markdown header before parsing front matter.
+internal/load/core_imports.go	coreUnits	!e.Type().IsRegular()	branch	Return a load error for a selected Go entry that is not a regular file.
+internal/load/core_imports.go	coreUnits	if !e.Type().IsRegular()	nesting	Return a load error for a selected Go entry that is not a regular file.
 internal/load/core_imports.go	goCoreUnit	if imp.Name != nil	nesting	Keep the file-local alias beside its import path when projecting imports.
 internal/load/core_imports.go	goCoreUnit	imp.Name != nil	branch	Keep the file-local alias beside its import path when projecting imports.
 internal/load/corpus.go	corpusRegistry	!valid	branch	Invalid UTF-8 reaches the core as an unencoded projection; the rule owns the wording.
 internal/load/corpus.go	corpusRows	!valid	branch	Invalid UTF-8 reaches the core as an unencoded projection; the rule owns the wording.
-internal/load/load.go	Files.Load	!in.Glob || in.FilesystemGlob	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	(in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks) && (!in.Glob || in.FilesystemGlob)	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	in.FilesystemGlob	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	in.Format == rules.TrackedPaths	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	in.Format == rules.TrackedSymlinks	branch	Route each declared format to its projection reader; the rule only names the format.
-internal/load/load.go	Files.Load	in.Glob	branch	Route each declared format to its projection reader; the rule only names the format.
+internal/load/load.go	Files.Load	!in.Glob || in.FilesystemGlob	branch	Reject tracked inventory requests without a Git glob; the filesystem cannot supply index modes.
+internal/load/load.go	Files.Load	(in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks) && (!in.Glob || in.FilesystemGlob)	branch	Reject tracked inventory requests without a Git glob; the filesystem cannot supply index modes.
+internal/load/load.go	Files.Load	in.FilesystemGlob	branch	Dispatch a filesystem glob to the directory reader rather than Git.
+internal/load/load.go	Files.Load	in.Format == rules.TrackedPaths	branch	Reject tracked inventory requests without a Git glob; the filesystem cannot supply index modes.
+internal/load/load.go	Files.Load	in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks	branch	Reject tracked inventory requests without a Git glob; the filesystem cannot supply index modes.
+internal/load/load.go	Files.Load	in.Format == rules.TrackedSymlinks	branch	Reject tracked inventory requests without a Git glob; the filesystem cannot supply index modes.
+internal/load/load.go	Files.Load	in.Glob	branch	Dispatch the remaining glob requests to Git instead of reading one path.
 internal/load/load.go	Files.decodeYQ	format == rules.WorkflowUses	branch	Workflow uses need YAML post-processing only for that declared format.
 internal/load/load.go	Files.filesystemGlob	runtime.GOOS != "windows"	branch	Case sensitivity follows the host OS, not the rule.
 internal/load/load.go	Files.filesystemGlobCase	!caseSensitive	branch	Project the entries the host-matched glob selects.
 internal/load/load.go	Files.filesystemGlobCase	if matched	nesting	Project the entries the host-matched glob selects.
 internal/load/load.go	Files.filesystemGlobCase	matched	branch	Project the entries the host-matched glob selects.
 internal/load/load.go	Files.filesystemGlobCase	range entries	nesting	Project the entries the host-matched glob selects.
-internal/load/load.go	Files.filesystemGlobCase	strings.ContainsAny(dir, "*?[")	branch	Recurse only into path components that contain glob metacharacters.
-internal/load/load.go	Files.glob	!ok || name == ""	branch	Select tracked names per rule format; format choice belongs to the rule.
-internal/load/load.go	Files.glob	git == ""	branch	Without the Git executable no tracked projection can be built; fail the load.
-internal/load/load.go	Files.glob	if !ok || name == ""	nesting	Select tracked names per rule format; format choice belongs to the rule.
+internal/load/load.go	Files.filesystemGlobCase	strings.ContainsAny(dir, "*?[")	branch	Reject wildcards in the directory portion because this reader enumerates one literal directory.
+internal/load/load.go	Files.glob	!ok || name == ""	branch	Skip empty names and entries without the Git metadata separator.
+internal/load/load.go	Files.glob	git == ""	branch	Use git from PATH when no executable was supplied.
+internal/load/load.go	Files.glob	if !ok || name == ""	nesting	Skip empty names and entries without the Git metadata separator.
 internal/load/load.go	Files.glob	if in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks	nesting	Select tracked names per rule format; format choice belongs to the rule.
-internal/load/load.go	Files.glob	if in.Format == rules.TrackedPaths || strings.HasPrefix(meta, "120000 ")	nesting	Project the Git index literally: symlinks and submodules keep their index metadata.
+internal/load/load.go	Files.glob	if in.Format == rules.TrackedPaths || strings.HasPrefix(meta, "120000 ")	nesting	Append only path names, restricting symlink inventories to Git mode 120000.
 internal/load/load.go	Files.glob	if in.IncludeMissing	nesting	Tracked-but-missing paths stay projected when the rule asked to include them.
-internal/load/load.go	Files.glob	if strings.HasPrefix(meta, "160000 ")	nesting	Project the Git index literally: symlinks and submodules keep their index metadata.
+internal/load/load.go	Files.glob	if strings.HasPrefix(meta, "160000 ")	nesting	Skip gitlinks for content reads because the checkout holds a directory rather than a blob.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths || in.Format == rules.TrackedSymlinks	branch	Select tracked names per rule format; format choice belongs to the rule.
-internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths || strings.HasPrefix(meta, "120000 ")	branch	Project the Git index literally: symlinks and submodules keep their index metadata.
+internal/load/load.go	Files.glob	in.Format == rules.TrackedPaths || strings.HasPrefix(meta, "120000 ")	branch	Append only path names, restricting symlink inventories to Git mode 120000.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedSymlinks	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.Format == rules.TrackedSymlinks	branch	Select tracked names per rule format; format choice belongs to the rule.
 internal/load/load.go	Files.glob	in.IncludeMissing	branch	Tracked-but-missing paths stay projected when the rule asked to include them.
-internal/load/load.go	Files.glob	name == ""	branch	Select tracked names per rule format; format choice belongs to the rule.
-internal/load/load.go	Files.glob	strings.HasPrefix(meta, "160000 ")	branch	Project the Git index literally: symlinks and submodules keep their index metadata.
-internal/load/load.go	Files.one	err == nil && !info.Mode().IsRegular()	branch	Corpus keys and JSONC sources get dedicated decoders; other formats take the default path.
-internal/load/load.go	Files.one	if in.Format == rules.CorpusKeys	nesting	Corpus keys and JSONC sources get dedicated decoders; other formats take the default path.
-internal/load/load.go	Files.one	if in.Format == rules.JSONCSource	nesting	Corpus keys and JSONC sources get dedicated decoders; other formats take the default path.
+internal/load/load.go	Files.glob	name == ""	branch	Skip empty names and entries without the Git metadata separator.
+internal/load/load.go	Files.glob	strings.HasPrefix(meta, "160000 ")	branch	Skip gitlinks for content reads because the checkout holds a directory rather than a blob.
+internal/load/load.go	Files.one	err == nil && !info.Mode().IsRegular()	branch	Return no value for optional text if the path is missing, has a nondirectory ancestor or is not a regular file.
+internal/load/load.go	Files.one	if in.Format == rules.CorpusKeys	nesting	Decode corpus registry keys rather than JSONL rows.
+internal/load/load.go	Files.one	if in.Format == rules.JSONCSource	nesting	Preserve JSONC source text and decoding errors for the rule alongside the parsed value.
 internal/load/load.go	Files.one	if in.Optional	nesting	An optional missing input contributes an empty projection instead of failing the load.
-internal/load/load.go	Files.one	if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.Mode().IsRegular()	nesting	Missing, not-directory and nonregular inputs are read failures with loader wording.
-internal/load/load.go	Files.one	in.Format == rules.CorpusKeys	branch	Corpus keys and JSONC sources get dedicated decoders; other formats take the default path.
-internal/load/load.go	Files.one	in.Format == rules.JSONCSource	branch	Corpus keys and JSONC sources get dedicated decoders; other formats take the default path.
+internal/load/load.go	Files.one	if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.Mode().IsRegular()	nesting	Return no value for optional text if the path is missing, has a nondirectory ancestor or is not a regular file.
+internal/load/load.go	Files.one	in.Format == rules.CorpusKeys	branch	Decode corpus registry keys rather than JSONL rows.
+internal/load/load.go	Files.one	in.Format == rules.JSONCSource	branch	Preserve JSONC source text and decoding errors for the rule alongside the parsed value.
 internal/load/load.go	Files.one	in.Optional	branch	An optional missing input contributes an empty projection instead of failing the load.
-internal/load/load.go	Files.one	os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.Mode().IsRegular()	branch	Missing, not-directory and nonregular inputs are read failures with loader wording.
+internal/load/load.go	Files.one	os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || err == nil && !info.Mode().IsRegular()	branch	Return no value for optional text if the path is missing, has a nondirectory ancestor or is not a regular file.
 internal/load/load.go	Files.one	switch in.Format	switch	Per-format decoding stays in the loader; the core receives projections only.
-internal/load/load.go	directoryNames	err == nil && info.IsDir()	branch	Keep only directories when listing corpus inputs.
-internal/load/load.go	directoryNames	if err == nil && info.IsDir()	nesting	Keep only directories when listing corpus inputs.
+internal/load/load.go	directoryNames	err == nil && info.IsDir()	branch	Collect only directories under the Pages vendor root, excluding files and failed stats.
+internal/load/load.go	directoryNames	if err == nil && info.IsDir()	nesting	Collect only directories under the Pages vendor root, excluding files and failed stats.
 main.go	run	*adrParent	branch	The ADR-parent mode needs Git evidence, not rule inputs.
-main.go	run	*adrParent || *list	branch	The ADR-parent and list modes run their own pipelines instead of the rule sweep.
-main.go	run	*coreImports	branch	The core-import preflight runs before the boundary checker.
+main.go	run	*adrParent || *list	branch	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
+main.go	run	*coreImports	branch	Select the standalone import check rather than running the rule suite.
 main.go	run	*list	branch	The list mode prints rule IDs and stops.
 main.go	run	*root == ""	branch	Validate CLI arity and the required root before touching the module.
 main.go	run	failed	branch	Any load failure overrides findings with exit status 2.
 main.go	run	flags.NArg() != 0	branch	Validate CLI arity and the required root before touching the module.
 main.go	run	flags.NArg() != 0 || *root == ""	branch	Validate CLI arity and the required root before touching the module.
-main.go	run	if *adrParent || *list	nesting	The ADR-parent and list modes run their own pipelines instead of the rule sweep.
-main.go	run	range all	nesting	Iterate the selected rules; printing each finding maps the exit status to 1.
-main.go	run	src == nil	branch	Rules whose inputs all failed to load are skipped; the read failure was reported with exit 2.
+main.go	run	if *adrParent || *list	nesting	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
+main.go	run	range all	nesting	Print each rule ID for list mode and exit successfully without checking files.
+main.go	run	src == nil	branch	Construct the filesystem source when the caller did not supply one.

@@ -12,7 +12,7 @@ locks.go	lockFiles	len(f) != 3 || f[1] != "blob" || (f[0] != "100644" && f[0] !=
 locks.go	lockFiles	path.Base(p) != "uv.lock"	branch	Discover uv.lock inputs from NUL-delimited Git tree records.
 locks.go	locks	old[p] == blob	branch	Supply Git object identity to the comparison so it can avoid a redundant baseline read.
 locks.go	readLock	blob == ""	branch	An absent baseline blob has no data to fetch from Git.
-locks.go	readLock	l.Format != 1	branch	Reject an unsupported projection schema before interpreting its package data.
+locks.go	readLock	l.Format != 1	branch	The yq decoder reads uv.lock version 1 fields; reject other input versions before using the projected packages.
 main.go	run	*root == ""	branch	Reject malformed options or an empty checkout path before opening Git.
 main.go	run	args[0] == "--help"	branch	Serve help without accessing the checkout; check argv before reading its first item.
 main.go	run	args[0] == "--help" || args[0] == "-h"	branch	Serve help without accessing the checkout; check argv before reading its first item.
