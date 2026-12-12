@@ -58,15 +58,25 @@ type Formatting struct {
 	Reported int
 }
 
-// For returns how a path is formatted, by its suffix: .py through ruff under
+// Suffix identifies candidates before the shell probes the filesystem.
+func Suffix(path string) string {
+	for _, suffix := range []string{".py", ".go"} {
+		if strings.HasSuffix(path, suffix) {
+			return suffix
+		}
+	}
+	return ""
+}
+
+// For returns how a regular file is formatted, by its suffix: .py through ruff under
 // uv (format, fix, then the check whose findings are reported), .go through
 // gofmt. ok is false for any other path.
 func For(path string, regular bool) (Formatting, bool) {
 	if !regular {
 		return Formatting{}, false
 	}
-	switch {
-	case strings.HasSuffix(path, ".py"):
+	switch Suffix(path) {
+	case ".py":
 		// --frozen: never touch uv.lock; the lint group holds ruff.
 		ruff := []string{"uv", "run", "--frozen", "--only-group", "lint", "ruff"}
 		return Formatting{
@@ -78,7 +88,7 @@ func For(path string, regular bool) (Formatting, bool) {
 			},
 			Reported: 2,
 		}, true
-	case strings.HasSuffix(path, ".go"):
+	case ".go":
 		return Formatting{Program: "gofmt", Commands: [][]string{{"gofmt", "-w", path}}, Reported: -1}, true
 	default:
 		return Formatting{}, false
