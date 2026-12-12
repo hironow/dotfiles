@@ -70,12 +70,12 @@ func normalizeSpace(r rune) rune {
 // An empty segment (//) is not plain: the URL parser keeps it as a segment,
 // so a later .. removes it (file:///a//../x is /a/x), where path.Clean drops
 // it first (/x).
-var plainFileURL = regexp.MustCompile(`^file://(?:localhost)?(/[A-Za-z0-9._~/%-]*)$`)
+const plainFileURL = `^file://(?:localhost)?(/[A-Za-z0-9._~/%-]*)$`
 
 // plainFilePath is the path a plain file: URL names, or false for any other
 // URL.
 func plainFilePath(input string) (string, bool) {
-	match := plainFileURL.FindStringSubmatch(input)
+	match := regexp.MustCompile(plainFileURL).FindStringSubmatch(input)
 	if match == nil || strings.Contains(match[1], "//") || strings.Contains(input, "%2F") || strings.Contains(input, "%2f") {
 		return "", false
 	}

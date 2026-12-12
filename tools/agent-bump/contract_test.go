@@ -13,6 +13,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-bump/fake/releases"
 	"github.com/hironow/dotfiles/tools/agent-bump/fake/repo"
 	"github.com/hironow/dotfiles/tools/agent-bump/internal/bump"
+	"github.com/hironow/dotfiles/tools/agent-bump/internal/update"
 )
 
 // These suites hold the fakes to what the real services do. The fake leg runs
@@ -23,7 +24,7 @@ const codexRepo = "openai/codex-plugin-cc"
 
 var sha = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-func releasesContract(t *testing.T, r bump.Releases) {
+func releasesContract(t *testing.T, r update.Releases) {
 	t.Helper()
 	ctx := context.Background()
 	latest, err := r.Latest(ctx, codexRepo)
@@ -51,7 +52,7 @@ func releasesContract(t *testing.T, r bump.Releases) {
 	}
 }
 
-func registryContract(t *testing.T, r bump.Registry) {
+func registryContract(t *testing.T, r update.Registry) {
 	t.Helper()
 	ctx := context.Background()
 	for _, pkg := range []string{"pi-goal-x", "@ollama/pi-web-search"} {
@@ -106,7 +107,7 @@ func TestRealRegistryContract(t *testing.T) {
 // repoContract holds the fake checkout to what the real one does: the fake
 // once let a write to a missing file through and never marked a written file
 // as changed, so the shell tests passed while the live bump stopped.
-func repoContract(t *testing.T, r bump.Repo) {
+func repoContract(t *testing.T, r update.Repo) {
 	t.Helper()
 	if _, err := r.Read("no/such/file.json"); err == nil {
 		t.Fatal("Read of a missing file must fail")

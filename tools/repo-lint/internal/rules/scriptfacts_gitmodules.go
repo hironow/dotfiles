@@ -19,12 +19,11 @@ func gitmodulesSkipAll() Rule {
 	)
 }
 
-var (
-	gitmodulesSection = pyRegexp(`(?m)^\[submodule "([^"]+)"\]\n((?:[ \t].*\n?)*)`)
-	gitmodulesUpdate  = pyRegexp(`(?m)^\s*update\s*=\s*(\S+)\s*$`)
-)
-
 func submodulesSkipUpdates(files map[string]string) []string {
+	gitmodulesSection := pyRegexp(`(?m)^\[submodule "([^"]+)"\]\n((?:[ \t].*\n?)*)`)
+
+	gitmodulesUpdate := pyRegexp(`(?m)^\s*update\s*=\s*(\S+)\s*$`)
+
 	// dict(re.findall(...)): the last section with a name wins.
 	sections := map[string]string{}
 	for _, match := range gitmodulesSection.FindAllStringSubmatch(files[gitmodulesPath], -1) {

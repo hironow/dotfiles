@@ -14,11 +14,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -39,6 +39,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, api ghres
 		return 2
 	}
 	switch args[0] {
+	case "--help", "-h":
+		fmt.Fprintln(stdout, "usage: ci-audit jobs --repo OWNER/REPO [options] WORKFLOW... | shards [options]\nUse jobs --help or shards --help for flags.")
+		return 0
 	case "jobs":
 		return runJobs(ctx, args[1:], stdout, stderr, api)
 	case "shards":
@@ -57,7 +60,15 @@ func runJobs(ctx context.Context, args []string, stdout, stderr io.Writer, api g
 	event := flags.String("event", "", "read only the runs this event started (push, pull_request, ...)")
 	var recipeSteps listFlag
 	flags.Var(&recipeSteps, "recipe-step", "JOB=STEP: count STEP as JOB's running step; repeat for a job with several, and running is the span from the first to the last")
-	if err := flags.Parse(args); err != nil || *repo == "" || flags.NArg() == 0 || *runs < 1 {
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "usage: ci-audit jobs --repo OWNER/REPO [options] WORKFLOW... (read-only)")
+		flags.PrintDefaults()
+	}
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil || *repo == "" || flags.NArg() == 0 || *runs < 1 {
 		fmt.Fprintln(stderr, "usage: ci-audit jobs --repo OWNER/REPO [--runs N] [--branch B] [--event E] [--recipe-step JOB=STEP...] WORKFLOW.yaml...")
 		return 2
 	}
@@ -83,9 +94,7 @@ func runJobs(ctx context.Context, args []string, stdout, stderr io.Writer, api g
 		}
 		all = append(all, w.Jobs...)
 		unfinished = append(unfinished, w.Unfinished...)
-		if w.WindowStart.After(windowStart) {
-			windowStart = w.WindowStart
-		}
+		windowStart = jobaudit.LaterWindow(windowStart, w.WindowStart)
 	}
 	pushes, err := measurePushes(ctx, api, *repo, flags.Args(), all, jobaudit.PushOptions{WindowStart: windowStart, Unfinished: unfinished})
 	if err != nil {
@@ -120,7 +129,19 @@ func runShards(args []string, stdout, stderr io.Writer) int {
 	maxImbalance := flags.Float64("max-imbalance", 1.5, "the largest allowed ratio of the slowest shard to the mean (0 turns it off)")
 	durationsOut := flags.String("durations-out", "", "write per-test seconds, keyed by node id, to this file")
 	durationsIn := flags.String("durations-in", "", "the committed durations the split used: factors each runner's speed out of the balance")
+	dry := flags.Bool("dry-run", false, "validate normally, but do not write --durations-out")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "usage: ci-audit shards --collected FILE --junit FILE [options]")
+		flags.PrintDefaults()
+	}
 	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if *dry && *durationsOut == "" {
+		fmt.Fprintln(stderr, "--dry-run requires --durations-out")
+		return 2
+	}
 	if err != nil || len(junit) == 0 || (len(collected) != 1 && len(collected) != len(junit)) {
 		fmt.Fprintln(stderr, "usage: ci-audit shards --collected FILE [--collected FILE...] --junit FILE [--junit FILE...] [--max-imbalance X] [--durations-out FILE]\n"+
 			"  give --collected once, or once per --junit, in the same order")
@@ -148,7 +169,7 @@ func runShards(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "ci-audit:", err)
 			return 1
 		}
-		cases, err := shardcheck.ParseJUnit(data)
+		cases, err := parseJUnit(data)
 		if err != nil {
 			fmt.Fprintf(stderr, "ci-audit: %s: %v\n", path, err)
 			return 1
@@ -189,8 +210,11 @@ func runShards(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%d %s %s at collection: %s\n", n, noun, verb, strings.Join(report.SkippedModules, ", "))
 	}
-	if *durationsOut != "" {
-		data, err := json.MarshalIndent(withoutSecretShapes(report.Durations), "", "  ")
+	durations := shardcheck.PublishableDurations(report.Durations)
+	if *dry {
+		fmt.Fprintf(stdout, "would write %s (tests: %d)\n", *durationsOut, len(durations))
+	} else if *durationsOut != "" {
+		data, err := json.MarshalIndent(durations, "", "  ")
 		if err != nil {
 			fmt.Fprintln(stderr, "ci-audit:", err)
 			return 1
@@ -208,24 +232,6 @@ func runShards(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "OK: every collected test ran once")
 	return 0
-}
-
-// secretShape matches text that looks like a credential. The cases of a
-// secret scanner's own tests carry such text in their ids.
-var secretShape = regexp.MustCompile(`(?i)(sk-|sk_live|ghp_|github_pat_|xox[bp]-|AKIA|AIza|-----BEGIN)`)
-
-// withoutSecretShapes drops the ids that hold credential-shaped text. The
-// durations file is committed, and GitHub's push protection and the repo's
-// private-key hook both reject such text. pytest-split gives a test it has no
-// duration for the mean of the others, so leaving a few out costs nothing.
-func withoutSecretShapes(durations map[string]float64) map[string]float64 {
-	kept := make(map[string]float64, len(durations))
-	for id, seconds := range durations {
-		if !secretShape.MatchString(id) {
-			kept[id] = seconds
-		}
-	}
-	return kept
 }
 
 // measurePushes checks each push that the window rule keeps against the runs

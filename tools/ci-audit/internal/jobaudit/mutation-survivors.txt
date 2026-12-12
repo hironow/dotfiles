@@ -1,0 +1,5 @@
+jobaudit.go	Pushes	j.Completed.After(g.last)	After -> !Before	The latest completion contributes only to elapsed seconds, which ignore offset differences at the same instant.
+jobaudit.go	Pushes	j.RunCreated.Before(g.first)	Before -> !After	Window comparisons and elapsed seconds use the earliest instant, not its displayed offset.
+jobaudit.go	RenderPushes	len(sha) > 12	> -> >=	A 12-character SHA sliced to 12 characters is the same string.
+jobaudit.go	seconds	to.Before(from)	Before -> !After	Equal start and end times have a zero duration either way.
+jobaudit.go	split	i < first	< -> <=	Assigning a recipe index that is already first rewrites first with the same value.

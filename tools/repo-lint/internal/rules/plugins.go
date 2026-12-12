@@ -3,7 +3,6 @@ package rules
 import (
 	"maps"
 	"path"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,44 +22,33 @@ const (
 	egmRepo           = "google/elephant-goldfish-model"
 )
 
-var (
-	// releaseTag is the ref of a pinned marketplace: a release tag
-	// (v1.0.6), as claude_plugins.py reads it.
-	releaseTag = regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
-	// namedSkill is how the instructions name a skill: the `x` skill, or the
-	// `plugin:x` skill.
-	namedSkill = pyCompile("\\bthe `([a-z0-9][a-z0-9:-]*)` skill\\b")
-	// egmPackageAssign and egmSourceAssign are a line, at any indentation,
-	// that assigns the name: plain, annotated or augmented, never `==`.
-	egmPackageAssign = regexp.MustCompile(`(?m)^[ \t]*EGM_PACKAGE\b[^=\n]*=(?:[^=\n].*)?$`)
-	egmSourceAssign  = regexp.MustCompile(`(?m)^[ \t]*EGM_SOURCE\b[^=\n]*=(?:[^=\n].*)?$`)
-	// stringConstant is a module-level assignment of a string literal, with
-	// an optional type annotation and trailing comment.
-	stringConstant = regexp.MustCompile(`^\w+\s*(?::\s*\w+\s*)?=\s*"([^"\\]*)"\s*(?:#.*)?$`)
-)
-
-// unpinnedMarketplaces publish no tags, so they are declared without a ref
-// (ADR 0056): the CLI clones `--branch <ref>` and cannot take a commit SHA. A
-// `./` source is this repository's own tracked content.
-var unpinnedMarketplaces = []string{"claude-plugins-official"}
-
-// pinnedPlugins are the plugins every home declares, each from its own
-// repository pinned to a v tag (the antigravity one: ADR 0082).
-var pinnedPlugins = []struct{ id, repo string }{
-	{"codex@openai-codex", "openai/codex-plugin-cc"},
-	{"antigravity@antigravity-for-claude-code", "yuting0624/antigravity-for-claude-code"},
-}
+// namedSkill is how the instructions name a skill: the `x` skill, or the
+// `plugin:x` skill.
+func newNamedSkill() pyPattern { return pyCompile("\\bthe `([a-z0-9][a-z0-9:-]*)` skill\\b") }
 
 // claudePluginsPinned: a plugin comes from a declared marketplace, and a remote
 // marketplace is pinned to a release tag, except the ones that publish none. A
 // stale exception would let a later marketplace of that name go unpinned.
 func claudePluginsPinned() Rule {
+	// releaseTag is the ref of a pinned marketplace: a release tag
+	// (v1.0.6), as claude_plugins.py reads it.
+	releaseTag := regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
+	// unpinnedMarketplaces publish no tags, so they are declared without a ref
+	// (ADR 0056): the CLI clones `--branch <ref>` and cannot take a commit SHA. A
+	// `./` source is this repository's own tracked content.
+	unpinnedMarketplaces := []string{"claude-plugins-official"}
+	// pinnedPlugins are the plugins every home declares, each from its own
+	// repository pinned to a v tag (the antigravity one: ADR 0082).
+	pinnedPlugins := []struct{ id, repo string }{
+		{"codex@openai-codex", "openai/codex-plugin-cc"},
+		{"antigravity@antigravity-for-claude-code", "yuting0624/antigravity-for-claude-code"},
+	}
 	const id = "claude-plugins-pinned"
 	return Rule{
 		ID:     id,
 		Why:    "every declared plugin comes from a declared marketplace, and every remote marketplace is pinned to a release tag",
 		Inputs: []Input{{Path: pluginsDecl, Format: JSON}, {Path: localMarketplaces, Format: JSON, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: pluginsDecl}
 			markets, _ := table(in[pluginsDecl], "marketplaces")
 			local, _ := in[localMarketplaces].(map[string]any)
@@ -126,7 +114,7 @@ func marketplaceMatchesManifests() Rule {
 		ID:     id,
 		Why:    "each marketplace entry resolves to a plugin manifest with the same name and version, through one path mechanism",
 		Inputs: []Input{{Path: marketplacePath, Format: JSON}, {Path: pluginManifests, Format: JSON, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: marketplacePath}
 			if _, ok := at(in[marketplacePath], "metadata", "pluginRoot"); ok {
 				r.add("metadata.pluginRoot is prepended to relative plugin sources; keep only explicit ./ path sources")
@@ -154,7 +142,7 @@ func marketplaceMatchesManifests() Rule {
 					r.add("%s: its plugin.json names it %q", name, got)
 				}
 				want, _ := at(entry, "version")
-				if got, _ := at(manifest, "version"); !reflect.DeepEqual(got, want) {
+				if got, _ := at(manifest, "version"); !equalJSON(got, want) {
 					r.add("%s: marketplace version %v, plugin.json version %v; bump both together", name, want, got)
 				}
 			}
@@ -163,11 +151,39 @@ func marketplaceMatchesManifests() Rule {
 	}
 }
 
+// equalJSON compares values as decoded from the two JSON manifests. Object
+// keys (even with null values) and array order are significant.
+func equalJSON(a, b any) bool {
+	switch x := a.(type) {
+	case nil:
+		return b == nil
+	case bool:
+		y, ok := b.(bool)
+		return ok && x == y
+	case string:
+		y, ok := b.(string)
+		return ok && x == y
+	case float64:
+		y, ok := b.(float64)
+		return ok && x == y
+	case []any:
+		y, ok := b.([]any)
+		return ok && slices.EqualFunc(x, y, equalJSON)
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(x, y, equalJSON)
+	default:
+		return false
+	}
+}
+
 // namedSkillsDeclared: the hub and spokes send agents to skills by name, and a
 // name no declaration installs works only on the machine where someone added it
 // by hand. A store skill is in skill-lock.json (ADR 0043); a plugin skill,
 // written `plugin:skill`, comes from a plugin in claude-plugins.json.
 func namedSkillsDeclared() Rule {
+	namedSkill := newNamedSkill()
+
 	const id = "named-skills-installed"
 	return Rule{
 		ID:  id,
@@ -178,7 +194,7 @@ func namedSkillsDeclared() Rule {
 			{Path: skillLock, Format: JSON},
 			{Path: pluginsDecl, Format: JSON},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: instructionHub}
 			sources := map[string]string{}
 			if hub, ok := in[instructionHub].(string); ok {
@@ -225,6 +241,10 @@ func namedSkillsDeclared() Rule {
 // `just agent-bump egm` moves the pins together, and Codex takes its ref from
 // EGM_SOURCE; a pin left behind would split the agents.
 func egmPinnedBundle() Rule {
+	// egmPackageAssign and egmSourceAssign are a line, at any indentation,
+	// that assigns the name: plain, annotated or augmented, never `==`.
+	egmPackageAssign := regexp.MustCompile(`(?m)^[ \t]*EGM_PACKAGE\b[^=\n]*=(?:[^=\n].*)?$`)
+	egmSourceAssign := regexp.MustCompile(`(?m)^[ \t]*EGM_SOURCE\b[^=\n]*=(?:[^=\n].*)?$`)
 	const id = "egm-one-pinned-bundle"
 	return Rule{
 		ID:  id,
@@ -235,7 +255,7 @@ func egmPinnedBundle() Rule {
 			{Path: skillLock, Format: JSON},
 			{Path: piInstaller, Format: Text},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: pluginsDecl}
 			if !slices.Contains(strs(in[pluginsDecl], "plugins"), "egm@egm") {
 				r.add("declare egm@egm: EGM ships as one pinned bundle")
@@ -278,6 +298,10 @@ func egmPinnedBundle() Rule {
 // a value this rule cannot read never passes. Rebinding the name another way
 // (an import, globals()) is not read.
 func onlyConstant(assign *regexp.Regexp, text string) (string, bool) {
+	// stringConstant is a module-level assignment of a string literal, with
+	// an optional type annotation and trailing comment.
+	stringConstant := regexp.MustCompile(`^\w+\s*(?::\s*\w+\s*)?=\s*"([^"\\]*)"\s*(?:#.*)?$`)
+
 	all := assign.FindAllString(text, -1)
 	if len(all) != 1 || all[0][0] == ' ' || all[0][0] == '\t' {
 		return "", false
@@ -298,7 +322,7 @@ func piEgmReviewerReadOnly() Rule {
 		ID:     id,
 		Why:    "the Pi EGM reviewer is read-only, starts fresh, inherits nothing and keeps the route's model",
 		Inputs: []Input{{Path: egmReviewer, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: egmReviewer}
 			text, _ := in[egmReviewer].(string)
 			parts := strings.SplitN(text, "---", 3)

@@ -3,7 +3,6 @@ package load
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -32,7 +31,7 @@ func (f Files) readAgentDefinitionPair(rel, markdownPath string) (rules.AgentPai
 		// A parser failure can include source text in stderr.
 		return pair, fmt.Errorf("%s: could not decode agent YAML front matter with yq", rel)
 	}
-	pair.Twin = tomlSibling(rel)
+	pair.Twin = rules.TOMLSibling(rel)
 	twinPath := filepath.Join(f.Root, filepath.FromSlash(pair.Twin))
 	info, err := os.Stat(twinPath)
 	if os.IsNotExist(err) || (err == nil && !info.Mode().IsRegular()) {
@@ -47,14 +46,4 @@ func (f Files) readAgentDefinitionPair(rel, markdownPath string) (rules.AgentPai
 	}
 	pair.HasTwin = true
 	return pair, nil
-}
-
-func tomlSibling(rel string) string {
-	base := path.Base(rel)
-	// Match pathlib.with_suffix: leading dots are part of the filename,
-	// not an extension, when there is nothing else before the suffix.
-	if ext := path.Ext(base); strings.Trim(strings.TrimSuffix(base, ext), ".") != "" {
-		rel = strings.TrimSuffix(rel, ext)
-	}
-	return rel + ".toml"
 }

@@ -1,6 +1,10 @@
-package bump
+package update
 
-import "context"
+import (
+	"context"
+
+	"github.com/hironow/dotfiles/tools/agent-bump/internal/bump"
+)
 
 // Releases answers questions about GitHub repositories and their tags.
 type Releases interface {
@@ -9,16 +13,9 @@ type Releases interface {
 	// Commit is the commit a ref points at; it fails when the ref is missing.
 	Commit(ctx context.Context, repo, ref string) (string, error)
 	// Tree lists every file and directory at ref.
-	Tree(ctx context.Context, repo, ref string) ([]TreeEntry, error)
+	Tree(ctx context.Context, repo, ref string) ([]bump.TreeEntry, error)
 	// File is one file's content at ref.
 	File(ctx context.Context, repo, ref, path string) ([]byte, error)
-}
-
-// TreeEntry is one path in a repository tree.
-type TreeEntry struct {
-	Path string
-	Dir  bool
-	SHA  string
 }
 
 // Registry answers questions about published npm packages.
@@ -37,11 +34,11 @@ type Repo interface {
 type Machine interface {
 	// Baseline checks the item's kind before any write: a red check would
 	// make the bump's own verification fail for an unrelated reason.
-	Baseline(ctx context.Context, it Item) error
+	Baseline(ctx context.Context, it bump.Item) error
 	// Install makes this machine follow the declarations for the item.
-	Install(ctx context.Context, it Item, t Target) error
+	Install(ctx context.Context, it bump.Item, t bump.Target) error
 	// Verify checks that this machine now has the item at t.
-	Verify(ctx context.Context, it Item, t Target) error
+	Verify(ctx context.Context, it bump.Item, t bump.Target) error
 	// EGMRequiredPaths are the files the Pi installer requires in a bundle.
 	EGMRequiredPaths(ctx context.Context) ([]string, error)
 }

@@ -10,8 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	json "github.com/goccy/go-json/v2"
 )
 
 // Kind is what a declared name refers to.
@@ -32,8 +30,10 @@ const (
 	PiInstaller   = "scripts/install_pi_extensions.py"
 )
 
-// The files Parse reads.
-var DeclarationFiles = []string{ClaudePlugins, PiPackages, SkillLock, PiInstaller}
+// DeclarationFiles names the inputs needed to load declared items.
+func DeclarationFiles() [4]string {
+	return [...]string{ClaudePlugins, PiPackages, SkillLock, PiInstaller}
+}
 
 const (
 	egmMarketplace = "egm"
@@ -44,7 +44,6 @@ const (
 var (
 	ErrUndeclared   = errors.New("not declared; add a new one by hand (ADR 0074 D3)")
 	ErrSkillVersion = errors.New("a skill can only move to its upstream HEAD: the skills CLI takes no version")
-	egmCommitLine   = regexp.MustCompile(`EGM_COMMIT = "([0-9a-f]{40})"`)
 )
 
 // Item is one declared thing whose version can move.
@@ -80,12 +79,12 @@ type Upstream struct {
 // Edit replaces Old, which must occur exactly once, with New in Path.
 type Edit struct{ Path, Old, New string }
 
-type claudeDecl struct {
+type Marketplaces struct {
 	Marketplaces map[string]string `json:"marketplaces"`
 	Plugins      []string          `json:"plugins"`
 }
 
-type skillDecl struct {
+type Skills struct {
 	Skills []struct {
 		InstalledDir string `json:"installed_dir"`
 		Source       string `json:"source"`
@@ -94,22 +93,10 @@ type skillDecl struct {
 	} `json:"skills"`
 }
 
-// Parse reads the declaration files. Marketplaces without a tag
+// DeclaredItems interprets decoded declaration records. Marketplaces without a tag
 // (claude-plugins-official follows its branch, hironow-plugins is a repo
 // path) have no version to move and are left out.
-func Parse(files map[string]string) (Declarations, error) {
-	var claude claudeDecl
-	if err := json.Unmarshal([]byte(files[ClaudePlugins]), &claude); err != nil {
-		return Declarations{}, fmt.Errorf("%s: %w", ClaudePlugins, err)
-	}
-	var pi []string
-	if err := json.Unmarshal([]byte(files[PiPackages]), &pi); err != nil {
-		return Declarations{}, fmt.Errorf("%s: %w", PiPackages, err)
-	}
-	var skills skillDecl
-	if err := json.Unmarshal([]byte(files[SkillLock]), &skills); err != nil {
-		return Declarations{}, fmt.Errorf("%s: %w", SkillLock, err)
-	}
+func DeclaredItems(claude Marketplaces, pi []string, skills Skills, installer string) (Declarations, error) {
 	var items []Item
 	for name, source := range claude.Marketplaces {
 		repo, tag, pinned := strings.Cut(source, "#")
@@ -118,7 +105,7 @@ func Parse(files map[string]string) (Declarations, error) {
 		}
 		it := Item{Kind: Marketplace, Name: name, Repo: repo, Current: tag, Plugins: pluginsOf(claude.Plugins, name)}
 		if name == egmMarketplace {
-			m := egmCommitLine.FindStringSubmatch(files[PiInstaller])
+			m := regexp.MustCompile(`EGM_COMMIT = "([0-9a-f]{40})"`).FindStringSubmatch(installer)
 			if m == nil {
 				return Declarations{}, fmt.Errorf("%s: no EGM_COMMIT line", PiInstaller)
 			}

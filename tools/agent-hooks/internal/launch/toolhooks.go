@@ -1,18 +1,17 @@
 package launch
 
 import (
-	"bytes"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/goccy/go-json/jsontext"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/bashsubst"
-	"github.com/hironow/dotfiles/tools/agent-hooks/internal/commandguard"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/formatter"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/hookpolicy"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/process"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkjson"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkpolicy"
 )
 
@@ -48,7 +47,7 @@ func rtkHook(call ir.Call, machine Machine) ir.Outcome {
 // `rewrite` fails the rewrite as well. rtk found through a relative PATH
 // entry is not run (path-relative).
 func piRTK(call ir.Call, machine Machine) ir.Outcome {
-	if call.Kind != ir.KindShell {
+	if !rtkpolicy.ProbePi(call) {
 		return ir.Outcome{}
 	}
 	disabled, _ := machine.LookupEnv("RTK_DISABLED") // "" when not set
@@ -57,7 +56,7 @@ func piRTK(call ir.Call, machine Machine) ir.Outcome {
 		return ir.Outcome{}
 	}
 	program, found := machine.LookPath("rtk")
-	if !found || program.Relative {
+	if !hookpolicy.Runnable(found, program.Relative) {
 		return ir.Outcome{}
 	}
 	// rtk.ts runs "rtk" by name (Node's spawn), so argv[0] is "rtk".
@@ -76,28 +75,26 @@ func piRTK(call ir.Call, machine Machine) ir.Outcome {
 // claudeRTK is ROOT_AGENTS_hooks_rtk-hook-claude.py: rtk from PATH, else
 // through mise; rtk's answer edited by rtkpolicy.Claude.
 func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
-	if !isJSONObject(call.Native) {
+	if !rtkjson.IsObject(call.Native) {
 		return ir.Outcome{} // the script read only an object
 	}
 	path, miseLauncher := "", ""
-	if program, found := machine.LookPath("rtk"); found {
-		if program.Relative {
-			return ir.Outcome{}
-		}
+	program, found := machine.LookPath("rtk")
+	switch rtkpolicy.ClaudeSource(found, program.Relative) {
+	case rtkpolicy.Unavailable:
+		return ir.Outcome{}
+	case rtkpolicy.FromPath:
 		path = program.Path
-	} else {
+	case rtkpolicy.FromMise:
 		mise, found := machine.LookPath("mise")
-		if !found || mise.Relative {
+		if !hookpolicy.Runnable(found, mise.Relative) {
 			return ir.Outcome{}
 		}
 		// The script runs "mise" by name, which finds this same program.
 		result, err := machine.Run(process.Command{Path: mise.Path, Args: []string{"mise", "which", "rtk"}, Timeout: miseTimeout})
-		if err != nil || result.Exit != 0 || !utf8.Valid(result.Stdout) {
-			return ir.Outcome{}
-		}
-		candidate := commandguard.StripPython(string(result.Stdout))
+		candidate := rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit)
 		// A name with no separator would be searched for, and PATH has no rtk.
-		if candidate == "" || !hasSeparator(machine, candidate) || !machine.IsExecutable(candidate) {
+		if !rtkpolicy.ClaudeCandidate(candidate, machine.IsWindows()) || !machine.IsExecutable(candidate) {
 			return ir.Outcome{}
 		}
 		// The script names Path(found).as_posix(), and Path follows the OS.
@@ -111,7 +108,7 @@ func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
 		return ir.Outcome{}
 	}
 	cwdValue, present := call.Fields[ir.FieldCwd]
-	edited, ok := rtkpolicy.Claude(answer, rtkpolicy.VetoCwd(cwdValue, present, machine.Getwd()), miseLauncher)
+	edited, ok := rtkjson.Claude(answer, rtkpolicy.VetoCwd(cwdValue, present, machine.Getwd()), miseLauncher)
 	if !ok {
 		return ir.Outcome{}
 	}
@@ -123,27 +120,25 @@ func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
 func codexRTK(call ir.Call, machine Machine) ir.Outcome {
 	miseAnswer := ""
 	if mise, found := machine.LookPath("mise"); found {
-		if mise.Relative {
+		if !hookpolicy.Runnable(found, mise.Relative) {
 			return ir.Outcome{}
 		}
 		result, err := machine.Run(process.Command{Path: mise.Path, Args: []string{mise.Path, "which", "rtk"}, Timeout: miseTimeout})
-		if err == nil && result.Exit == 0 && utf8.Valid(result.Stdout) {
-			miseAnswer = commandguard.StripPython(string(result.Stdout))
-		}
+		miseAnswer = rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit)
 	}
 	onPath, onPathFound := machine.LookPath("rtk")
 	if !onPathFound {
 		onPath = process.Program{}
 	}
-	launcher := rtkpolicy.CodexLauncher(miseAnswer, onPath.Path)
-	if launcher == "" || (miseAnswer == "" && onPath.Relative) {
+	launcher := rtkpolicy.SelectCodex(miseAnswer, onPath.Path, onPath.Relative)
+	if launcher == "" {
 		return ir.Outcome{}
 	}
 	path := launcher
-	if !hasSeparator(machine, launcher) {
+	if !rtkpolicy.NamesPath(launcher, machine.IsWindows()) {
 		// Python's subprocess searches PATH for a name with no separator.
 		program, found := machine.LookPath(launcher)
-		if !found || program.Relative {
+		if !hookpolicy.Runnable(found, program.Relative) {
 			return ir.Outcome{}
 		}
 		path = program.Path
@@ -152,7 +147,7 @@ func codexRTK(call ir.Call, machine Machine) ir.Outcome {
 	if !ok {
 		return ir.Outcome{}
 	}
-	edited, ok := rtkpolicy.Codex(answer, launcher)
+	edited, ok := rtkjson.Codex(answer, launcher)
 	if !ok {
 		return ir.Outcome{}
 	}
@@ -166,23 +161,17 @@ func runRTK(machine Machine, path, harness string, payload []byte) (jsontext.Val
 }
 
 // runRTKAs runs rtk's hook and returns its answer. A failure, a timeout, an
-// exit other than 0, or empty output is no answer; rtkpolicy reads the answer
+// exit other than 0, or empty output is no answer; rtkjson reads the answer
 // strictly, as 2b reads input, so output that is not one JSON value is none
 // either.
 func runRTKAs(machine Machine, path, name, harness string, payload []byte) (jsontext.Value, bool) {
 	result, err := machine.Run(process.Command{
 		Path: path, Args: []string{name, "hook", harness}, Stdin: payload, Timeout: rtkTimeout,
 	})
-	if err != nil || result.Exit != 0 || !utf8.Valid(result.Stdout) || commandguard.StripPython(string(result.Stdout)) == "" {
+	if rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit) == "" {
 		return nil, false
 	}
 	return jsontext.Value(result.Stdout), true
-}
-
-// hasSeparator reports whether a program names a path rather than a name to
-// look up: it holds a slash, or on Windows a backslash too.
-func hasSeparator(machine Machine, program string) bool {
-	return strings.Contains(program, "/") || (machine.IsWindows() && strings.Contains(program, `\`))
 }
 
 // inShimCwd reports whether the binary runs in the call's cwd, both
@@ -195,13 +184,10 @@ func inShimCwd(call ir.Call, machine Machine) bool {
 		return false
 	}
 	real, err := machine.RealPath(cwd.Text)
-	return err == nil && real == machine.Getwd()
-}
-
-// isJSONObject reports whether a JSON text's value is an object.
-func isJSONObject(text []byte) bool {
-	text = bytes.TrimLeft(text, " \t\r\n")
-	return len(text) > 0 && text[0] == '{'
+	if err != nil {
+		return false
+	}
+	return hookpolicy.SameProject(real, machine.Getwd())
 }
 
 // formatterHook is ROOT_AGENTS_hooks_format-after-edit.sh: each named file
@@ -230,12 +216,16 @@ func formatterHook(call ir.Call, machine Machine) ir.Outcome {
 				continue
 			}
 		}
-		formatting, ok := formatter.For(target)
-		if !ok || !machine.IsRegularFile(target) {
+		candidate, ok := formatter.Select(target)
+		if !ok {
+			continue
+		}
+		formatting, ok := candidate.Plan(machine.IsRegularFile(target))
+		if !ok {
 			continue
 		}
 		program, found := machine.LookPath(formatting.Program)
-		if !found || program.Relative {
+		if !hookpolicy.Runnable(found, program.Relative) {
 			continue
 		}
 		for i, args := range formatting.Commands {

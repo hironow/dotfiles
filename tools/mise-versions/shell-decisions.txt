@@ -1,0 +1,30 @@
+cli.go	check	stale == 0	branch	Return the CLI success status only if the core reported no drift for any generated file.
+cli.go	defaultRoot	!ok	branch	Report an unavailable source path rather than guessing the default checkout from the working directory.
+cli.go	run	args[i+1] == ""	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	args[i] == "--dry-run"	branch	Recognize a preview request and restrict it to the sync command, the only writable operation.
+cli.go	run	args[i] == "--help"	branch	Handle help without opening a checkout.
+cli.go	run	args[i] == "--help" || args[i] == "-h"	branch	Handle help without opening a checkout.
+cli.go	run	args[i] == "--root"	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	args[i] == "-h"	branch	Handle help without opening a checkout.
+cli.go	run	args[i] == "check"	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	args[i] == "sync"	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	args[i] == "sync" || args[i] == "check"	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	command != ""	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	command != "sync"	branch	Recognize a preview request and restrict it to the sync command, the only writable operation.
+cli.go	run	command == ""	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	command == "sync"	branch	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	dry && command != "sync"	branch	Recognize a preview request and restrict it to the sync command, the only writable operation.
+cli.go	run	i < len(args)	branch	Advance to the next subcommand or option after consuming any separate --root operand.
+cli.go	run	i+1 >= len(args)	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	i+1 >= len(args) || args[i+1] == ""	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	if command != ""	nesting	Require exactly one supported subcommand and dispatch to the check or sync adapter.
+cli.go	run	if i+1 >= len(args) || args[i+1] == ""	nesting	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	if root == ""	nesting	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	root == ""	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	root == ""	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	strings.HasPrefix(args[i], "--root=")	branch	Handle the separate and inline root CLI operands, reject an empty explicit root, and discover the checkout only if omitted.
+cli.go	run	switch	nesting	Select the subcommand or option handler; the --root handler consumes its directory operand.
+cli.go	sync	!dry	branch	In preview mode print planned writes without performing them or claiming files were written.
+cli.go	sync	dry	branch	In preview mode print planned writes without performing them or claiming files were written.
+cli.go	sync	if dry	nesting	In preview mode print planned writes without performing them or claiming files were written.
+cli.go	sync	written == 0	branch	Report up-to-date when no write or preview was needed.

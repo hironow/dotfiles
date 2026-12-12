@@ -1,4 +1,4 @@
-package shardcheck_test
+package main
 
 import (
 	"os"
@@ -26,7 +26,7 @@ func TestRealSuiteRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	collected := shardcheck.ParseCollected(collectedData)
-	cases, err := shardcheck.ParseJUnit(junitData)
+	cases, err := parseJUnit(junitData)
 	if err != nil {
 		t.Fatal(err)
 	}

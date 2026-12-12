@@ -3,13 +3,10 @@ package rules
 import (
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/goccy/go-json"
 )
 
 const (
@@ -20,41 +17,91 @@ const (
 	corpusFormatter  = "tools/agent-hooks/internal/toolhookcorpus/formatter.jsonl"
 )
 
-var corpusJSONConstants = regexp.MustCompile(`"(?:\\.|[^"\\])*"|-?Infinity|NaN`)
+// The corpus projections carry decode evidence only; the wording, the
+// path:line prefix and which problem wins are the core's decisions. Encoded
+// reports strict UTF-8; DecodeProblem holds the decoder's own error detail,
+// if any. Rows keep every line, so core can also see the valid lines after
+// a malformed one.
+type (
+	CorpusRegistry struct {
+		Keys          []string
+		DecodeProblem string
+		Encoded       bool
+	}
+	CorpusLine struct {
+		Entry         map[string]any
+		DecodeProblem string
+	}
+	CorpusRows struct {
+		Lines   []CorpusLine
+		Encoded bool
+	}
+)
 
-// Python accepts non-finite numbers. Their values never enter label checks.
-func corpusJSONInput(line string) string {
-	return corpusJSONConstants.ReplaceAllStringFunc(line, func(token string) string {
-		if token[0] == '"' {
-			return token
-		}
-		return "null"
-	})
+// CorpusText applies the universal-newline conversion after the loader's
+// CRLF conversion. The original Python test rejected invalid bytes file-wide.
+func CorpusText(text string) (string, bool) {
+	return newUniversalNewlines().Replace(text), utf8.ValidString(text)
+}
+
+// CorpusJSONLines keeps quoted labels unchanged, but normalizes Python's
+// nonfinite numeric tokens. Their values never enter label checks.
+func CorpusJSONLines(text string) []string {
+	constants := regexp.MustCompile(`"(?:\\.|[^"\\])*"|-?Infinity|NaN`)
+	lines := pySplitlines(text)
+	for i, line := range lines {
+		lines[i] = constants.ReplaceAllStringFunc(line, func(token string) string {
+			if token[0] == '"' {
+				return token
+			}
+			return "null"
+		})
+	}
+	return lines
 }
 
 func corpusDifferenceFacts() Rule {
-	return factRule("corpus-difference-facts", "corpora never claim a fix that only the binary can show",
-		[]string{corpusBinaryOnly, corpusFiles, corpusPayloads, corpusRTK, corpusFormatter},
-		[]scriptFact{fact("test_no_corpus_claims_a_binary_only_fix", corpusNoBinaryOnly)})
+	const id = "corpus-difference-facts"
+	return Rule{
+		ID: id, Why: "corpora never claim a fix that only the binary can show",
+		Inputs: []Input{{Path: corpusBinaryOnly, Format: CorpusKeys}, {Path: corpusFiles, Format: CorpusJSONL}, {Path: corpusPayloads, Format: CorpusJSONL}, {Path: corpusRTK, Format: CorpusJSONL}, {Path: corpusFormatter, Format: CorpusJSONL}},
+		check: func(in Inputs) []Finding {
+			r := &report{rule: id, path: corpusBinaryOnly}
+			for _, problem := range corpusNoBinaryOnly(in) {
+				r.add("test_no_corpus_claims_a_binary_only_fix: %s", problem)
+			}
+			return r.out
+		},
+	}
 }
 
-func corpusNoBinaryOnly(files map[string]string) []string {
-	if !utf8.ValidString(files[corpusBinaryOnly]) {
+func corpusNoBinaryOnly(in Inputs) []string {
+	registry, ok := in[corpusBinaryOnly].(CorpusRegistry)
+	if !ok {
+		return []string{"missing projection: " + corpusBinaryOnly}
+	}
+	if !registry.Encoded {
 		return []string{corpusBinaryOnly + " must decode as strict UTF-8"}
 	}
-	var registry map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(files[corpusBinaryOnly]), &registry); err != nil {
-		return []string{fmt.Sprintf("%s: %v", corpusBinaryOnly, err)}
+	if registry.DecodeProblem != "" {
+		return []string{corpusBinaryOnly + ": " + registry.DecodeProblem}
 	}
 	used := map[string]bool{}
 	for _, path := range []string{corpusFiles, corpusPayloads, corpusRTK, corpusFormatter} {
-		if !utf8.ValidString(files[path]) {
+		rows, ok := in[path].(CorpusRows)
+		if !ok {
+			return []string{"missing projection: " + path}
+		}
+		if !rows.Encoded {
 			return []string{path + " must decode as strict UTF-8"}
 		}
-		for n, line := range pySplitlines(files[path]) {
-			differences, err := corpusLineDifferences(line, path == corpusFiles)
+		for i, row := range rows.Lines {
+			if row.DecodeProblem != "" {
+				return []string{fmt.Sprintf("%s:%d: %s", path, i+1, row.DecodeProblem)}
+			}
+			differences, err := corpusLineDifferences(row.Entry, path == corpusFiles)
 			if err != nil {
-				return []string{fmt.Sprintf("%s:%d: %v", path, n+1, err)}
+				return []string{fmt.Sprintf("%s:%d: %v", path, i+1, err)}
 			}
 			for _, difference := range differences {
 				for part := range strings.SplitSeq(difference, "+") {
@@ -63,31 +110,17 @@ func corpusNoBinaryOnly(files map[string]string) []string {
 			}
 		}
 	}
-	names := make([]string, 0, len(registry))
-	for name := range registry {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	var out []string
-	for _, name := range names {
+	for _, name := range slices.Sorted(slices.Values(registry.Keys)) {
 		if used[name] {
 			out = append(out, name+" is binary-only, but a corpus holds it")
 		}
 	}
+
 	return out
 }
 
-// corpusLineDifferences reads only bsd/gnu or runs, as _differences did.
-func corpusLineDifferences(line string, flavors bool) ([]string, error) {
-	var entry map[string]any
-	decoder := json.NewDecoder(strings.NewReader(corpusJSONInput(line)))
-	decoder.UseNumber()
-	if err := decoder.Decode(&entry); err != nil {
-		return nil, fmt.Errorf("decode JSON: %w", err)
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return nil, errors.New("expected exactly one JSON value")
-	}
+func corpusLineDifferences(entry map[string]any, flavors bool) ([]string, error) {
 	var selected []map[string]any
 	if flavors {
 		for _, flavor := range []string{"bsd", "gnu"} {

@@ -1,10 +1,13 @@
 import pytest
 
 from tests.utils.helpers import (
+    get_container,
     host_endpoint,
     podman_client,
     skip_unless_container_running,
+    wait_for_http,
 )
+from tests.utils.result import Error, Ok
 
 
 @pytest.fixture(autouse=True)
@@ -16,9 +19,6 @@ def _require_qdrant():
 async def test_qdrant_container_starts(http_client):
     """Test that the Qdrant container starts and is healthy."""
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_http
-    from tests.utils.result import Error, Ok
 
     # Check if qdrant container exists and is running
     match get_container(client, "qdrant-emulator"):

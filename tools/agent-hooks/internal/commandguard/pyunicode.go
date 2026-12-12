@@ -2,7 +2,6 @@ package commandguard
 
 import (
 	"strings"
-	"unicode"
 )
 
 // pythonSpaceClass is Python's str.isspace() (and re's \s on str patterns) as
@@ -29,7 +28,7 @@ func isPythonSpace(r rune) bool {
 // Go's: Go's tables are a newer Unicode version, and every letter they add
 // would hide a name from the guard (fewer word boundaries, fewer blocks).
 func isPythonWord(r rune) bool {
-	return unicode.Is(pythonWordTable, r)
+	return pythonWordTable(r)
 }
 
 // StripPython is Python's str.strip(): it removes Python spaces at both ends.

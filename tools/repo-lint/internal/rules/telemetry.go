@@ -17,25 +17,27 @@ const (
 	precommitPath    = ".pre-commit-config.yaml"
 )
 
-var (
-	lgtmImage    = pyRegexp(`^docker\.io/grafana/otel-lgtm:\d+\.\d+\.\d+$`)
-	loopbackPort = pyRegexp(`^127\.0\.0\.1:(\d+):(\d+)$`)
-	seconds      = pyRegexp(`^\d+s$`)
-	// leadingFlags is the inline flags at the start of a Python regexp.
-	leadingFlags = regexp.MustCompile(`^\(\?([a-zA-Z]+)\)`)
-)
+func newLgtmImage() *regexp.Regexp { return pyRegexp(`^docker\.io/grafana/otel-lgtm:\d+\.\d+\.\d+$`) }
+
+func newLoopbackPort() *regexp.Regexp { return pyRegexp(`^127\.0\.0\.1:(\d+):(\d+)$`) }
+
+func newSeconds() *regexp.Regexp { return pyRegexp(`^\d+s$`) }
 
 // telemetryTrackedFiles is ADR 0072's complete inventory. It also samples
 // the file kinds that a root lint exclusion must not leave out.
-var telemetryTrackedFiles = []string{"telemetry/.gitignore", "telemetry/README.md", telCompose}
+func newTelemetryTrackedFiles() []string {
+	return []string{"telemetry/.gitignore", "telemetry/README.md", telCompose}
+}
 
 func telemetryTrackedInventory() Rule {
+	telemetryTrackedFiles := newTelemetryTrackedFiles()
+
 	const id = "telemetry-tracked-inventory"
 	return Rule{
 		ID:     id,
 		Why:    "telemetry tracks only the upstream Compose setup, README, and env ignore file (ADR 0072 D2)",
 		Inputs: []Input{{Path: telemetryDir, Format: TrackedPaths, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			entries, _ := in[telemetryDir].([]string)
 			tracked := slices.Sorted(slices.Values(entries))
 			if !slices.Equal(tracked, telemetryTrackedFiles) {
@@ -52,6 +54,9 @@ func telemetryTrackedInventory() Rule {
 // each path with, as RE2. With the x flag, it first drops what Python's
 // verbose mode ignores.
 func excludeRegexp(pattern string) (*regexp.Regexp, error) {
+	// leadingFlags is the inline flags at the start of a Python regexp.
+	leadingFlags := regexp.MustCompile(`^\(\?([a-zA-Z]+)\)`)
+
 	if m := leadingFlags.FindStringSubmatch(pattern); m != nil && strings.Contains(m[1], "x") {
 		pattern = stripVerbose(pattern[len(m[0]):])
 		if rest := strings.ReplaceAll(m[1], "x", ""); rest != "" {
@@ -95,19 +100,24 @@ func stripVerbose(p string) string {
 	return b.String()
 }
 
-// lgtmPorts is every port of the otel-lgtm image, sorted.
-var lgtmPorts = []string{"3000", "3200", "4040", "4317", "4318", "9090"}
-
 // telemetryStack: telemetry is one upstream grafana/otel-lgtm container with
 // no config of ours (ADR 0072), on loopback, on the shared network that
 // tests.utils.isolation rewrites per run.
 func telemetryStack() Rule {
+	lgtmImage := newLgtmImage()
+
+	loopbackPort := newLoopbackPort()
+
+	seconds := newSeconds()
+
+	// lgtmPorts is every port of the otel-lgtm image, sorted.
+	lgtmPorts := []string{"3000", "3200", "4040", "4317", "4318", "9090"}
 	const id = "telemetry-one-pinned-lgtm"
 	return Rule{
 		ID:     id,
 		Why:    "telemetry is one pinned upstream otel-lgtm container on loopback with no config of ours (ADR 0072)",
 		Inputs: []Input{{Path: telCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: telCompose}
 			compose := in[telCompose]
 			for _, name := range slices.Sorted(maps.Keys(services(compose))) {
@@ -184,7 +194,7 @@ func telemetryDependabot() Rule {
 		ID:     id,
 		Why:    "one docker-compose Dependabot entry bumps the lgtm tag in telemetry/ after the 7-day cooldown",
 		Inputs: []Input{{Path: dependabotPath, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: dependabotPath}
 			var compose []map[string]any
 			for _, entry := range tables(in[dependabotPath], "updates") {
@@ -217,6 +227,8 @@ func telemetryPath(p string) bool {
 // rootLintCoversTelemetry: the root lint runs over telemetry/ too; no tool's
 // exclude list leaves it out.
 func rootLintCoversTelemetry() Rule {
+	telemetryTrackedFiles := newTelemetryTrackedFiles()
+
 	const id = "root-lint-covers-telemetry"
 	return Rule{
 		ID:  id,
@@ -227,7 +239,7 @@ func rootLintCoversTelemetry() Rule {
 			{Path: markdownlintPath, Format: YAML},
 			{Path: precommitPath, Format: YAML},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			if text, _ := in[justfilePath].(string); strings.Contains(text, "':!telemetry'") {
 				r.addAt(justfilePath, "a file list leaves telemetry out with ':!telemetry'")

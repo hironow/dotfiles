@@ -1,0 +1,547 @@
+"""Run the CLI and hook boundaries or the local mutation sweep (see docs/cli-gates.md)."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class Target:
+    module: str
+    cores: tuple[str, ...]
+    shells: tuple[str, ...] = (".",)
+    decisions: str = "shell-decisions.txt"
+    extra_sweeps: tuple[str, ...] = ()
+    boundary_only: tuple[str, ...] = ()
+
+    @property
+    def sweeps(self) -> tuple[str, ...]:
+        return (
+            tuple(name for name in self.cores if name not in self.boundary_only)
+            + self.extra_sweeps
+        )
+
+
+HOOKS = Target(
+    "tools/agent-hooks",
+    (
+        "applypatch",
+        "bashsubst",
+        "commandguard",
+        "fileguard",
+        "formatter",
+        "hookpolicy",
+        "ir",
+        "pipath",
+        "project",
+        "pyshlex",
+        "rtkpolicy",
+        "secretguard",
+    ),
+    ("./internal/launch", "./internal/rtkjson", "./internal/manifestjson"),
+    # Output only strips NULs and trailing newlines; no supported mutation sites.
+    boundary_only=("bashsubst",),
+)
+HOOK_PLATFORMS = (
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "amd64"),
+    ("darwin", "arm64"),
+    ("windows", "amd64"),
+)
+
+
+REPO_LINT = Target("tools/repo-lint", ("rules", "jsonc"), (".", "./internal/load"))
+TARGETS = (
+    HOOKS,
+    Target(
+        "tools/agent-bump",
+        ("bump",),
+        (".", "./internal/update"),
+        extra_sweeps=("update",),
+    ),
+    Target("tools/ci-audit", ("jobaudit", "shardcheck"), (".", "./internal/ghrest")),
+    Target(
+        "tools/agent-hooks",
+        ("latency",),
+        ("./cmd/hooklatency",),
+        "cmd/hooklatency/shell-decisions.txt",
+    ),
+    Target("tools/mise-versions", ("generation",)),
+    Target("tools/text-hygiene", ("hygiene",)),
+    REPO_LINT,
+    Target("templates/agent-baseline/tools/commitmarkers", ("markers",)),
+    Target("templates/agent-baseline/tools/draftci", ("draft",)),
+    Target("templates/agent-baseline/tools/consumerpolicy", ("policy",)),
+)
+
+
+def _snapshot(source: Path, destination: Path) -> None:
+    mode = source.lstat().st_mode
+    if source.is_junction() or stat.S_ISLNK(mode):
+        raise ValueError(f"not a snapshot input: {source}")
+    if stat.S_ISDIR(mode):
+        destination.mkdir(mode=0o700, parents=True)
+        for entry in source.iterdir():
+            if entry.name not in {".git", ".pi"}:
+                _snapshot(entry, destination / entry.name)
+    elif stat.S_ISREG(mode):
+        shutil.copyfile(source, destination)
+    else:
+        raise ValueError(f"not a snapshot input: {source}")
+
+
+def _digest(path: Path) -> str:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"expected a regular file: {path}")
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _manifest(root: Path) -> dict[Path, str]:
+    result = {}
+    for folder, dirs, files in root.walk(on_error=_raise_walk_error):
+        for name in dirs:
+            if (folder / name).is_junction():
+                raise ValueError(f"unexpected junction: {folder / name}")
+        for name in files:
+            result[folder / name] = _digest(folder / name)
+    return result
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _verify(binary: Path, trusted: str) -> None:
+    if _digest(binary) != trusted:
+        raise ValueError(f"inspection tool digest mismatch: {binary}")
+
+
+def _go_env() -> dict[str, str]:
+    env = dict(
+        os.environ,
+        GOENV="off",
+        GOWORK="off",
+        GOFLAGS="-mod=readonly",
+        GOTOOLCHAIN="local",
+    )
+    for key in ("GOOS", "GOARCH"):
+        env.pop(key, None)
+    return env
+
+
+def _check(
+    target: Target,
+    module: Path,
+    binary: Path,
+    digest: str,
+    go: Path,
+    preflight: Path | None = None,
+    *,
+    platform: tuple[str, str] = ("linux", "amd64"),
+    decisions: Path | None = None,
+) -> int:
+    env = dict(_go_env(), GOPROXY="off", GOOS=platform[0], GOARCH=platform[1])
+    args = [str(binary), "-go", str(go), "-module", str(module)]
+    for core in target.cores:
+        args.extend(["-core", "./internal/" + core])
+    for shell in target.shells:
+        args.extend(["-shell", shell])
+    if target == REPO_LINT:
+        if preflight is None:
+            raise ValueError("repo-lint requires an import preflight")
+        root = module.parents[1]
+        before = _manifest(module)
+        pre = subprocess.run(
+            [preflight, "--check-core-imports", "--root", root],
+            cwd=root,
+            env=env,
+            check=False,
+        )
+        if pre.returncode:
+            return pre.returncode
+        if before != _manifest(module):
+            raise ValueError("snapshot changed during import preflight")
+        args.extend(["-allow-import", "go/version", "-allow-import", "html"])
+    _verify(binary, digest)
+    return subprocess.run(
+        [*args, "-decisions", decisions or module / target.decisions],
+        cwd=module,
+        env=env,
+        check=False,
+    ).returncode
+
+
+def _copy_tool(checker: Path, digest: str, private: Path) -> Path:
+    if not checker.is_absolute():
+        raise ValueError("inspection tool path must be absolute")
+    binary = private / ("checker.exe" if os.name == "nt" else "checker")
+    _snapshot(checker, binary)
+    _verify(binary, digest)
+    binary.chmod(0o700)
+    return binary
+
+
+def check_repo_lint(
+    module: Path, preflight: Path | None, checker: Path, trusted_digest: str, go: Path
+) -> int:
+    if (preflight is not None and not preflight.is_absolute()) or not go.is_absolute():
+        raise ValueError("preflight and go paths must be absolute")
+    with tempfile.TemporaryDirectory(prefix="repo-lint-gate-") as tmp:
+        private = Path(tmp)
+        binary = _copy_tool(checker, trusted_digest, private)
+        captured = private / "snapshot" / REPO_LINT.module
+        _snapshot(module, captured)
+        if preflight is None:
+            preflight = private / ("lint.exe" if os.name == "nt" else "lint")
+            subprocess.run(
+                [go, "build", "-o", preflight, "."],
+                cwd=captured,
+                env=_go_env(),
+                check=True,
+            )
+        return _check(REPO_LINT, captured, binary, trusted_digest, go, preflight)
+
+
+def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
+    module = ROOT / target.module
+    packages = [*target.shells, *("./internal/" + core for core in target.cores)]
+    platforms = HOOK_PLATFORMS if target == HOOKS else (("linux", "amd64"),)
+    with tempfile.TemporaryDirectory(prefix="cli-decisions-") as tmp:
+        for system, arch in platforms:
+            print(f"{target.module} {system}/{arch}", flush=True)
+            # Warm dependencies for the build tags used by the offline inspector.
+            subprocess.run(
+                [go, "list", "-deps", *packages],
+                cwd=module,
+                env=dict(_go_env(), GOOS=system, GOARCH=arch),
+                stdout=subprocess.DEVNULL,
+                check=True,
+            )
+            decisions = module / target.decisions
+            if target == HOOKS:
+                family = "windows" if system == "windows" else "unix"
+                extra = module / f"shell-decisions-{family}.txt"
+                combined = Path(tmp) / "shell-decisions.txt"
+                combined.write_bytes(
+                    decisions.read_bytes().rstrip(b"\r\n") + b"\n" + extra.read_bytes()
+                )
+                decisions = combined
+            rc = _check(
+                target,
+                module,
+                binary,
+                digest,
+                go,
+                platform=(system, arch),
+                decisions=decisions,
+            )
+            if rc:
+                return rc
+    return 0
+
+
+PYTHON_TESTS = {
+    "doctor_lines": "doctor_lines",
+    "jev_core": "jev_core",
+    "agent_hook_policy": "agent_hook_plan",
+    "agent_hook_codex_policy": "agent_hook_codex_plan",
+}
+PYTHON_ADAPTERS = (
+    "doctor_output",
+    "jev_launch",
+    "jev_claude_hook",
+    "jev_codex_exec",
+    "agent_hook_plan",
+    "agent_hook_codex_plan",
+)
+
+
+def check_python_imports(path: Path) -> None:
+    """Narrow the checker's two module-wide exceptions to the APIs used here."""
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    allowed_types = {"Iterable", "Mapping", "Sequence"}
+    bindings: dict[str, ast.alias] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        for alias in node.names:
+            module = node.module if isinstance(node, ast.ImportFrom) else alias.name
+            if module not in {"collections.abc", "re"}:
+                continue
+            valid = (
+                isinstance(node, ast.Import)
+                and module == "re"
+                or isinstance(node, ast.ImportFrom)
+                and node.level == 0
+                and module == "collections.abc"
+                and alias.name in allowed_types
+            )
+            if (
+                not valid
+                or alias.asname
+                or alias.name in bindings
+                or parents[node] is not tree
+            ):
+                raise ValueError(
+                    f"{path}:{node.lineno}: unsupported import of {module}"
+                )
+            bindings[alias.name] = alias
+
+    for name in ast.walk(tree):
+        # Parameters, declarations and pattern captures bind without a Name(Store).
+        match name:
+            case ast.alias():
+                bound = name.asname or name.name.partition(".")[0]
+                if bindings.get(bound) is name:
+                    continue
+            case ast.arg():
+                bound = name.arg
+            case ast.MatchMapping():
+                bound = name.rest
+            case (
+                ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.ClassDef()
+                | ast.ExceptHandler()
+                | ast.MatchAs()
+                | ast.MatchStar()
+                | ast.TypeVar()
+                | ast.TypeVarTuple()
+                | ast.ParamSpec()
+            ):
+                bound = name.name
+            case _:
+                bound = None
+        if bound in bindings or (bound == "*" and bindings):
+            raise ValueError(f"{path}: shadows an import exception: {bound}")
+        if not isinstance(name, ast.Name) or name.id not in bindings:
+            continue
+        parent = parents[name]
+        if name.id == "re":
+            call = parents.get(parent)
+            if (
+                isinstance(parent, ast.Attribute)
+                and parent.attr == "compile"
+                and isinstance(call, ast.Call)
+                and call.func is parent
+                and not call.keywords
+                and len(call.args) == 1
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[0].value, str)
+            ):
+                continue
+        else:
+            annotation: ast.AST = name
+            while isinstance(parent, (ast.Subscript, ast.Tuple, ast.BinOp)):
+                annotation = parent
+                parent = parents[annotation]
+            if isinstance(parent, ast.arg) and parent.annotation is annotation:
+                continue
+        raise ValueError(f"{path}:{name.lineno}: unsupported use of {name.id}")
+
+
+def check_python(binary: Path, digest: str, module: Path) -> int:
+    module.mkdir()
+    args = [str(binary), "-lang", "python", "-module", str(module)]
+    for role, names in (("-core", PYTHON_TESTS), ("-shell", PYTHON_ADAPTERS)):
+        for name in names:
+            source = name + ".py"
+            _snapshot(ROOT / "scripts" / source, module / source)
+            args.extend([role, source])
+    decisions = module / "shell-decisions.txt"
+    _snapshot(ROOT / "scripts" / decisions.name, decisions)
+    before = _manifest(module)
+    for name in PYTHON_TESTS:
+        check_python_imports(module / (name + ".py"))
+    if _manifest(module) != before:
+        raise ValueError("Python snapshot changed during import preflight")
+    _verify(binary, digest)
+    return subprocess.run(
+        [
+            *args,
+            "-allow-import",
+            "collections.abc",
+            "-allow-import",
+            "re",
+            "-decisions",
+            decisions,
+        ],
+        cwd=module,
+        env=python_env(),
+        check=False,
+    ).returncode
+
+
+def sweep_python(binary: Path, digest: str, module: Path, workers: int) -> None:
+    stage_python(module)
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/unit",
+        ],
+        cwd=module,
+        env=python_env(),
+        check=True,
+    )
+    for core, suite in PYTHON_TESTS.items():
+        print("mutation", core, flush=True)
+        survivors = ROOT / "scripts" / "mutation" / core / "mutation-survivors.txt"
+        _verify(binary, digest)
+        subprocess.run(
+            [
+                binary,
+                "-lang",
+                "python",
+                "-python",
+                sys.executable,
+                "-module",
+                module,
+                "-package",
+                f"scripts/{core}.py",
+                "-tests",
+                f"tests/unit/test_{suite}.py",
+                "-survivors",
+                survivors,
+                "-workers",
+                str(workers),
+            ],
+            cwd=module,
+            env=python_env(),
+            check=True,
+        )
+
+
+def stage_python(destination: Path) -> None:
+    scripts = destination / "scripts"
+    tests = destination / "tests/unit"
+    scripts.mkdir(parents=True)
+    tests.mkdir(parents=True)
+    # Include the adapters and their sibling imports, never cached bytecode.
+    for source in (ROOT / "scripts").iterdir():
+        if source.suffix == ".py":
+            _snapshot(source, scripts / source.name)
+    for name in (
+        "conftest.py",
+        "_checkout_guard.py",
+        "jev_effort_cases.json",
+        "jev_codex_cases.json",
+        "jev_questions.json",
+        "test_jev_launch.py",
+        "test_jev_claude_hook.py",
+        "test_jev_codex_exec.py",
+        *(f"test_{target}.py" for target in PYTHON_TESTS.values()),
+    ):
+        _snapshot(ROOT / "tests/unit" / name, tests / name)
+
+
+def python_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
+        env.pop(key, None)
+    return dict(env, PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+
+
+def _revision() -> bytes:
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        raise ValueError("mutation sweep requires a clean checkout")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).strip()
+
+
+def run(mode: str, workers: int) -> int:
+    mutation = mode == "mutation"
+    key = "MUTATION_SWEEP" if mutation else "CORE_SHELL_GATE"
+    digest = os.environ[key + "_SHA256"]
+    revision = _revision() if mutation else None
+    launcher = shutil.which("go")
+    if not launcher:
+        raise ValueError("go not found")
+    env = _go_env()
+    goroot = subprocess.check_output([launcher, "env", "GOROOT"], cwd=ROOT, env=env)
+    go = (
+        Path(os.fsdecode(goroot.strip()))
+        / "bin"
+        / ("go.exe" if os.name == "nt" else "go")
+    )
+    with tempfile.TemporaryDirectory(prefix="cli-gates-") as tmp:
+        private = Path(tmp)
+        binary = _copy_tool(Path(os.environ[key]), digest, private)
+        if mutation:
+            sweep_python(binary, digest, private / "python", workers)
+        elif rc := check_python(binary, digest, private / "python"):
+            return rc
+        for target in TARGETS:
+            module = ROOT / target.module
+            print(mode, target.module, flush=True)
+            if mutation:
+                for core in target.sweeps:
+                    pkg = "./internal/" + core
+                    survivors = module / pkg / "mutation-survivors.txt"
+                    if not survivors.is_file():
+                        raise ValueError(f"missing survivor list: {survivors}")
+                    _verify(binary, digest)
+                    subprocess.run(
+                        [
+                            binary,
+                            "-go",
+                            go,
+                            "-module",
+                            module,
+                            "-package",
+                            pkg,
+                            "-survivors",
+                            survivors,
+                            "-workers",
+                            str(workers),
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        check=True,
+                    )
+                continue
+
+            if target == REPO_LINT:
+                rc = check_repo_lint(module, None, binary, digest, go)
+            else:
+                rc = check_packages(target, binary, digest, go)
+            if rc:
+                return rc
+    if mutation and _revision() != revision:
+        raise ValueError("HEAD changed during mutation sweep")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "mutation"))
+    parser.add_argument("--workers", type=int, default=2)
+    args = parser.parse_args()
+    try:
+        sys.exit(run(args.mode, args.workers))
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"CLI gate failed: {exc}")

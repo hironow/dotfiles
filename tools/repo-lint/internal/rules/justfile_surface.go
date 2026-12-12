@@ -8,9 +8,11 @@ import (
 
 // justGroups are the purposes every public recipe of the root justfile is
 // grouped by (AGENTS.md, "Task runner").
-var justGroups = []string{
-	"gate", "lint", "test", "setup", "doctor", "agents", "runner", "emulator",
-	"telemetry", "tailnet", "cloud", "dns", "site", "debug", "meta",
+func newJustGroups() []string {
+	return []string{
+		"gate", "lint", "test", "setup", "doctor", "agents", "runner", "emulator",
+		"telemetry", "tailnet", "cloud", "dns", "site", "debug", "meta",
+	}
 }
 
 // justRecipe is one recipe header, of any OS's variant, as `just --list`
@@ -21,18 +23,17 @@ type justRecipe struct {
 	doc   string
 }
 
-var (
-	docAttribute   = regexp.MustCompile(`(?m)^\[doc\('([^']*)'\)\]$`)
-	groupAttribute = regexp.MustCompile(`(?m)^\[group\('([^']*)'\)\]$`)
-	defaultList    = regexp.MustCompile(`(?m)^set default-list$`)
-	defaultRecipe  = regexp.MustCompile(`(?m)^default:`)
-)
-
 // parseRecipes is every recipe header of the justfile, every OS's variant:
 // the contiguous attribute lines above it, and its doc (a [doc('...')]
 // attribute, else the comment right above the attributes that is not a
 // shebang).
 func parseRecipes(text string) []justRecipe {
+	docAttribute := regexp.MustCompile(`(?m)^\[doc\('([^']*)'\)\]$`)
+
+	notRecipeHeader := newNotRecipeHeader()
+
+	recipeName := newRecipeName()
+
 	lines := strings.Split(text, "\n")
 	var out []justRecipe
 	for i, line := range lines {
@@ -66,6 +67,8 @@ func (r justRecipe) public() bool {
 }
 
 func (r justRecipe) groups() []string {
+	groupAttribute := regexp.MustCompile(`(?m)^\[group\('([^']*)'\)\]$`)
+
 	var out []string
 	for _, m := range groupAttribute.FindAllStringSubmatch(strings.Join(r.attrs, "\n"), -1) {
 		out = append(out, m[1])
@@ -77,12 +80,16 @@ func (r justRecipe) groups() []string {
 // and shows a summary for each, and a bare `just` lists them. The rule reads
 // every OS's variant, which `just --list` on one OS cannot show.
 func justfileListSurface() Rule {
+	justGroups := newJustGroups()
+
+	defaultList := regexp.MustCompile(`(?m)^set default-list$`)
+	defaultRecipe := regexp.MustCompile(`(?m)^default:`)
 	const id = "justfile-list-surface"
 	return Rule{
 		ID:     id,
 		Why:    "every public recipe is in exactly one known group and has a doc, and a bare just lists the recipes",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: templateJustfile, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			tpl, _ := in[templateJustfile].(string)
@@ -127,20 +134,6 @@ func justfileListSurface() Rule {
 	}
 }
 
-// osGated are recipes that cannot run elsewhere, so just must not offer them
-// on another OS.
-var osGated = []struct{ recipe, os string }{
-	{"add-scoop", "windows"},
-	{"wsl-compact", "windows"},
-	// both hardcode /Applications
-	{"start-cdp", "macos"},
-	{"debug-cdp", "macos"},
-}
-
-// runnerRecipes manage the Windows runner: [windows]-gated and in group
-// runner, which `just status` reports.
-var runnerRecipes = []string{"runner-mode-interactive", "runner-mode-service", "runner-svc-install", "runner-svc-restart"}
-
 // recipeAttributes is the contiguous attribute lines directly above the first
 // header of the recipe, or false when it has none.
 func recipeAttributes(text, name string) ([]string, bool) {
@@ -163,14 +156,6 @@ func recipeAttributes(text, name string) ([]string, bool) {
 	return nil, false
 }
 
-// namedRecipes are recipes something outside the justfile names: the manual
-// PR-body secret scan, and the plugin install the scripts tell the operator
-// to run.
-var namedRecipes = []struct{ text, why string }{
-	{"\ncheck-pr-body ", "the PR-body secret scan stays callable"},
-	{"claude-plugins-install *args:", "scripts/claude_plugins.py and scripts/deploy.sh tell the operator to run it"},
-}
-
 // osAttribute finds the OS's name as a word in an attribute line.
 func osAttribute(os string) pyPattern { return pyCompile(`\b` + os + `\b`) }
 
@@ -178,12 +163,31 @@ func osAttribute(os string) pyPattern { return pyCompile(`\b` + os + `\b`) }
 // recipes are Windows-only in group runner, and the recipes other files name
 // exist.
 func justfileRecipeSurface() Rule {
+	// osGated are recipes that cannot run elsewhere, so just must not offer them
+	// on another OS.
+	osGated := []struct{ recipe, os string }{
+		{"add-scoop", "windows"},
+		{"wsl-compact", "windows"},
+		// both hardcode /Applications
+		{"start-cdp", "macos"},
+		{"debug-cdp", "macos"},
+	}
+	// runnerRecipes manage the Windows runner: [windows]-gated and in group
+	// runner, which `just status` reports.
+	runnerRecipes := []string{"runner-mode-interactive", "runner-mode-service", "runner-svc-install", "runner-svc-restart"}
+	// namedRecipes are recipes something outside the justfile names: the manual
+	// PR-body secret scan, and the plugin install the scripts tell the operator
+	// to run.
+	namedRecipes := []struct{ text, why string }{
+		{"\ncheck-pr-body ", "the PR-body secret scan stays callable"},
+		{"claude-plugins-install *args:", "scripts/claude_plugins.py and scripts/deploy.sh tell the operator to run it"},
+	}
 	const id = "justfile-recipe-surface"
 	return Rule{
 		ID:     id,
 		Why:    "an OS-only recipe is offered only on its OS, the runner recipes are [windows] in group runner, and named recipes exist",
 		Inputs: []Input{{Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			for _, g := range osGated {

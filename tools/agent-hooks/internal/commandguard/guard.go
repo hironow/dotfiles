@@ -68,44 +68,6 @@ type textRule struct {
 	reason  string
 }
 
-// rawGuards read the text with its heredoc bodies dropped but quoting kept,
-// since over-blocking is the safe side for these (Python's RAW_GUARDS).
-var rawGuards = []textRule{
-	{
-		regexp.MustCompile(`rm` + pythonSpace + `+(?:-[a-zA-Z]*[rR][a-zA-Z]*` + pythonSpace +
-			`+)?(?:-[a-zA-Z]*f[a-zA-Z]*` + pythonSpace + `+)?/(?:$|` + pythonSpace + `)`),
-		RuleRootDeletion, msgRootDeletion,
-	},
-	{
-		regexp.MustCompile(`gcloud` + pythonSpace + `.*(?:add-iam-policy-binding|set-iam-policy)`),
-		RuleGcloudIAM, msgGcloudIAM,
-	},
-	{
-		regexp.MustCompile(`gcloud` + pythonSpace + `+(?:compute|run|sql|secrets)` + pythonSpace +
-			`.*(?:set-machine-type|resize|update|deploy|versions` + pythonSpace + `+add)`),
-		RuleGcloudInfra, msgGcloudInfra,
-	},
-}
-
-// legacyNames are what the guard looks for when the tokenizer fails (Python's
-// _legacy_scan, `(^|[^\w./-])(names)(\s|$)`): a name not inside quotes on its
-// line, with no word character, `.`, `/`, or `-` before it, and a Python space
-// or the end after it.
-var legacyNames = []struct {
-	names  []string
-	rule   string
-	reason string
-}{
-	{[]string{"pip", "pip3", "poetry", "pipenv"}, RulePythonPackages, msgPythonPackages},
-	{[]string{"npm", "yarn", "pnpm"}, RuleNodePackages, msgNodePackages},
-	{[]string{"make"}, RuleMake, msgMake},
-}
-
-var (
-	doubleQuoted = regexp.MustCompile(`"[^"]*"`)
-	singleQuoted = regexp.MustCompile(`'[^']*'`)
-)
-
 // Check returns the guard's verdict on one shell command.
 func Check(command string) ir.Outcome {
 	return analyze(command, 0)
@@ -117,6 +79,25 @@ func analyze(text string, depth int) ir.Outcome {
 	if depth > maxDepth {
 		return ir.Outcome{}
 	}
+	// rawGuards read the text with its heredoc bodies dropped but quoting kept,
+	// since over-blocking is the safe side for these (Python's RAW_GUARDS).
+	rawGuards := []textRule{
+		{
+			regexp.MustCompile(`rm` + pythonSpace + `+(?:-[a-zA-Z]*[rR][a-zA-Z]*` + pythonSpace +
+				`+)?(?:-[a-zA-Z]*f[a-zA-Z]*` + pythonSpace + `+)?/(?:$|` + pythonSpace + `)`),
+			RuleRootDeletion, msgRootDeletion,
+		},
+		{
+			regexp.MustCompile(`gcloud` + pythonSpace + `.*(?:add-iam-policy-binding|set-iam-policy)`),
+			RuleGcloudIAM, msgGcloudIAM,
+		},
+		{
+			regexp.MustCompile(`gcloud` + pythonSpace + `+(?:compute|run|sql|secrets)` + pythonSpace +
+				`.*(?:set-machine-type|resize|update|deploy|versions` + pythonSpace + `+add)`),
+			RuleGcloudInfra, msgGcloudInfra,
+		},
+	}
+
 	cleaned, codeBodies := splitHeredocs(text)
 	if outcome := firstMatch(rawGuards, cleaned); outcome.Action == ir.Block {
 		return outcome
@@ -140,6 +121,25 @@ func analyze(text string, depth int) ir.Outcome {
 
 // legacyScan removes what is quoted on each line, then looks for the names.
 func legacyScan(text string) ir.Outcome {
+	// legacyNames are what the guard looks for when the tokenizer fails (Python's
+	// _legacy_scan, `(^|[^\w./-])(names)(\s|$)`): a name not inside quotes on its
+	// line, with no word character, `.`, `/`, or `-` before it, and a Python space
+	// or the end after it.
+	legacyNames := []struct {
+		names  []string
+		rule   string
+		reason string
+	}{
+		{[]string{"pip", "pip3", "poetry", "pipenv"}, RulePythonPackages, msgPythonPackages},
+		{[]string{"npm", "yarn", "pnpm"}, RuleNodePackages, msgNodePackages},
+		{[]string{"make"}, RuleMake, msgMake},
+	}
+
+	var (
+		doubleQuoted = regexp.MustCompile(`"[^"]*"`)
+		singleQuoted = regexp.MustCompile(`'[^']*'`)
+	)
+
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = singleQuoted.ReplaceAllString(doubleQuoted.ReplaceAllString(line, ""), "")

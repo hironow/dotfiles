@@ -95,6 +95,8 @@ meta-semgrep:
     @links="$(find tests -type l -name '*.py' ! -name '_pwsh.py' -print)"; if [ -n "$links" ]; then \
       printf '%s\n' 'PowerShell test lint requires regular Python sources, not symbolic links under tests/.' >&2; exit 1; \
     fi
+    # Explicit first-party Python includes tests and emulator despite .semgrepignore.
+    git ls-files -z -- 'ROOT_AGENTS_hooks_*.py' 'scripts/*.py' 'tests/*.py' 'plugins/*.py' 'tools/rttm/*.py' 'emulator/*.py' ':!**/.semgrep/**' | xargs -0 -r {{ SEMGREP }} --config .semgrep/rules/text-encoding/ --error --metrics=off
     # Pass test files explicitly so the repo-wide .semgrepignore stays unchanged.
     find tests -type f -name '*.py' ! -name '_pwsh.py' -print0 | xargs -0 -r {{ SEMGREP }} --config .semgrep/rules/test-source/ --error --metrics=off
 
@@ -144,6 +146,10 @@ agent-baseline-test:
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
     cp -R "$src/." "$tmp/"
+    GOWORK=off GOTOOLCHAIN=local go -C "$tmp/tools/consumerpolicy" test ./...
+    GOWORK=off GOTOOLCHAIN=local go -C "$tmp/tools/commitmarkers" test ./...
+    GOWORK=off GOTOOLCHAIN=local go -C "$tmp/tools/draftci" test ./...
+    GOWORK=off GOTOOLCHAIN=local go -C "$tmp/tools/draftci" run . ../../.github/workflows
     mkdir -p "$tmp/bin" "$tmp/tests/e2e" "$tmp/tests/unit" "$tmp/pkg"
     # The scaffold calls `semgrep` and `uv run pytest`; run both through uvx.
     printf '#!/usr/bin/env bash\nexec uvx --python 3.14 semgrep "$@"\n' > "$tmp/bin/semgrep"
@@ -169,6 +175,16 @@ agent-baseline-test:
     printf "$ok" > tests/e2e/test_old_layout.py
     printf "$ok" > pkg/test_checkout_e2e.py
     just semgrep >/dev/null 2>&1 || fail "just semgrep failed without a finding"
+    # Rule fixtures do not exercise paths.exclude. The same Windows-only Go import
+    # must fail in an owned package but not force changes to a tracked vendor copy.
+    mkdir -p vendor/example.org/dep
+    printf '//go:build windows\n\npackage example\nimport _ "encoding/json/v2"\n' > pkg/probe_windows.go
+    cp pkg/probe_windows.go vendor/example.org/dep/probe_windows.go
+    git add -f -- pkg/probe_windows.go vendor/example.org/dep/probe_windows.go
+    if just semgrep > go-scan.log 2>&1; then fail "owned Go import was not rejected"; fi
+    grep -Fq 'agentcore-go-json-import' go-scan.log || fail "wrong Go rule failure"
+    printf 'package example\nimport _ "github.com/goccy/go-json/v2"\n' > pkg/probe_windows.go
+    just semgrep >/dev/null 2>&1 || fail "vendor-only Go import failed the consumer gate"
     # An untracked e2e test is listed, and its failure fails test-e2e.
     printf 'def test_new() -> None:\n    assert False\n' > tests/e2e/test_new_untracked.py
     want="$(printf '%s\n' pkg/test_checkout_e2e.py tests/e2e/test_new_untracked.py tests/e2e/test_old_layout.py)"
@@ -343,9 +359,10 @@ pi-extensions-install:
 ci-audit *args:
     set -euo pipefail
     args=("$@")
-    named=0 steps=0
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just ci-audit [--repo OWNER/REPO] [--runs N] [--event E] [--branch B] [--recipe-step JOB=STEP] [WORKFLOW.yaml...] (read-only)'; exit 0 ;; esac
+    named=0 steps=0 explicit_repo=0
     for a in "${args[@]}"; do
-      case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; esac
+      case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; --repo|--repo=*) explicit_repo=1 ;; esac
     done
     # The unit extras job runs three recipe steps: running is their span.
     # In front: Go's flag package stops at the first workflow name.
@@ -359,8 +376,11 @@ ci-audit *args:
     if [ "$named" -eq 0 ]; then
       args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-podman-gc-compat.yaml test-just.yaml)
     fi
-    repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-    mise exec -- go -C tools/ci-audit run . jobs --repo "$repo" "${args[@]}"
+    if [ "$explicit_repo" -eq 0 ]; then
+      repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+      args=(--repo "$repo" "${args[@]}")
+    fi
+    mise exec -- go -C tools/ci-audit run . jobs "${args[@]}"
 
 # CI audit: prove that the shards of a split test run together ran every test once
 # (docs/agents/ci-speed.md "Shards"). Pass the collected list of the whole suite
@@ -371,8 +391,13 @@ ci-audit *args:
 # Prove that test shards ran every collected test once
 [doc('Prove that test shards ran every collected test once')]
 [group('test')]
+[positional-arguments]
+[script]
 ci-shard-check *args:
-    @mise exec -- go -C tools/ci-audit run . shards {{ args }}
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just ci-shard-check --collected FILE --junit FILE [--durations-in FILE] [--durations-out FILE [--dry-run]] [--max-imbalance X]'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go -C tools/ci-audit run -exec "bash ../../scripts/just_cli_cwd.sh" . shards "$@"
 
 # Without arguments: every declared Claude plugin marketplace, EGM, Pi package
 # and skill with its newest version. With a name: move that one (newest, or the
@@ -381,8 +406,13 @@ ci-shard-check *args:
 # Show or move the versions of declared agent plugins and skills
 [doc('Show or move the versions of declared agent plugins and skills')]
 [group('agents')]
+[positional-arguments]
+[script]
 agent-bump *args:
-    @mise exec -- go -C tools/agent-bump run . --root "{{ justfile_directory() }}" {{ args }}
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just agent-bump [--root DIR] [--dry-run] [NAME [VERSION]]'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go -C tools/agent-bump run -exec "bash ../../scripts/just_cli_cwd.sh" . --root {{ quote(justfile_directory()) }} "$@"
 
 # Install the Claude Code plugins every Claude home shares
 # (dump/harness/claude-plugins.json; ADR 0048, ADR 0056).
@@ -1176,7 +1206,7 @@ rttm-check: rttm-lint rttm-typecheck
 [script]
 go-test go="mise x -- go":
     set -euo pipefail
-    git ls-files -z 'tools/**/go.mod' 'emulator/healthcheck/go.mod' | while IFS= read -r -d '' mod; do
+    git ls-files -z 'tools/**/go.mod' 'emulator/healthcheck/go.mod' 'plugins/**/go.mod' | while IFS= read -r -d '' mod; do
       dir="$(dirname "$mod")"
       echo "🧪 go test -short $dir"
       (cd "$dir" && {{ go }} test -short ./...)
@@ -1269,8 +1299,13 @@ agent-hooks-log *args:
 # Measure the agent-hook binary's latency against today's hook scripts.
 [doc('Measure the agent-hook binary against the hook scripts (p50/p95, slow)')]
 [group('agents')]
+[positional-arguments]
+[script]
 agent-hooks-latency *args:
-    cd tools/agent-hooks && mise x -- go run ./cmd/hooklatency {{ args }}
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just agent-hooks-latency [--root DIR | --project DIR] [--runs N] [--binary PATH] [--only REGEXP] [--budget DURATION] [--claude-hooks DIR] [--codex-hooks DIR]'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go -C tools/agent-hooks run -exec "bash ../../scripts/just_cli_cwd.sh" ./cmd/hooklatency "$@"
 
 # Build the agent-hook binary as a release, reproducibly, into the data directory.
 # Each argument reaches hookrelease as given (positional arguments).
@@ -1394,21 +1429,36 @@ check-mcp-node-runner:
 # `lint` and `check`, plus the dedicated read-only commit hook (ADR 0085).
 [doc('Check: drift between the image tool source and the install.sh regions')]
 [group('lint')]
-mise-versions-check:
-    @mise exec -- go run tools/mise-versions/main.go check
+[positional-arguments]
+[script]
+mise-versions-check *args:
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just mise-versions-check [--root DIR] (read-only)'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go run tools/mise-versions/main.go check "$@"
 
 # Use --list for rule names and rationales (ADR-0093).
 [doc('Lint: repository policies across files (tools/repo-lint)')]
 [group('lint')]
+[positional-arguments]
+[script]
 repo-lint *args:
-    mise exec -- go -C tools/repo-lint run . --root ../.. {{ args }}
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just repo-lint [--root DIR] [--list | --check-adr-parent] [--yq PATH] (read-only)'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go -C tools/repo-lint run -exec "bash ../../scripts/just_cli_cwd.sh" . --root {{ quote(justfile_directory()) }} "$@"
 
 # Regenerate those regions from that one source (the single writer). Idempotent.
 # A tool version bump is: edit config/mise/image-tools.toml, run this, commit.
 [doc('Regenerate the install.sh tool regions from the one image tool source')]
 [group('setup')]
-mise-versions-sync:
-    @mise exec -- go run tools/mise-versions/main.go sync
+[positional-arguments]
+[script]
+mise-versions-sync *args:
+    set -eu
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just mise-versions-sync [--root DIR] [--dry-run]'; exit 0 ;; esac
+    export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+    mise exec -- go run tools/mise-versions/main.go sync "$@"
 
 # Claude config lint: validate the artifacts this repo distributes with the
 # OFFICIAL `claude plugin validate --strict` (marketplace + each plugin and
@@ -2764,6 +2814,7 @@ emu-fmt:
 [script]
 emu-lint:
     set -euo pipefail
+    uvx pytest -q tests/unit/test_emulator_exception_handlers.py
     eval "$(mise activate bash)"
     cd emulator
     # --frozen: install from the committed lock, never rewrite it (same three

@@ -30,6 +30,8 @@ func fact(test string, checks ...factCheck) scriptFact {
 // factRule is a rule over the files its facts read; a finding names the
 // removed test, so a reader finds why the line matters.
 func factRule(id, why string, paths []string, facts []scriptFact) Rule {
+	universalNewlines := newUniversalNewlines()
+
 	inputs := make([]Input, 0, len(paths))
 	for _, p := range paths {
 		inputs = append(inputs, Input{Path: p, Format: Text})
@@ -38,7 +40,7 @@ func factRule(id, why string, paths []string, facts []scriptFact) Rule {
 		ID:     id,
 		Why:    why,
 		Inputs: inputs,
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			files := map[string]string{}
 			for _, p := range paths {
 				text, _ := in[p].(string)
@@ -57,7 +59,7 @@ func factRule(id, why string, paths []string, facts []scriptFact) Rule {
 
 // universalNewlines reads a file as Python's read_text() did for the
 // removed tests: "\r\n" and a lone "\r" both become "\n".
-var universalNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+func newUniversalNewlines() *strings.Replacer { return strings.NewReplacer("\r\n", "\n", "\r", "\n") }
 
 // has: the file holds each string (`s in text`).
 func has(path string, subs ...string) factCheck {

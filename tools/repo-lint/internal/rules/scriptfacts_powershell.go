@@ -14,9 +14,9 @@ func powershellASCIIOnly() Rule {
 		[]string{powershellGlob}, []scriptFact{
 			fact("test_windows_scripts_are_ascii_only", powershellASCII),
 		})
-	check := r.Check
+	check := r.check
 	r.Inputs[0].FilesystemGlob = true
-	r.Check = func(in Inputs) []Finding {
+	r.check = func(in Inputs) []Finding {
 		files, _ := in[powershellGlob].(map[string]any)
 		paths := make([]string, 0, len(files))
 		for path := range files {

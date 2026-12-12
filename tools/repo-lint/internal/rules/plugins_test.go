@@ -124,6 +124,41 @@ func TestMarketplaceEntriesMatchTheirPluginManifests(t *testing.T) {
 	})
 }
 
+func TestMarketplaceVersionUsesJSONEquality(t *testing.T) {
+	rule := marketplaceMatchesManifests()
+	for _, tc := range []struct {
+		name        string
+		left, right any // nil on the left is an absent version; on the right it is JSON null.
+		equal       bool
+	}{
+		{"missing and null", nil, nil, true},
+		{"missing and false", nil, false, false},
+		{"false and zero", false, float64(0), false},
+		{"zero and empty string", float64(0), "", false},
+		{"empty string and false", "", false, false},
+		{"equal nested versions", []any{map[string]any{"a": false, "b": float64(2)}}, []any{map[string]any{"b": float64(2), "a": false}}, true},
+		{"null under a different key", map[string]any{"a": nil}, map[string]any{"b": nil}, false},
+		{"reordered array", []any{nil, "a"}, []any{"a", nil}, false},
+		{"empty array and object", []any{}, map[string]any{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := pluginInputs()
+			entry := in[marketplacePath].(map[string]any)["plugins"].([]any)[0].(map[string]any)
+			if tc.left == nil {
+				delete(entry, "version")
+			} else {
+				entry["version"] = tc.left
+			}
+			manifest := in[pluginManifests].(map[string]any)["plugins/grilling/.claude-plugin/plugin.json"].(map[string]any)
+			manifest["version"] = tc.right
+			findings := rule.Check(in)
+			if tc.equal && len(findings) != 0 || !tc.equal && (len(findings) != 1 || !strings.Contains(findings[0].Message, "marketplace version")) {
+				t.Fatalf("equal=%t: findings %v", tc.equal, findings)
+			}
+		})
+	}
+}
+
 func TestEveryNamedSkillIsInstalled(t *testing.T) {
 	runCases(t, namedSkillsDeclared(), pluginInputs, []ruleCase{
 		{"a store skill not in the lock", func(in Inputs) { in[instructionHub] = "Use the `no-such` skill.\n" }, "no-such"},
@@ -139,7 +174,7 @@ func TestEveryNamedSkillIsInstalled(t *testing.T) {
 
 func TestTheSkillNamePatternReadsStoreAndPluginSkills(t *testing.T) {
 	var got []string
-	for _, m := range namedSkill.FindAllStringSubmatch("Follow the `ui-sdk` skill, or the `grilling:grit-grill` skill.") {
+	for _, m := range newNamedSkill().FindAllStringSubmatch("Follow the `ui-sdk` skill, or the `grilling:grit-grill` skill.") {
 		got = append(got, m[1])
 	}
 	if want := []string{"ui-sdk", "grilling:grit-grill"}; !slices.Equal(got, want) {

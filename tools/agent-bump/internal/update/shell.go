@@ -1,12 +1,14 @@
-package bump
+package update
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
-	"slices"
 	"strings"
+
+	"github.com/hironow/dotfiles/tools/agent-bump/internal/bump"
 
 	json "github.com/goccy/go-json/v2"
 )
@@ -19,79 +21,80 @@ type App struct {
 	Machine  Machine
 }
 
-// Result says what a bump did.
-type Result struct {
-	Item     Item
-	From, To string
-	Changed  []string // declaration files rewritten
-}
-
-// Row is one line of the version table.
-type Row struct {
-	Kind            Kind
-	Name            string
-	Current, Latest string
-	Newer           bool   // a newer version than the declared one exists
-	Note            string // why Latest is missing
-}
-
-func (a App) load() (map[string]string, Declarations, error) {
-	files := make(map[string]string, len(DeclarationFiles))
-	for _, p := range DeclarationFiles {
+func (a App) load() (map[string]string, bump.Declarations, error) {
+	paths := bump.DeclarationFiles()
+	files := make(map[string]string, len(paths))
+	for _, p := range paths {
 		content, err := a.Repo.Read(p)
 		if err != nil {
-			return nil, Declarations{}, err
+			return nil, bump.Declarations{}, err
 		}
 		files[p] = content
 	}
-	d, err := Parse(files)
+	d, err := decodeDeclarations(files)
 	return files, d, err
 }
 
+// Preview describes the local plan. It does not resolve a tag, run a baseline or install anything.
+func (a App) Preview(w io.Writer, name, version string) error {
+	_, d, err := a.load()
+	if err != nil {
+		return err
+	}
+	it, err := bump.Resolve(d, name)
+	if err != nil {
+		return err
+	}
+	plan, err := bump.PlanPreview(it, version)
+	if err != nil {
+		return err
+	}
+	if plan.Noop {
+		fmt.Fprintf(w, "No change: %s is already at %s.\n", name, plan.To)
+		return nil
+	}
+	fmt.Fprintf(w, "Dry run: would update %s from %s to %s.\n", name, plan.From, plan.To)
+	for _, p := range plan.Paths {
+		fmt.Fprintf(w, "  candidate declaration: %s\n", p)
+	}
+	fmt.Fprintln(w, "No upstream lookup, installation or verification performed.")
+	return nil
+}
+
 // Bump moves one declared item to version ("" means the newest).
-func (a App) Bump(ctx context.Context, name, version string) (Result, error) {
+func (a App) Bump(ctx context.Context, name, version string) (bump.Result, error) {
 	files, d, err := a.load()
 	if err != nil {
-		return Result{}, err
+		return bump.Result{}, err
 	}
-	it, err := Resolve(d, name)
+	it, err := bump.Resolve(d, name)
 	if err != nil {
-		return Result{}, err
+		return bump.Result{}, err
 	}
-	if it.Kind == Skill {
+	if bump.ModeFor(it.Kind) == bump.AdvanceUpstreamHead {
 		return a.bumpSkill(ctx, it, version)
 	}
 	t, up, err := a.target(ctx, it, version)
 	if err != nil {
-		return Result{}, err
+		return bump.Result{}, err
 	}
-	if err := Check(it, t, up); err != nil {
-		return Result{}, err
+	if err := bump.Check(it, t, up); err != nil {
+		return bump.Result{}, err
 	}
-	res := Result{Item: it, From: shown(it.Current), To: shown(t.Version)}
-	if it.Kind != PiPackage && t.Version == it.Current {
-		return res, nil // already there
+	if bump.AlreadyAt(it, t) {
+		return bump.CurrentResult(it, t), nil
 	}
-	edits, err := Edits(it, t)
+	res, out, err := bump.PlanBump(it, t, files)
 	if err != nil {
-		return Result{}, err
-	}
-	out, err := Apply(files, edits)
-	if err != nil {
-		return Result{}, err
-	}
-	for _, e := range edits {
-		if !slices.Contains(res.Changed, e.Path) {
-			res.Changed = append(res.Changed, e.Path)
-		}
+		return bump.Result{}, err
 	}
 	if err := a.Machine.Baseline(ctx, it); err != nil {
-		return Result{}, fmt.Errorf("the check is red before any change, so a bump could not be verified: %w", err)
+		return bump.Result{}, fmt.Errorf("the check is red before any change, so a bump could not be verified: %w", err)
 	}
 	var written []string
 	for _, p := range res.Changed {
 		if err := a.Repo.Write(p, out[p]); err != nil {
-			return Result{}, errors.Join(err, a.restore(ctx, it, files, out, written))
+			return bump.Result{}, errors.Join(err, a.restore(ctx, it, files, out, written))
 		}
 		written = append(written, p)
 	}
@@ -100,7 +103,7 @@ func (a App) Bump(ctx context.Context, name, version string) (Result, error) {
 		err = a.Machine.Verify(ctx, it, t)
 	}
 	if err != nil {
-		return Result{}, errors.Join(err, a.restore(ctx, it, files, out, written))
+		return bump.Result{}, errors.Join(err, a.restore(ctx, it, files, out, written))
 	}
 	return res, nil
 }
@@ -109,7 +112,7 @@ func (a App) Bump(ctx context.Context, name, version string) (Result, error) {
 // follows the declarations again (ADR 0074 D5). A file that no longer holds
 // exactly what the bump wrote was edited while the installers ran: it is kept,
 // and nothing is reinstalled from a declaration that was not restored (ADR 0075).
-func (a App) restore(ctx context.Context, it Item, files, out map[string]string, written []string) error {
+func (a App) restore(ctx context.Context, it bump.Item, files, out map[string]string, written []string) error {
 	var restored, kept []string
 	var errs []error
 	for _, p := range written {
@@ -117,7 +120,7 @@ func (a App) restore(ctx context.Context, it Item, files, out map[string]string,
 		switch {
 		case err != nil:
 			errs = append(errs, err)
-		case now != out[p]:
+		case bump.KeepOnRollback(now, out[p]):
 			kept = append(kept, p)
 		default:
 			errs = append(errs, a.Repo.Write(p, files[p]))
@@ -127,67 +130,56 @@ func (a App) restore(ctx context.Context, it Item, files, out map[string]string,
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("could not restore %s: %w", strings.Join(written, ", "), err)
 	}
-	if len(kept) > 0 {
-		back := "nothing else"
-		if len(restored) > 0 {
-			back = strings.Join(restored, ", ")
-		}
-		return fmt.Errorf("kept %s: it changed while the bump ran; restored %s; nothing reinstalled, so check the declarations and run the installer",
-			strings.Join(kept, ", "), back)
+	reinstall, err := bump.ReinstallAfterRollback(kept, restored)
+	if !reinstall {
+		return err
 	}
-	if len(restored) == 0 {
-		return nil // nothing was written, so nothing changed
+	if err := a.Machine.Install(ctx, it, bump.Target{Version: it.Current, Commit: it.Commit}); err != nil {
+		return fmt.Errorf("restored %s, but reinstalling %s failed: %w", strings.Join(restored, ", "), bump.Shown(it.Current), err)
 	}
-	if err := a.Machine.Install(ctx, it, Target{Version: it.Current, Commit: it.Commit}); err != nil {
-		return fmt.Errorf("restored %s, but reinstalling %s failed: %w", strings.Join(restored, ", "), shown(it.Current), err)
-	}
-	return fmt.Errorf("restored %s and reinstalled %s", strings.Join(restored, ", "), shown(it.Current))
+	return fmt.Errorf("restored %s and reinstalled %s", strings.Join(restored, ", "), bump.Shown(it.Current))
 }
 
-func (a App) bumpSkill(ctx context.Context, it Item, version string) (Result, error) {
-	if version != "" {
-		return Result{}, ErrSkillVersion
+func (a App) bumpSkill(ctx context.Context, it bump.Item, version string) (bump.Result, error) {
+	if err := bump.CheckVersion(it, version); err != nil {
+		return bump.Result{}, err
 	}
 	// skills_lock.py writes the record's new hash; the CLI cannot move a
 	// skill back, so nothing here is restored on failure.
-	if err := a.Machine.Install(ctx, it, Target{}); err != nil {
-		return Result{}, err
+	if err := a.Machine.Install(ctx, it, bump.Target{}); err != nil {
+		return bump.Result{}, err
 	}
 	// Report what the declaration says now, not what was hoped for.
 	_, d, err := a.load()
 	if err != nil {
-		return Result{}, err
+		return bump.Result{}, err
 	}
-	now, err := Resolve(d, it.Name)
+	now, err := bump.Resolve(d, it.Name)
 	if err != nil {
-		return Result{}, err
+		return bump.Result{}, err
 	}
-	res := Result{Item: it, From: short(it.Current), To: short(now.Current)}
-	if now.Current != it.Current {
-		res.Changed = []string{SkillLock}
-	}
-	return res, nil
+	return bump.SkillResult(it, now), nil
 }
 
 // target resolves the version argument and gathers the upstream facts.
-func (a App) target(ctx context.Context, it Item, version string) (Target, Upstream, error) {
-	var up Upstream
-	if it.Kind == PiPackage {
+func (a App) target(ctx context.Context, it bump.Item, version string) (bump.Target, bump.Upstream, error) {
+	var up bump.Upstream
+	if it.Kind == bump.PiPackage {
 		latest, all, err := a.Registry.Versions(ctx, it.Name)
 		if err != nil {
-			return Target{}, up, err
+			return bump.Target{}, up, err
 		}
 		up.NpmVersions = all
-		return TargetFor(it, version, latest), up, nil
+		return bump.TargetFor(it, version, latest), up, nil
 	}
 	latest := ""
 	if version == "" {
 		var err error
 		if latest, err = a.Releases.Latest(ctx, it.Repo); err != nil {
-			return Target{}, up, err
+			return bump.Target{}, up, err
 		}
 	}
-	t := TargetFor(it, version, latest)
+	t := bump.TargetFor(it, version, latest)
 	commit, err := a.Releases.Commit(ctx, it.Repo, t.Version)
 	if err != nil {
 		return t, up, fmt.Errorf("%s: no tag %s in %s: %w", it.Name, t.Version, it.Repo, err)
@@ -212,14 +204,14 @@ func (a App) target(ctx context.Context, it Item, version string) (Target, Upstr
 		version := p.Version
 		// Without a version in the marketplace entry, a plugin in this repo
 		// carries it in its own plugin.json (EGM does).
-		if dir, local := p.Source.(string); version == "" && local {
+		if dir, local := p.Source.(string); bump.NeedsPluginManifest(version, local) {
 			if version, err = a.pluginVersion(ctx, it.Repo, t.Version, dir); err != nil {
 				return t, up, err
 			}
 		}
 		up.PluginVersions[p.Name] = version
 	}
-	if it.Kind == EGM {
+	if it.Kind == bump.EGM {
 		if up.RequiredPaths, err = a.Machine.EGMRequiredPaths(ctx); err != nil {
 			return t, up, err
 		}
@@ -227,11 +219,7 @@ func (a App) target(ctx context.Context, it Item, version string) (Target, Upstr
 		if err != nil {
 			return t, up, err
 		}
-		for _, e := range tree {
-			if !e.Dir {
-				up.TreePaths = append(up.TreePaths, e.Path)
-			}
-		}
+		up.TreePaths = bump.FilePaths(tree)
 	}
 	return t, up, nil
 }
@@ -253,47 +241,35 @@ func (a App) pluginVersion(ctx context.Context, repo, ref, dir string) (string, 
 
 // Table lists every declared item with its newest version. One item that
 // cannot be looked up gets a note instead of failing the whole table.
-func (a App) Table(ctx context.Context) ([]Row, error) {
+func (a App) Table(ctx context.Context) ([]bump.Row, error) {
 	_, d, err := a.load()
 	if err != nil {
 		return nil, err
 	}
-	trees := map[string]map[string]string{} // repo -> dir -> sha, at HEAD
-	var rows []Row
+	type treeResult struct {
+		dirs map[string]string
+		note string
+	}
+	trees := map[string]treeResult{}
+	var rows []bump.Row
 	for _, it := range d.Items {
-		r := Row{Kind: it.Kind, Name: it.Name, Current: it.Current}
+		var r bump.Row
 		switch it.Kind {
-		case Marketplace, EGM:
+		case bump.Marketplace, bump.EGM:
 			latest, err := a.Releases.Latest(ctx, it.Repo)
-			r.Latest, r.Newer, r.Note = latest, err == nil && latest != it.Current, errNote(err)
-		case PiPackage:
+			r = bump.VersionRow(it, latest, errNote(err), err == nil)
+		case bump.PiPackage:
 			latest, _, err := a.Registry.Versions(ctx, it.Name)
-			r.Latest, r.Note = latest, errNote(err)
-			if it.Current == "" {
-				r.Current = "unpinned"
-			} else {
-				r.Newer = err == nil && latest != it.Current
-			}
-		case Skill:
-			dirs, ok := trees[it.Repo]
+			r = bump.VersionRow(it, latest, errNote(err), err == nil)
+		case bump.Skill:
+			tree, ok := trees[it.Repo]
 			if !ok {
-				dirs, err = a.dirSHAs(ctx, it.Repo)
-				if err != nil {
-					r.Note = errNote(err)
-				}
-				trees[it.Repo] = dirs
+				dirs, lookupErr := a.dirSHAs(ctx, it.Repo)
+				tree = treeResult{dirs: dirs, note: errNote(lookupErr)}
+				trees[it.Repo] = tree
 			}
-			sha, found := dirs[SkillDir(it)]
-			r.Current, r.Latest = short(it.Current), short(sha)
-			switch {
-			case r.Note != "":
-			case !found:
-				r.Note = "not found upstream"
-			case len(it.Current) != 40:
-				r.Note = "declared hash is not a git tree SHA"
-			default:
-				r.Newer = sha != it.Current
-			}
+			sha, found := tree.dirs[bump.SkillDir(it)]
+			r = bump.SkillRow(it, sha, found, tree.note)
 		}
 		rows = append(rows, r)
 	}
@@ -305,13 +281,7 @@ func (a App) dirSHAs(ctx context.Context, repo string) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
-	dirs := map[string]string{}
-	for _, e := range tree {
-		if e.Dir {
-			dirs[e.Path] = e.SHA
-		}
-	}
-	return dirs, nil
+	return bump.DirHashes(tree), nil
 }
 
 func errNote(err error) string {
@@ -319,18 +289,4 @@ func errNote(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-func shown(v string) string {
-	if v == "" {
-		return "unpinned"
-	}
-	return v
-}
-
-func short(sha string) string {
-	if len(sha) > 12 {
-		return sha[:12]
-	}
-	return sha
 }

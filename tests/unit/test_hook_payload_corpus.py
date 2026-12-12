@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -35,6 +36,28 @@ needs_the_scripts = pytest.mark.skipif(
     or shutil.which("jq") is None,
     reason="the old hook scripts need bash and jq (POSIX)",
 )
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_tool_identity_rejects_malformed_bytes(stream: str) -> None:
+    probe = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.{stream}.buffer.write(b'\\xff')"],
+        capture_output=True,
+        check=True,
+    )
+    with pytest.raises(UnicodeDecodeError):
+        hook_payload_corpus.checked_tool_identity(probe)
+
+
+def test_tool_identity_preserves_diagnostics_on_failure() -> None:
+    result = subprocess.CompletedProcess(["tool"], 7, b"v1\r\n", b"failed\r\n")
+    with pytest.raises(subprocess.CalledProcessError) as exc:
+        hook_payload_corpus.checked_tool_identity(result)
+    assert (exc.value.returncode, exc.value.stdout, exc.value.stderr) == (
+        7,
+        "v1\n",
+        "failed\n",
+    )
 
 
 def _entries() -> list[dict]:

@@ -81,10 +81,11 @@ Step 3 — Scan (Before):
 For **scan-fix** mode:
 
 ```bash
-semgrep --config "${RULES}/<category>/" --json <target_file> 2>/dev/null
+baseline=$(mktemp) # outside the worktree; keep the path for Step 7
+GOWORK=off GOTOOLCHAIN=local go -C "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration" run -mod=readonly . --root "$PWD" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
 ```
 
-Parse the JSON output. Count findings for `findings_before`.
+Read `primary_count` and inspect `primary_findings` for `findings_before`. If the fix needs another file, restart from the unchanged baseline with that file included.
 If zero findings for this category+file, move to the next file or category.
 
 For **spec-review** mode:
@@ -112,7 +113,7 @@ git commit -m "review(<category>): <concise description>"
 ```
 
 Step 7 — Rescan (After):
-Run the same scan as Step 3. Record `findings_after`.
+For scan-fix, run the same command with `--before "$baseline"` and the identical category and file list. Record `after`; obey `revert` even if the primary file improved. `assess-simplification` requires the human or reviewer judgment in Step 8. On either scanner failure, record `crash` without substituting zero; never keep from an incomplete scan. Remove the temporary baseline when finished. For spec-review repeat the qualitative assessment.
 
 Step 8 — Decide:
 Read the full decision matrix from the review-loop skill:

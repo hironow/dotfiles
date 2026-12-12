@@ -158,6 +158,44 @@ def test_every_decision_table_row(operation: str, options: dict, action: str) ->
     )
 
 
+def test_install_stops_before_reading_settings_if_render_failed() -> None:
+    before = replace(facts(), rendered=None, settings=b"not JSON", reason="no render")
+    result = plan.plan_home("install", before)
+    assert (result.action, result.reason) == ("stop", "no release: no render")
+    assert not result.changed
+
+
+def test_wired_uninstall_checks_settings_before_refusing_missing_scripts() -> None:
+    before = replace(facts(wired=True), scripts=None)
+    result = plan.plan_home("uninstall", before)
+    assert (result.action, result.reason) == (
+        "stop",
+        "missing scripts fragment; cannot uninstall",
+    )
+    assert result.settings is result.hooks is result.state is plan.UNCHANGED
+    assert not result.changed
+    with pytest.raises(json.JSONDecodeError):
+        plan.plan_home("uninstall", replace(before, settings=b"{"))
+
+
+def test_sync_without_a_render_keeps_the_scripts() -> None:
+    before = replace(facts(), rendered=None)
+    result = plan.plan_home("sync", before)
+    assert result.action == "scripts"
+    assert result.new_target == before.target
+
+
+def test_sync_stop_still_merges_shared_settings() -> None:
+    before = replace(
+        facts(wired=True, marked=True),
+        shared_merge=lambda settings, state: ({**settings, "shared": True}, state),
+    )
+    result = plan.plan_home("sync", before)
+    assert result.action == "stop"
+    assert isinstance(result.settings, bytes)
+    assert json.loads(result.settings)["shared"] is True
+
+
 def test_keep_preserves_bytes_and_user_block_positions() -> None:
     before = facts(wired=True, available=False)
     observed = plan.plan_home("sync", before)
@@ -183,6 +221,18 @@ def test_install_and_uninstall_never_call_the_shared_merge(operation: str) -> No
     assert observed.state is plan.UNCHANGED
     assert isinstance(observed.settings, bytes)
     assert json.loads(observed.settings)["keep"] == 1
+
+
+def test_each_journal_field_can_require_a_write_on_its_own() -> None:
+    base = plan.plan_home("sync", facts(equal=True))
+    assert not base.changed
+    for field, value in (
+        ("settings", b"{}"),
+        ("state", b"{}"),
+        ("new_target", None),
+        ("new_mark", True),
+    ):
+        assert replace(base, **{field: value}).changed, field
 
 
 def test_state_only_change_is_not_nothing_to_do() -> None:

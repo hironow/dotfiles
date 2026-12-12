@@ -84,10 +84,6 @@ type Call struct {
 	Native []byte
 }
 
-// stringFields are the IR fields the hooks read only as strings. The ids
-// (FieldSessionID, FieldCallID) take any value: the log only hashes them.
-var stringFields = []string{FieldCommand, FieldFilePath, FieldNotebookPath, FieldContent, FieldCwd}
-
 // MappingMismatch reports whether the call's IR breaks what the hooks read,
 // for the log's "mapping" mismatch: a field of a type the hooks do not read
 // (any field of stringFields, or any list element, that is not a string),
@@ -97,6 +93,9 @@ var stringFields = []string{FieldCommand, FieldFilePath, FieldNotebookPath, Fiel
 // its text in the command field. A call of no kind (a tool the definition
 // does not map) promises nothing. No hook's decision depends on it.
 func (c Call) MappingMismatch() bool {
+	// stringFields are the IR fields the hooks read only as strings. The ids
+	// (FieldSessionID, FieldCallID) take any value: the log only hashes them.
+	stringFields := []string{FieldCommand, FieldFilePath, FieldNotebookPath, FieldContent, FieldCwd}
 	for _, field := range stringFields {
 		if value, ok := c.Fields[field]; ok && !value.IsString {
 			return true

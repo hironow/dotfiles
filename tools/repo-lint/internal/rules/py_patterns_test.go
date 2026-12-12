@@ -63,7 +63,7 @@ func TestPyUnescapeNumericReferenceLimits(t *testing.T) {
 		{"&#x10ffff;", ""},          // Last code point, a noncharacter.
 		{"&#x100000020;", "\uFFFD"}, // Out of range, not a space.
 	} {
-		if got := pyUnescape(c.ref); got != c.want {
+		if got := newHTMLReferences().pyUnescape(c.ref); got != c.want {
 			t.Errorf("pyUnescape(%q) = %q, want %q", c.ref, got, c.want)
 		}
 	}

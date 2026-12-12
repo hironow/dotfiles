@@ -1,0 +1,2 @@
+internal/launch/machine_windows.go	ExecMachine.Run	command.Combined	branch	Direct stderr to the stdout buffer when combined output was requested.
+internal/launch/machine_windows.go	ExecMachine.Run	command.Stdin != nil	branch	Attach an input reader only when the child received stdin bytes.

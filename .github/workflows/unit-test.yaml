@@ -37,6 +37,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The evaluator fixtures execute the packaged JavaScript with fake CLI reports.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
 
       # CI は mise 非依存 (mise.toml はローカル開発用)。uv は公式
       # インストーラで導入。just は recipe-propagation テスト

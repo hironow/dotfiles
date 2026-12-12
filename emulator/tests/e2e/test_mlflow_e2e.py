@@ -24,8 +24,9 @@ async def test_mlflow_e2e_logging_and_persistence(
     require_services(["mlflow-server"])
 
     try:
-        import mlflow
-        from mlflow.tracking import MlflowClient
+        # Load the optional SDK only for this test, after its service preflight.
+        import mlflow  # noqa: PLC0415
+        from mlflow.tracking import MlflowClient  # noqa: PLC0415
     except Exception as e:  # pragma: no cover - optional dep
         pytest.fail(f"mlflow client not available: {e}")
 

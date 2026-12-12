@@ -5,7 +5,6 @@ side effect: environment, files, network, subprocesses. Everything here takes
 its data as arguments and returns a value, so it is tested without mocks.
 """
 
-import json
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -23,25 +22,30 @@ PI_ROUTES = (
     ("anthropic", "claude-sonnet-5-5"),
     ("openrouter", "anthropic/claude-sonnet-5.5"),
 )
+
+
 # Sonnet 5.5 coding guidance: medium for well-specified work, high for harder
 # work. Reserve xhigh/max until a workload-specific evaluation proves a gain.
 # Jev answers atomic questions (docs.typesafe.ai): a Score for how hard the task
 # is and a Noul for strict structure. This code combines them; thresholds live here.
-QUESTIONS: dict[str, dict[str, object]] = {
-    "difficulty": {
-        "type": "score",
-        "instructions": "How demanding is this coding-agent task for the model that performs it?",
-        "criteria": [
-            "Small, well-specified change or lookup with a clear finish line, such as a rename, a typo, or running one command.",
-            "Routine multi-step engineering with a known approach, such as adding a test, a simple feature, or a focused bug fix.",
-            "Hard or open-ended engineering: unclear cause, cross-cutting design, many files or services, migrations, or long-running multistep tool use.",
-        ],
-    },
-    "strict_structure": {
-        "type": "noul",
-        "instructions": "Does the task require producing strictly structured output, such as a JSON schema, a typed contract, or a machine-checked format, where a formatting mistake would break a consumer?",
-    },
-}
+def _questions() -> dict[str, dict[str, object]]:
+    return {
+        "difficulty": {
+            "type": "score",
+            "instructions": "How demanding is this coding-agent task for the model that performs it?",
+            "criteria": [
+                "Small, well-specified change or lookup with a clear finish line, such as a rename, a typo, or running one command.",
+                "Routine multi-step engineering with a known approach, such as adding a test, a simple feature, or a focused bug fix.",
+                "Hard or open-ended engineering: unclear cause, cross-cutting design, many files or services, migrations, or long-running multistep tool use.",
+            ],
+        },
+        "strict_structure": {
+            "type": "noul",
+            "instructions": "Does the task require producing strictly structured output, such as a JSON schema, a typed contract, or a machine-checked format, where a formatting mistake would break a consumer?",
+        },
+    }
+
+
 HARD_SCORE = 1.5  # Nearest level is the top of the three-level difficulty scale.
 STRICT_STRUCTURE = 0.7  # Acting on a false yes costs thinking tokens, so lean high.
 CONFIDENCE_FLOOR = 0.5  # Below this Jev is saying "I don't know"; keep the default.
@@ -81,8 +85,12 @@ def effort_from_answers(answers: dict[str, object]) -> str:
     return "high" if score >= HARD_SCORE else "medium"
 
 
+def _request(task: str, questions: dict[str, dict[str, object]]) -> dict[str, object]:
+    return {"model": "jev-latest", "state": task[:8000], "questions": questions}
+
+
 def build_request_body(task: str) -> dict[str, object]:
-    return {"model": "jev-latest", "state": task[:8000], "questions": QUESTIONS}
+    return _request(task, _questions())
 
 
 USAGE = """Usage: jev_launch.py {claude|pi} 'task description'
@@ -91,12 +99,7 @@ USAGE = """Usage: jev_launch.py {claude|pi} 'task description'
        jev_launch.py pi -r|--resume ['prompt']"""
 # The hosts' own session flags, spelled as each host spells them. Only Claude
 # Code's --resume takes a value (a session id, or a search term for its picker).
-SESSION_FLAGS = {
-    "-c": "--continue",
-    "--continue": "--continue",
-    "-r": "--resume",
-    "--resume": "--resume",
-}
+SESSION_FLAGS = ("-c", "--continue", "-r", "--resume")
 
 
 @dataclass(frozen=True)
@@ -129,7 +132,7 @@ def _resumed(host: str, flag: str, words: list[str]) -> Launch:
         value = flag.removeprefix("--resume=")
         if host != "claude" or not value:
             raise ValueError(USAGE)
-    flag = SESSION_FLAGS.get(flag, "--resume")
+    flag = "--continue" if flag in ("-c", "--continue") else "--resume"
     takes_value = host == "claude" and flag == "--resume" and value is None
     if takes_value and words and not words[0].startswith("-"):
         value, words = words[0], words[1:]
@@ -179,16 +182,21 @@ _WORKER_PROMPT = (
     "evidence such as the commands you ran and their results. Do not ask the user "
     "questions; state assumptions instead."
 )
-WORKER_AGENTS: dict[str, dict[str, str]] = {
-    f"worker-{effort}": {
-        "description": f"General-purpose worker running at {effort} effort",
-        "prompt": _WORKER_PROMPT,
-        "model": "inherit",
-        "effort": effort,
+
+
+def worker_agents() -> dict[str, dict[str, str]]:
+    return {
+        f"worker-{effort}": {
+            "description": f"General-purpose worker running at {effort} effort",
+            "prompt": _WORKER_PROMPT,
+            "model": "inherit",
+            "effort": effort,
+        }
+        for effort in ("medium", "high")
     }
-    for effort in ("medium", "high")
-}
-REWRITABLE_TYPES = {"general-purpose", "worker", ""}
+
+
+REWRITABLE_TYPES = frozenset({"general-purpose", "worker", ""})
 
 
 def plan_agent_rewrite(tool_input: Mapping[str, object], effort: str) -> dict | None:
@@ -214,8 +222,8 @@ def hook_output(updated_input: Mapping[str, object]) -> dict:
     }
 
 
-def claude_session_args(hook_command: str) -> list[str]:
-    settings = {
+def claude_settings(hook_command: str) -> dict:
+    return {
         "hooks": {
             "PreToolUse": [
                 {
@@ -227,7 +235,6 @@ def claude_session_args(hook_command: str) -> list[str]:
             ]
         }
     }
-    return ["--settings", json.dumps(settings), "--agents", json.dumps(WORKER_AGENTS)]
 
 
 def build_env(
@@ -262,29 +269,31 @@ def build_env(
 # it is the default for complex coding. Keep Astra for the most demanding end-to-end
 # work (start at low); Luna suits clear, repeatable tasks (start at high). Astra costs
 # far more than Sol, so it needs a confident "hard and end to end" read.
-CODEX_QUESTIONS: dict[str, dict[str, object]] = {
-    **QUESTIONS,
-    "well_scoped": {
-        "type": "noul",
-        "instructions": "Is this a specific, repeatable task where a good result is easy to recognize, such as extraction, classification, transformation, a structured summary, or a focused code change?",
-    },
-    "end_to_end": {
-        "type": "noul",
-        "instructions": "Does the task span many steps across code, tools, applications or research, and need sustained judgment to reach a complete result?",
-    },
-}
+def _codex_questions() -> dict[str, dict[str, object]]:
+    return {
+        **_questions(),
+        "well_scoped": {
+            "type": "noul",
+            "instructions": "Is this a specific, repeatable task where a good result is easy to recognize, such as extraction, classification, transformation, a structured summary, or a focused code change?",
+        },
+        "end_to_end": {
+            "type": "noul",
+            "instructions": "Does the task span many steps across code, tools, applications or research, and need sustained judgment to reach a complete result?",
+        },
+    }
+
+
 WELL_SCOPED = 0.7
 END_TO_END = 0.7
 ASTRA_CONFIDENCE = 0.8
 CODEX_DEFAULT = ("gpt-6.1-sol", "medium")
 # A strict format means a slip breaks a consumer: one step up where there is room.
-_ONE_STEP_UP = {("gpt-6.1-sol", "medium"): "high", ("gpt-6-astra", "low"): "medium"}
 CODEX_SANDBOXES = ("read-only", "workspace-write")
-CODEX_AGENT_TYPES = {"codex:codex-rescue", "codex-rescue"}
+CODEX_AGENT_TYPES = frozenset({"codex:codex-rescue", "codex-rescue"})
 
 
 def build_codex_request_body(task: str) -> dict[str, object]:
-    return {**build_request_body(task), "questions": CODEX_QUESTIONS}
+    return _request(task, _codex_questions())
 
 
 def _noul(answers: Mapping[str, object], name: str) -> float:
@@ -300,6 +309,7 @@ def codex_from_answers(answers: Mapping[str, object]) -> tuple[str, str]:
     confidence = (
         _number(difficulty.get("confidence")) if isinstance(difficulty, dict) else None
     )
+    step_up = {("gpt-6.1-sol", "medium"): "high", ("gpt-6-astra", "low"): "medium"}
     choice = CODEX_DEFAULT
     if score is not None and confidence is not None and confidence >= CONFIDENCE_FLOOR:
         if score >= HARD_SCORE:
@@ -312,11 +322,8 @@ def codex_from_answers(answers: Mapping[str, object]) -> tuple[str, str]:
             )
         elif _noul(answers, "well_scoped") >= WELL_SCOPED:
             choice = ("gpt-6-luna", "high")
-    if (
-        _noul(answers, "strict_structure") >= STRICT_STRUCTURE
-        and choice in _ONE_STEP_UP
-    ):
-        choice = (choice[0], _ONE_STEP_UP[choice])
+    if _noul(answers, "strict_structure") >= STRICT_STRUCTURE and choice in step_up:
+        choice = (choice[0], step_up[choice])
     return choice
 
 
@@ -383,6 +390,92 @@ def plan_codex_rewrite(
 # Who may hold access to the key file on Windows besides the user: SYSTEM and the
 # local Administrators group, which every file in a default profile grants.
 WINDOWS_TRUSTED_SIDS = frozenset({"S-1-5-18", "S-1-5-32-544"})
+
+
+def key_in(text: str) -> str | None:
+    """The TYPESAFE_API_KEY a key file sets, read as data (never sourced)."""
+    for line in text.splitlines():
+        if "=" in line:
+            name, value = line.split("=", 1)
+            if name.removeprefix("export ").strip() == "TYPESAFE_API_KEY":
+                return value.strip().strip("\"'") or None
+    return None
+
+
+def codex_sandbox(argv: list[str]) -> str:
+    """Functional core: the requested sandbox, read-only by default."""
+    if not argv:
+        return "read-only"
+    if len(argv) == 2 and argv[0] == "--sandbox" and argv[1] in CODEX_SANDBOXES:
+        return argv[1]
+    raise ValueError(
+        f"usage: jev_codex_exec.py [--sandbox {'|'.join(CODEX_SANDBOXES)}]"
+    )
+
+
+@dataclass(frozen=True)
+class Decision:
+    output: dict
+    record: dict  # evidence for the live verification; never the prompt or the key
+
+
+@dataclass(frozen=True)
+class WorkerRequest:
+    tool_input: dict
+    codex: bool
+
+
+def worker_request(payload: object) -> WorkerRequest | None:
+    if not isinstance(payload, dict) or payload.get("tool_name") not in {
+        "Agent",
+        "Task",
+    }:
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    # A cheap shape check first, so calls that will not move never reach Jev.
+    if plan_codex_rewrite(tool_input, "", "") is not None:
+        return WorkerRequest(tool_input, True)
+    if plan_agent_rewrite(tool_input, "medium") is not None:
+        return WorkerRequest(tool_input, False)
+    return None
+
+
+def worker_decision(
+    request: WorkerRequest, effort: str, model: str | None = None
+) -> Decision | None:
+    tool_input = request.tool_input
+    if model is not None:
+        updated = plan_codex_rewrite(tool_input, model, effort)
+        record = {"kind": "codex-rescue", "model": model, "effort": effort}
+    else:
+        updated = plan_agent_rewrite(tool_input, effort)
+        record = {
+            "effort": effort,
+            "from": tool_input.get("subagent_type") or "general-purpose",
+            "to": f"worker-{effort}",
+        }
+    return Decision(hook_output(updated), record) if updated else None
+
+
+def wire_workers(launch: Launch) -> bool:
+    # A resumed Claude Code session reads no --agents but keeps the --settings
+    # hook, which would then move every Agent launch onto a worker type that
+    # does not exist. So a resumed session gets neither.
+    return launch.host == "claude" and not launch.resume
+
+
+def provider_ready(returncode: int, output: str) -> bool:
+    return returncode == 0 and output.strip() == "ready"
+
+
+def private_mode(owner: int, user: int, mode: int) -> bool:
+    return owner == user and not mode & 0o077
+
+
+def private_acl(sids: list[str]) -> bool:
+    return len(sids) >= 2 and windows_acl_is_private(sids[0], sids[1], sids[2:])
 
 
 def windows_acl_is_private(

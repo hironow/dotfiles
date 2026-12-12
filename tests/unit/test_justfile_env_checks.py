@@ -79,6 +79,7 @@ def test_env_check_actually_fires_on_missing_token(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert result.returncode != 0, (
@@ -116,6 +117,7 @@ def test_env_check_passes_with_token_set(just_binary: str, tmp_path: Path) -> No
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
     assert result.returncode == 0, (

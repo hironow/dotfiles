@@ -28,7 +28,7 @@ func host() map[string]any {
 		},
 	}
 	mqPlatforms := map[string]any{}
-	for platform, asset := range mqAssets {
+	for platform, asset := range newMqAssets() {
 		mqPlatforms[platform] = map[string]any{"asset_pattern": asset, "checksum": mqSum}
 	}
 	return map[string]any{

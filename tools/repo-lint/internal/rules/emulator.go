@@ -17,25 +17,35 @@ const (
 	a2aDockerfile    = "emulator/a2a-inspector/Dockerfile"
 )
 
-var (
-	groupsLine = regexp.MustCompile(`(?m)^# Groups: ([a-z ]+)\.$`)
-	// publishedPort is a loopback host port in a Compose port mapping, fixed
-	// or as the default of a variable.
-	publishedPort = pyRegexp(`^127\.0\.0\.1:(?:\$\{\w+:-(\d+)\}|(\d+)):\d+$`)
-	envLocalhost  = pyRegexp(`(?m)^export (\w+)=localhost:(\d+)\s*$`)
-	goBuilder     = pyRegexp(`^docker\.io/library/golang:(\S+?)-`)
-	// continuation is a backslash that continues an instruction on the next
-	// line.
-	continuation = regexp.MustCompile(`\\[ \t]*\n`)
-	// stageLine is a Dockerfile FROM line: its image and, with AS, the stage
-	// name.
-	stageLine    = pyRegexp(`(?mi)^FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?[ \t]*$`)
-	spannerImage = regexp.MustCompile(`^gcr\.io/cloud-spanner-emulator/emulator:\d+\.\d+\.\d+$`)
-	// runtimeConfig is an instruction that changes the upstream image's
-	// configuration.
-	runtimeConfig = pyCompile(`(?mi)^(USER|ENTRYPOINT|CMD|WORKDIR|ENV|EXPOSE|VOLUME|HEALTHCHECK)\b`)
-	pgadapterAdds = pyRegexp(`apt-get\s+upgrade|postgresql-server|COPY|curl|wget`)
-)
+// continuation is a backslash that continues an instruction on the next
+// line.
+func newContinuation() *regexp.Regexp { return regexp.MustCompile(`\\[ \t]*\n`) }
+
+// stageLine is a Dockerfile FROM line: its image and, with AS, the stage
+// name.
+func newStageLine() *regexp.Regexp {
+	return pyRegexp(`(?mi)^FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?[ \t]*$`)
+}
+
+// publishedPort is a loopback host port in a Compose port mapping, fixed
+// or as the default of a variable.
+func newPublishedPort() *regexp.Regexp {
+	return pyRegexp(`^127\.0\.0\.1:(?:\$\{\w+:-(\d+)\}|(\d+)):\d+$`)
+}
+
+func newEnvLocalhost() *regexp.Regexp { return pyRegexp(`(?m)^export (\w+)=localhost:(\d+)\s*$`) }
+
+func newGoBuilder() *regexp.Regexp { return pyRegexp(`^docker\.io/library/golang:(\S+?)-`) }
+
+// runtimeConfig is an instruction that changes the upstream image's
+// configuration.
+func newRuntimeConfig() pyPattern {
+	return pyCompile(`(?mi)^(USER|ENTRYPOINT|CMD|WORKDIR|ENV|EXPOSE|VOLUME|HEALTHCHECK)\b`)
+}
+
+func newPgadapterAdds() *regexp.Regexp {
+	return pyRegexp(`apt-get\s+upgrade|postgresql-server|COPY|curl|wget`)
+}
 
 const (
 	inspectorUI     = "127.0.0.1:${MCP_INSPECTOR_PORT:-6274}:6274"
@@ -72,12 +82,13 @@ func envList(svc map[string]any) map[string]string {
 // emulatorGroups: `just emu-up-group` lists its groups in the justfile, and
 // they are the Compose profiles except the `cli` tools.
 func emulatorGroups() Rule {
+	groupsLine := regexp.MustCompile(`(?m)^# Groups: ([a-z ]+)\.$`)
 	const id = "emulator-groups-documented"
 	return Rule{
 		ID:     id,
 		Why:    "the justfile's `# Groups:` line of emu-up-group names every emulator Compose profile except `cli`",
 		Inputs: []Input{{Path: justfilePath, Format: Text}, {Path: emuCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			found := groupsLine.FindStringSubmatch(text)
@@ -114,7 +125,7 @@ func emulatorNoExporters() Rule {
 		ID:     id,
 		Why:    "nothing scrapes a Prometheus exporter since telemetry is upstream otel-lgtm (ADR 0072)",
 		Inputs: []Input{{Path: emuCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuCompose}
 			for _, name := range slices.Sorted(maps.Keys(services(in[emuCompose]))) {
 				if strings.HasSuffix(name, "-exporter") {
@@ -132,12 +143,16 @@ func emulatorNoExporters() Rule {
 // emulatorEnvPorts: each `localhost:<port>` address in the env example is a
 // host port compose.yaml publishes.
 func emulatorEnvPorts() Rule {
+	envLocalhost := newEnvLocalhost()
+
+	publishedPort := newPublishedPort()
+
 	const id = "emulator-env-example-ports"
 	return Rule{
 		ID:     id,
 		Why:    "the env example's localhost addresses reach the host ports compose.yaml publishes",
 		Inputs: []Input{{Path: emuEnvExample, Format: Text}, {Path: emuCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuEnvExample}
 			published := map[string]bool{}
 			for _, svc := range services(in[emuCompose]) {
@@ -172,7 +187,7 @@ func emulatorMCPInspector() Rule {
 		ID:     id,
 		Why:    "the MCP Inspector publishes its UI and proxy on loopback only and keeps the proxy's origin check and token",
 		Inputs: []Input{{Path: emuCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuCompose}
 			svc, ok := table(in[emuCompose], "services", "mcp-inspector")
 			if !ok {
@@ -206,19 +221,20 @@ func emulatorMCPInspector() Rule {
 	}
 }
 
-var (
-	a2aComposeRef = regexp.MustCompile(`^\$\{A2A_INSPECTOR_REF:-([0-9a-f]{40})\}$`)
-	a2aDefaultRef = regexp.MustCompile(`(?m)^[ \t]*(?i:ARG)[ \t]+A2A_INSPECTOR_REF=([^ \t\r\n]+)[ \t\r]*$`)
-	a2aRuntime    = regexp.MustCompile(`^docker\.io/library/python:3\.12(?:\.[0-9]+)?-slim$`)
-)
-
 func emulatorA2ABuild() Rule {
+	continuation := newContinuation()
+
+	stageLine := newStageLine()
+
+	a2aComposeRef := regexp.MustCompile(`^\$\{A2A_INSPECTOR_REF:-([0-9a-f]{40})\}$`)
+	a2aDefaultRef := regexp.MustCompile(`(?m)^[ \t]*(?i:ARG)[ \t]+A2A_INSPECTOR_REF=([^ \t\r\n]+)[ \t\r]*$`)
+	a2aRuntime := regexp.MustCompile(`^docker\.io/library/python:3\.12(?:\.[0-9]+)?-slim$`)
 	const id = "emulator-a2a-inspector-build"
 	return Rule{
 		ID:     id,
 		Why:    "the A2A Inspector uses its local Dockerfile, a matching pinned source commit, and a Python 3.12 slim runtime",
 		Inputs: []Input{{Path: emuCompose, Format: YAML}, {Path: a2aDockerfile, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuCompose}
 			build, _ := table(in[emuCompose], "services", "a2a-inspector", "build")
 			if context, _ := str(build, "context"); context != "./a2a-inspector" {
@@ -257,12 +273,14 @@ func emulatorA2ABuild() Rule {
 // emulatorGoBuilders: the emulator's Go builder images use the Go version the
 // dev container image bakes.
 func emulatorGoBuilders() Rule {
+	goBuilder := newGoBuilder()
+
 	const id = "emulator-go-builders-use-the-image-go"
 	return Rule{
 		ID:     id,
 		Why:    "every emulator Go builder image uses the Go version of config/mise/image-tools.toml",
 		Inputs: []Input{{Path: emuDockerfiles, Format: Text, Glob: true}, {Path: imageConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuDockerfiles}
 			goVersion, ok := str(in[imageConfig], "tools", "go")
 			if !ok {
@@ -301,6 +319,10 @@ type stage struct {
 // dockerStages reads a Dockerfile's stages. It first joins each continued
 // line to the next with nothing between them, as BuildKit's parser does.
 func dockerStages(text string) []stage {
+	continuation := newContinuation()
+
+	stageLine := newStageLine()
+
 	text = continuation.ReplaceAllString(text, "")
 	lines := stageLine.FindAllStringSubmatchIndex(text, -1)
 	out := make([]stage, 0, len(lines))
@@ -321,12 +343,17 @@ func dockerStages(text string) []stage {
 // emulatorHealthDockerfile: the health images add a probe to the upstream
 // spanner and pgadapter images and change nothing else.
 func emulatorHealthDockerfile() Rule {
+	pgadapterAdds := newPgadapterAdds()
+
+	runtimeConfig := newRuntimeConfig()
+
+	spannerImage := regexp.MustCompile(`^gcr\.io/cloud-spanner-emulator/emulator:\d+\.\d+\.\d+$`)
 	const id = "emulator-health-dockerfile"
 	return Rule{
 		ID:     id,
 		Why:    "the health images only add a probe to the pinned upstream spanner and pgadapter images",
 		Inputs: []Input{{Path: healthDockerfile, Format: Text}, {Path: imageConfig, Format: TOML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: healthDockerfile}
 			text, _ := in[healthDockerfile].(string)
 			goVersion, _ := str(in[imageConfig], "tools", "go")
@@ -385,24 +412,23 @@ func emulatorHealthDockerfile() Rule {
 	}
 }
 
-// healthProbes is each health service, its build target, and its probe.
-var healthProbes = []struct {
-	service, target string
-	test            []string
-}{
-	{"spanner-emulator", "spanner", []string{"CMD", "/usr/local/bin/tcp-healthcheck", "127.0.0.1:9010"}},
-	{"pgadapter", "pgadapter", []string{"CMD", "pg_isready", "-h", "localhost", "-p", "5432"}},
-}
-
 // emulatorHealthServices: the health services build their image locally from
 // the health Dockerfile and probe without a shell.
 func emulatorHealthServices() Rule {
+	// healthProbes is each health service, its build target, and its probe.
+	healthProbes := []struct {
+		service, target string
+		test            []string
+	}{
+		{"spanner-emulator", "spanner", []string{"CMD", "/usr/local/bin/tcp-healthcheck", "127.0.0.1:9010"}},
+		{"pgadapter", "pgadapter", []string{"CMD", "pg_isready", "-h", "localhost", "-p", "5432"}},
+	}
 	const id = "emulator-health-services"
 	return Rule{
 		ID:     id,
 		Why:    "the spanner and pgadapter services build the local health images and probe them without a shell",
 		Inputs: []Input{{Path: emuCompose, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emuCompose}
 			for _, h := range healthProbes {
 				svc, ok := table(in[emuCompose], "services", h.service)

@@ -16,7 +16,7 @@ import (
 func surfaceJustfile() string {
 	var text strings.Builder
 	text.WriteString("set default-list\n\n# List the recipes.\n[group('meta')]\nhelp:\n    @just --list\n")
-	for _, g := range justGroups {
+	for _, g := range newJustGroups() {
 		if g == "meta" {
 			continue
 		}

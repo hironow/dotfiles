@@ -14,8 +14,6 @@
 package shardcheck
 
 import (
-	"bytes"
-	"encoding/xml"
 	"fmt"
 	"maps"
 	"slices"
@@ -123,52 +121,6 @@ func isParamID(line string) bool {
 	}
 	head := line[:i]
 	return strings.HasSuffix(head, ".py") && !strings.ContainsAny(head, " :")
-}
-
-type junitCase struct {
-	Class   string      `xml:"classname,attr"`
-	Name    string      `xml:"name,attr"`
-	Time    float64     `xml:"time,attr"`
-	Failure *struct{}   `xml:"failure"`
-	Error   *struct{}   `xml:"error"`
-	Skipped *struct{}   `xml:"skipped"`
-	Cases   []junitCase `xml:"-"`
-}
-
-type junitSuite struct {
-	Cases []junitCase `xml:"testcase"`
-}
-
-type junitRoot struct {
-	Suites []junitSuite `xml:"testsuite"`
-	Cases  []junitCase  `xml:"testcase"`
-}
-
-// ParseJUnit reads a JUnit report and returns every testcase with its outcome.
-func ParseJUnit(data []byte) ([]Case, error) {
-	var root junitRoot
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(&root); err != nil {
-		return nil, fmt.Errorf("read junit: %w", err)
-	}
-	raw := append([]junitCase(nil), root.Cases...)
-	for _, s := range root.Suites {
-		raw = append(raw, s.Cases...)
-	}
-	cases := make([]Case, 0, len(raw))
-	for _, c := range raw {
-		outcome := "passed"
-		switch {
-		case c.Failure != nil:
-			outcome = "failed"
-		case c.Error != nil:
-			outcome = "error"
-		case c.Skipped != nil:
-			outcome = "skipped"
-		}
-		cases = append(cases, Case{Key: Key{Class: c.Class, Name: c.Name}, Seconds: c.Time, Outcome: outcome})
-	}
-	return cases, nil
 }
 
 // Check compares what every shard ran with what it was given.

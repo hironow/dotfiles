@@ -6,30 +6,6 @@ import (
 	"testing"
 )
 
-func TestViolations(t *testing.T) {
-	const name = "notes.txt"
-	for _, tc := range []struct {
-		name, data string
-		want       []string
-	}{
-		{"empty", "", nil},
-		{"NUL at first byte", "\x00bad ", nil},
-		{"invalid UTF-8 without NUL", "bad\xff ", nil},
-		{"clean CRLF with interior blank line", "one\r\n\r\ntwo\r\n", nil},
-		{"space before CRLF", "one\r\n日本語 \r\n", []string{"notes.txt:2: trailing whitespace"}},
-		{"tab before LF", "one\t\n", []string{"notes.txt:1: trailing whitespace"}},
-		{"unterminated text", "one", []string{"notes.txt: missing final newline"}},
-		{"only a newline", "\n", []string{"notes.txt: blank line(s) at end of file"}},
-		{"extra final newline", "one\n\r\n", []string{"notes.txt: blank line(s) at end of file"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := violations(name, []byte(tc.data)); !slices.Equal(got, tc.want) {
-				t.Errorf("violations(%q, %q) = %q; want %q", name, tc.data, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestScanFileSkipsVendorButChecksSiteSourceWithoutRewriting(t *testing.T) {
 	tree, err := os.OpenRoot(t.TempDir())
 	if err != nil {

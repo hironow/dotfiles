@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	json "github.com/goccy/go-json/v2"
@@ -50,60 +49,54 @@ func (h host) run(cmd *exec.Cmd) error {
 }
 
 func (h host) Baseline(ctx context.Context, it bump.Item) error {
-	switch it.Kind {
-	case bump.Marketplace:
-		return h.just(ctx, "claude-plugins-install", "--check")
-	case bump.EGM:
-		return errors.Join(h.egmChecks(ctx), h.piDeclarationInstalled())
-	case bump.PiPackage:
-		return h.piDeclarationInstalled()
-	case bump.Skill:
-	}
-	return nil
+	return h.execute(ctx, it, "", bump.MachinePlans(it.Kind, "").Baseline)
 }
 
 func (h host) Install(ctx context.Context, it bump.Item, t bump.Target) error {
-	switch it.Kind {
-	case bump.Marketplace:
-		return h.just(ctx, "claude-plugins-install")
-	case bump.EGM:
-		// The same installers `just deploy` runs, in its order: Pi (the
-		// bundle), Codex and Antigravity (they follow the Pi pin), Claude.
-		return errors.Join(
-			h.uv(ctx, bump.PiInstaller),
-			h.uv(ctx, codexAgyStep),
-			h.just(ctx, "claude-plugins-install"),
-		)
-	case bump.PiPackage:
-		// The installer swaps a changed pin; `pi update` moves an unpinned
-		// package to the newest version, which the installer never does.
-		if err := h.uv(ctx, bump.PiInstaller); err != nil {
-			return err
-		}
-		if t.Version == "" {
-			return h.pi(ctx, "update", "--extension", "npm:"+it.Name)
-		}
-	case bump.Skill:
-		return h.just(ctx, "skills-update", "--only", it.Name)
-	}
-	return nil
+	return h.execute(ctx, it, t.Version, bump.MachinePlans(it.Kind, t.Version).Install)
 }
 
 func (h host) Verify(ctx context.Context, it bump.Item, t bump.Target) error {
-	switch it.Kind {
-	case bump.Marketplace:
-		return h.just(ctx, "claude-plugins-install", "--check")
-	case bump.EGM:
-		return h.egmChecks(ctx)
-	case bump.PiPackage:
-		source := "npm:" + it.Name
-		if t.Version != "" {
-			source += "@" + t.Version
+	return h.execute(ctx, it, t.Version, bump.MachinePlans(it.Kind, t.Version).Verify)
+}
+
+func (h host) execute(ctx context.Context, it bump.Item, pin string, steps bump.Steps) error {
+	var errs []error
+	for _, action := range steps.Actions {
+		if err := h.executeOne(ctx, it, pin, action); err != nil {
+			if steps.StopOnError {
+				return err
+			}
+			errs = append(errs, err)
 		}
-		return piInstalled(source)
-	case bump.Skill:
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+func (h host) executeOne(ctx context.Context, it bump.Item, pin string, action bump.Action) error {
+	switch action {
+	case bump.CheckClaude:
+		return h.just(ctx, "claude-plugins-install", "--check")
+	case bump.CheckEGMBundle:
+		return h.uv(ctx, bump.PiInstaller, "--verify-egm")
+	case bump.CheckCodexAgy:
+		return h.uv(ctx, codexAgyStep, "--check")
+	case bump.CheckPiDeclarations:
+		return h.piDeclarationInstalled()
+	case bump.InstallPi:
+		return h.uv(ctx, bump.PiInstaller)
+	case bump.InstallCodexAgy:
+		return h.uv(ctx, codexAgyStep)
+	case bump.InstallClaude:
+		return h.just(ctx, "claude-plugins-install")
+	case bump.RefreshPi:
+		return h.pi(ctx, "update", "--extension", bump.PiSource(it.Name, ""))
+	case bump.CheckPiSource:
+		return piInstalled(bump.PiSource(it.Name, pin))
+	case bump.InstallSkill:
+		return h.just(ctx, "skills-update", "--only", it.Name)
+	}
+	return fmt.Errorf("unknown machine action %d", action)
 }
 
 func (h host) EGMRequiredPaths(ctx context.Context) ([]string, error) {
@@ -122,29 +115,6 @@ func piAgentDir() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".pi", "agent")
-}
-
-// piProblems lists what this machine lacks of the declared Pi npm sources:
-// a source Pi's settings do not name, a package with no files, or a pinned
-// version that differs. Git sources (EGM) are checked by --verify-egm.
-func piProblems(declared, configured []string, installed map[string]string) []string {
-	var problems []string
-	for _, source := range declared {
-		name, pin, isNpm := bump.NpmName(source)
-		if !isNpm {
-			continue
-		}
-		version, has := installed[name]
-		switch {
-		case !slices.Contains(configured, source):
-			problems = append(problems, "pi settings.json does not name "+source)
-		case !has:
-			problems = append(problems, "pi has no files for "+name)
-		case pin != "" && version != pin:
-			problems = append(problems, fmt.Sprintf("pi has %s %s, want %s", name, version, pin))
-		}
-	}
-	return problems
 }
 
 // piState reads Pi's configured sources and the installed version of each
@@ -201,7 +171,7 @@ func piInstalled(sources ...string) error {
 	if err != nil {
 		return err
 	}
-	if problems := piProblems(sources, configured, installed); len(problems) > 0 {
+	if problems := bump.PiProblems(sources, configured, installed); len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
@@ -227,13 +197,3 @@ func (h host) piDeclarationInstalled() error {
 
 // codexAgyStep is the deploy step that gives Codex and Antigravity EGM.
 const codexAgyStep = "scripts/codex_agy_plugins.py"
-
-// egmChecks are the EGM checks of every agent: Claude, the Pi bundle, and
-// Codex and Antigravity (each skipped where its CLI is not installed).
-func (h host) egmChecks(ctx context.Context) error {
-	return errors.Join(
-		h.just(ctx, "claude-plugins-install", "--check"),
-		h.uv(ctx, bump.PiInstaller, "--verify-egm"),
-		h.uv(ctx, codexAgyStep, "--check"),
-	)
-}

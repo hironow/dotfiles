@@ -1,0 +1,2 @@
+model.go	literalFields	i > 0	> -> >=	An array inner text that splits to a single empty field is unreachable, so the i == 0 boundary never runs.
+model.go	sortedKeys	out[j] < out[j-1]	< -> <=	The keys are unique, so sorting equal elements is unreachable and the sorted order is the same.

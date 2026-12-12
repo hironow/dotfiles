@@ -34,7 +34,7 @@ func TestTrackedRTKSettings(t *testing.T) {
 
 func TestRetiredPathInventory(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range retiredPrefixes {
+	for _, p := range newRetiredPrefixes() {
 		if p == "" || strings.TrimSpace(p) != p || strings.HasPrefix(p, "/") || seen[p] {
 			t.Fatalf("bad retired prefix %q", p)
 		}

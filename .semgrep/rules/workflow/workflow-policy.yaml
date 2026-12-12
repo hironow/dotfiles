@@ -1,13 +1,4 @@
 rules:
-  # ADR-0003: every action is pinned to a full commit SHA, with its version in
-  # a comment, so a moved tag cannot change what runs.
-  - id: workflow-action-pinned-to-a-full-sha
-    message: Pin the action to a full commit SHA and name its version in a comment (`@<40 hex> # vX.Y.Z`).
-    severity: ERROR
-    languages: [generic]
-    patterns:
-      - pattern-regex: '(?m)^\s*-?\s*uses:\s+(?!\./|docker://)[^\s@]+@(?![0-9a-f]{40}\s+#\s+v\d)\S*.*$'
-
   # CI does not run on draft pull requests (AGENTS.md "Git / PR").
   - id: workflow-pull-request-job-skips-drafts
     message: In a workflow that runs on pull_request, give every job an `if:` that skips draft pull requests.

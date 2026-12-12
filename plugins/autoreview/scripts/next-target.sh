@@ -114,7 +114,7 @@ fi
 # Per-category summary from the results file, one tab-separated row of:
 #   <category> <iterations> <consecutive_no_improvement> <remaining>
 #   <best_file> <retired> <oscillating> <files_logged>
-# remaining is the sum of the latest findings_after over the category's files;
+# remaining is the sum of the latest retained count over the category's files;
 # best_file is the file holding the most of them, or "-" when none is known.
 summarize() {
   [[ -f "$RESULTS" ]] || return 0
@@ -126,6 +126,9 @@ summarize() {
       seen[cat] = 1
       if ($7 == "skip") { retired[cat] = 1; next }
       iters[cat]++
+      if ($7 == "keep") { stall[cat] = 0 } else { stall[cat]++ }
+      s3[cat] = s2[cat]; s2[cat] = s1[cat]; s1[cat] = $7
+      if ($7 == "crash") next  # no measurement; keep the last good count
       f = ($4 == "" ? "-" : $4)
       key = cat SUBSEP f
       if (!(key in known)) {
@@ -133,9 +136,7 @@ summarize() {
         nfiles[cat]++
         order[cat, nfiles[cat]] = f
       }
-      rem[key] = $6 + 0
-      if ($7 == "keep") { stall[cat] = 0 } else { stall[cat]++ }
-      s3[cat] = s2[cat]; s2[cat] = s1[cat]; s1[cat] = $7
+      rem[key] = ($7 == "revert" ? $5 : $6) + 0
     }
     END {
       for (c in seen) {

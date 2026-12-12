@@ -1,0 +1,46 @@
+internal/ghrest/ghrest.go	CommitRuns	if len(runs.WorkflowRuns) < perPage	nesting	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+internal/ghrest/ghrest.go	CommitRuns	len(runs.WorkflowRuns) < perPage	branch	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+internal/ghrest/ghrest.go	CommitRuns	range runs.WorkflowRuns	nesting	Project each API record into a run reference; the core decides completeness.
+internal/ghrest/ghrest.go	FetchWindow	f.Branch != ""	branch	Include only supplied optional branch/event filters in the REST request URL.
+internal/ghrest/ghrest.go	FetchWindow	f.Event != ""	branch	Include only supplied optional branch/event filters in the REST request URL.
+internal/ghrest/ghrest.go	FetchWindow	if len(runs.WorkflowRuns) < perPage	nesting	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+internal/ghrest/ghrest.go	FetchWindow	len(query) > 0	branch	Include only supplied optional branch/event filters in the REST request URL.
+internal/ghrest/ghrest.go	FetchWindow	len(runs.WorkflowRuns) < perPage	branch	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+internal/ghrest/ghrest.go	FetchWindow	range got	nesting	Attach the enclosing run identifiers to each decoded job before passing values to the core.
+internal/ghrest/ghrest.go	FetchWindow	range runs.WorkflowRuns	nesting	Consume decoded runs in API page order and follow the action returned by RunWindow.
+internal/ghrest/ghrest.go	ParseJobs	range j.Steps	nesting	Decode the nested REST step records into the job data shape.
+internal/ghrest/ghrest.go	fetchJobs	if len(got) < perPage	nesting	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+internal/ghrest/ghrest.go	fetchJobs	len(got) < perPage	branch	The GitHub list endpoint signals its last page with fewer than the requested number of records.
+main.go	run	len(args) == 0	branch	Require and dispatch an explicit CLI subcommand.
+main.go	run	switch args[0]	switch	Require and dispatch an explicit CLI subcommand.
+main.go	runJobs	!ok || job == ""	branch	Parse the CLI JOB=STEP pair; both names are required before binding the option.
+main.go	runJobs	!ok || job == "" || step == ""	branch	Parse the CLI JOB=STEP pair; both names are required before binding the option.
+main.go	runJobs	*repo == ""	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	*runs < 1	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	err != nil || *repo == ""	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	err != nil || *repo == "" || flags.NArg() == 0	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	err != nil || *repo == "" || flags.NArg() == 0 || *runs < 1	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	flags.NArg() == 0	branch	Require a GitHub repository, at least one workflow operand and a positive run limit before querying GitHub.
+main.go	runJobs	if !ok || job == "" || step == ""	nesting	Parse the CLI JOB=STEP pair; both names are required before binding the option.
+main.go	runJobs	job == ""	branch	Parse the CLI JOB=STEP pair; both names are required before binding the option.
+main.go	runJobs	len(rows) == 0	branch	Report empty output from Summarize as the CLI no-completed-jobs error instead of printing an empty table.
+main.go	runJobs	step == ""	branch	Parse the CLI JOB=STEP pair; both names are required before binding the option.
+main.go	runShards	*dry	branch	Preview the output path rather than writing the requested durations file.
+main.go	runShards	*dry && *durationsOut == ""	branch	Reject dry-run without an output option since there is no write to preview.
+main.go	runShards	*durationsIn != ""	branch	Read the timings baseline only when that input option is supplied.
+main.go	runShards	*durationsOut != ""	branch	With a requested output path and no dry-run, write filtered observed timings even on a failed check; the later exit code still reports the check verdict.
+main.go	runShards	*durationsOut == ""	branch	Reject dry-run without an output option since there is no write to preview.
+main.go	runShards	err != nil || len(junit) == 0	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	err != nil || len(junit) == 0 || (len(collected) != 1 && len(collected) != len(junit))	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	if len(lists) > 1	nesting	Bind the shared collection file or the shard-specific file to this JUnit input.
+main.go	runShards	if n == 1	nesting	Select singular or plural wording for the skipped-module count.
+main.go	runShards	if report.Speeds != nil	nesting	When speeds are available, append raw imbalance to the summary or the runner speed to its shard row.
+main.go	runShards	len(collected) != 1	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	len(collected) != 1 && len(collected) != len(junit)	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	len(collected) != len(junit)	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	len(junit) == 0	branch	Validate CLI file arity: at least one JUnit input, with one shared collection or one collection per shard.
+main.go	runShards	len(lists) > 1	branch	Bind the shared collection file or the shard-specific file to this JUnit input.
+main.go	runShards	n == 1	branch	Select singular or plural wording for the skipped-module count.
+main.go	runShards	n > 0	branch	Print the skipped-module summary only when there are entries to display.
+main.go	runShards	report.Speeds != nil	branch	When speeds are available, append raw imbalance to the summary or the runner speed to its shard row.
+main.go	runShards	report.Speeds != nil	branch	When speeds are available, append raw imbalance to the summary or the runner speed to its shard row.

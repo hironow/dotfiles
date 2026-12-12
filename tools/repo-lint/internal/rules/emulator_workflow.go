@@ -19,22 +19,13 @@ const (
 	e2eSelection      = emulatorPytest + "tests/e2e -v -m e2e -ra"
 )
 
-var (
-	managedEmulatorPhases = []string{"prepare", "start", "wait", "unit", "e2e", "postgres", "cleanup"}
-	emulatorSharedHelper  = regexp.MustCompile(`\b(?:emu-(?:start(?:-full)?|clean|prebuild|test-fast|test-e2e)\b|scripts/[\w-]+\.sh\b)`)
-	emulatorRunCandidate  = regexp.MustCompile(`\b(?:uv run\b|tests\.utils\.isolation\b|pytest (?:tests/(?: |$)|tests/e2e\b|tests/test_postgres18_(?:features|emulator)\.py\b))`)
-	emulatorLintOnly      = regexp.MustCompile(`^uv run --frozen --(?:only-group|group) lint (?:ruff (?:format --check|check) \.|ty check)$`)
-	emulatorReportSuffix  = regexp.MustCompile(`^ --junitxml=(?:[A-Za-z0-9_./-]+|"\$\{GITHUB_WORKSPACE\}/[A-Za-z0-9_./-]+")$`)
-	emulatorDockerError   = regexp.MustCompile(`^echo '[^']*' >&2$`)
-)
-
 func emulatorWorkflowContract() Rule {
 	const id = "emulator-workflow-isolated-tests"
 	return Rule{
 		ID:     id,
 		Why:    "emulator tests run all selected phases against one owned manifest and never clean the shared stack",
 		Inputs: []Input{{Path: emulatorWorkflow, Format: YAML}, {Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: emulatorWorkflow}
 			workflow := in[emulatorWorkflow]
 			checkEmulatorWorkflow(r, workflow)
@@ -73,6 +64,8 @@ func checkEmulatorWorkflow(r *report, workflow any) {
 }
 
 func checkEmulatorSteps(r *report, workflow, job any) {
+	managedEmulatorPhases := []string{"prepare", "start", "wait", "unit", "e2e", "postgres", "cleanup"}
+
 	if !emulatorRequired(job) {
 		r.add("%s must not use continue-on-error", emulatorJob)
 	}
@@ -165,6 +158,8 @@ func emulatorIsolationCall(phase string) string {
 // Each managed step has a small shell grammar; a command merely appearing in
 // an echo, here-doc or unreachable branch does not make it the dispatched phase.
 func emulatorStepPhase(lines []string) string {
+	emulatorDockerError := regexp.MustCompile(`^echo '[^']*' >&2$`)
+
 	switch len(lines) {
 	case 1:
 		line := lines[0]
@@ -203,15 +198,23 @@ func emulatorStepPhase(lines []string) string {
 }
 
 func emulatorTestInvocation(line, invocation string) bool {
+	emulatorReportSuffix := regexp.MustCompile(`^ --junitxml=(?:[A-Za-z0-9_./-]+|"\$\{GITHUB_WORKSPACE\}/[A-Za-z0-9_./-]+")$`)
+
 	rest, ok := strings.CutPrefix(line, invocation)
 	return ok && (rest == "" || emulatorReportSuffix.MatchString(rest))
 }
 
 func hasEmulatorSharedHelper(lines []string) bool {
+	emulatorSharedHelper := regexp.MustCompile(`\b(?:emu-(?:start(?:-full)?|clean|prebuild|test-fast|test-e2e)\b|scripts/[\w-]+\.sh\b)`)
+
 	return slices.ContainsFunc(lines, emulatorSharedHelper.MatchString)
 }
 
 func hasUnrecognizedEmulatorRun(lines []string) bool {
+	emulatorLintOnly := regexp.MustCompile(`^uv run --frozen --(?:only-group|group) lint (?:ruff (?:format --check|check) \.|ty check)$`)
+
+	emulatorRunCandidate := regexp.MustCompile(`\b(?:uv run\b|tests\.utils\.isolation\b|pytest (?:tests/(?: |$)|tests/e2e\b|tests/test_postgres18_(?:features|emulator)\.py\b))`)
+
 	return slices.ContainsFunc(lines, func(line string) bool {
 		return emulatorRunCandidate.MatchString(line) && !emulatorLintOnly.MatchString(line)
 	})

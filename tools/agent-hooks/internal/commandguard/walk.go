@@ -8,38 +8,12 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 )
 
-// The guard's word lists, as in the Python guard.
-var (
-	pipCommands         = words("pip", "pip3", "poetry", "pipenv")
-	nodeCommands        = words("npm", "yarn", "pnpm")
-	corepackPMs         = words("pnpm", "yarn", "npm")
-	corepackValueFlags  = words("--cwd") // corepack flags that take the next token
-	wrappers            = words("env", "sudo", "time", "nohup", "command", "xargs")
-	rtkRunSubcommands   = words("bypass", "proxy", "run", "err", "test", "summary", "smart")
-	rtkShellStringFlags = words("-c", "--command")
-	commandSeparators   = words(";", "&&", "||", "|", "&", "(", ")", ";;")
-	ymlCreatingCommands = words("touch", "tee", "cp", "mv")
-	protectedRefs       = words("main", "master")
-	forcePushFlags      = words("-f", "--force", "--force-if-includes")
-)
-
 const (
 	// rtk is the mandatory output proxy (ADR 0047); what it runs is a command too.
 	rtkLauncher = "rtk"
 	// rtkShellNameFlag takes the shell's name; the shell string is an operand.
 	rtkShellNameFlag = "--shell"
 )
-
-// assignment is a NAME=VALUE prefix (Python's ASSIGNMENT_RE).
-var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-
-func words(list ...string) map[string]bool {
-	set := make(map[string]bool, len(list))
-	for _, w := range list {
-		set[w] = true
-	}
-	return set
-}
 
 // commandWalk is Python's _CommandWalker: a walk over the tokens with a minimal
 // shell grammar. A separator ends a command. At a command's start the walk
@@ -73,7 +47,7 @@ func (w *commandWalk) step(token string) ir.Outcome {
 		if strings.Contains(token, ">") {
 			w.pendingRedirect = true
 		}
-		if !commandSeparators[token] {
+		if !slices.Contains([]string{";", "&&", "||", "|", "&", "(", ")", ";;"}, token) {
 			return ir.Outcome{}
 		}
 		outcome := finalize(w.name, w.args)
@@ -96,11 +70,11 @@ func (w *commandWalk) step(token string) ir.Outcome {
 
 // commandStart handles a token where a command name may still come.
 func (w *commandWalk) commandStart(token string) ir.Outcome {
-	if assignment.MatchString(token) {
+	if regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`).MatchString(token) {
 		return ir.Outcome{}
 	}
 	base := basename(token)
-	if wrappers[base] {
+	if slices.Contains([]string{"env", "sudo", "time", "nohup", "command", "xargs"}, base) {
 		return ir.Outcome{}
 	}
 	if base == rtkLauncher {
@@ -122,7 +96,7 @@ func (w *commandWalk) rtkWord(token, base string) (bool, ir.Outcome) {
 	switch {
 	case w.skipValue:
 		w.skipValue = false
-	case w.rtkRan && (rtkShellStringFlags[token] || token == rtkShellNameFlag):
+	case w.rtkRan && (slices.Contains([]string{"-c", "--command"}, token) || token == rtkShellNameFlag):
 		w.shellString = true
 		w.skipValue = token == rtkShellNameFlag
 	case strings.HasPrefix(token, "-"):
@@ -130,7 +104,7 @@ func (w *commandWalk) rtkWord(token, base string) (bool, ir.Outcome) {
 	case w.rtkRan && w.shellString:
 		w.atStart, w.inRTK = false, false
 		return true, analyze(token, 1) // rtk runs this one string through a shell
-	case rtkRunSubcommands[base]:
+	case slices.Contains([]string{"bypass", "proxy", "run", "err", "test", "summary", "smart"}, base):
 		w.rtkRan = true // transparent: the real command is next
 	default:
 		w.inRTK = false
@@ -142,9 +116,9 @@ func (w *commandWalk) rtkWord(token, base string) (bool, ir.Outcome) {
 // finalize is Python's _finalize: the verdict on one complete command.
 func finalize(name string, args []string) ir.Outcome {
 	switch {
-	case pipCommands[name]:
+	case slices.Contains([]string{"pip", "pip3", "poetry", "pipenv"}, name):
 		return block(RulePythonPackages, msgPythonPackages)
-	case nodeCommands[name]:
+	case slices.Contains([]string{"npm", "yarn", "pnpm"}, name):
 		return block(RuleNodePackages, msgNodePackages)
 	case name == "corepack" && corepackRunsPackageManager(args):
 		return block(RuleNodePackages, msgNodePackages)
@@ -152,7 +126,7 @@ func finalize(name string, args []string) ir.Outcome {
 		return block(RuleMake, msgMake)
 	case name == "git" && slices.Contains(args, "push") && forcePushesProtectedRef(args):
 		return block(RuleForcePush, msgForcePush)
-	case ymlCreatingCommands[name]:
+	case slices.Contains([]string{"touch", "tee", "cp", "mv"}, name):
 		return ymlCreation(name, args)
 	default:
 		return ir.Outcome{}
@@ -170,11 +144,11 @@ func corepackRunsPackageManager(args []string) bool {
 			continue
 		}
 		if strings.HasPrefix(arg, "-") {
-			skipNext = corepackValueFlags[arg]
+			skipNext = arg == "--cwd"
 			continue
 		}
 		pm, _, _ := strings.Cut(arg, "@")
-		return arg != "" && corepackPMs[pm]
+		return arg != "" && slices.Contains([]string{"pnpm", "yarn", "npm"}, pm)
 	}
 	return false
 }
@@ -192,7 +166,7 @@ func forcePushesProtectedRef(args []string) bool {
 		dest := strings.TrimLeft(arg, "+")
 		dest = dest[strings.LastIndex(dest, ":")+1:] // src:dst -> dst
 		dest = basename(dest)                        // refs/heads/main -> main
-		if protectedRefs[dest] && (hasForceFlag || forcedRefspec) {
+		if slices.Contains([]string{"main", "master"}, dest) && (hasForceFlag || forcedRefspec) {
 			return true
 		}
 	}
@@ -200,7 +174,7 @@ func forcePushesProtectedRef(args []string) bool {
 }
 
 func isForcePushFlag(arg string) bool {
-	return forcePushFlags[arg] || arg == "--force-with-lease" || strings.HasPrefix(arg, "--force-with-lease=")
+	return slices.Contains([]string{"-f", "--force", "--force-if-includes"}, arg) || arg == "--force-with-lease" || strings.HasPrefix(arg, "--force-with-lease=")
 }
 
 // ymlCreation blocks touch or tee of a .yml name, and cp or mv to one.

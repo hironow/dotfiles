@@ -58,7 +58,7 @@ Score each axis 1-5 from the evidence gathered, anchoring each score to this rub
 - 4 — concrete plan with a fallback, only minor gaps
 - 5 — concrete, committed, with a tested fallback or prior evidence
 
-Then render an ASCII radar-style scorecard.
+Render the four scores in Guts, Resilience, Initiative, Tenacity order using the bundled Go source. With Go 1.27+ installed, replace the example scores in `GOWORK=off GOTOOLCHAIN=local GOPROXY=off go -C "${CLAUDE_PLUGIN_ROOT}/scripts/scorecard" run . 5 3 2 4` and paste its stdout unchanged. This builds for the current device without downloading dependencies. If Go is unavailable, use the manual template below; do not install it on the user's behalf.
 
 - The chart body MUST use single-byte ASCII only. Never put multi-byte characters
   (Japanese, emoji, box-drawing) inside the chart — they break monospace alignment.

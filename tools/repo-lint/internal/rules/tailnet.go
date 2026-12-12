@@ -2,7 +2,6 @@ package rules
 
 import (
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 )
@@ -15,11 +14,9 @@ const (
 
 // tailnetStatePosture ports the raw text checks of test_coder_retirement.py
 // and test_tailnet_handover.py. Runtime guards also live in the sandbox suite.
-func tailnetStatePosture() Rule {
-	return tailnetStatePostureForOS(runtime.GOOS)
-}
-
 func tailnetStatePostureForOS(goos string) Rule {
+	universalNewlines := newUniversalNewlines()
+
 	r := factRule("tailnet-state-posture", "the tailnet keeps its personal backend, passphrase encryption, ACL import and destroy guard",
 		[]string{tailnetGlob, tailnetVariables}, []scriptFact{
 			fact("test_the_tailnets_state_does_not_touch_the_private_project", tailnetNoPrivateKey),
@@ -37,9 +34,9 @@ func tailnetStatePostureForOS(goos string) Rule {
 				tailnetBlock(`resource "tailscale_acl" "this"`, false,
 					matches(tailnetGlob, `prevent_destroy\s*=\s*true`, `acl\s*=\s*file\("\$\{path\.module\}/acl\.hujson"\)`))),
 		})
-	check := r.Check
+	check := r.check
 	r.Inputs[0].FilesystemGlob = true
-	r.Check = func(in Inputs) []Finding {
+	r.check = func(in Inputs) []Finding {
 		files, _ := in[tailnetGlob].(map[string]any)
 		paths := make([]string, 0, len(files))
 		for path := range files {

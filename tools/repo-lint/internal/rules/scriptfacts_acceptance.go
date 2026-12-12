@@ -85,9 +85,9 @@ func profileResolution(files map[string]string) []string {
 	return out
 }
 
-var profileBlockMarker = regexp.MustCompile(`# >>> dotfiles managed block: ([^>]+?) >>>`)
-
 func profileBlockRemovals(files map[string]string) []string {
+	profileBlockMarker := regexp.MustCompile(`# >>> dotfiles managed block: ([^>]+?) >>>`)
+
 	written := profileBlockMarker.FindAllStringSubmatch(files[deployScriptPath], -1)
 	if len(written) == 0 {
 		return []string{"deploy.sh writes no managed blocks"}
