@@ -392,6 +392,92 @@ def plan_codex_rewrite(
 WINDOWS_TRUSTED_SIDS = frozenset({"S-1-5-18", "S-1-5-32-544"})
 
 
+def key_in(text: str) -> str | None:
+    """The TYPESAFE_API_KEY a key file sets, read as data (never sourced)."""
+    for line in text.splitlines():
+        if "=" in line:
+            name, value = line.split("=", 1)
+            if name.removeprefix("export ").strip() == "TYPESAFE_API_KEY":
+                return value.strip().strip("\"'") or None
+    return None
+
+
+def codex_sandbox(argv: list[str]) -> str:
+    """Functional core: the requested sandbox, read-only by default."""
+    if not argv:
+        return "read-only"
+    if len(argv) == 2 and argv[0] == "--sandbox" and argv[1] in CODEX_SANDBOXES:
+        return argv[1]
+    raise ValueError(
+        f"usage: jev_codex_exec.py [--sandbox {'|'.join(CODEX_SANDBOXES)}]"
+    )
+
+
+@dataclass(frozen=True)
+class Decision:
+    output: dict
+    record: dict  # evidence for the live verification; never the prompt or the key
+
+
+@dataclass(frozen=True)
+class WorkerRequest:
+    tool_input: dict
+    codex: bool
+
+
+def worker_request(payload: object) -> WorkerRequest | None:
+    if not isinstance(payload, dict) or payload.get("tool_name") not in {
+        "Agent",
+        "Task",
+    }:
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    # A cheap shape check first, so calls that will not move never reach Jev.
+    if plan_codex_rewrite(tool_input, "", "") is not None:
+        return WorkerRequest(tool_input, True)
+    if plan_agent_rewrite(tool_input, "medium") is not None:
+        return WorkerRequest(tool_input, False)
+    return None
+
+
+def worker_decision(
+    request: WorkerRequest, effort: str, model: str | None = None
+) -> Decision | None:
+    tool_input = request.tool_input
+    if model is not None:
+        updated = plan_codex_rewrite(tool_input, model, effort)
+        record = {"kind": "codex-rescue", "model": model, "effort": effort}
+    else:
+        updated = plan_agent_rewrite(tool_input, effort)
+        record = {
+            "effort": effort,
+            "from": tool_input.get("subagent_type") or "general-purpose",
+            "to": f"worker-{effort}",
+        }
+    return Decision(hook_output(updated), record) if updated else None
+
+
+def wire_workers(launch: Launch) -> bool:
+    # A resumed Claude Code session reads no --agents but keeps the --settings
+    # hook, which would then move every Agent launch onto a worker type that
+    # does not exist. So a resumed session gets neither.
+    return launch.host == "claude" and not launch.resume
+
+
+def provider_ready(returncode: int, output: str) -> bool:
+    return returncode == 0 and output.strip() == "ready"
+
+
+def private_mode(owner: int, user: int, mode: int) -> bool:
+    return owner == user and not mode & 0o077
+
+
+def private_acl(sids: list[str]) -> bool:
+    return len(sids) >= 2 and windows_acl_is_private(sids[0], sids[1], sids[2:])
+
+
 def windows_acl_is_private(
     user_sid: str, owner_sid: str, allowed_sids: Iterable[str]
 ) -> bool:

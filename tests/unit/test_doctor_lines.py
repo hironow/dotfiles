@@ -15,6 +15,29 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import doctor_lines
+import doctor_output
+
+
+def test_doctor_emits_one_line_per_finding(capsys) -> None:
+    doctor_output.emit([("OK", "one", "ready"), ("WARN", "two", "missing")])
+    assert capsys.readouterr().out == "OK   one - ready\nWARN two - missing\n"
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "answer"),
+    [
+        (0, "OK   codex-hooks - fine\n", "OK   codex-hooks - fine"),
+        (1, "WARN codex-hooks - untrusted\n", "WARN codex-hooks - untrusted"),
+        # nothing to say (the sandbox check off Windows)
+        (0, "", ""),
+        # died before printing (a traceback on stderr): doctor must not drop it
+        (1, "", None),
+    ],
+)
+def test_a_checker_that_dies_silently_counts_as_not_run(
+    returncode: int, stdout: str, answer: str | None
+) -> None:
+    assert doctor_lines.checker_output(returncode, stdout) == answer
 
 
 @pytest.mark.parametrize(

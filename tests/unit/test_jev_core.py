@@ -87,6 +87,56 @@ def test_codex_effort_boundaries(answers, expected) -> None:
     assert core.codex_from_answers(answers) == expected
 
 
+def test_key_file_selection_and_permissions() -> None:
+    assert (
+        core.key_in("# comment\nOTHER=skip\nexport TYPESAFE_API_KEY='sample'")
+        == "sample"
+    )
+    assert core.key_in("TYPESAFE_API_KEY=") is None
+    assert core.private_mode(1, 1, 0o600)
+    assert not core.private_mode(2, 1, 0o600)
+    assert not core.private_mode(1, 1, 0o640)
+    assert core.private_acl(["me", "me"])
+    assert not core.private_acl(["me"])
+    assert not core.private_acl(["me", "other"])
+
+
+def test_provider_readiness_requires_both_signals() -> None:
+    assert core.provider_ready(0, "ready\n")
+    assert not core.provider_ready(1, "ready")
+    assert not core.provider_ready(0, "unready")
+
+
+def test_worker_wiring_only_for_fresh_claude() -> None:
+    assert core.wire_workers(core.parse_args(["claude", "run"]))
+    assert not core.wire_workers(core.parse_args(["claude", "-c"]))
+    assert not core.wire_workers(core.parse_args(["pi", "run"]))
+
+
+def test_codex_sandbox_flag_is_exact() -> None:
+    assert core.codex_sandbox([]) == "read-only"
+    assert core.codex_sandbox(["--sandbox", "workspace-write"]) == "workspace-write"
+    for argv in (["--other", "read-only"], ["--sandbox"], ["--sandbox", "unknown"]):
+        with pytest.raises(ValueError):
+            core.codex_sandbox(argv)
+
+
+def test_worker_selection_precedes_the_effort_request() -> None:
+    for payload in (
+        None,
+        {"tool_name": "Task"},
+        {"tool_name": "Other", "tool_input": {"prompt": "x"}},
+    ):
+        assert core.worker_request(payload) is None
+    for kind, codex in (("codex-rescue", True), ("worker", False)):
+        request = core.worker_request(
+            {"tool_name": "Agent", "tool_input": {"prompt": "x", "subagent_type": kind}}
+        )
+        assert request is not None and request.codex is codex
+        decision = core.worker_decision(request, "high", "model" if codex else None)
+        assert decision is not None and decision.record["effort"] == "high"
+
+
 def test_parse_task_joins_arguments_and_rejects_bad_usage() -> None:
     assert core.parse_args(["claude", "fix", "the", "bug"]) == core.Launch(
         "claude", "fix the bug"

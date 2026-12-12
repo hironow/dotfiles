@@ -16,6 +16,13 @@ type Line = tuple[str, str, str]  # (level, name, detail)
 FAILING = ("WARN", "ERR")
 
 
+def checker_output(returncode: int, stdout: str) -> str | None:
+    """A doctor-line checker's answer: its lines (exit 1 carries WARNs), or
+    None when it died before printing any, so the failure is not dropped."""
+    lines = stdout.strip()
+    return lines if lines or returncode == 0 else None
+
+
 def fmt(line: Line) -> str:
     level, name, detail = line
     return f"{level:<4} {name} - {detail}"

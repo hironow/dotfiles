@@ -15,20 +15,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TextIO
 
-from jev_core import CODEX_SANDBOXES, build_codex_exec_command
+from jev_core import build_codex_exec_command, codex_sandbox
 from jev_headroom import codex_base_url, codex_env, ensure_proxy, proxy_port
 from jev_launch import choose_codex, jev_key, use_utf8_stdio
-
-
-def _sandbox(argv: list[str]) -> str:
-    """Functional core: the requested sandbox, read-only by default."""
-    if not argv:
-        return "read-only"
-    if len(argv) == 2 and argv[0] == "--sandbox" and argv[1] in CODEX_SANDBOXES:
-        return argv[1]
-    raise ValueError(
-        f"usage: jev_codex_exec.py [--sandbox {'|'.join(CODEX_SANDBOXES)}]"
-    )
 
 
 def _record(model: str, effort: str) -> None:
@@ -53,7 +42,7 @@ def main(
     ),
 ) -> int:
     try:
-        sandbox = _sandbox(argv)
+        sandbox = codex_sandbox(argv)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2

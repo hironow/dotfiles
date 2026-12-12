@@ -35,7 +35,8 @@ import jev_headroom
 import jev_launch
 import skills_lock
 import windows_env
-from doctor_lines import Line
+from doctor_lines import Line, checker_output
+from doctor_output import emit
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND_GUARD = ROOT / "ROOT_AGENTS_hooks_block-prohibited-commands.py"
@@ -213,13 +214,6 @@ def _jev_key(facts: Facts) -> Line:
             ),
         )
     return ("OK", "jev-key", f"from {shown}")
-
-
-def checker_output(returncode: int, stdout: str) -> str | None:
-    """A doctor-line checker's answer: its lines (exit 1 carries WARNs), or
-    None when it died before printing any, so the failure is not dropped."""
-    lines = stdout.strip()
-    return lines if lines or returncode == 0 else None
 
 
 def vendored_version(text: str) -> str | None:
@@ -869,8 +863,7 @@ def gather(home: Path) -> Facts:
 
 
 def main() -> int:
-    for line in report(gather(Path.home())):
-        print(doctor_lines.fmt(line))
+    emit(report(gather(Path.home())))
     return 0  # doctor counts the lines; this never fails the run
 
 

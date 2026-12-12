@@ -25,8 +25,12 @@ from jev_core import (
     claude_settings,
     codex_from_answers,
     effort_from_answers,
+    key_in,
     parse_args,
-    windows_acl_is_private,
+    private_acl,
+    private_mode,
+    provider_ready,
+    wire_workers,
     worker_agents,
 )
 from jev_headroom import (
@@ -78,9 +82,9 @@ def env_file_is_private(path: Path) -> bool:
         except (OSError, subprocess.SubprocessError):
             return False  # an unreadable ACL is not a private one
         sids = result.stdout.split()
-        return len(sids) >= 2 and windows_acl_is_private(sids[0], sids[1], sids[2:])
+        return private_acl(sids)
     stat = path.stat()
-    return stat.st_uid == os.getuid() and not stat.st_mode & 0o077
+    return private_mode(stat.st_uid, os.getuid(), stat.st_mode)
 
 
 def use_utf8_stdio() -> None:
@@ -128,16 +132,6 @@ def jev_key() -> str | None:
         )
         return None
     return key_in(path.read_text(encoding="utf-8"))
-
-
-def key_in(text: str) -> str | None:
-    """The TYPESAFE_API_KEY a key file sets, read as data (never sourced)."""
-    for line in text.splitlines():
-        if "=" in line:
-            name, value = line.split("=", 1)
-            if name.removeprefix("export ").strip() == "TYPESAFE_API_KEY":
-                return value.strip().strip("\"'") or None
-    return None
 
 
 def ask_jev(body: dict[str, object], key: str) -> dict[str, object] | None:
@@ -224,7 +218,7 @@ def pi_route() -> str:
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
-        if check.returncode == 0 and check.stdout.strip() == "ready":
+        if provider_ready(check.returncode, check.stdout):
             return f"{provider}/{model}"
     raise SystemExit("Jev: no authenticated Pi Sonnet 5.5 provider (run pi /login)")
 
@@ -286,10 +280,7 @@ def main() -> None:
     if host == "pi":
         model = pi_route()
         print(f"Pi route: {model}", file=sys.stderr)
-    # A resumed Claude Code session reads no --agents but keeps the --settings
-    # hook, which would then move every Agent launch onto a worker type that
-    # does not exist. So a resumed session gets neither.
-    worker_wiring = host == "claude" and not launch.resume
+    worker_wiring = wire_workers(launch)
     extra = claude_session_args(hook_command()) if worker_wiring else []
     command = build_command(
         host, launch.prompt, effort, model, extra, resume=launch.resume
