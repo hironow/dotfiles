@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/olekukonko/tablewriter v1.1.5
-	github.com/tidwall/gjson v1.20.6
+	github.com/tidwall/gjson v1.20.7
 )
 
 require (

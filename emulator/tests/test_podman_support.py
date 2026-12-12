@@ -25,14 +25,14 @@ def _without_the_jobs_run(monkeypatch):
 def test_get_container_uses_run_manifest(monkeypatch, tmp_path):
     manifest = tmp_path / "run.json"
     manifest.write_text(
-        json.dumps({"containers": {"postgres-18": "run-postgres"}}), encoding="utf-8"
+        json.dumps({"containers": {"postgres-19": "run-postgres"}}), encoding="utf-8"
     )
     monkeypatch.setenv("DOTFILES_PODMAN_RUN_MANIFEST", str(manifest))
     requested = []
     client = SimpleNamespace(
         containers=SimpleNamespace(get=lambda name: requested.append(name))
     )
-    helpers.get_container(cast(docker.DockerClient, client), "postgres-18")
+    helpers.get_container(cast(docker.DockerClient, client), "postgres-19")
     assert requested == ["run-postgres"]
 
 
@@ -229,8 +229,8 @@ def test_selected_required_missing_service_fails_not_skips(monkeypatch, tmp_path
     manifest.write_text(
         json.dumps(
             {
-                "selected_containers": ["postgres-18"],
-                "containers": {"postgres-18": "run-postgres"},
+                "selected_containers": ["postgres-19"],
+                "containers": {"postgres-19": "run-postgres"},
             }
         ),
         encoding="utf-8",
@@ -242,14 +242,14 @@ def test_selected_required_missing_service_fails_not_skips(monkeypatch, tmp_path
         SimpleNamespace(containers=SimpleNamespace(list=lambda: [])),
     )
     with pytest.raises(pytest.fail.Exception, match="Required Podman containers"):
-        helpers.require_running(client, ["postgres-18"])
+        helpers.require_running(client, ["postgres-19"])
 
 
 def test_get_container_rejects_unowned_manifest_name(monkeypatch, tmp_path):
     manifest = tmp_path / "run.json"
     manifest.write_text(
         json.dumps(
-            {"run_id": "owned-run", "containers": {"postgres-18": "run-postgres"}}
+            {"run_id": "owned-run", "containers": {"postgres-19": "run-postgres"}}
         ),
         encoding="utf-8",
     )
@@ -261,7 +261,7 @@ def test_get_container_rejects_unowned_manifest_name(monkeypatch, tmp_path):
         docker.DockerClient,
         SimpleNamespace(containers=SimpleNamespace(get=lambda _: container)),
     )
-    result = helpers.get_container(client, "postgres-18")
+    result = helpers.get_container(client, "postgres-19")
     assert isinstance(result, Error)
     assert "ownership" in result.value
 
@@ -352,7 +352,7 @@ def test_build_and_run_use_current_immutable_image_and_fail_loudly(
 def test_unselected_capability_can_skip(monkeypatch, tmp_path):
     manifest = tmp_path / "run.json"
     manifest.write_text(
-        json.dumps({"selected_containers": ["postgres-18"]}), encoding="utf-8"
+        json.dumps({"selected_containers": ["postgres-19"]}), encoding="utf-8"
     )
     monkeypatch.setenv("DOTFILES_PODMAN_RUN_MANIFEST", str(manifest))
     monkeypatch.setenv("DOTFILES_E2E_REQUIRED", "1")

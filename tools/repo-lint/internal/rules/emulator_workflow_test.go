@@ -32,7 +32,7 @@ if command -v docker >/dev/null 2>&1; then
 fi
 export PYTEST_ADDOPTS="--junitxml=${GITHUB_WORKSPACE}/pytest-report.xml"
 uv run --frozen pytest tests/e2e -v -m e2e -ra | tee e2e.log`),
-				step(`uv run --frozen pytest tests/test_postgres18_features.py tests/test_postgres18_emulator.py -v --junitxml="${GITHUB_WORKSPACE}/pytest-postgres-report.xml"`),
+				step(`uv run --frozen pytest tests/test_postgres_features.py tests/test_postgres_emulator.py -v --junitxml="${GITHUB_WORKSPACE}/pytest-postgres-report.xml"`),
 				map[string]any{"if": "failure()", "run": `if [ -f "$DOTFILES_PODMAN_RUN_MANIFEST" ]; then
   uv run --frozen python -m tests.utils.isolation status --manifest "$DOTFILES_PODMAN_RUN_MANIFEST"
 fi`},
@@ -90,7 +90,7 @@ func TestEmulatorWorkflowContract(t *testing.T) {
 		{"skip workload via options", changeRun(5, "-v", "-v --collect-only"), "unrecognized emulator run"},
 		{"narrow selector", changeRun(6, "pytest tests/e2e", "pytest tests/e2e/subset"), "unrecognized emulator run"},
 		{"masked pipeline failure", changeRun(6, "set -o pipefail", "set +o pipefail"), "unrecognized emulator run"},
-		{"different Postgres tests", changeRun(7, "tests/test_postgres18_emulator.py", "tests/test_other.py"), "unrecognized emulator run"},
+		{"different Postgres tests", changeRun(7, "tests/test_postgres_emulator.py", "tests/test_other.py"), "unrecognized emulator run"},
 		{"cleanup is not always-run", option(9, "if", "failure()"), "cleanup must use if: always()"},
 		{"missing cleanup existence guard", changeRun(9, `-f "$DOTFILES_PODMAN_RUN_MANIFEST"`, "-n fake"), "unrecognized emulator run"},
 		{"disabled command in shell", changeRun(4, "uv run", "exit 0\nuv run"), "unrecognized emulator run"},

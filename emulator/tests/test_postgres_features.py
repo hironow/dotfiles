@@ -11,13 +11,13 @@ UUID_V7_RE = re.compile(
 
 
 @pytest.mark.asyncio
-async def test_postgres18_version_major_is_18() -> None:
+async def test_postgres_version_major_is_19() -> None:
     conn = await connect()
     try:
         row = await conn.fetchrow("SHOW server_version;")
         version = row["server_version"] if row and "server_version" in row else row[0]
         major = int(str(version).split(".")[0])
-        assert major == 18, f"expected major 18, got: {version}"
+        assert major == 19, f"expected major 19, got: {version}"
     finally:
         await conn.close()
 
@@ -38,11 +38,11 @@ async def test_uuidv7_exists_and_returns_valid_uuid() -> None:
 async def test_generated_column_virtual_or_stored_behaves() -> None:
     conn = await connect()
     try:
-        kind = await ensure_generated_table(conn, "pg18_gen_test_py")
+        kind = await ensure_generated_table(conn, "pg19_gen_test_py")
         assert kind in {"v", "s"}, f"unexpected attgenerated kind: {kind!r}"
 
-        await conn.execute("INSERT INTO pg18_gen_test_py(x) VALUES (5);")
-        row = await conn.fetchrow("SELECT x, y FROM pg18_gen_test_py LIMIT 1;")
+        await conn.execute("INSERT INTO pg19_gen_test_py(x) VALUES (5);")
+        row = await conn.fetchrow("SELECT x, y FROM pg19_gen_test_py LIMIT 1;")
         assert row["x"] == 5
         assert row["y"] == 10
     finally:

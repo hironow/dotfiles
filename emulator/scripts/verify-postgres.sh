@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -n "${DOTFILES_PODMAN_RUN_MANIFEST:-}" || "${DOTFILES_E2E_REQUIRED:-}" == 1 ]]; then
-  echo "Use manifest-aware tests/test_postgres18_features.py for isolated database verification" >&2
+  echo "Use manifest-aware tests/test_postgres_features.py for isolated database verification" >&2
   exit 2
 fi
 export PODMAN_COMPOSE_PROVIDER=podman-compose
 
-# Verify basic PostgreSQL 18 features using psql inside the container.
+# Verify basic PostgreSQL 19 features using psql inside the container.
 # - Confirms server version
 # - Checks for uuidv7() presence and calls it when available
-# - Attempts a virtual generated column; falls back to stored if not supported
-# Usage: bash scripts/verify-postgres18.sh
+# - Checks a virtual generated column in a temporary table
+# Usage: bash scripts/verify-postgres.sh
 
 # ─── Configuration ───
 SERVICE=postgres
@@ -21,7 +21,7 @@ USER=postgres
 command -v podman >/dev/null 2>&1 || { echo "❌ podman not found" >&2; exit 127; }
 podman compose --in-pod=false version >/dev/null 2>&1 || { echo "❌ podman compose --in-pod=false not available" >&2; exit 127; }
 
-echo "🔎 Verifying PostgreSQL 18 features (service: ${SERVICE})"
+echo "🔎 Verifying PostgreSQL 19 features (service: ${SERVICE})"
 
 # Ensure service is running
 podman compose --in-pod=false ps --quiet "$SERVICE" 2>/dev/null | grep -q . || {
@@ -37,10 +37,11 @@ psql_cmd() {
 version=$(psql_cmd "show server_version;")
 echo "• server_version: ${version}"
 major=${version%%.*}
-if [[ "$major" == "18" ]]; then
-  echo "  ✅ Major version is 18"
+if [[ "$major" == "19" ]]; then
+  echo "  ✅ Major version is 19"
 else
-  echo "  ⚠️  Major version is not 18 (got ${major})"
+  echo "Expected PostgreSQL 19, got ${major}" >&2
+  exit 1
 fi
 
 # uuidv7() presence + sample value
@@ -57,20 +58,10 @@ else
   echo "• uuidv7(): not found"
 fi
 
-# Generated column test (try virtual, fallback to stored)
+# The temporary table exists only in this psql session.
 echo "• Generated column test"
-psql_cmd "drop table if exists pg18_gen_test;" >/dev/null || true
-if podman compose --in-pod=false exec -T "$SERVICE" psql -U "$USER" -d "$DB" -v ON_ERROR_STOP=1 \
-    -c "create table pg18_gen_test(x int, y int generated always as (x*2) virtual);" >/dev/null 2>&1; then
-  echo "  ✅ Virtual generated column supported"
-else
-  podman compose --in-pod=false exec -T "$SERVICE" psql -U "$USER" -d "$DB" -v ON_ERROR_STOP=1 \
-    -c "create table pg18_gen_test(x int, y int generated always as (x*2) stored);" >/dev/null
-  echo "  ⚠️  Virtual not available; created STORED generated column"
-fi
-podman compose --in-pod=false exec -T "$SERVICE" psql -U "$USER" -d "$DB" -v ON_ERROR_STOP=1 \
-  -c "insert into pg18_gen_test(x) values (5);" >/dev/null
-pair=$(psql_cmd "select x||'->'||y from pg18_gen_test limit 1;")
+pair=$(psql_cmd "create temporary table pg_gen_test(x int, y int generated always as (x*2) virtual);
+  insert into pg_gen_test(x) values (5) returning x||'->'||y;")
 echo "  ▶︎ sample row: ${pair}"
 
 echo "✅ Verification complete"

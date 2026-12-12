@@ -9,12 +9,12 @@ from tests.utils.helpers import (
 from tests.utils.result import Error, Ok
 
 
-def test_postgres18_container_starts() -> None:
-    host, port = service_address("postgres-18", 5433, "POSTGRES_PORT")
+def test_postgres_container_starts() -> None:
+    host, port = service_address("postgres-19", 5433, "POSTGRES_PORT")
     client = podman_client()
 
     # Check if postgres container exists and is running
-    match get_container(client, "postgres-18"):
+    match get_container(client, "postgres-19"):
         case Ok(container):
             assert container.status == "running", (
                 f"PostgreSQL container is not running, status: {container.status}"

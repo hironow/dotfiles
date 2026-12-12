@@ -93,7 +93,7 @@ report "Qdrant"            qdrant-emulator        http  "http://localhost:${QDRA
 report "A2A Inspector"     a2a-inspector          http  "http://localhost:${A2A_INSPECTOR_PORT}"
 report "MCP Inspector"     mcp-inspector          http  "http://localhost:${MCP_INSPECTOR_PORT}"
 report "MLflow"            mlflow-server          http  "http://localhost:${MLFLOW_PORT}/"
-report "PostgreSQL 18"     postgres-18            tcp   "localhost:${POSTGRES_PORT}"
+report "PostgreSQL 19"     postgres-19            tcp   "localhost:${POSTGRES_PORT}"
 
 echo
 echo "Done."

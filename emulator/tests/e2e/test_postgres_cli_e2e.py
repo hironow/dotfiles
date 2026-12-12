@@ -1,4 +1,4 @@
-"""E2E smoke for the PostgreSQL 18 CLI.
+"""E2E smoke for the PostgreSQL 19 CLI.
 
 Verifies the CLI starts, connects over the Podman network, responds to help,
 and can run simple SQL including uuidv7() and a generated column.
@@ -12,7 +12,7 @@ def test_postgres_cli_help_and_exit(
     ensure_network, require_services, build_image, run_shell
 ):
     ensure_network()
-    require_services(["postgres-18"])
+    require_services(["postgres-19"])
     build_image(path="postgres-cli", tag="postgres-cli:local")
 
     env = {
@@ -26,7 +26,7 @@ def test_postgres_cli_help_and_exit(
     out = run_shell(
         "postgres-cli:local", "printf 'help\\nexit\\n' | ./postgres-cli", env
     )
-    assert ("PostgreSQL 18 CLI" in out) or ("Connected to PostgreSQL 18" in out)
+    assert ("PostgreSQL 19 CLI" in out) or ("Connected to PostgreSQL 19" in out)
     assert ("Goodbye" in out) or ("Bye" in out)
 
 
@@ -35,7 +35,7 @@ def test_postgres_cli_uuidv7_and_generated(
     ensure_network, require_services, build_image, run_shell
 ):
     ensure_network()
-    require_services(["postgres-18"])
+    require_services(["postgres-19"])
     build_image(path="postgres-cli", tag="postgres-cli:local")
 
     env = {
@@ -57,7 +57,7 @@ def test_postgres_cli_uuidv7_and_generated(
         "postgres-cli:local", f"cat <<'EOF' | ./postgres-cli\n{script}\nEOF", env
     )
 
-    assert ("Connected to PostgreSQL 18" in out) or ("PostgreSQL 18 CLI" in out)
+    assert ("Connected to PostgreSQL 19" in out) or ("PostgreSQL 19 CLI" in out)
     # uuidv7() output should render in the table; look for column alias or hyphenated UUID shape
     assert (" u " in out) or ("-" in out)
     # generated column result 12 -> 24 should appear

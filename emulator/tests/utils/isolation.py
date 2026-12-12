@@ -389,7 +389,7 @@ def _postgres_connection(service: dict, manifest: dict) -> dict:
     if not isinstance(environment, dict):
         raise RuntimeError("Malformed PostgreSQL Compose environment")
     record = {"host": "127.0.0.1", "port": manifest["host_ports"].get("5433")}
-    if service.get("container_name") != "postgres-18" or "127.0.0.1:5433:5432" not in [
+    if service.get("container_name") != "postgres-19" or "127.0.0.1:5433:5432" not in [
         _default(port) for port in service.get("ports", [])
     ]:
         raise RuntimeError("Expected canonical PostgreSQL service and published port")

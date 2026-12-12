@@ -60,7 +60,7 @@ example `POSTGRES_PORT`).
 | Firebase Storage / Pub/Sub | `firebase-emulator` | lite | 9199 / 9399 |
 | Spanner | `spanner-emulator` | lite | 9010 (gRPC), 9020 (REST) |
 | pgAdapter (Spanner, PostgreSQL protocol) | `pgadapter` | lite | 55432 |
-| PostgreSQL 18 | `postgres` | lite | 5433 |
+| PostgreSQL 19 | `postgres` | lite | 5433 |
 | Bigtable | `bigtable-emulator` | `bigtable` | 8086 (gRPC) |
 | Elasticsearch | `elasticsearch` | `search` | 9200, 9300 |
 | Neo4j | `neo4j` | `graph` | 7474 (HTTP), 7687 (Bolt) |
@@ -152,7 +152,7 @@ commands and examples. Compose sets each CLI's connection variables.
 ## pgAdapter vs PostgreSQL
 
 `pgadapter` speaks the PostgreSQL protocol on top of Spanner. `postgres` is
-stock PostgreSQL 18 and does not depend on Spanner. Use `postgres` when you
+stock PostgreSQL 19 and does not depend on Spanner. Use `postgres` when you
 need exact PostgreSQL behavior. `just emu-pg-verify` checks its version,
 `uuidv7()`, and generated columns.
 
@@ -169,6 +169,31 @@ Through pgAdapter, write PostgreSQL type names:
 - Every table needs a primary key (`id BIGINT PRIMARY KEY`).
 - `SERIAL` and sequences are generally not supported.
 - Keep DDL simple: explicit primary key, basic types.
+
+### Moving local data from PostgreSQL 18 to 19
+
+The `postgres` service starts a fresh cluster on `postgres19_data`. It does not
+mount or migrate the old `postgres_data` volume. Both servers use port 5433.
+Do not run `down -v`, cleanup recipes or volume pruning during migration.
+
+1. Before switching, stop application writes. Record the old Compose project
+   name and volume with `podman inspect postgres-18`. Keep the old checkout
+   available. For the default database, save a private backup outside the repo:
+   `podman exec postgres-18 pg_dump -U postgres -Fc postgres > "$HOME/pg18.dump"`.
+   Check the exit status and inspect the archive with
+   `podman exec -i postgres-18 pg_restore -l < "$HOME/pg18.dump"` before stopping
+   the server. Back up extra databases and roles separately.
+2. Run `podman stop postgres-18`. From the new checkout run
+   `just emu-up-only postgres`, then `just emu-pg-verify`. For an empty
+   environment, stop here.
+3. To import into the fresh default database, run
+   `podman exec -i postgres-19 pg_restore -U postgres -d postgres --no-owner --no-acl --single-transaction < "$HOME/pg18.dump"`.
+   Check application row counts and the PostGIS and vector extensions
+   before resuming writes. This example does not restore custom grants.
+4. To roll back, stop writes and `podman stop postgres-19`. Restart the old
+   container if retained, or use the 18 checkout with the original Compose
+   project and volume. Verify the mount before reconnecting clients. Writes
+   made on 19 are not copied back to 18.
 
 ## Tests and CI
 
@@ -203,7 +228,7 @@ trap 'uv run --frozen python -m tests.utils.isolation cleanup --manifest "$DOTFI
 uv run --frozen python -m tests.utils.isolation start --manifest "$DOTFILES_PODMAN_RUN_MANIFEST"
 uv run --frozen python -m tests.utils.isolation wait --manifest "$DOTFILES_PODMAN_RUN_MANIFEST"
 uv run --frozen pytest tests/e2e -v -m e2e -ra
-uv run --frozen pytest tests/test_postgres18_features.py tests/test_postgres18_emulator.py -v
+uv run --frozen pytest tests/test_postgres_features.py tests/test_postgres_emulator.py -v
 ```
 
 `--services` takes Compose service names and includes their dependencies.
@@ -241,7 +266,7 @@ lifecycle and the manifest-aware DB tests instead. For status or logs:
 
 ```bash
 uv run --frozen python -m tests.utils.isolation status --manifest "$DOTFILES_PODMAN_RUN_MANIFEST"
-uv run --frozen python -m tests.utils.isolation logs --manifest "$DOTFILES_PODMAN_RUN_MANIFEST" --service postgres-18
+uv run --frozen python -m tests.utils.isolation logs --manifest "$DOTFILES_PODMAN_RUN_MANIFEST" --service postgres-19
 ```
 
 CI must run `cleanup` in an always-step if the manifest exists, including after

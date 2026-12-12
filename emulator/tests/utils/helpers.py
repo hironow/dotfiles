@@ -162,7 +162,7 @@ def service_address(
     service = {
         "mlflow-server": "emulator/mlflow",
         "pgadapter-emulator": "emulator/pgadapter",
-        "postgres-18": "emulator/postgres",
+        "postgres-19": "emulator/postgres",
     }.get(container)
     if service is None or manifest.get("services", {}).get(service) != container:
         raise RuntimeError(f"Missing manifest service for {container}")

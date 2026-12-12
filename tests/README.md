@@ -34,7 +34,7 @@ To debug a test serially, run it with `-n 0` (or run the single file as above).
 ## Isolated emulator CI-equivalent tests
 
 After linting, `just ci-emu` runs prepare -> start -> wait on Firebase, Spanner, pgadapter, Postgres, and
-telemetry using a dedicated manifest, then runs the same non-e2e, e2e, and Postgres 18 tests as CI.
+telemetry using a dedicated manifest, then runs the same non-e2e, e2e, and Postgres 19 tests as CI.
 It requires an existing Podman / podman-compose setup and the emulator uv environment; it performs no host installation.
 It uses the frozen dev group in `emulator/` and preserves `UV_PROJECT_ENVIRONMENT`, `UV_NO_SYNC`, and
 `UV_OFFLINE`. Do not move or invoke any local Docker binary.

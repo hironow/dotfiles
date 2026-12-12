@@ -86,9 +86,9 @@ jobs:
           fi
           export PYTEST_ADDOPTS="--junitxml=${GITHUB_WORKSPACE}/pytest-report.xml"
           uv run --frozen pytest tests/e2e -v -m e2e -ra | tee e2e.log
-      - name: Run actual Postgres 18 feature and database tests
+      - name: Run actual Postgres 19 feature and database tests
         run: |
-          uv run --frozen pytest tests/test_postgres18_features.py tests/test_postgres18_emulator.py \
+          uv run --frozen pytest tests/test_postgres_features.py tests/test_postgres_emulator.py \
             -v --junitxml="${GITHUB_WORKSPACE}/pytest-postgres-report.xml"
       - name: Show owned-run status on failure
         if: failure()

@@ -718,7 +718,7 @@ def ci_emu_project(sandbox: Path) -> Path:
         "    assert args[:4] == ['run', '--frozen', '--group', 'dev']\n"
         "    cmd = args[4:]\n"
         "    if cmd[0] == 'pytest':\n"
-        "        action = {'tests/': 'unit', 'tests/e2e': 'e2e', 'tests/test_postgres18_features.py': 'postgres'}[cmd[1]]\n"
+        "        action = {'tests/': 'unit', 'tests/e2e': 'e2e', 'tests/test_postgres_features.py': 'postgres'}[cmd[1]]\n"
         "    else:\n"
         "        assert cmd[:3] == ['python', '-m', 'tests.utils.isolation']\n"
         "        action = cmd[3]\n"
@@ -831,8 +831,8 @@ def test_ci_emu_public_dispatch_isolated_order_manifest_and_emulator_project(
         ["tests/", "-v", "-m", "not e2e"],
         ["tests/e2e", "-v", "-m", "e2e", "-ra"],
         [
-            "tests/test_postgres18_features.py",
-            "tests/test_postgres18_emulator.py",
+            "tests/test_postgres_features.py",
+            "tests/test_postgres_emulator.py",
             "-v",
         ],
     ]
