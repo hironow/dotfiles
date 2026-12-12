@@ -13,14 +13,13 @@ scriptfacts_pages.go	hasASCIINameRune	strings.IndexFunc(s, asciiNameRune) >= 0	>
 scriptfacts_pages.go	pageDeclaration	len(rest) >= 9	>= -> >	At length 9 the doctype branch either sees "<!doctype" and waits for the same '>' the bogus-comment path finds, or falls through to that path either way.
 scriptfacts_pages.go	pageEndTag	i+2 >= len(src)	>= -> >	The ">" search before it returns early when no '>' follows, so i+2 is always below len at this test.
 scriptfacts_pages.go	pageEndTag	k < len(src)	< -> <=	The scan stops at the closing '>' that the earlier guard proved lies inside the input.
-pycompat.go	htmlReferences.pyUnescape	0xD800 <= num	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test rejects it, and Go's numeric unescape maps it to the same U+FFFD.
-pycompat.go	htmlReferences.pyUnescape	num <= 0xDFFF	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test rejects it, and Go's numeric unescape maps it to the same U+FFFD.
+pycompat.go	htmlReferences.pyUnescape	0xD800 <= num	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test lets it through, and Go's numeric unescape maps it to the same U+FFFD.
+pycompat.go	htmlReferences.pyUnescape	num <= 0xDFFF	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test lets it through, and Go's numeric unescape maps it to the same U+FFFD.
 pycompat.go	pyBoundaryAt	p > 0	> -> >=	At p == 0 the empty prefix decodes to U+FFFD, which is not a word rune, so before stays false as when the branch is skipped.
 pycompat.go	pyBoundaryAt	p < len(text)	< -> <=	At p == len(text) the empty suffix decodes to U+FFFD, which is not a word rune, so after stays false as when the branch is skipped.
 pycompat.go	pyDigitsThenBoundary	j < len(text)	< -> <=	At j == len(text) the empty suffix decodes to U+FFFD, which is not a digit, so the loop breaks as it does on exit.
 pycompat.go	pyFinalSigma	j >= 0	>= -> >	The ignorable categories (Mn, Me, Cf, Lm, Sk and the listed punctuation) never hold a cased letter, so the boundary case takes the same not-cased return.
 pycompat.go	pyPattern.findFrom	loc[i] >= 0	>= -> >	A zero index cannot occur: when base is above zero the alternation consumes the outside character, so the group starts at least one byte in, and when base is zero the shift is a no-op.
-pycompat.go	pyTranslate	i+1 < len(body)	< -> <=	A body ending in a lone backslash is not a valid regex, so pyCompile panics in MustCompile just as it does reading past the body.
 justfile_facts.go	ciAuditFacts	start < 0	< -> <=	At start == 0 the attribute window before the recipe is empty, so the original reports the same missing-attribute finding the boundary case reports.
 justfile_facts.go	gcloudFacts	end < 0	< -> <=	At end == 0 the checked window is the single newline the recipe ends with, which still lacks the variable, so both paths add the same finding.
 justfile_facts.go	gcloudFacts	start < 0 || end < 0	|| -> &&	A negative start comes with end == -1, and a nonnegative start with a negative end yields an empty window that lacks the variable, so every case reports the same finding.
@@ -36,7 +35,6 @@ scriptfacts_acceptance.go	installerEvidence	pass2 >= final	>= -> >	The PASS2 and
 scriptfacts_acceptance.go	installerEvidence	second < 0	< -> <=	A second call at offset zero would need the call text to overlap itself one byte later, which its own letters rule out.
 scriptfacts_acceptance.go	installerEvidence	final < 0	< -> <=	At final == 0 the anchor ordering test already reports, so the boundary case adds the same finding.
 scriptfacts_acceptance.go	installerEvidence	at >= final	>= -> >	The tripwire anchor and the TRIPWIRE marker are different literals, so their first offsets cannot be equal.
-scriptfacts_devcontainer.go	aptInstallsNoMise	m < 0	< -> <=	A match at offset zero sits directly after "apt-get install", so the previous character is the word letter l and the boundary test fails as it does after the break.
 scriptfacts_devcontainer.go	runsCurl	at+len("curl") >= len(command)	>= -> >	At the end of the command the empty suffix decodes to U+FFFD, which is not a space, so the skip continues on the same branch.
 scriptfacts_devcontainer.go	runsCurl	q > 0	> -> >=	At zero the empty prefix decodes to U+FFFD, which is not a space, so the loop breaks and q stays zero as it does on exit.
 scriptfacts_devcontainer.go	curlHasFailFlag	j < len(c)	< -> <=	At the end of the text the empty suffix decodes to U+FFFD, which is not a word rune, so the loop breaks with j unchanged.

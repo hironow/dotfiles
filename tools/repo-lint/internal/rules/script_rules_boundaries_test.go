@@ -38,6 +38,7 @@ func TestAptInstallsNoMiseTokenBoundaries(t *testing.T) {
 		flagged bool
 	}{
 		{"apt-get install mise", true},
+		{"apt-get installmise mise", true},
 		{"apt-get install\nmise --version", false},
 		{"apt-get install miser", false},
 	} {
