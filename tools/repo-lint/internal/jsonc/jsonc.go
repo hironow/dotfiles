@@ -3,21 +3,7 @@
 // commas, outside strings.
 package jsonc
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/goccy/go-json"
-)
-
-// Decode decodes JSONC text.
-func Decode(text string) (any, error) {
-	var v any
-	if err := json.Unmarshal([]byte(Strip(text)), &v); err != nil {
-		return nil, fmt.Errorf("decode JSONC: %w", err)
-	}
-	return v, nil
-}
+import "strings"
 
 // Strip turns JSONC into JSON: it drops comments and trailing commas outside
 // strings, and keeps everything in a string as it is.

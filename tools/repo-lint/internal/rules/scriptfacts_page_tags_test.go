@@ -15,7 +15,7 @@ func TestReadPageLinkAfterQuotedGreaterThan(t *testing.T) {
 func TestPageUnescapeAttrPreservesExtendedEntityNames(t *testing.T) {
 	for _, suffix := range []string{"a", "z", "A", "Z", "0", "9"} {
 		attr := "&copy" + suffix + ";"
-		if got := pageUnescapeAttr(attr); got != attr {
+		if got := newHTMLReferences().pageUnescapeAttr(attr); got != attr {
 			t.Errorf("pageUnescapeAttr(%q) = %q, want unchanged", attr, got)
 		}
 	}

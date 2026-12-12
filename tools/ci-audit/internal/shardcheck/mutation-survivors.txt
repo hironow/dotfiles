@@ -1,0 +1,1 @@
+shardcheck.go	isParamID	i < 0	< -> <=	An id whose '::' starts at position 0 leaves an empty head, which already fails the '.py' suffix check.

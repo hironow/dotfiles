@@ -10,6 +10,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import jev_core as core
+from jev_launch import claude_session_args
 
 CASES = json.loads(
     (Path(__file__).parent / "jev_effort_cases.json").read_text(encoding="utf-8")
@@ -53,6 +54,15 @@ def test_valid_structure_still_raises_effort_when_difficulty_is_nonfinite() -> N
     )
 
 
+@pytest.mark.parametrize(
+    "build", [core.build_request_body, core.build_codex_request_body]
+)
+def test_request_does_not_share_questions_with_later_calls(build) -> None:
+    first = build("one")
+    second = build("two")
+    assert first["questions"]["difficulty"] is not second["questions"]["difficulty"]
+
+
 def test_request_asks_one_score_and_one_noul() -> None:
     body = core.build_request_body("x" * 9000)
     assert body["model"] == "jev-latest"
@@ -63,6 +73,80 @@ def test_request_asks_one_score_and_one_noul() -> None:
         "strict_structure": "noul",
     }
     assert len(cast("list[str]", questions["difficulty"]["criteria"])) == 3
+
+
+@pytest.mark.parametrize(
+    ("answers", "expected"),
+    [
+        ({"difficulty": {"confidence": 1}}, ("gpt-6.1-sol", "medium")),
+        ({"difficulty": {"score": 2, "confidence": 0.5}}, ("gpt-6.1-sol", "high")),
+        ({"strict_structure": {"noul": 0.7}}, ("gpt-6.1-sol", "high")),
+    ],
+)
+def test_codex_effort_boundaries(answers, expected) -> None:
+    assert core.codex_from_answers(answers) == expected
+
+
+def test_key_file_selection_and_permissions() -> None:
+    assert (
+        core.key_in("# comment\nOTHER=skip\nexport TYPESAFE_API_KEY='sample'")
+        == "sample"
+    )
+    assert core.key_in("TYPESAFE_API_KEY=") is None
+    assert core.private_mode(1, 1, 0o600)
+    assert not core.private_mode(2, 1, 0o600)
+    assert not core.private_mode(1, 1, 0o640)
+    assert core.private_acl(["me", "me"])
+    assert not core.private_acl(["me"])
+    assert not core.private_acl(["me", "other"])
+
+
+def test_provider_readiness_requires_both_signals() -> None:
+    assert core.provider_ready(0, "ready\n")
+    assert not core.provider_ready(1, "ready")
+    assert not core.provider_ready(0, "unready")
+
+
+def test_worker_wiring_only_for_fresh_claude() -> None:
+    assert core.wire_workers(core.parse_args(["claude", "run"]))
+    assert not core.wire_workers(core.parse_args(["claude", "-c"]))
+    assert not core.wire_workers(core.parse_args(["pi", "run"]))
+
+
+def test_codex_sandbox_flag_is_exact() -> None:
+    assert core.codex_sandbox([]) == "read-only"
+    assert core.codex_sandbox(["--sandbox", "workspace-write"]) == "workspace-write"
+    for argv in (["--other", "read-only"], ["--sandbox"], ["--sandbox", "unknown"]):
+        with pytest.raises(ValueError):
+            core.codex_sandbox(argv)
+
+
+def test_worker_selection_precedes_the_effort_request() -> None:
+    for payload in (
+        None,
+        {"tool_name": "Task"},
+        {"tool_name": "Other", "tool_input": {"prompt": "x"}},
+    ):
+        assert core.worker_request(payload) is None
+    for kind, codex in (("codex-rescue", True), ("worker", False)):
+        request = core.worker_request(
+            {"tool_name": "Agent", "tool_input": {"prompt": "x", "subagent_type": kind}}
+        )
+        assert request is not None and request.codex is codex
+        decision = core.worker_decision(request, "high", "model" if codex else None)
+        assert decision is not None
+        if codex:
+            assert decision.record == {
+                "kind": "codex-rescue",
+                "model": "model",
+                "effort": "high",
+            }
+        else:
+            assert decision.record == {
+                "from": "worker",
+                "to": "worker-high",
+                "effort": "high",
+            }
 
 
 def test_parse_task_joins_arguments_and_rejects_bad_usage() -> None:
@@ -185,11 +269,11 @@ def test_pi_gets_the_key_only_for_an_installed_extension(
 
 
 def test_worker_agents_differ_only_by_effort() -> None:
-    assert set(core.WORKER_AGENTS) == {"worker-medium", "worker-high"}
-    for name, agent in core.WORKER_AGENTS.items():
+    assert set(core.worker_agents()) == {"worker-medium", "worker-high"}
+    for name, agent in core.worker_agents().items():
         assert agent["effort"] == name.removeprefix("worker-")
         assert agent["model"] == "inherit"
-    prompts = {agent["prompt"] for agent in core.WORKER_AGENTS.values()}
+    prompts = {agent["prompt"] for agent in core.worker_agents().values()}
     assert len(prompts) == 1
 
 
@@ -235,13 +319,13 @@ def test_hook_output_replaces_input_without_deciding_permission() -> None:
 
 
 def test_claude_session_args_inject_hook_and_agents_for_this_session_only() -> None:
-    args = core.claude_session_args("py hook.py")
+    args = claude_session_args("py hook.py")
     assert args[0] == "--settings" and args[2] == "--agents"
     hooks = json.loads(args[1])["hooks"]["PreToolUse"]
     assert hooks[0]["matcher"] == "Agent|Task"
     assert hooks[0]["hooks"][0]["command"] == "py hook.py"
     assert hooks[0]["hooks"][0]["timeout"] == 15
-    assert set(json.loads(args[3])) == set(core.WORKER_AGENTS)
+    assert set(json.loads(args[3])) == set(core.worker_agents())
 
 
 def test_build_command_places_extra_args_before_the_task() -> None:

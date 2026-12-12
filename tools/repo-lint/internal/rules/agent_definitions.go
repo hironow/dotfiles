@@ -2,10 +2,24 @@ package rules
 
 import (
 	"maps"
+	"path"
 	"slices"
+	"strings"
 )
 
 const agentMarkdown = "agents/*.md"
+
+// TOMLSibling names the Codex twin the shell must look up. The pairing is
+// lexical only — whether the file exists is the loader's concern. The
+// extension handling matches pathlib.with_suffix: leading dots belong to the
+// filename, not the extension, when nothing else precedes the suffix.
+func TOMLSibling(rel string) string {
+	base := path.Base(rel)
+	if ext := path.Ext(base); strings.Trim(strings.TrimSuffix(base, ext), ".") != "" {
+		rel = strings.TrimSuffix(rel, ext)
+	}
+	return rel + ".toml"
+}
 
 // AgentPair is the decoded Markdown definition and its optional TOML sibling.
 type AgentPair struct {
@@ -22,7 +36,7 @@ func agentDefinitionsInSync() Rule {
 		ID:     id,
 		Why:    "the Markdown and Codex definitions of each agent agree on its name, description and instructions",
 		Inputs: []Input{{Path: agentMarkdown, Format: AgentDefinitionPair, FilesystemGlob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: agentMarkdown}
 			files, _ := in[agentMarkdown].(map[string]any)
 			if len(files) == 0 {

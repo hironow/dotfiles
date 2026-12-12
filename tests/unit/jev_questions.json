@@ -1,0 +1,15 @@
+{
+  "difficulty": {
+    "type": "score",
+    "instructions": "How demanding is this coding-agent task for the model that performs it?",
+    "criteria": [
+      "Small, well-specified change or lookup with a clear finish line, such as a rename, a typo, or running one command.",
+      "Routine multi-step engineering with a known approach, such as adding a test, a simple feature, or a focused bug fix.",
+      "Hard or open-ended engineering: unclear cause, cross-cutting design, many files or services, migrations, or long-running multistep tool use."
+    ]
+  },
+  "strict_structure": {
+    "type": "noul",
+    "instructions": "Does the task require producing strictly structured output, such as a JSON schema, a typed contract, or a machine-checked format, where a formatting mistake would break a consumer?"
+  }
+}

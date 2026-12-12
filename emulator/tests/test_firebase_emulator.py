@@ -1,15 +1,18 @@
 import pytest
 
-from tests.utils.helpers import host_endpoint, podman_client
+from tests.utils.helpers import (
+    get_container,
+    host_endpoint,
+    podman_client,
+    wait_for_http,
+)
+from tests.utils.result import Error, Ok
 
 
 @pytest.mark.asyncio
 async def test_firebase_container_starts(http_client):
     """Test that the Firebase container starts and is healthy."""
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_http
-    from tests.utils.result import Error, Ok
 
     # Check if firebase container exists and is running
     match get_container(client, "firebase-emulator"):

@@ -16,12 +16,18 @@ type Format string
 // the value the file's JSON form decodes to (map[string]any, []any, string,
 // float64, bool, nil).
 const (
-	Text Format = "text"
-	JSON Format = "json"
-	TOML Format = "toml"
-	YAML Format = "yaml"
+	GoCoreFiles  Format = "go-core-files"
+	WorkflowUses Format = "workflow-uses"
+	CorpusKeys   Format = "corpus-keys"
+	CorpusJSONL  Format = "corpus-jsonl"
+	Text         Format = "text"
+	JSON         Format = "json"
+	TOML         Format = "toml"
+	YAML         Format = "yaml"
 	// JSONC is JSON with comments and trailing commas (devcontainer.json).
 	JSONC Format = "jsonc"
+	// JSONCSource preserves comments for rules that also inspect the source.
+	JSONCSource Format = "jsonc-source"
 	// Directories lists immediate directory names, following directory symlinks.
 	Directories Format = "directories"
 	// AgentDefinitionPair reads a Markdown definition and its same-stem TOML sibling.
@@ -49,6 +55,14 @@ type Input struct {
 	Optional bool
 }
 
+// JSONCDocument carries both views of the same normalized source. Malformed
+// content is a rule finding; failure to read the source is a loader error.
+type JSONCDocument struct {
+	Text        string
+	Value       any
+	DecodeError string
+}
+
 // Inputs maps each input path to its decoded value.
 type Inputs map[string]any
 
@@ -68,12 +82,27 @@ type Rule struct {
 	ID     string
 	Why    string
 	Inputs []Input
-	Check  func(Inputs) []Finding
+	check  func(Inputs) []Finding
 }
 
-// All returns every rule, in a fixed order.
-func All() []Rule {
+// Check applies the evaluator owned by the rule. Callers supply decoded values, not callbacks.
+func (r Rule) Check(in Inputs) []Finding { return r.check(in) }
+
+// CheckAll runs the selected rules in the order given and concatenates their
+// findings; each rule keeps its own order. Printing the findings and mapping
+// them to a process status stay in the shell.
+func CheckAll(selected []Rule, in Inputs) []Finding {
+	var findings []Finding
+	for _, r := range selected {
+		findings = append(findings, r.Check(in)...)
+	}
+	return findings
+}
+
+// All returns every rule, in a fixed order, for the requested host path semantics.
+func All(goos string) []Rule {
 	return []Rule{
+		CoreValueAPIs(),
 		miseAgentTools(),
 		miseAWSCLI(),
 		miseMQ(),
@@ -86,6 +115,10 @@ func All() []Rule {
 		goFormatterConfig(),
 		misePlaywrightCLIVersion(),
 		caIncidentFloors(),
+		adrInventory(),
+		emulateAliases(),
+		composeAliases(),
+		workflowActionPins(),
 		emulatorGroups(),
 		emulatorNoExporters(),
 		emulatorEnvPorts(),
@@ -109,6 +142,7 @@ func All() []Rule {
 		claudePluginsPinned(),
 		marketplaceMatchesManifests(),
 		namedSkillsDeclared(),
+		reviewBundleReference(),
 		agentDefinitionsInSync(),
 		egmPinnedBundle(),
 		piEgmReviewerReadOnly(),
@@ -165,7 +199,7 @@ func All() []Rule {
 		psProfileFacts(),
 		zshStartupFacts(),
 		tmuxKeyFacts(),
-		tailnetStatePosture(),
+		tailnetStatePostureForOS(goos),
 		emulatorHealthContextFacts(),
 		retiredStackOperationalFacts(),
 		rttmToolingFacts(),

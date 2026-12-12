@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	json "github.com/goccy/go-json/v2"
 )
 
 const claudeJSON = `{
@@ -62,9 +64,25 @@ func files() map[string]string {
 	}
 }
 
+func fixtureItems(t *testing.T, files map[string]string) (Declarations, error) {
+	t.Helper()
+	var markets Marketplaces
+	var packages []string
+	var skills Skills
+	for _, x := range []struct {
+		path string
+		dest any
+	}{{ClaudePlugins, &markets}, {PiPackages, &packages}, {SkillLock, &skills}} {
+		if err := json.Unmarshal([]byte(files[x.path]), x.dest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return DeclaredItems(markets, packages, skills, files[PiInstaller])
+}
+
 func parsed(t *testing.T) Declarations {
 	t.Helper()
-	d, err := Parse(files())
+	d, err := fixtureItems(t, files())
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -116,7 +134,7 @@ func TestResolveAcceptsTheNpmPrefixAndRefusesUnknownNames(t *testing.T) {
 func TestResolveStopsWhenANameMeansTwoThings(t *testing.T) {
 	f := files()
 	f[PiPackages] = `["npm:security-audit"]`
-	d, err := Parse(f)
+	d, err := fixtureItems(t, f)
 	if err != nil {
 		t.Fatal(err)
 	}

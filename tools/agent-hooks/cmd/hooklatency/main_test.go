@@ -27,7 +27,7 @@ func commandResult(t *testing.T, command string, args ...string) (int, string, s
 	// temporary directory. The test supplies every argument; no shell runs.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(command, args...)
-	cmd.Dir = "../.."
+	cmd.Dir = filepath.Dir(command) // Run outside the source module and the measurement checkout.
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -86,7 +86,7 @@ printf '%s\n' "$RUFF_CACHE_DIR" > measured-ruff-cache
 	untouched := filepath.Join(root, "user-state")
 	t.Setenv("XDG_STATE_HOME", untouched)
 	args := []string{
-		"--runs", "3", "--project", project, "--claude-hooks", hooks, "--codex-hooks", hooks,
+		"--runs", "3", "--root", project, "--claude-hooks", hooks, "--codex-hooks", hooks,
 		"--only", `^(claude|codex)/pre/command-guard/pass$`, "--budget", "1h",
 	}
 	exit, stdout, stderr := commandResult(t, tool, args...)
@@ -148,6 +148,18 @@ printf '%s\n' "$RUFF_CACHE_DIR" > measured-ruff-cache
 	exit, _, stderr = commandResult(t, tool, append(args, "--binary", binary)...)
 	if exit != 2 || !strings.Contains(stderr, "claude/pre/command-guard/pass") || !strings.Contains(stderr, "different answer") {
 		t.Errorf("wrong answer: exit %d, stderr %q; want 2 and the case's answer diff", exit, stderr)
+	}
+}
+
+func TestRootAlias(t *testing.T) {
+	for _, key := range []string{"--root", "--project"} {
+		c, _, e := parse([]string{key, "sample project"})
+		if e != nil || c.project != "sample project" {
+			t.Fatalf("%s: %v", key, e)
+		}
+	}
+	if _, _, e := parse([]string{"--root", "one", "--project", "two"}); e == nil {
+		t.Fatal("ambiguous target")
 	}
 }
 

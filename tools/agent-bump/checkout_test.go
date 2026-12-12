@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -20,11 +21,14 @@ func git(t *testing.T, dir string, args ...string) {
 // extension links) from the checkout they run in; from a linked worktree they
 // would point every agent home at a directory that is deleted later.
 func TestALinkedWorktreeIsToldApartFromTheMainCheckout(t *testing.T) {
-	main := t.TempDir()
+	main := filepath.Join(t.TempDir(), "main checkout")
+	if err := os.Mkdir(main, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	git(t, main, "init", "-q")
 	git(t, main, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init")
-	linked := filepath.Join(t.TempDir(), "wt")
-	git(t, main, "worktree", "add", "-q", linked)
+	linked := filepath.Join(t.TempDir(), "linked checkout")
+	git(t, main, "worktree", "add", "--detach", "-q", linked)
 
 	if wt, err := (checkout{root: main}).LinkedWorktree(); err != nil || wt {
 		t.Fatalf("main checkout: linked=%v err=%v", wt, err)

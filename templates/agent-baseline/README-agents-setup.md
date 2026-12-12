@@ -19,9 +19,14 @@ are read when needed, and rules that must hold every time live in hooks and CI.
 | `justfile` | the only task runner; `just check` is the full gate |
 | `.pre-commit-config.yaml` | prek git hooks that only check (never write) the staged files before every commit |
 | `.github/workflows/quality-gate.yaml` | runs `just check` in CI, plus a `tofu plan` drift check when `tofu/` exists; skips draft PRs |
+| `tools/consumerpolicy/` | `layout --root DIR` checks indexed justfiles and Dockerfiles. `locks --root DIR BASE HEAD` checks committed uv lockfiles for new or expanded LiteLLM use and rejects unverifiable or over-cap retained versions. It does not scan images or other lock formats or prove release age. |
+| `tools/draftci/` | checks PR workflow triggers and draft skips through `needs`; run `go -C tools/draftci run . --root ../..` with Go and mikefarah/yq v4 |
+| `tools/commitmarkers/` | on ready PRs, check non-merge commits in `base..head` for a matching `!` and nonempty `BREAKING CHANGE:` footer; does not infer breaking behavior from a diff |
 | `.semgrep/` | project rules and their test fixtures (see `.semgrep/README.md`) |
 | `.semgrepignore` | keeps `tests/` in Semgrep's scope and leaves out the rule fixtures |
 | `README-agents-setup.md` | this file |
+
+The three policy CLIs are read-only (`-h` / `--help`); no `--dry-run` is needed. `--root` is a local checkout directory, not a GitHub name. Relative paths start in the process working directory (after `go -C`, if used). The commit checker also accepts its original two SHA arguments, and `draftci` still accepts a workflow directory instead of `--root`.
 
 The copy overwrites files with the same names in the target repo.
 

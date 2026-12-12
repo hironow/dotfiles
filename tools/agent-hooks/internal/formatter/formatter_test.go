@@ -19,6 +19,7 @@ func TestPathsReadsTheCallAsTheFormatterScriptDoes(t *testing.T) {
 		fields map[string]ir.Value
 		want   []string
 	}{
+		{"a non-string command is not a patch", map[string]ir.Value{ir.FieldCommand: {Text: patchFormatting}}, nil},
 		{"a file path", map[string]ir.Value{ir.FieldFilePath: str("/p/a.py")}, []string{"/p/a.py"}},
 		{
 			"a file path wins over a patch",
@@ -85,10 +86,11 @@ func TestForNamesTheCommandsOfEachSuffix(t *testing.T) {
 		{"", formatter.Formatting{}, false},
 	}
 	for _, c := range cases {
-		got, ok := formatter.For(c.path)
-		if ok != c.ok || got.Program != c.want.Program || got.Reported != c.want.Reported ||
+		candidate, supported := formatter.Select(c.path)
+		got, ok := candidate.Plan(true)
+		if supported != c.ok || ok != c.ok || got.Program != c.want.Program || got.Reported != c.want.Reported ||
 			!slices.EqualFunc(got.Commands, c.want.Commands, slices.Equal) {
-			t.Errorf("For(%q) = %+v, %v; want %+v, %v", c.path, got, ok, c.want, c.ok)
+			t.Errorf("Select(%q).Plan = %+v, %v; want %+v, %v", c.path, got, ok, c.want, c.ok)
 		}
 	}
 }
@@ -109,5 +111,12 @@ func TestNoticeReportsWhatRuffStillFinds(t *testing.T) {
 		if got := formatter.Notice("a.py", c.output); got != c.want {
 			t.Errorf("Notice(%q) = %q, want %q", c.output, got, c.want)
 		}
+	}
+}
+
+func TestSkipNonRegularFormatterTargets(t *testing.T) {
+	candidate, _ := formatter.Select("dir.py")
+	if _, ok := candidate.Plan(false); ok {
+		t.Fatal("selected a directory for formatting")
 	}
 }

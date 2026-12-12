@@ -1,0 +1,12 @@
+cli.go	gitRoot	!os.SameFile(requested, top)	branch	Verify the supplied directory is the Git top-level directory by filesystem identity.
+cli.go	gitRoot	exact	branch	Only an explicitly supplied --root requires the exact top-level directory identity check.
+cli.go	gitRoot	if !os.SameFile(requested, top)	nesting	Compare directory identity only when the caller explicitly selected the checkout.
+cli.go	run	!explicit	branch	Discover tracked paths with Git only if the caller supplied no file operands.
+cli.go	run	f.Name == "root"	branch	Distinguish an explicit --root from automatic checkout discovery.
+cli.go	run	failed	branch	Return a failing CLI status after emitting any scan errors or policy diagnostics.
+cli.go	run	len(paths) > 0	branch	File operands select explicit inputs instead of enumerating the Git index.
+cli.go	run	range messages	nesting	Emit each policy diagnostic for each inspected file to stderr.
+cli.go	scanFile	!filepath.IsLocal(name)	branch	Reject nonlocal path operands before inspecting the filesystem.
+cli.go	scanFile	info.Mode()&os.ModeSymlink != 0	branch	Translate the OS mode bit into the symlink fact passed to SkipEntry; the core selects skip or error.
+cli.go	scanFile	prefix == name	branch	Report whether the inspected component is the requested leaf; SkipEntry distinguishes it from ancestors.
+cli.go	trackedFiles	len(out) == 0	branch	An empty Git response contains no path records, not one empty pathname.

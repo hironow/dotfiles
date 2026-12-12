@@ -22,6 +22,7 @@ def _run_go_gate(tmp_path: Path, justfile: str) -> list[str]:
         'shift 2\nfor selector do\n  case "$selector" in\n'
         "    'tools/**/go.mod') printf 'tools/fixture/go.mod\\0' ;;\n"
         "    'emulator/healthcheck/go.mod') printf 'emulator/healthcheck/go.mod\\0' ;;\n"
+        "    'plugins/**/go.mod') printf 'plugins/grilling/scripts/scorecard/go.mod\\0' ;;\n"
         "    *) exit 92 ;;\n  esac\ndone\n",
         encoding="utf-8",
         newline="\n",
@@ -39,6 +40,7 @@ def _run_go_gate(tmp_path: Path, justfile: str) -> list[str]:
         "tools/fixture",
         "emulator/healthcheck",
         "emulator/unrelated-cli",
+        "plugins/grilling/scripts/scorecard",
     ):
         (tmp_path / directory).mkdir(parents=True)
     recipe = tmp_path / "justfile"
@@ -82,6 +84,7 @@ def test_public_go_test_selects_healthcheck_and_tools_only(tmp_path: Path) -> No
     assert _run_go_gate(tmp_path, (ROOT / "justfile").read_text(encoding="utf-8")) == [
         "tools/fixture",
         "emulator/healthcheck",
+        "plugins/grilling/scripts/scorecard",
     ]
 
 
@@ -92,4 +95,7 @@ def test_public_go_test_selector_mutation_loses_healthcheck(tmp_path: Path) -> N
     source = (ROOT / "justfile").read_text(encoding="utf-8")
     selector = " 'emulator/healthcheck/go.mod'"
     assert source.count(selector) == 1, "mutation must remove a real, unique selector"
-    assert _run_go_gate(tmp_path, source.replace(selector, "")) == ["tools/fixture"]
+    assert _run_go_gate(tmp_path, source.replace(selector, "")) == [
+        "tools/fixture",
+        "plugins/grilling/scripts/scorecard",
+    ]

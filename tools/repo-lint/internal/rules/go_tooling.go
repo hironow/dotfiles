@@ -14,18 +14,14 @@ const (
 	golangciYML  = "**/.golangci.yml"
 )
 
-var (
-	stableGo  = regexp.MustCompile(`(?m)^[\t ]*go[\t ]+([0-9]+\.[0-9]+(?:\.[0-9]+)?)[\t ]*(?://[^\n]*)?$`)
-	goimports = regexp.MustCompile(`\bgoimports\b`)
-)
-
 func goModuleFloor() Rule {
+	stableGo := regexp.MustCompile(`(?m)^[\t ]*go[\t ]+([0-9]+\.[0-9]+(?:\.[0-9]+)?)[\t ]*(?://[^\n]*)?$`)
 	const id = "go-module-floor"
 	return Rule{
 		ID:     id,
 		Why:    "tracked Go modules must use a stable Go version of at least 1.27",
 		Inputs: []Input{{Path: goMods, Format: Text, Glob: true, IncludeMissing: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: goMods}
 			files, _ := in[goMods].(map[string]any)
 			if len(files) == 0 {
@@ -60,7 +56,7 @@ func goFormatterConfig() Rule {
 			{Path: golangciYAML, Format: Text, Glob: true, IncludeMissing: true},
 			{Path: golangciYML, Format: Text, Glob: true, IncludeMissing: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: golangciRoot}
 			cfg := in[golangciRoot]
 			if v, _ := at(cfg, "version"); v != "2" && v != float64(2) {
@@ -86,6 +82,8 @@ func goFormatterConfig() Rule {
 }
 
 func hasGoimports(v any) bool {
+	goimports := regexp.MustCompile(`\bgoimports\b`)
+
 	switch x := v.(type) {
 	case string:
 		return goimports.MatchString(x)

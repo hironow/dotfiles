@@ -29,10 +29,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - name: Install the frozen tool set
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash .devcontainer/ci-bootstrap.sh --tools-only
+      - name: Check adopted ADRs against the tested merge's first parent
+        if: github.event_name == 'pull_request'
+        run: just repo-lint --check-adr-parent
       - name: Run just check-except-go
         run: just check-except-go
 

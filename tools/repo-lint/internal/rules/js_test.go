@@ -3,6 +3,9 @@ package rules
 import (
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-json"
+	"github.com/hironow/dotfiles/tools/repo-lint/internal/jsonc"
 )
 
 const jsJustfile = `js-install:
@@ -18,6 +21,14 @@ lint:
     @echo '🔍 JS/TS (oxlint, bun check)...'
     # bun check reads tsconfig.json
 `
+
+func oxlintDocument(text string) JSONCDocument {
+	doc := JSONCDocument{Text: text}
+	if err := json.Unmarshal([]byte(jsonc.Strip(text)), &doc.Value); err != nil {
+		doc.DecodeError = err.Error()
+	}
+	return doc
+}
 
 // jsInputs is the JS gate's files, as decoded, that every JS rule accepts.
 func jsInputs() Inputs {
@@ -36,7 +47,7 @@ func jsInputs() Inputs {
 			"include":         []any{"site/copy.js", "config/pi/extensions/jev-sonnet-fallback.ts", "tests/unit/*.test.ts"},
 		},
 		siteCopy:   "// @ts-check\nexport {};\n",
-		oxlintPath: oxlintText,
+		oxlintPath: oxlintDocument(oxlintText),
 		piExtensions: map[string]any{
 			"config/pi/extensions/jev.ts": "import type { ExtensionAPI } from \"@earendil-works/pi-coding-agent\";\nimport { x } from \"./y\";\n",
 		},
@@ -135,7 +146,7 @@ const oxlintText = `{
 
 func TestOxlintKeepsEveryCheckAtError(t *testing.T) {
 	edit := func(old, new string) func(Inputs) {
-		return func(in Inputs) { in[oxlintPath] = strings.Replace(oxlintText, old, new, 1) }
+		return func(in Inputs) { in[oxlintPath] = oxlintDocument(strings.Replace(oxlintText, old, new, 1)) }
 	}
 	runCases(t, oxlintStrict(), jsInputs, []ruleCase{
 		{"a category lowered", edit(`"pedantic": "error"`, `"pedantic": "warn"`), "pedantic"},
@@ -206,4 +217,26 @@ func TestTheVendoredRTKExtensionOnlyRewritesBashAndFailsOpen(t *testing.T) {
 		{"fails closed", edit("// Fail open: never block execution on an unexpected error.", "throw new Error()"), "Fail open"},
 		{"no sentinel constant", func(in Inputs) { in[piInstaller] = "x = 1\n" }, "VENDORED_SENTINEL"},
 	})
+}
+
+func TestOxlintReasonBeforeLoneCarriageReturn(t *testing.T) {
+	doc := oxlintDocument("// explanation exceeding twenty characters\r{\"rules\":{\n\"x\":\"off\"}}")
+	if doc.DecodeError != "" {
+		t.Fatal(doc.DecodeError)
+	}
+	for _, f := range findingsOf(t, oxlintStrict(), Inputs{oxlintPath: doc}) {
+		if strings.Contains(f.Message, "off with no reason") {
+			t.Fatal(f.Message)
+		}
+	}
+}
+
+func TestOxlintEmptyRuleListIsReported(t *testing.T) {
+	empty := oxlintDocument(strings.Replace(oxlintText, `"one-var": ["error", "never"]`, `"one-var": []`, 1))
+	for _, f := range findingsOf(t, oxlintStrict(), Inputs{oxlintPath: empty}) {
+		if strings.Contains(f.Message, "one-var") {
+			return
+		}
+	}
+	t.Fatal("an empty rule list was accepted")
 }

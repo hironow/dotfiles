@@ -11,5 +11,25 @@ Helper tools for development and testing.
 - [simple-server](./simple-server/README.md): Simple Go server for verifying localhost HTTPS
 - [tmux](./tmux/CHEATSHEET.md): tmux keybinding quick reference
 
+## Select a repository and preview changes
+
+Use `--root DIR` for a local checkout. For GitHub Actions data, use
+`just ci-audit --repo OWNER/REPO` instead. The `just` commands below pass
+relative paths from the directory where you invoked them, including paths
+containing spaces. Use `-h` or `--help` for usage without a lookup.
+
+| Command | Behavior |
+| --- | --- |
+| `just repo-lint --root DIR` | Check this checkout against the dotfiles rules; read-only. |
+| `text-hygiene --root DIR` | Check tracked text in the selected Git root; read-only. |
+| `just mise-versions-check --root DIR` | Compare generated regions; read-only. |
+| `just mise-versions-sync --root DIR --dry-run` | List files sync would rewrite. |
+| `just agent-bump --root DIR --dry-run NAME [VERSION]` | Preview the local declaration changes; no release lookup, installer or verification. Omit `--dry-run` only to perform the normal update. |
+| `just agent-hooks-latency --root DIR` | Select the measurement project; `--project DIR` remains an alias. |
+| `just ci-shard-check --collected FILE --junit FILE --durations-out FILE --dry-run` | Check the reports and report the planned output without replacing it. A failing check still fails. |
+
+For the three read-only CLIs copied into downstream repositories, see the
+[scaffold setup guide](../templates/agent-baseline/README-agents-setup.md).
+
 Usage is documented in each directory's README or source code.
 See [`../README.md`](../README.md) for the overall repository layout.

@@ -36,7 +36,7 @@ func (c checkout) LinkedWorktree() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	dirs := strings.Fields(string(out))
+	dirs := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
 	if len(dirs) != 2 {
 		return false, fmt.Errorf("git rev-parse printed %q", out)
 	}

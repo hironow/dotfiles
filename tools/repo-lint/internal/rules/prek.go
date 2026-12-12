@@ -13,46 +13,23 @@ const (
 	siteFiles             = "site/**"
 )
 
-var (
-	forbiddenTokenGate = regexp.MustCompile(`(?m)^FORBIDDEN_TOKEN_GATE := "([^"]*)"$`)
-	recipeHeader       = func(name string) *regexp.Regexp {
-		return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `:(.*)$`)
-	}
-)
-
-// guardHooks are the confidentiality guards, in the order they run first.
-var guardHooks = []struct{ id, mode, stage string }{
-	{"forbidden-tokens-staged", "staged", "pre-commit"},
-	{"forbidden-tokens-commit-msg", "commit-msg", "commit-msg"},
+func recipeHeader(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `:(.*)$`)
 }
 
-// fastCheckInputs are the files the fast version check reads; fastCheckOthers
-// are files it must not run for.
-var (
-	fastCheckInputs = []string{
-		"config/mise/image-tools.toml", "config/mise/config.toml",
-		".devcontainer/features/dotfiles-tools/install.sh", "install.sh", "tools/mise-versions/main.go",
+// guardHooks are the confidentiality guards, in the order they run first.
+type guardHook struct{ id, mode, stage string }
+
+func newGuardHooks() []guardHook {
+	return []guardHook{
+		{"forbidden-tokens-staged", "staged", "pre-commit"},
+		{"forbidden-tokens-commit-msg", "commit-msg", "commit-msg"},
 	}
-	fastCheckOthers = []string{"README.md", "scripts/install.sh", "config/mise/other.toml"}
-)
+}
 
 // minForbiddenTokens is the fewest tokens the private list may hold; a gate
 // that accepts a shorter list lets a truncated list pass.
 const minForbiddenTokens = 11
-
-// requiredHooks are the read-only guards each config keeps (ADR 0085): the
-// confidentiality guards, prek's builtin checks, the secret-key detector, and
-// the fast version check (dotfiles) or ruff (the scaffold).
-var (
-	requiredHooks = []string{
-		"forbidden-tokens-staged", "forbidden-tokens-commit-msg", "check-yaml", "check-toml", "check-json",
-		"check-added-large-files", "check-merge-conflict", "detect-private-key", "mise-versions-check",
-	}
-	templateRequiredHooks = []string{
-		"trailing-whitespace", "end-of-file-fixer", "check-yaml", "check-toml", "check-json",
-		"check-added-large-files", "check-merge-conflict", "detect-private-key", "ruff-format-check", "ruff-check",
-	}
-)
 
 // exactHooks reports each required hook the config lacks and each hook it has
 // beyond them: a new hook, under any name, is a decision for ADR 0085.
@@ -118,21 +95,17 @@ func dropShellComment(line string) string {
 
 // fastRecipe is the whole body of the fast version check: one command whose
 // failure fails the hook.
+const fastArgsRecipe = `set -eu
+case "${1:-}" in -h|--help) printf '%s\n' 'usage: just mise-versions-check [--root DIR] (read-only)'; exit 0 ;; esac
+export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
+mise exec -- go run tools/mise-versions/main.go check "$@"`
 const fastRecipe = "@mise exec -- go run tools/mise-versions/main.go check"
-
-// templateRuffEntries are the scaffold's ruff hooks, checking the staged
-// Python: never fixing (--no-fix --no-fix-only), never changing uv.lock
-// (--locked), and honouring excludes for named files (--force-exclude).
-var templateRuffEntries = map[string]string{
-	"ruff-format-check": "uv run --locked --only-group lint ruff format --check --force-exclude --",
-	"ruff-check":        "uv run --locked --only-group lint ruff check --no-fix --no-fix-only --force-exclude --",
-}
 
 // minPrek is the first prek whose builtin whitespace hooks take --check.
 const minPrek = "0.5.4"
 
 // rewritingHooks fix files in place; ADR 0083/0085 keep hooks read-only.
-var rewritingHooks = []string{"trailing-whitespace", "end-of-file-fixer"}
+func newRewritingHooks() []string { return []string{"trailing-whitespace", "end-of-file-fixer"} }
 
 // allHooks is every hook of a prek config, in order.
 func allHooks(cfg any) []map[string]any {
@@ -153,12 +126,15 @@ func hookID(h map[string]any) string {
 // every other hook, and each runs fail-closed with the justfile's one gate
 // value, so a hook quietly moved to `--min-tokens 1` fails.
 func prekConfidentialityGuards() Rule {
+	guardHooks := newGuardHooks()
+
+	forbiddenTokenGate := regexp.MustCompile(`(?m)^FORBIDDEN_TOKEN_GATE := "([^"]*)"$`)
 	const id = "prek-confidentiality-guards"
 	return Rule{
 		ID:     id,
 		Why:    "the forbidden-token guards run first at both git stages, fail-closed with the justfile's gate",
 		Inputs: []Input{{Path: precommitPath, Format: YAML}, {Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: precommitPath}
 			types := strs(in[precommitPath], "default_install_hook_types")
 			for _, stage := range []string{"pre-commit", "commit-msg"} {
@@ -211,6 +187,18 @@ func hookByID(hooks []map[string]any, id string) map[string]any {
 // local hooks are the guards and the fast version check, which runs only when
 // one of its files is staged, and the vendored folder stays read by the hooks.
 func prekCheckOnlyHooks() Rule {
+	// requiredHooks are the read-only guards each config keeps (ADR 0085): the
+	// confidentiality guards, prek's builtin checks, the secret-key detector, and
+	// the fast version check (dotfiles) or ruff (the scaffold).
+	requiredHooks := []string{
+		"forbidden-tokens-staged", "forbidden-tokens-commit-msg", "check-yaml", "check-toml", "check-json",
+		"check-added-large-files", "check-merge-conflict", "detect-private-key", "mise-versions-check",
+	}
+
+	guardHooks := newGuardHooks()
+
+	rewritingHooks := newRewritingHooks()
+
 	const id = "prek-check-only-hooks"
 	return Rule{
 		ID:  id,
@@ -220,7 +208,7 @@ func prekCheckOnlyHooks() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: siteFiles, Format: Text, Glob: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: precommitPath}
 			cfg := in[precommitPath]
 			if slices.Contains(strs(cfg, "default_stages"), "pre-push") {
@@ -245,13 +233,19 @@ func prekCheckOnlyHooks() Rule {
 			exactHooks(r, allHooks(cfg), requiredHooks)
 			checkFastHook(r, hookByID(allHooks(cfg), "mise-versions-check"))
 			text, _ := in[justfilePath].(string)
-			if m := recipeHeader("mise-versions-check").FindStringSubmatch(text); m == nil {
+			name := "mise-versions-check"
+			expected := []string{fastRecipe}
+			if recipeHeader(name + " *args").MatchString(text) {
+				name += " *args"
+				expected = strings.Split(fastArgsRecipe, "\n")
+			}
+			if m := recipeHeader(name).FindStringSubmatch(text); m == nil {
 				r.addAt(justfilePath, "the justfile has no mise-versions-check recipe")
 			} else if strings.TrimSpace(m[1]) != "" {
 				r.addAt(justfilePath, "mise-versions-check must have no dependencies; the hook stays fast")
 			}
-			if cmds := recipeCommands(text, "mise-versions-check"); !slices.Equal(cmds, []string{fastRecipe}) {
-				r.addAt(justfilePath, "mise-versions-check must run exactly `%s`, not %q", fastRecipe, cmds)
+			if cmds := recipeCommands(text, name); !slices.Equal(cmds, expected) {
+				r.addAt(justfilePath, "mise-versions-check must run exactly %q, not %q", expected, cmds)
 			}
 			if exclude, ok := str(cfg, "exclude"); ok {
 				re, err := excludeRegexp(exclude)
@@ -270,7 +264,7 @@ func prekCheckOnlyHooks() Rule {
 	}
 }
 
-func hookByIDList(guards []struct{ id, mode, stage string }, id string) string {
+func hookByIDList(guards []guardHook, id string) string {
 	for _, g := range guards {
 		if g.id == id {
 			return g.id
@@ -282,6 +276,15 @@ func hookByIDList(guards []struct{ id, mode, stage string }, id string) string {
 // checkFastHook checks the one recipe hook: it runs only when one of its
 // files is staged (ADR 0084 D1(d)) and gets no file names.
 func checkFastHook(r *report, h map[string]any) {
+	// fastCheckInputs are the files the fast version check reads; fastCheckOthers
+	// are files it must not run for.
+	fastCheckInputs := []string{
+		"config/mise/image-tools.toml", "config/mise/config.toml",
+		".devcontainer/features/dotfiles-tools/install.sh", "install.sh", "tools/mise-versions/main.go",
+	}
+
+	fastCheckOthers := []string{"README.md", "scripts/install.sh", "config/mise/other.toml"}
+
 	if h == nil {
 		r.add("hook mise-versions-check is missing")
 		return
@@ -317,12 +320,26 @@ func checkFastHook(r *report, h map[string]any) {
 // only check-only hooks at pre-commit, and its ruff hooks check the staged
 // Python without fixing it.
 func templatePrekCheckOnly() Rule {
+	templateRequiredHooks := []string{
+		"trailing-whitespace", "end-of-file-fixer", "check-yaml", "check-toml", "check-json",
+		"check-added-large-files", "check-merge-conflict", "detect-private-key", "ruff-format-check", "ruff-check",
+	}
+
+	rewritingHooks := newRewritingHooks()
+
+	// templateRuffEntries are the scaffold's ruff hooks, checking the staged
+	// Python: never fixing (--no-fix --no-fix-only), never changing uv.lock
+	// (--locked), and honouring excludes for named files (--force-exclude).
+	templateRuffEntries := map[string]string{
+		"ruff-format-check": "uv run --locked --only-group lint ruff format --check --force-exclude --",
+		"ruff-check":        "uv run --locked --only-group lint ruff check --no-fix --no-fix-only --force-exclude --",
+	}
 	const id = "template-prek-check-only"
 	return Rule{
 		ID:     id,
 		Why:    "the agent-baseline scaffold ships only check-only pre-commit hooks, and its ruff hooks check staged Python without fixing it",
 		Inputs: []Input{{Path: templatePrecommitPath, Format: YAML}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: templatePrecommitPath}
 			cfg := in[templatePrecommitPath]
 			for _, key := range []string{"default_install_hook_types", "default_stages"} {

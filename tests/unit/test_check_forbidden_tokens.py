@@ -79,6 +79,7 @@ def _git(repo: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return result.stdout
@@ -128,6 +129,7 @@ def _run(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         env=env,
         check=False,
     )
@@ -670,13 +672,21 @@ def test_prek_install_really_creates_a_commit_msg_hook(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=True,
     )
     for hook in ("pre-commit", "commit-msg"):
         path = repo / ".git" / "hooks" / hook
-        assert path.is_file(), f"{hook} shim missing"
-        assert path.stat().st_mode & stat.S_IXUSR
-        assert "prek" in path.read_text(encoding="utf-8")
+        if path.is_file():
+            assert path.stat().st_mode & stat.S_IXUSR
+            command = path.read_text(encoding="utf-8")
+        else:
+            name = f"prek-managed-{hook}"
+            assert name in _git(repo, "hook", "list", hook).splitlines()
+            assert _git(repo, "config", "--local", f"hook.{name}.event").strip() == hook
+            command = _git(repo, "config", "--local", f"hook.{name}.command")
+        assert "prek" in command.lower() and "hook-impl" in command
+        assert f"--hook-type={hook}" in command.split()
 
 
 # --- tree mode: every tracked file at HEAD -----------------------------------

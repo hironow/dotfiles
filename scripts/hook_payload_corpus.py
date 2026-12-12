@@ -723,6 +723,19 @@ def reference_env(tools: str) -> dict[str, str]:
     }
 
 
+def checked_tool_identity(result: subprocess.CompletedProcess[bytes]) -> str:
+    """Both streams are strict UTF-8 in these tool-identity probes, even on failure."""
+    stdout, stderr = (
+        stream.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        for stream in (result.stdout, result.stderr)
+    )
+    if result.returncode:
+        raise subprocess.CalledProcessError(
+            result.returncode, result.args, stdout, stderr
+        )
+    return stdout.strip()
+
+
 def make_tools(root: Path, flavor_program: str | None) -> str:
     """A directory with python3 and python for this interpreter and, if given,
     a basename(1); the wrapper's own lookup must pick this python3."""
@@ -731,14 +744,14 @@ def make_tools(root: Path, flavor_program: str | None) -> str:
         (root / name).symlink_to(sys.executable)
     if flavor_program is not None:
         (root / "basename").symlink_to(flavor_program)
-    picked = subprocess.run(
-        ["bash", "-c", "type -aP python3 python | head -n 1"],
-        env=reference_env(str(root)),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    ).stdout.strip()
+    picked = checked_tool_identity(
+        subprocess.run(
+            ["bash", "-c", "type -aP python3 python | head -n 1"],
+            env=reference_env(str(root)),
+            capture_output=True,
+            check=False,
+        )
+    )
     if picked != str(root / "python3"):
         msg = f"the command guard's wrapper would pick {picked}, not {root / 'python3'}"
         raise SystemExit(msg)

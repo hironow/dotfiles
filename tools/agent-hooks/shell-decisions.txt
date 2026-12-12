@@ -1,0 +1,78 @@
+internal/launch/launch.go	awaitStage	time.Now().Before(deadline)	branch	Read the clock after the worker sends; select may choose the worker even when the timer is ready.
+internal/launch/launch.go	decideInput	call.PathResolution == ir.PathsPi	branch	Fetch the machine home directory only for calls requesting Pi path resolution.
+internal/launch/launch.go	decideInput	event.Transport() == ir.TransportShim	branch	Validate the shim wire envelope before handing the payload to the event decoder.
+internal/launch/launch.go	decideInput	failure != nil	branch	Report a recovered hook panic and use the manifest policy’s failure outcome.
+internal/launch/launch.go	decideInput	if outcome.Action == ir.Block	nesting	Select diagnostic text describing the action already returned by the failure policy.
+internal/launch/launch.go	decideInput	outcome.Action == ir.Block	branch	Select diagnostic text describing the action already returned by the failure policy.
+internal/launch/launch.go	decideInput	outcome.Action == ir.Rewrite	branch	Run the event codec’s rewrite check only when a replacement field was supplied.
+internal/launch/launch.go	decideSafely	failure != nil	branch	Discard the partial return value when recovering a hook panic.
+internal/launch/launch.go	decideStage	failure != nil	branch	Recover stage panics and encode the failure outcome for the harness.
+internal/launch/launch.go	logRun	!ok	branch	Pass no salt to the log builder when the sink has none.
+internal/launch/launch.go	logRun	checked != nil	branch	Schema validation needs both the stage payload and the decoded call; a timeout may supply neither.
+internal/launch/launch.go	logRun	checked != nil && firing.Call != nil	branch	Schema validation needs both the stage payload and the decoded call; a timeout may supply neither.
+internal/launch/launch.go	logRun	firing.Call != nil	branch	Schema validation needs both the stage payload and the decoded call; a timeout may supply neither.
+internal/launch/launch.go	parse	!ok	branch	Dispatch requires both a manifest entry and a registered function for the requested hook ID.
+internal/launch/launch.go	parse	at < 0	branch	Dispatch requires both a manifest entry and a registered function for the requested hook ID.
+internal/launch/launch.go	parse	at < 0 || !ok	branch	Dispatch requires both a manifest entry and a registered function for the requested hook ID.
+internal/launch/launch.go	parse	flags.NArg() > 0	branch	Reject leftover operands after parsing --hook.
+internal/launch/launch.go	parse	len(args) < 2	branch	Require two positional arguments before indexing the harness and event.
+internal/launch/launch.go	parse	s.ID == *id	branch	Find the requested hook ID in the decoded manifest.
+internal/launch/launch.go	resolvePiPath	!ok	branch	Carry the resolver’s failure flag to the guard rather than replacing the path with an empty string.
+internal/launch/launch.go	resolvePiPath	!ok || !value.IsString	branch	Only a string file path can be sent to the Pi resolver.
+internal/launch/launch.go	run	!ok	branch	Record a failed answer write in the log before returning the writer’s exit status.
+internal/launch/launch.go	run	len(args) > 0	branch	Capture the harness for the usage log only when argv contains one.
+internal/launch/launch.go	run	len(stageLimit) > 0	branch	Use the supplied stage timer duration when present; otherwise schedule the manifest duration.
+internal/launch/launch.go	run	timedOut	branch	On deadline expiry discard the late worker response and encode the policy’s timeout result.
+internal/launch/launch.go	run	timedOut && !finished	branch	Wait for cleanup only if the timer fired before the worker was received.
+internal/launch/locate.go	gitRoot	found	branch	Stop the parent walk at the first directory with a .git entry.
+internal/launch/locate.go	gitRoot	if found	nesting	Stop the parent walk at the first directory with a .git entry.
+internal/launch/locate.go	gitRoot	if parent == dir	nesting	End the filesystem walk at a directory that is its own parent.
+internal/launch/locate.go	gitRoot	parent == dir	branch	End the filesystem walk at a directory that is its own parent.
+internal/launch/locate.go	locate	!workspace.IsString || !strings.HasPrefix(workspace.Text, "/")	branch	Only absolute workspace strings can be resolved physically without a session cwd.
+internal/launch/locate.go	locate	if !workspace.IsString || !strings.HasPrefix(workspace.Text, "/")	nesting	Only absolute workspace strings can be resolved physically without a session cwd.
+internal/launch/machine.go	ExecMachine.IsRegularFile	err == nil && info.Mode().IsRegular()	branch	Read the regular-file mode only after stat succeeds.
+internal/launch/machine.go	ExecMachine.IsWindows	runtime.GOOS == "windows"	branch	Expose the build OS to adapters that interpret native paths.
+internal/launch/machine.go	commandContext	!deadline.IsZero()	branch	Install a context deadline only when the stage or command provided one.
+internal/launch/machine.go	commandContext	command.Timeout > 0	branch	Translate a positive child timeout to an absolute deadline.
+internal/launch/machine.go	commandContext	deadline.IsZero() || timeout.Before(deadline)	branch	Schedule cancellation at the earlier of the command and stage deadlines, treating a zero deadline as unset.
+internal/launch/machine.go	commandContext	if deadline.IsZero() || timeout.Before(deadline)	nesting	Schedule cancellation at the earlier of the command and stage deadlines, treating a zero deadline as unset.
+internal/launch/machine.go	commandContext	timeout.Before(deadline)	branch	Schedule cancellation at the earlier of the command and stage deadlines, treating a zero deadline as unset.
+internal/launch/toolhooks.go	claudeRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
+internal/launch/toolhooks.go	claudeRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
+internal/launch/toolhooks.go	claudeRTK	!rtkjson.IsObject(call.Native)	branch	Start the Claude adapter only when its codec recognizes an object payload.
+internal/launch/toolhooks.go	claudeRTK	!rtkpolicy.ClaudeCandidate(candidate, machine.IsWindows()) || !machine.IsExecutable(candidate)	branch	Probe executable access only for a launcher path accepted by the Claude policy.
+internal/launch/toolhooks.go	claudeRTK	machine.IsWindows()	branch	Convert the native launcher path using the host’s path syntax.
+internal/launch/toolhooks.go	codexRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
+internal/launch/toolhooks.go	codexRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
+internal/launch/toolhooks.go	codexRTK	!onPathFound	branch	Clear the program fields when PATH returned no entry.
+internal/launch/toolhooks.go	codexRTK	found	branch	Run mise which only if the process lookup found mise.
+internal/launch/toolhooks.go	codexRTK	launcher == ""	branch	Skip spawning when the launcher policy selected no executable.
+internal/launch/toolhooks.go	formatterHook	!placed	branch	Skip command execution when the file could not be placed in a project.
+internal/launch/toolhooks.go	formatterHook	call.HookCwd == ir.HookCwdRegistration	branch	Resolve the project before launching formatters from a registration directory.
+internal/launch/toolhooks.go	formatterHook	call.Transport == ir.TransportShim	branch	For shim transport, verify the physical working directory before invoking project tools.
+internal/launch/toolhooks.go	formatterHook	call.Transport == ir.TransportShim && !inShimCwd(call, machine)	branch	For shim transport, verify the physical working directory before invoking project tools.
+internal/launch/toolhooks.go	formatterHook	i == formatting.Reported	branch	Capture combined output for the command identified by the formatter plan.
+internal/launch/toolhooks.go	formatterHook	if !placed	nesting	Skip command execution when the file could not be placed in a project.
+internal/launch/toolhooks.go	formatterHook	if call.HookCwd == ir.HookCwdRegistration	nesting	Resolve the project before launching formatters from a registration directory.
+internal/launch/toolhooks.go	formatterHook	if reported && err == nil	nesting	Forward the designated command’s captured output only when the process ran.
+internal/launch/toolhooks.go	formatterHook	range formatting.Commands	nesting	Execute the formatter plan’s commands in order.
+internal/launch/toolhooks.go	formatterHook	reported && err == nil	branch	Forward the designated command’s captured output only when the process ran.
+internal/launch/toolhooks.go	inShimCwd	!ok || !cwd.IsString	branch	RealPath requires a string cwd from the shim payload.
+internal/launch/toolhooks.go	rtkHook	switch call.Harness	switch	Dispatch to the harness-specific wire protocol and subprocess adapter.
+internal/launch/toolhooks.go	runRTKAs	rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit) == ""	branch	Do not send rejected process output to the JSON decoder.
+internal/rtkjson/answer.go	Claude	!ok	branch	Return no answer when the nested RTK input object could not be decoded.
+internal/rtkjson/answer.go	Codex	!ok	branch	Return no answer when the nested RTK input object could not be decoded.
+internal/rtkjson/answer.go	IsObject	len(text) > 0	branch	Check the first non-whitespace JSON byte for an object opener without indexing empty input.
+internal/rtkjson/answer.go	IsObject	len(text) > 0 && text[0] == '{'	branch	Check the first non-whitespace JSON byte for an object opener without indexing empty input.
+internal/rtkjson/answer.go	IsObject	text[0] == '{'	branch	Check the first non-whitespace JSON byte for an object opener without indexing empty input.
+internal/rtkjson/answer.go	answer.render	!keep	branch	Do not serialize an answer the rewrite policy declined.
+internal/rtkjson/answer.go	answer.render	edit.Command != ""	branch	Replace only a command supplied by the edit plan.
+internal/rtkjson/answer.go	answer.render	edit.DefaultEvent != ""	branch	Encode the default event only when the edit plan supplies it.
+internal/rtkjson/answer.go	answer.render	edit.UpdatedInputOnly	branch	Build a fresh output envelope when the policy requests only the event and updated input.
+internal/rtkjson/answer.go	answer.render	if edit.DefaultEvent != ""	nesting	Encode the default event only when the edit plan supplies it.
+internal/rtkjson/answer.go	decode	!ok	branch	Decode the root, hook output and updated input as JSON objects before reading their members.
+internal/rtkjson/answer.go	decode	!ok	branch	Decode the root, hook output and updated input as JSON objects before reading their members.
+internal/rtkjson/answer.go	decode	!ok	branch	Decode the root, hook output and updated input as JSON objects before reading their members.
+internal/rtkjson/answer.go	mustMarshal	!ok	branch	Surface a serialization failure for a value constructed from strings and decoded JSON.
+internal/rtkjson/answer.go	objectOf	value.Kind() != '{'	branch	Require an object token before unmarshalling members; JSON null also decodes into a nil map.
+internal/rtkjson/answer.go	stringOf	value.Kind() != '"'	branch	Require a string token so JSON null is not read as an empty command.

@@ -15,10 +15,6 @@ const (
 	trackedFiles = "**"
 )
 
-// An OpenPGP v4 fingerprint as GnuPG prints it: 40 upper-case hex digits.
-// Git object names and Actions pins are lower case, so they do not match.
-var keyFingerprint = regexp.MustCompile(`\b[0-9A-F]{40}\b`)
-
 // anchorScope says whether a tracked file is checked for pinned keys: tests,
 // test data, decision records and the record itself hold fingerprints as
 // data, not as pins.
@@ -38,12 +34,15 @@ func anchorScope(p string) bool {
 // fingerprint pinned anywhere is recorded, so the doctor's list cannot miss a
 // key (ADR-0097 D8, phase 3).
 func cryptoAnchors() Rule {
+	// An OpenPGP v4 fingerprint as GnuPG prints it: 40 upper-case hex digits.
+	// Git object names and Actions pins are lower case, so they do not match.
+	keyFingerprint := regexp.MustCompile(`\b[0-9A-F]{40}\b`)
 	const id = "crypto-anchors"
 	return Rule{
 		ID:     id,
 		Why:    "crypto-doctor reports every vendor signing key this repository pins; a pin added or removed without updating its record would go unreported",
 		Inputs: []Input{{Path: cryptoBaseline, Format: JSON}, {Path: trackedFiles, Format: Text, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			files, _ := in[trackedFiles].(map[string]any)
 			type anchor struct {

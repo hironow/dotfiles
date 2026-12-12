@@ -9,6 +9,13 @@ import (
 // for re.search and re.finditer on the same pattern and text.
 
 // A shorthand inside brackets means Python's class there too.
+func TestPyTranslateLeavesDanglingEscapeForRegexpParser(t *testing.T) {
+	const pattern = "x\\"
+	if got := pyTranslate(pattern, pattern); got != pattern {
+		t.Fatalf("translated %q to %q", pattern, got)
+	}
+}
+
 func TestPyCompileReadsShorthandInsideBrackets(t *testing.T) {
 	for _, c := range []struct {
 		pattern, text string

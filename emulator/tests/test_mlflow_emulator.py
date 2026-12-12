@@ -1,10 +1,13 @@
 import pytest
 
 from tests.utils.helpers import (
+    get_container,
     mlflow_endpoint,
     podman_client,
     skip_unless_container_running,
+    wait_for_http,
 )
+from tests.utils.result import Error, Ok
 
 
 @pytest.fixture(autouse=True)
@@ -17,9 +20,6 @@ async def test_mlflow_container_starts(http_client):
     """MLflow container should be running and UI reachable."""
     base = mlflow_endpoint() + "/"
     client = podman_client()
-
-    from tests.utils.helpers import get_container, wait_for_http
-    from tests.utils.result import Error, Ok
 
     # Check if mlflow container exists and is running
     match get_container(client, "mlflow-server"):

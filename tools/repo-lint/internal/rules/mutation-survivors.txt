@@ -1,0 +1,46 @@
+ca.go	less	p < q	< -> <=	The return sits under "if p != q", so p and q differ there and p < q agrees with p <= q.
+dependabot.go	dependabotName	i >= 0	>= -> >	Only a leading slash reaches index 0, and head "/" plus the rest is the same string as "" plus the ref, so the name does not change.
+emulator.go	dockerStages	m[4] >= 0	>= -> >	The optional stage-name capture follows FROM and the image on the line, so it never starts at offset 0.
+justfile.go	justfileRecipeDoc	j >= 0	>= -> >	Whether the scan stops at line zero or consumes its attribute, fewer than two preceding comment lines remain.
+justfile.go	justfileShellSafety	len(shell) < 2	< -> <=	At len 2 the later conjuncts always report the same finding, because shell[0] cannot be both sh and -c.
+rules.go	Paths	a.Path < b.Path	< -> <=	The slice comes from a map keyed by path, so the comparator never sees two equal paths.
+rules.go	Paths	a.Path > b.Path	> -> >=	The slice comes from a map keyed by path, so the comparator never sees two equal paths.
+scriptfacts_wsl_autostart.go	refusedStartExempted	start < end	< -> <=	At equality the slice is empty, which leaves seg at the same "" as skipping the slice.
+scriptfacts_pages.go	htmlReferences.pageStartTag	k < end	< -> <=	The scan stops at the tag's closing '>' (src[end-1], a stop character) before it can reach end, and the later loop breaks on that same character at k == end.
+scriptfacts_pages.go	htmlReferences.pageStartTag	k < end	< -> <=	The scan stops at the tag's closing '>' (src[end-1], a stop character) before it can reach end, and the later loop breaks on that same character at k == end.
+scriptfacts_pages.go	htmlReferences.pageStartTag	k < len(src)	< -> <=	The attribute-name scan starts below end and stops at the closing '>', which startTag proved sits inside the input.
+scriptfacts_pages.go	pageDeclaration	len(rest) >= 9	>= -> >	At length 9 the doctype branch either sees "<!doctype" and waits for the same '>' the bogus-comment path finds, or falls through to that path either way.
+scriptfacts_pages.go	pageEndTag	i+2 >= len(src)	>= -> >	The ">" search before it returns early when no '>' follows, so i+2 is always below len at this test.
+scriptfacts_pages.go	pageEndTag	k < len(src)	< -> <=	The scan stops at the closing '>' that the earlier guard proved lies inside the input.
+pycompat.go	htmlReferences.pyUnescape	0xD800 <= num	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test lets it through, and Go's numeric unescape maps it to the same U+FFFD.
+pycompat.go	htmlReferences.pyUnescape	num <= 0xDFFF	<= -> <	At the boundary num stays a surrogate, the invalid-code-point test lets it through, and Go's numeric unescape maps it to the same U+FFFD.
+pycompat.go	pyBoundaryAt	p > 0	> -> >=	At p == 0 the empty prefix decodes to U+FFFD, which is not a word rune, so before stays false as when the branch is skipped.
+pycompat.go	pyBoundaryAt	p < len(text)	< -> <=	At p == len(text) the empty suffix decodes to U+FFFD, which is not a word rune, so after stays false as when the branch is skipped.
+pycompat.go	pyDigitsThenBoundary	j < len(text)	< -> <=	At j == len(text) the empty suffix decodes to U+FFFD, which is not a digit, so the loop breaks as it does on exit.
+pycompat.go	pyFinalSigma	j >= 0	>= -> >	The ignorable categories (Mn, Me, Cf, Lm, Sk and the listed punctuation) never hold a cased letter, so the boundary case takes the same not-cased return.
+pycompat.go	pyPattern.findFrom	loc[i] >= 0	>= -> >	At base zero the shift adds nothing. With a positive base the outside character precedes the first captured byte.
+justfile_facts.go	ciAuditFacts	start < 0	< -> <=	At start == 0 the attribute window before the recipe is empty, so the original reports the same missing-attribute finding the boundary case reports.
+justfile_facts.go	gcloudFacts	end < 0	< -> <=	The suffix begins with the nonempty recipe name, so the double newline cannot start at offset zero.
+justfile_facts.go	gcloudFacts	start < 0 || end < 0	|| -> &&	A negative start comes with end == -1, and a nonnegative start with a negative end yields an empty window that lacks the variable, so every case reports the same finding.
+justfile_facts.go	powershellLegFacts	run < 0	< -> <=	A recipe body line keeps its indentation, so the index of the export line is never 0.
+justfile_facts.go	powershellLegFacts	esac < 0	< -> <=	A recipe body line keeps its indentation, so the index of esac is never 0.
+justfile_facts.go	powershellLegFacts	esac > run	> -> >=	The two words cannot start at the same offset, so the comparison never sees equality.
+justfile_facts.go	templateFacts	i >= 0	>= -> >	A recipe body line keeps its indentation, so the first "ty check" match is never at offset 0.
+justfile_facts.go	templateFacts	next < 0	< -> <=	A match directly after the previous one would need "ty check" to start at two adjacent offsets, which its own letters rule out.
+scriptfacts_acceptance.go	installerEvidence	first >= pass1	>= -> >	The installer call and the PASS1 marker are different literals, so their first offsets cannot be equal.
+scriptfacts_acceptance.go	installerEvidence	pass1 >= second	>= -> >	The PASS1 marker and the installer call are different literals, so their first offsets cannot be equal.
+scriptfacts_acceptance.go	installerEvidence	second >= pass2	>= -> >	The installer call and the PASS2 marker are different literals, so their first offsets cannot be equal.
+scriptfacts_acceptance.go	installerEvidence	pass2 >= final	>= -> >	Distinct markers cannot share an offset. If both are absent, second >= pass2 already reports the ordering failure.
+scriptfacts_acceptance.go	installerEvidence	second < 0	< -> <=	A second call at offset zero would need the call text to overlap itself one byte later, which its own letters rule out.
+scriptfacts_acceptance.go	installerEvidence	final < 0	< -> <=	At final == 0 the anchor ordering test already reports, so the boundary case adds the same finding.
+scriptfacts_acceptance.go	installerEvidence	at >= final	>= -> >	The tripwire anchor and the TRIPWIRE marker are different literals, so their first offsets cannot be equal.
+scriptfacts_devcontainer.go	runsCurl	at+len("curl") >= len(command)	>= -> >	At the end of the command the empty suffix decodes to U+FFFD, which is not a space, so the skip continues on the same branch.
+scriptfacts_devcontainer.go	runsCurl	q > 0	> -> >=	At zero the empty prefix decodes to U+FFFD, which is not a space, so the loop breaks and q stays zero as it does on exit.
+scriptfacts_devcontainer.go	curlHasFailFlag	j < len(c)	< -> <=	At the end of the text the empty suffix decodes to U+FFFD, which is not a word rune, so the loop breaks with j unchanged.
+scriptfacts_windows_host.go	orderIn	b < 0	< -> <=	At b == 0 the order test a >= b already reports, so the boundary case adds the same finding.
+scriptfacts_windows_host.go	watchdogCopiesBeforeRemoving	copyAt >= removeAt	>= -> >	The copy call and the removal command are different literals, so their first offsets cannot be equal.
+js.go	oxlintStrict	above >= 0	>= -> >	Line zero cannot start with a bare rule key in a valid JSON document, so the scan never decrements past it.
+claude.go	commandLines	quote == 0 && !comment	&& -> ||	The mutant keeps the grouping, so wordStart differs only at a space inside a comment or a quote; a '#' there is either already in a comment or is skipped while the quote is open.
+scriptfacts_pages.go	readPage	i < j	< -> <=	At i == j the slice is empty and data("") appends nothing, so both paths leave the page as it is.
+scriptfacts_pages.go	readPage	i < len(src)	< -> <=	At EOF textEnd returns the input length or -1 for unfinished raw text; both break without emitting data.
+scriptfacts_pages.go	readPage	k < 0	< -> <=	markup returns either -1 or a position after the '<' it read, so it never returns 0.

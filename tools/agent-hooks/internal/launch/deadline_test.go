@@ -16,6 +16,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/fake"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logline"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/manifestjson"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/process"
 )
 
@@ -212,7 +213,7 @@ func TestStageReturnsAfterItsBoundedCleanupWait(t *testing.T) {
 func TestManifestRejectsMissingOrNonpositiveOrFractionalDeadlines(t *testing.T) {
 	for _, field := range []string{"", `,"deadlineSeconds":0`, `,"deadlineSeconds":-1`, `,"deadlineSeconds":0.5`} {
 		encoded := []byte(fmt.Sprintf(`{"hooks":[{"id":"rtk","event":"pre","failure":"open"%s}]}`, field))
-		if _, err := decodeManifest(encoded); err == nil {
+		if _, err := manifestjson.Decode(encoded); err == nil {
 			t.Errorf("manifest accepted %s", encoded)
 		}
 	}
@@ -241,11 +242,11 @@ func TestManifestPinsEveryStageDeadline(t *testing.T) {
 
 func TestManifestReadsTheRegisteredField(t *testing.T) {
 	encoded := []byte(`{"hooks":[{"id":"formatter","event":"post","failure":"open","deadlineSeconds":20,"registered":false}]}`)
-	if _, err := decodeManifest(encoded); err != nil {
+	if _, err := manifestjson.Decode(encoded); err != nil {
 		t.Fatalf("a manifest with registered must decode: %v", err)
 	}
 	unknown := []byte(`{"hooks":[{"id":"formatter","event":"post","failure":"open","deadlineSeconds":20,"enabled":false}]}`)
-	if _, err := decodeManifest(unknown); err == nil {
+	if _, err := manifestjson.Decode(unknown); err == nil {
 		t.Fatal("an unknown field must still fail")
 	}
 }

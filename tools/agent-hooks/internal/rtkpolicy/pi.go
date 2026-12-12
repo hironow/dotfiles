@@ -7,6 +7,8 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 )
 
+func ProbePi(call ir.Call) bool { return call.Kind == ir.KindShell }
+
 // PiCommand is the command Pi's rtk asks `rtk rewrite` about, decided as the
 // vendored config/pi/extensions/rtk.ts decides on a bash tool_call: a string
 // command that JavaScript's trim does not leave empty, that does not start

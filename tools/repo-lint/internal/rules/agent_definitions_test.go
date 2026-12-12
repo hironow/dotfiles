@@ -33,3 +33,18 @@ func TestAgentDefinitionsInSync(t *testing.T) {
 		{"mandatory TOML entry has wrong type", change(func(p *AgentPair) { p.Codex.(map[string]any)["developer_instructions"] = 0 }), "developer_instructions must be a string"},
 	})
 }
+
+func TestTOMLSiblingLexicalPairing(t *testing.T) {
+	for rel, want := range map[string]string{
+		"agents/test-generator.md": "agents/test-generator.toml",
+		"agents/.worker.md":        "agents/.worker.toml",
+		"agents/worker..md":        "agents/worker..toml",
+		"agents/a.b.md":            "agents/a.b.toml",
+		"agents/no-ext":            "agents/no-ext.toml",
+		"nested/dir/x.MD":          "nested/dir/x.toml",
+	} {
+		if got := TOMLSibling(rel); got != want {
+			t.Fatalf("TOMLSibling(%q) = %q, want %q", rel, got, want)
+		}
+	}
+}

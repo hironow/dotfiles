@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -188,6 +189,82 @@ def test_sandbox_recipe_uses_selected_socket_and_frozen_dependencies(
     assert (sandbox / "podman.log").read_text(encoding="utf-8").splitlines() == [
         "info --format json"
     ]
+
+
+def _collected_nodes(args: list[str]) -> Counter[str]:
+    # Use a real pytest selector, not membership checks on the recorded argv.
+    # The explicit collection-only flag prevents fixture setup and container I/O.
+    probe = (
+        "import json, pytest, sys\n"
+        "class Selected:\n"
+        "    def pytest_collection_finish(self, session):\n"
+        "        print('SELECTED=' + json.dumps([i.nodeid for i in session.items]))\n"
+        "raise SystemExit(pytest.main(sys.argv[1:], plugins=[Selected()]))"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            probe,
+            *args,
+            "--collect-only",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PYTEST_ADDOPTS": "", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    receipt = next(
+        line for line in result.stdout.splitlines() if line.startswith("SELECTED=")
+    )
+    return Counter(json.loads(receipt.removeprefix("SELECTED=")))
+
+
+def test_root_recipes_select_every_top_level_pytest_item_once(
+    sandbox: Path, test_project: Path
+) -> None:
+    modules = sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "tests").glob("*.py")
+        if p.name.startswith("test_") or p.name.endswith("_test.py")
+    )
+    expected = _collected_nodes(modules)
+    assert expected and set(expected.values()) == {1}
+    actual: Counter[str] = Counter()
+    for recipe in ("test", "test-install"):
+        result = _run(sandbox, recipe=recipe, project=test_project)
+        assert result.returncode == 0, result.stdout + result.stderr
+        argv = json.loads((sandbox / "pytest.json").read_text(encoding="utf-8"))["args"]
+        args = argv[argv.index("pytest") + 1 :]
+        assert not {"--collect-only", "--collectonly", "--co"}.intersection(args)
+        actual.update(_collected_nodes(args))
+    assert actual == expected
+
+
+def test_emu_api_passes_selected_services_and_base_to_bunx(sandbox: Path) -> None:
+    (sandbox / "emulator/emulate").mkdir(parents=True)
+    bunx = sandbox / "bin/bunx"
+    bunx.write_text(
+        '#!/bin/sh\nprintf "%s\\\\n" "$@" > "$HOME/argv"\n', encoding="utf-8"
+    )
+    bunx.chmod(0o755)
+    for args in ((), ("google,github",)):
+        result = _run(sandbox, recipe="emu-api", args=args, project=sandbox)
+        assert result.returncode == 0, result.stdout + result.stderr
+        actual = (sandbox / "argv").read_text(encoding="utf-8").splitlines()
+        assert actual[0].startswith("emulate@")
+        services = actual[actual.index("--service") + 1].split(",")
+        assert services and all(services) and len(services) == len(set(services))
+        assert 0 < int(actual[actual.index("--port") + 1]) <= 65535
+        if args:
+            assert services == ["google", "github"]
 
 
 @pytest.mark.parametrize("recipe,args", [("test", ()), ("test-mark", ("validate",))])

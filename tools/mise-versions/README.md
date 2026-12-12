@@ -46,10 +46,12 @@ leave one file written and the other not.
 It is Go and runs with `go run`, not as a distributed binary
 ([ADR 0060](../../docs/adr/0060-frozen-image-generation-has-one-source.md),
 [ADR 0061](../../docs/adr/0061-version-generator-in-go.md)). Go's standard
-library has no TOML reader, so `main.go` parses only the subset these files
+library has no TOML reader, so `internal/generation` parses only the subset these files
 use and fails on anything else. It reads only the `[tools]` section of the
 host config.
 
-Two test suites check it: `main_test.go`, and
+`main.go` preserves the single-file invocation by building and running the module. A normal module build does not need this launcher at runtime.
+
+The Go core and CLI tests are complemented by
 `tests/unit/test_mise_versions.py`, which runs the CLI and reads the output
 back with Python's `tomllib`.

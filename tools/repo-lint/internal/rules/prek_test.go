@@ -118,6 +118,7 @@ func TestPrekHooksOnlyCheck(t *testing.T) {
 			mise(in)["files"] = `^config/mise/config\.toml$`
 		}, "image-tools.toml"},
 		{"the fast check with file names", func(in Inputs) { mise(in)["pass_filenames"] = true }, "pass_filenames"},
+		{"the fast check without a files pattern", func(in Inputs) { mise(in)["files"] = "" }, "needs a files pattern RE2"},
 		{"the fast recipe with dependencies", func(in Inputs) {
 			in[justfilePath] = "FORBIDDEN_TOKEN_GATE := \"" + gateFlags + "\"\n\nmise-versions-check: lint\n    @true\n"
 		}, "dependencies"},

@@ -73,10 +73,9 @@ func FetchWindow(ctx context.Context, api Runs, repo, workflow string, f Filter)
 		extra = "&" + query.Encode()
 	}
 	var jobs []jobaudit.Job
-	var oldest time.Time
 	var unfinished []jobaudit.Commit
-	read, cut := 0, false
-	for page := 1; read < f.Limit; page++ {
+	window := jobaudit.RunWindow{Limit: f.Limit}
+	for page := 1; window.More(); page++ {
 		// Every status: an unfinished run must be seen to leave its push out.
 		listPath := fmt.Sprintf("repos/%s/actions/workflows/%s/runs?per_page=%d%s&page=%d", repo, workflow, perPage, extra, page)
 		body, err := api.Get(ctx, listPath)
@@ -90,23 +89,15 @@ func FetchWindow(ctx context.Context, api Runs, repo, workflow string, f Filter)
 			return Window{}, fmt.Errorf("read runs of %s: %w", workflow, err)
 		}
 		for _, run := range runs.WorkflowRuns {
-			if run.Status != "" && run.Status != "completed" {
+			decision := window.Observe(run.Status, run.Conclusion, parseTime(run.CreatedAt))
+			if decision.Unfinished {
 				unfinished = append(unfinished, jobaudit.Commit{HeadSHA: run.HeadSHA, Event: run.Event})
 				continue
 			}
-			if read >= f.Limit {
-				cut = true // a run past the limit is in this page
+			if decision.Stop {
 				break
 			}
-			read++
-			if created := parseTime(run.CreatedAt); oldest.IsZero() || created.Before(oldest) {
-				oldest = created
-			}
-			// A cancelled run ran jobs (runner time) and left its push without
-			// a whole result; a skipped one (a draft) ran nothing.
-			switch run.Conclusion {
-			case "success", "failure", "timed_out", "cancelled":
-			default:
+			if !decision.ReadJobs {
 				continue
 			}
 			got, err := fetchJobs(ctx, api, repo, run.ID)
@@ -125,15 +116,9 @@ func FetchWindow(ctx context.Context, api Runs, repo, workflow string, f Filter)
 		if len(runs.WorkflowRuns) < perPage {
 			break
 		}
-		if read >= f.Limit {
-			cut = true // a full page at the limit: a next page may hold more
-		}
+		window.FullPage()
 	}
-	w := Window{Jobs: jobs, Unfinished: unfinished}
-	if cut {
-		w.WindowStart = oldest
-	}
-	return w, nil
+	return Window{Jobs: jobs, Unfinished: unfinished, WindowStart: window.Start()}, nil
 }
 
 // CommitRuns lists every run GitHub made for one commit and event, in every

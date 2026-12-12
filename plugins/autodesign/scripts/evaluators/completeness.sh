@@ -8,17 +8,17 @@ set -euo pipefail
 
 TARGET="$1"
 
-bun -e "
+DESIGN_TARGET="$TARGET" bun -e "
 const cheerio = require('cheerio');
 const fs = require('fs');
 
 let html;
-if ('$TARGET'.startsWith('http://') || '$TARGET'.startsWith('https://')) {
+const target = process.env.DESIGN_TARGET;
+if (target.startsWith('http://') || target.startsWith('https://')) {
   console.error('completeness.sh requires a file path, not URL');
-  console.log('completeness_score: 0');
-  process.exit(0);
+  process.exit(1);
 }
-html = fs.readFileSync('$TARGET', 'utf-8');
+html = fs.readFileSync(target, 'utf-8');
 const \$ = cheerio.load(html);
 
 let placeholders = 0;
@@ -61,4 +61,4 @@ const patterns = [/lorem ipsum/i, /TODO/i, /placeholder/i, /サンプル/, /ダ�
 
 const score = Math.max(0, 100 - placeholders * 5 - nonFunctional * 10 - a11yGaps * 3);
 console.log('completeness_score: ' + score);
-" 2>/dev/null
+"

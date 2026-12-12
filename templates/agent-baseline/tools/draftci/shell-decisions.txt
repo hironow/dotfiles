@@ -1,0 +1,14 @@
+main.go	checkDir	count == 0	branch	Report that the directory contains no workflow YAML files rather than succeeding without checking a workflow.
+main.go	checkDir	ext != ".yaml"	branch	Discover workflow inputs from directory entries; ignore directories and non-YAML files.
+main.go	checkDir	ext != ".yml"	branch	Discover workflow inputs from directory entries; ignore directories and non-YAML files.
+main.go	checkDir	ext != ".yml" && ext != ".yaml"	branch	Discover workflow inputs from directory entries; ignore directories and non-YAML files.
+main.go	checkDir	f.IsDir() || (ext != ".yml" && ext != ".yaml")	branch	Discover workflow inputs from directory entries; ignore directories and non-YAML files.
+main.go	checkDir	if f.IsDir() || (ext != ".yml" && ext != ".yaml")	nesting	Discover workflow inputs from directory entries; ignore directories and non-YAML files.
+main.go	main	*root == ""	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.
+main.go	main	fs.NArg() == 1	branch	Select the legacy workflow-directory argument or reject a conflicting root flag.
+main.go	main	fs.NArg() == 1	branch	Select the legacy workflow-directory argument or reject a conflicting root flag.
+main.go	main	fs.NArg() == 1 && fs.NFlag() > 0	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.
+main.go	main	fs.NArg() > 1	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.
+main.go	main	fs.NArg() > 1 || fs.NArg() == 1 && fs.NFlag() > 0	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.
+main.go	main	fs.NArg() > 1 || fs.NArg() == 1 && fs.NFlag() > 0 || *root == ""	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.
+main.go	main	fs.NFlag() > 0	branch	Validate the mutually exclusive root and legacy directory CLI forms before opening files.

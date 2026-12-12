@@ -82,7 +82,7 @@ func TestCAFloorsRejectStaleOrUnreviewedPins(t *testing.T) {
 func TestFixedPinsCheckerPerTool(t *testing.T) {
 	floors, _ := table(incidentPolicy(), "floors")
 	pins := map[string]string{}
-	for _, tool := range caRequired {
+	for _, tool := range newCaRequired() {
 		first, _ := at(floors, tool)
 		minimum, _ := str(first.([]any)[0], "minimum")
 		pins[tool] = minimum
@@ -90,7 +90,7 @@ func TestFixedPinsCheckerPerTool(t *testing.T) {
 	if errs := checkFixedPins(pins, floors); len(errs) != 0 {
 		t.Fatalf("the floors themselves fail: %v", errs)
 	}
-	for _, tool := range caRequired {
+	for _, tool := range newCaRequired() {
 		t.Run(tool, func(t *testing.T) {
 			with := func(v string) map[string]string {
 				out := map[string]string{}

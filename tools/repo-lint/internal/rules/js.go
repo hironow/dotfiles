@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/hironow/dotfiles/tools/repo-lint/internal/jsonc"
 )
 
 const (
@@ -25,32 +23,16 @@ const (
 	sevenDays = 604800
 )
 
-var (
-	// The test's (?:\bbun|BUN \}\}) check\b, each \b as the character
-	// outside it (the same for a search).
-	bunCheckLine = pyRegexp(`(?:(?:\A|\W)bun|BUN \}\}) check(?:\W|\Z)`)
-	// The test's (?ms)^import\b[^;]*?from…: an empty [^;]*? puts the f of
-	// from after import, with no \b, so [^;]*? takes the character after
-	// import, and \b asks that it is not a word character.
-	importStatement  = pyRegexp(`(?ms)^import[^;\w][^;]*?from\s+["']([^"']+)["']`)
-	sentinelConstant = regexp.MustCompile(`(?m)^VENDORED_SENTINEL = ("(?:[^"\\]|\\.)*")$`)
-	// ruleKey is the line that opens a rule's entry: its key.
-	ruleKey = regexp.MustCompile(`^\s*"([^"]+)"\s*:`)
-)
+// The test's (?:\bbun|BUN \}\}) check\b, each \b as the character
+// outside it (the same for a search).
+func newBunCheckLine() *regexp.Regexp { return pyRegexp(`(?:(?:\A|\W)bun|BUN \}\}) check(?:\W|\Z)`) }
 
-// oxlintCategories must each be error; oxlintDefaultPlugins stay listed.
-var (
-	oxlintCategories     = []string{"correctness", "suspicious", "pedantic", "perf", "style", "restriction", "nursery"}
-	oxlintDefaultPlugins = []string{"eslint", "typescript", "unicorn", "oxc"}
-	// oxlintVendored are the only files oxlint may skip: bytes from elsewhere
-	// that this repository must not edit.
-	oxlintVendored = []string{"site/vendor/**", "config/pi/extensions/rtk.ts"}
-	// gateDevDependencies are the dev dependencies the JS gate runs: the
-	// linter and its type-aware half, and the types the type check reads.
-	gateDevDependencies = []string{"oxlint", "oxlint-tsgolint", "@types/bun", "@earendil-works/pi-coding-agent"}
-	// typeCheckedFiles are the first-party files tsconfig.json includes.
-	typeCheckedFiles = []string{"site/copy.js", "config/pi/extensions/jev-sonnet-fallback.ts", "tests/unit/*.test.ts"}
-)
+// The test's (?ms)^import\b[^;]*?from…: an empty [^;]*? puts the f of
+// from after import, with no \b, so [^;]*? takes the character after
+// import, and \b asks that it is not a word character.
+func newImportStatement() *regexp.Regexp {
+	return pyRegexp(`(?ms)^import[^;\w][^;]*?from\s+["']([^"']+)["']`)
+}
 
 // recipeBody is the indented body of the recipe, or false when there is none.
 func recipeBody(justfile, name string) (string, bool) {
@@ -73,6 +55,12 @@ func recipeBody(justfile, name string) (string, bool) {
 // exact version, the install keeps the lockfile and runs no install scripts,
 // and bun waits seven days for a release (ADR-0079).
 func jsDepsPinned() Rule {
+	// gateDevDependencies are the dev dependencies the JS gate runs: the
+	// linter and its type-aware half, and the types the type check reads.
+	gateDevDependencies := []string{"oxlint", "oxlint-tsgolint", "@types/bun", "@earendil-works/pi-coding-agent"}
+
+	exactVersion := newExactVersion()
+
 	const id = "js-deps-pinned"
 	return Rule{
 		ID:  id,
@@ -83,7 +71,7 @@ func jsDepsPinned() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: bunLock, Format: Text, Glob: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: packageJSON}
 			// Without a lockfile, `bun install --frozen-lockfile` still succeeds
 			// and resolves every transitive version afresh.
@@ -136,6 +124,11 @@ func jsDepsPinned() Rule {
 // jsTypeCheckNotWeakened: the type check stays strict and reaches the page's
 // script, and `bun check` always runs the checker, never a package script.
 func jsTypeCheckNotWeakened() Rule {
+	// typeCheckedFiles are the first-party files tsconfig.json includes.
+	typeCheckedFiles := []string{"site/copy.js", "config/pi/extensions/jev-sonnet-fallback.ts", "tests/unit/*.test.ts"}
+
+	bunCheckLine := newBunCheckLine()
+
 	const id = "js-type-check-not-weakened"
 	return Rule{
 		ID:  id,
@@ -146,7 +139,7 @@ func jsTypeCheckNotWeakened() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: packageJSON, Format: JSON},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: tsconfigPath}
 			for _, want := range []struct {
 				key   string
@@ -190,19 +183,34 @@ func jsTypeCheckNotWeakened() Rule {
 // only vendored bytes are skipped, and a rule turned off carries a reason on
 // the line above it.
 func oxlintStrict() Rule {
+	// oxlintCategories must each be error; oxlintDefaultPlugins stay listed.
+	oxlintCategories := []string{"correctness", "suspicious", "pedantic", "perf", "style", "restriction", "nursery"}
+
+	// oxlintVendored are the only files oxlint may skip: bytes from elsewhere
+	// that this repository must not edit.
+	oxlintVendored := []string{"site/vendor/**", "config/pi/extensions/rtk.ts"}
+
+	oxlintDefaultPlugins := []string{"eslint", "typescript", "unicorn", "oxc"}
+
+	// ruleKey is the line that opens a rule's entry: its key.
+	ruleKey := regexp.MustCompile(`^\s*"([^"]+)"\s*:`)
 	const id = "oxlint-strict"
 	return Rule{
 		ID:     id,
 		Why:    "oxlint keeps every category and rule at error, its default plugins and type-aware rules, and a written reason for each opt-out",
-		Inputs: []Input{{Path: oxlintPath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		Inputs: []Input{{Path: oxlintPath, Format: JSONCSource}},
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: oxlintPath}
-			text, _ := in[oxlintPath].(string)
-			cfg, err := jsonc.Decode(text)
-			if err != nil {
-				r.add("cannot decode .oxlintrc.json: %v", err)
+			doc, ok := in[oxlintPath].(JSONCDocument)
+			if !ok {
+				r.add("missing .oxlintrc.json source and decoded value")
 				return r.out
 			}
+			if doc.DecodeError != "" {
+				r.add("cannot decode .oxlintrc.json: %s", doc.DecodeError)
+				return r.out
+			}
+			text, cfg := doc.Text, doc.Value
 			categories, _ := table(cfg, "categories")
 			for _, c := range oxlintCategories {
 				if categories[c] != "error" {
@@ -280,12 +288,14 @@ func oxlintStrict() Rule {
 // dependency here instead of the running Pi (ADR-0059). A type-only import is
 // erased.
 func piExtensionsTypeOnlyImports() Rule {
+	importStatement := newImportStatement()
+
 	const id = "pi-extensions-type-only-imports"
 	return Rule{
 		ID:     id,
 		Why:    "a Pi extension imports Pi's own packages as types only, so nothing resolves to this checkout at run time (ADR-0059)",
 		Inputs: []Input{{Path: piExtensions, Format: Text, Glob: true}, {Path: justfilePath, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			// js-build bundles the extensions and fails when the output still
 			// imports @earendil-works/ at run time.
@@ -313,12 +323,13 @@ func piExtensionsTypeOnlyImports() Rule {
 // It is the managed, licensed copy, and its upstream body rewrites only Bash,
 // honours the RTK_DISABLED kill switch, and fails open.
 func piRtkExtensionScoped() Rule {
+	sentinelConstant := regexp.MustCompile(`(?m)^VENDORED_SENTINEL = ("(?:[^"\\]|\\.)*")$`)
 	const id = "pi-rtk-extension-scoped"
 	return Rule{
 		ID:     id,
 		Why:    "the vendored rtk extension is the managed Apache-2.0 copy that rewrites only Bash, has a kill switch, and fails open",
 		Inputs: []Input{{Path: piRtkExtension, Format: Text}, {Path: piInstaller, Format: Text}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: piRtkExtension}
 			text, _ := in[piRtkExtension].(string)
 			if !strings.HasPrefix(text, "// dotfiles-managed: rtk\n") {

@@ -1,0 +1,65 @@
+rules:
+  - id: python-file-encoding-not-none
+    languages: [python]
+    severity: ERROR
+    message: encoding=None selects the locale. Use an explicit codec for text files.
+    pattern-either:
+      - pattern: $P.read_text(..., encoding=None, ...)
+      - pattern: $P.write_text(..., encoding=None, ...)
+      - pattern: open($PATH, encoding=None)
+      - pattern: $P.open(encoding=None)
+  - id: python-tempfile-text-mode-locale
+    languages: [python]
+    severity: ERROR
+    message: A temporary file opened in text mode needs an explicit codec, not the locale.
+    patterns:
+      - pattern-either:
+          - pattern: tempfile.$FACTORY(..., mode=$MODE, ..., encoding=None, ...)
+          - pattern: tempfile.$FACTORY($MODE, ..., encoding=None, ...)
+      - metavariable-regex:
+          metavariable: $FACTORY
+          regex: ^(NamedTemporaryFile|TemporaryFile|SpooledTemporaryFile)$
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: '^["''][rwax+t]+["'']$'
+  - id: python-file-literal-text-codec
+    languages: [python]
+    severity: ERROR
+    message: Use UTF-8 for first-party text I/O. Existing BOM and ASCII protocols are intentional.
+    patterns:
+      - pattern-either:
+          - pattern: $P.read_text(..., encoding=$ENC, ...)
+          - pattern: $P.write_text(..., encoding=$ENC, ...)
+          - pattern: $P.open(..., encoding=$ENC, ...)
+          - pattern: open(..., encoding=$ENC, ...)
+          - pattern: tempfile.NamedTemporaryFile(..., encoding=$ENC, ...)
+          - pattern: tempfile.TemporaryFile(..., encoding=$ENC, ...)
+      - metavariable-regex:
+          metavariable: $ENC
+          regex: '^["''](?!(?i:utf[-_]?8(?:[-_]sig)?|ascii)["'']$)'
+  - id: python-subprocess-text-errors
+    languages: [python]
+    severity: ERROR
+    message: Use errors="replace" for subprocess text diagnostics. Capture bytes for strict protocol validation.
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$CALL(..., text=True, ...)
+          - pattern: subprocess.$CALL(..., universal_newlines=True, ...)
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: ^(Popen|run|call|check_call|check_output)$
+      - pattern-not: subprocess.$CALL(..., errors="replace", ...)
+  - id: python-subprocess-text-codec
+    languages: [python]
+    severity: ERROR
+    message: Text subprocesses must select UTF-8 explicitly, independent of the Windows locale.
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$CALL(..., text=True, encoding=$ENC, ...)
+          - pattern: subprocess.$CALL(..., universal_newlines=True, encoding=$ENC, ...)
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: ^(Popen|run|call|check_call|check_output)$
+      - metavariable-regex:
+          metavariable: $ENC
+          regex: '^(?:None$|["''](?!(?i:utf[-_]?8)["'']$))'

@@ -81,6 +81,7 @@ func TestDependabotNamesAnImageWithoutItsRegistry(t *testing.T) {
 		"registry.local:5000/team/python":        "team/python",
 		"python":                                 "python",
 		"library/python":                         "library/python",
+		"docker.io/":                             "docker.io/",
 	} {
 		if got := dependabotName(ref); got != want {
 			t.Errorf("dependabotName(%q) = %q, want %q", ref, got, want)

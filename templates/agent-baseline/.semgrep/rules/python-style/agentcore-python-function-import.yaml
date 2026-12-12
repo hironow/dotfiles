@@ -1,0 +1,15 @@
+rules:
+  - id: agentcore-python-function-import
+    message: Move this import to module scope (docs/agents/python-tooling.md).
+    languages: [python]
+    severity: ERROR
+    patterns:
+      - pattern-inside: |
+          def $FUNC(...):
+              ...
+      - pattern-either:
+          - pattern: import $MODULE
+          - pattern: from $MODULE import $NAME
+    metadata:
+      category: python-style
+      ref: docs/agents/python-tooling.md

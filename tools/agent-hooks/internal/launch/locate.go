@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/hookpolicy"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/project"
 )
@@ -16,7 +17,7 @@ import (
 // place: a relative path (agy's payload has no cwd to read it against), a
 // path that does not resolve, or any path on Windows, which 2d does not cover.
 func locate(call ir.Call, file string, machine Machine) (dir, real string, ok bool) {
-	if machine.IsWindows() || !strings.HasPrefix(file, "/") {
+	if !hookpolicy.CanLocate(file, machine.IsWindows()) {
 		return "", "", false
 	}
 	real, err := machine.RealPath(file)

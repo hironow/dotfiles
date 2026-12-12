@@ -36,7 +36,7 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 
 from jev_claude_verify import Report, has_provider_limit, is_logged_out
-from jev_core import SONNET, build_env, claude_session_args
+from jev_core import SONNET, build_env
 from jev_headroom import (
     claude_env,
     free_port,
@@ -47,7 +47,7 @@ from jev_headroom import (
     wait_ready,
     write_state,
 )
-from jev_launch import hook_command, jev_key
+from jev_launch import claude_session_args, hook_command, jev_key
 
 EXIT = {"pass": 0, "fail": 1, "blocked": 2}
 SEVERITY = {"pass": 0, "blocked": 1, "fail": 2}

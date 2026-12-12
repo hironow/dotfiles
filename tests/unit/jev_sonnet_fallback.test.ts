@@ -12,6 +12,7 @@ import fallback, {
 } from "../../config/pi/extensions/jev-sonnet-fallback";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import cases from "./jev_effort_cases.json";
+import questions from "./jev_questions.json";
 
 // The extension decides what to register from these variables, and a dev shell
 // can already carry them (Pi running under the Jev launcher exports
@@ -79,7 +80,6 @@ const COPILOT_ROUTE = "github-copilot/claude-sonnet-5.5";
 const ANTHROPIC_ROUTE = "anthropic/claude-sonnet-5-5";
 const OPENROUTER_ROUTE = "openrouter/anthropic/claude-sonnet-5.5";
 const ROUTE_NAMES = ROUTES.map(([provider, id]) => `${provider}/${id}`);
-const CRITERIA_COUNT = 3;
 const LONG_TASK_CHARS = 9000;
 const MAX_STATE_CHARS = 8000;
 const HARD = {
@@ -329,8 +329,7 @@ test("the request asks one score and one noul in a single call", async () => {
   });
   await chooseEffort("t", "k", recording);
   expect(sent).toHaveLength(1);
-  expect(sent).toMatchObject([{ questions: { difficulty: { type: "score" }, strict_structure: { type: "noul" } } }]);
-  expect(buildRequestBody("t").questions.difficulty.criteria).toHaveLength(CRITERIA_COUNT);
+  expect(sent).toEqual([{ model: "jev-latest", questions, state: "t" }]);
 });
 
 for (const item of cases) {

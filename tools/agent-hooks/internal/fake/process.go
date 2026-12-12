@@ -24,12 +24,12 @@ func (p *ProcessLifetime) WaitExit() error {
 	return err
 }
 
-func (p *ProcessLifetime) KillGroup() error {
+func (p *ProcessLifetime) KillGroup() (error, error) {
 	p.record("kill")
 	if p.ExitOnKill {
 		p.once.Do(func() { p.Exit <- nil })
 	}
-	return p.KillError
+	return p.KillError, nil
 }
 
 func (p *ProcessLifetime) Reap() error {

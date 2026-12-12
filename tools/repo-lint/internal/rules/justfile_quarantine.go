@@ -9,16 +9,8 @@ import (
 
 const quarantineScript = "scripts/check_uv_exclude_newer.py"
 
-var (
-	quarantineRecipes = []string{"lint", "check-except-go", "check-uv-exclude-newer"}
-	quarantineCall    = regexp.MustCompile(`^@? *\{\{ *UV_RUN *\}\} +(?:\./)?` + regexp.QuoteMeta(quarantineScript) + `(?: (.*))?$`)
-	quarantinePath    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
-	// Ignore an echo with only literal arguments, not an echo wrapping
-	// another command or doing command substitution.
-	literalEcho = regexp.MustCompile("^@? *echo(?: +(?:'[^']*'|\"[^\"$`\\\\]*\"|[A-Za-z0-9_./-]+))+$")
-)
-
 func justfileUVQuarantineCoverage() Rule {
+	quarantineRecipes := []string{"lint", "check-except-go", "check-uv-exclude-newer"}
 	const id = "justfile-uv-quarantine-coverage"
 	return Rule{
 		ID:  id,
@@ -27,7 +19,7 @@ func justfileUVQuarantineCoverage() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: uvProjects, Format: TOML, Glob: true, IncludeMissing: true},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
 			projects, _ := in[uvProjects].(map[string]any)
 			if len(projects) == 0 {
@@ -58,6 +50,14 @@ func justfileUVQuarantineCoverage() Rule {
 // deliberately narrower than shell; a similar-looking line is not proof the
 // checker runs with the right dispatch or arguments.
 func quarantineRecipeCalls(text string) map[string][]string {
+	// Ignore an echo with only literal arguments, not an echo wrapping
+	// another command or doing command substitution.
+	literalEcho := regexp.MustCompile("^@? *echo(?: +(?:'[^']*'|\"[^\"$`\\\\]*\"|[A-Za-z0-9_./-]+))+$")
+
+	notRecipeHeader := newNotRecipeHeader()
+
+	recipeName := newRecipeName()
+
 	bodies := map[string][]string{}
 	name := ""
 	for line := range strings.SplitSeq(text, "\n") {
@@ -90,6 +90,10 @@ func quarantineRecipeCalls(text string) map[string][]string {
 }
 
 func checkQuarantineCall(r *report, recipe, line string, projects map[string]any) {
+	quarantineCall := regexp.MustCompile(`^@? *\{\{ *UV_RUN *\}\} +(?:\./)?` + regexp.QuoteMeta(quarantineScript) + `(?: (.*))?$`)
+
+	quarantinePath := regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
+
 	m := quarantineCall.FindStringSubmatch(line)
 	if m == nil {
 		r.add("%s must use a direct UV_RUN call to %s", recipe, quarantineScript)

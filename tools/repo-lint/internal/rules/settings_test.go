@@ -34,11 +34,11 @@ func settingsInputs() Inputs {
 		gitmodules: "[submodule \"payments/UCP\"]\n\tpath = payments/UCP\n\turl = https://example.invalid/ucp.git\n" +
 			"[submodule \"protocols/A2A\"]\n\tpath = protocols/A2A\n\turl = https://example.invalid/a2a.git\n",
 	}
-	for _, glob := range instructionGlobs {
+	for _, glob := range newInstructionGlobs() {
 		in[glob] = map[string]any{}
 	}
-	in[instructionGlobs[0]] = map[string]any{"CLAUDE.md": "@AGENTS.md\n"}
-	in[instructionGlobs[2]] = map[string]any{"AGENTS.md": "x\n", "emulator/AGENTS.md": "x\n"}
+	in[newInstructionGlobs()[0]] = map[string]any{"CLAUDE.md": "@AGENTS.md\n"}
+	in[newInstructionGlobs()[2]] = map[string]any{"AGENTS.md": "x\n", "emulator/AGENTS.md": "x\n"}
 	return in
 }
 
@@ -65,9 +65,9 @@ func TestClaudeMdExcludesHideOnlyThirdPartyInstructions(t *testing.T) {
 		{"a tracked instruction file hidden", func(in Inputs) {
 			in[claudeProject] = map[string]any{"claudeMdExcludes": []any{"**/payments/**", "**/protocols/**", "**/emulator/**"}}
 		}, "emulator/AGENTS.md"},
-		{"the repository's own CLAUDE.md gone", func(in Inputs) { in[instructionGlobs[0]] = map[string]any{} }, "CLAUDE.md"},
+		{"the repository's own CLAUDE.md gone", func(in Inputs) { in[newInstructionGlobs()[0]] = map[string]any{} }, "CLAUDE.md"},
 		{"a rule file hidden", func(in Inputs) {
-			in[instructionGlobs[4]].(map[string]any)["protocols/.claude/rules/x.md"] = "x\n"
+			in[newInstructionGlobs()[4]].(map[string]any)["protocols/.claude/rules/x.md"] = "x\n"
 		}, "protocols/.claude/rules/x.md"},
 	})
 }

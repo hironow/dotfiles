@@ -1,0 +1,60 @@
+agent_hook_codex_plan.py	_settings_bytes	before is not None	branch	Only compare a pre-existing Codex settings document.
+agent_hook_codex_plan.py	_settings_bytes	before is not None and settings_value(before) == value	branch	Preserve existing formatting when the decoded settings have not changed.
+agent_hook_codex_plan.py	_settings_bytes	settings_value(before) == value	branch	Skip encoding when the decoded document matches the plan.
+agent_hook_codex_plan.py	plan_codex	facts.release	branch	Project the optional release path into the registration value.
+agent_hook_codex_plan.py	plan_codex	facts.scripts is not None	branch	The availability check has already refused a missing scripts fragment.
+agent_hook_codex_plan.py	plan_codex	ready.stop is not None	branch	Return the policy stop before decoding or merging settings.
+agent_hook_codex_plan.py	plan_codex	settings is UNCHANGED	branch	Report the write sentinel to the policy that selects the final action.
+agent_hook_codex_plan.py	plan_codex	settings is not UNCHANGED	branch	Supply hooks to the writer only when a settings write is planned.
+agent_hook_plan.py	_bytes_if_changed	settings_value(before) == after	branch	Preserve the original Claude settings bytes on semantic equality.
+agent_hook_plan.py	changed	self.settings is not UNCHANGED	branch	Pass the settings write sentinel to the change detector.
+agent_hook_plan.py	changed	self.state is not UNCHANGED	branch	Pass the state write sentinel to the change detector.
+agent_hook_plan.py	plan_home	desired is not None	branch	Run the requested hook merge only for a supplied fragment.
+agent_hook_plan.py	plan_home	facts.release is not None	branch	Project the optional release path into the registration value.
+agent_hook_plan.py	plan_home	hook_part is UNCHANGED	branch	Compare against the original hooks when no hook merge ran.
+agent_hook_plan.py	plan_home	request.shared	branch	Run the shared settings merge requested by the sync plan.
+agent_hook_plan.py	plan_home	request.shared	branch	Serialize updated shared state only for a sync plan.
+agent_hook_plan.py	plan_home	request.stop_after_decode	branch	Report the missing fragment after checking the input documents.
+agent_hook_plan.py	plan_home	request.stop_before_decode	branch	Honor an install refusal before parsing the settings files.
+agent_hook_plan.py	settings_value	not isinstance(value, dict)	branch	Reject non-object JSON at the settings decoder boundary.
+agent_hook_plan.py	settings_value	raw is None	branch	Decode an absent settings file as an empty object.
+jev_claude_hook.py	<module>	__name__ == "__main__"	branch	Only enter the hook on direct invocation.
+jev_claude_hook.py	_log	path	branch	Append verification evidence only when a log destination was supplied.
+jev_claude_hook.py	decide	request is None	branch	Avoid a network call for an ineligible hook input.
+jev_claude_hook.py	decide	request.codex	branch	Dispatch to the requested Codex or Claude effort lookup.
+jev_claude_hook.py	main	decision	branch	Emit a hook response only when the policy produced one.
+jev_claude_hook.py	main	not key	branch	Do not issue an unauthenticated hook lookup.
+jev_codex_exec.py	<module>	__name__ == "__main__"	branch	Only launch Codex on direct invocation.
+jev_codex_exec.py	_record	path	branch	Write verification metadata only when a log path is configured.
+jev_codex_exec.py	main	final.exists()	branch	Read the final-message file only if the child created it.
+jev_codex_exec.py	main	not message	branch	Report an absent or empty final message as a process failure.
+jev_codex_exec.py	main	port is not None	branch	Configure the proxy environment and base URL only for a live proxy.
+jev_codex_exec.py	main	port is not None	branch	Configure the proxy environment and base URL only for a live proxy.
+jev_codex_exec.py	main	result.returncode != 0	branch	Propagate a failed child exit before reading its output.
+jev_launch.py	<module>	__name__ == "__main__"	branch	Only launch a session on direct invocation.
+jev_launch.py	ask_jev	not isinstance(answers, dict)	branch	Reject non-object answers at the HTTP decoding boundary.
+jev_launch.py	choose_codex	ask_jev(build_codex_request_body(task), key) or {}	branch	Supply an empty answer to the Codex policy when the service failed.
+jev_launch.py	choose_codex	not key	branch	Skip unauthenticated requests and ask core for its default route.
+jev_launch.py	choose_effort	answers or {}	branch	Supply an empty answer to the effort policy when the service failed.
+jev_launch.py	choose_effort	not key	branch	Skip unauthenticated requests and ask core for its default effort.
+jev_launch.py	codex_agents_installed	os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi/agent"	branch	Locate worker definitions under the selected Pi agent directory.
+jev_launch.py	env_file_is_private	shutil.which("powershell") or "powershell.exe"	branch	Resolve the Windows ACL command through PATH with its executable name as fallback.
+jev_launch.py	env_file_is_private	sys.platform == "win32"	branch	Read Windows security descriptors rather than Unix mode bits.
+jev_launch.py	extension_installed	os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi/agent"	branch	Locate the fallback extension under the selected Pi agent directory.
+jev_launch.py	headroom_env	host == "claude"	branch	Apply Claude-specific proxy environment variables only to Claude.
+jev_launch.py	headroom_env	port is None	branch	Keep the process environment when the proxy failed to start.
+jev_launch.py	jev_key	key	branch	Use a supplied credential before trying local key files.
+jev_launch.py	jev_key	not env_file_is_private(path)	branch	Do not read a key file that failed the platform privacy check.
+jev_launch.py	jev_key	os.environ.get("TYPESAFE_API_KEY") or os.environ.get("TYPESAFE_AI_API_KEY")	branch	Resolve the supported environment names before opening any files.
+jev_launch.py	jev_key	path.is_file()	branch	Stop at the first regular key file in the lookup order.
+jev_launch.py	jev_key	path.is_file()	nesting	Probe candidate key files in lookup order.
+jev_launch.py	jev_key	sys.platform == "win32"	branch	Give platform-specific key file permission instructions.
+jev_launch.py	main	host == "pi"	branch	Probe Pi provider availability only for the Pi process.
+jev_launch.py	main	os.name == "nt"	branch	Launch through the Windows subprocess API rather than POSIX exec.
+jev_launch.py	main	shutil.which(command[0]) or command[0]	branch	Resolve Windows executable extensions before spawning the child.
+jev_launch.py	main	worker_wiring	branch	Only serialize worker definitions for a session that requests them.
+jev_launch.py	on_start	dashboard_wanted(environ)	branch	Open the dashboard only when the headroom policy requests it.
+jev_launch.py	pi_route	shutil.which("pi") or "pi"	branch	Resolve the Pi executable before invoking its authentication check.
+jev_launch.py	session_effort	not launch.prompt	branch	Avoid a network lookup when resuming without a prompt.
+jev_launch.py	use_utf8_stdio	isinstance(stream, io.TextIOWrapper)	branch	Only reconfigure encoding on text wrappers that support it.
+jev_launch.py	use_utf8_stdio	isinstance(stream, io.TextIOWrapper)	nesting	Inspect each standard stream before reconfiguring its encoding.

@@ -43,6 +43,9 @@ def test_jev_selects_high_without_exposing_key(monkeypatch: pytest.MonkeyPatch) 
         assert timeout == 5
         assert isinstance(request.data, bytes)
         assert "secret" not in request.data.decode("utf-8")
+        assert json.loads(request.data)["questions"] == json.loads(
+            Path(__file__).with_name("jev_questions.json").read_text(encoding="utf-8")
+        )
         assert request.get_header("Authorization") == "Bearer secret"
         return io.BytesIO(HARD)
 

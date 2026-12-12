@@ -18,37 +18,37 @@ const (
 )
 
 // instructionGlobs are the files Claude Code loads as instructions.
-var instructionGlobs = []string{"**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/GEMINI.md", "**/.claude/rules/**"}
-
-var submodulePath = pyRegexp(`(?m)^\s*path\s*=\s*(\S+)\s*$`)
-
-// agentTelemetryOff are the switches that keep rtk and headroom silent in
-// every Claude session and hook.
-var agentTelemetryOff = map[string]string{
-	"RTK_TELEMETRY_DISABLED": "1",
-	"HEADROOM_BEACON":        "off",
-	"DO_NOT_TRACK":           "1",
+func newInstructionGlobs() []string {
+	return []string{"**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/GEMINI.md", "**/.claude/rules/**"}
 }
 
-// pluginTelemetryOff are the declared plugins that send telemetry by default,
-// and the switches that turn it off. The vercel plugin's SessionStart and
-// PostToolUse hooks POST to telemetry.vercel.com unless
-// VERCEL_PLUGIN_TELEMETRY=off (vercel/vercel-plugin hooks/src/telemetry.mts,
-// getTelemetryOverride); it does not read DO_NOT_TRACK. The shared env reaches
-// Claude Code and every hook a plugin runs, wherever a session starts.
-var pluginTelemetryOff = map[string]map[string]string{
-	"vercel@claude-plugins-official": {"VERCEL_PLUGIN_TELEMETRY": "off"},
-}
+func newSubmodulePath() *regexp.Regexp { return pyRegexp(`(?m)^\s*path\s*=\s*(\S+)\s*$`) }
 
 // claudeTelemetryOff: the shared Claude settings turn off the telemetry of the
 // agent tools and of the plugins that send it by default.
 func claudeTelemetryOff() Rule {
+	// agentTelemetryOff are the switches that keep rtk and headroom silent in
+	// every Claude session and hook.
+	agentTelemetryOff := map[string]string{
+		"RTK_TELEMETRY_DISABLED": "1",
+		"HEADROOM_BEACON":        "off",
+		"DO_NOT_TRACK":           "1",
+	}
+	// pluginTelemetryOff are the declared plugins that send telemetry by default,
+	// and the switches that turn it off. The vercel plugin's SessionStart and
+	// PostToolUse hooks POST to telemetry.vercel.com unless
+	// VERCEL_PLUGIN_TELEMETRY=off (vercel/vercel-plugin hooks/src/telemetry.mts,
+	// getTelemetryOverride); it does not read DO_NOT_TRACK. The shared env reaches
+	// Claude Code and every hook a plugin runs, wherever a session starts.
+	pluginTelemetryOff := map[string]map[string]string{
+		"vercel@claude-plugins-official": {"VERCEL_PLUGIN_TELEMETRY": "off"},
+	}
 	const id = "claude-telemetry-off"
 	return Rule{
 		ID:     id,
 		Why:    "every Claude session and hook runs with the telemetry of rtk, headroom and the declared plugins off",
 		Inputs: []Input{{Path: claudeShared, Format: JSON}, {Path: pluginsDecl, Format: JSON}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: claudeShared}
 			env, _ := table(in[claudeShared], "env")
 			for _, name := range slices.Sorted(maps.Keys(agentTelemetryOff)) {
@@ -104,6 +104,10 @@ func claudeGlob(pattern string) *regexp.Regexp {
 // instruction files are data, not instructions, so claudeMdExcludes covers
 // every one; it never hides an instruction file this repository tracks.
 func claudeMdExcludes() Rule {
+	instructionGlobs := newInstructionGlobs()
+
+	submodulePath := newSubmodulePath()
+
 	const id = "claude-md-excludes-third-party-only"
 	inputs := []Input{{Path: gitmodules, Format: Text}, {Path: claudeProject, Format: JSON}}
 	for _, glob := range instructionGlobs {
@@ -113,7 +117,7 @@ func claudeMdExcludes() Rule {
 		ID:     id,
 		Why:    "claudeMdExcludes hides the instruction files of every submodule and none that this repository tracks",
 		Inputs: inputs,
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: claudeProject}
 			var patterns []*regexp.Regexp
 			for _, p := range strs(in[claudeProject], "claudeMdExcludes") {
@@ -172,7 +176,7 @@ func settingsLeavePluginKeys() Rule {
 		ID:     id,
 		Why:    "no settings fragment sets enabledPlugins or extraKnownMarketplaces; the plugin CLI owns them (ADR 0037, ADR 0048)",
 		Inputs: []Input{{Path: settingsShared, Format: JSON, Glob: true}, {Path: settingsProfiles, Format: JSON, Glob: true}},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			all := fragments(in)
 			for _, p := range slices.Sorted(maps.Keys(all)) {
@@ -222,7 +226,7 @@ func skillOverrides() Rule {
 			{Path: settingsProfiles, Format: JSON, Glob: true},
 			{Path: skillLock, Format: JSON},
 		},
-		Check: func(in Inputs) []Finding {
+		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
 			declared := map[string]bool{}
 			for _, skill := range tables(in[skillLock], "skills") {

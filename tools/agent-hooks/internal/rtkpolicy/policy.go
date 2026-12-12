@@ -1,26 +1,10 @@
-// Package rtkpolicy decides what the rtk hook prints of rtk's own hook
-// answer, the way the old scripts decide it: Claude's
-// (ROOT_AGENTS_hooks_rtk-hook-claude.py) and Codex's
-// (ROOT_AGENTS_hooks_rtk-hook-codex.py). On Claude and Codex the hook is a
-// delegate: rtk's adapter for the harness reads the native payload and writes
-// the native answer, and this package edits that answer exactly as the
-// scripts do, never reinterpreting it. It is pure: rtk's answer and the facts
-// the shell found go in, and the answer to print, or nothing, comes out.
-//
-// rtk decides which commands it rewrites, and stays the single source of
-// truth for that: the hook only reads rtk's rewritten command.
-//
-// Answers are edited at the JSON-value level: every value the hook does not
-// touch keeps its text.
+// Package rtkpolicy decides which RTK rewrites to forward and which fields to retain.
 package rtkpolicy
 
 import (
 	"errors"
 	"strconv"
 	"strings"
-
-	"github.com/goccy/go-json/jsontext"
-	json "github.com/goccy/go-json/v2"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/pyshlex"
@@ -32,90 +16,45 @@ const (
 	worktreeMarker = "/.claude/worktrees/"
 )
 
-// object is one JSON object of an answer, its members as written.
-type object map[string]jsontext.Value
-
-// Claude returns what the Claude hook prints for rtk's answer to `rtk hook
-// claude`, or ok=false to print nothing.
-//
-// cwd is the tool call's working directory (VetoCwd). miseLauncher is the
-// rtk that mise found when PATH had none (AsPosix of mise's answer, or
-// AsPosixWindows on Windows), else "".
-// In order: the worktree git veto, mise's launcher, then the strip (ADR
-// 0047): only rtk's hookEventName ("PreToolUse" when absent) and updatedInput
-// are printed, so no permission decision of rtk's reaches Claude Code. An
-// updatedInput without a string command is printed as it is, as the script
-// does.
-func Claude(answer jsontext.Value, cwd, miseLauncher string) (jsontext.Value, bool) {
-	root, ok := objectOf(answer)
-	if !ok {
-		return nil, false
-	}
-	output, ok := objectOf(root["hookSpecificOutput"])
-	if !ok {
-		return nil, false
-	}
-	updatedValue, hasUpdated := output["updatedInput"]
-	updated, updatedIsObject := objectOf(updatedValue)
-	command, isRewrite := "", false
-	if updatedIsObject {
-		command, isRewrite = stringOf(updated["command"])
-	}
-	if isRewrite && inIsolationWorktree(cwd) && isVetoedRewrite(command) {
-		return nil, false // the plain command runs
-	}
-	if miseLauncher != "" && isRewrite {
-		rest, ok := plainRewrite(command)
-		if !ok {
-			return nil, false // the typed command runs
-		}
-		updated["command"] = stringValue(Quote(miseLauncher) + rest)
-	}
-	if !hasUpdated || !updatedIsObject {
-		return nil, false
-	}
-	event, ok := output["hookEventName"]
-	if !ok {
-		event = stringValue("PreToolUse")
-	}
-	return marshal(object{"hookSpecificOutput": mustMarshal(object{"hookEventName": event, "updatedInput": mustMarshal(updated)})})
+// Rewrite distinguishes absent or non-string commands from empty strings.
+type Rewrite struct {
+	Command              string
+	HasCommand, HasEvent bool
 }
 
-// Codex returns rtk's answer to `rtk hook codex` with the rewrite naming
-// launcher, rtk's real binary (CodexLauncher), or ok=false to print nothing.
-// Everything else in rtk's answer stays as rtk wrote it, its permission
-// decision included: a deny stays a deny. Only a rewrite of the plain shape
-// `rtk <args>` is kept, and only when the launcher's path needs no quoting:
-// Codex runs commands through pwsh on Windows.
-func Codex(answer jsontext.Value, launcher string) (jsontext.Value, bool) {
-	root, ok := objectOf(answer)
-	if !ok {
-		return nil, false
+type Edit struct {
+	Command          string
+	UpdatedInputOnly bool
+	DefaultEvent     string
+}
+
+// Claude strips permission decisions (ADR 0047), even when no command changes.
+func Claude(in Rewrite, cwd, miseLauncher string) (Edit, bool) {
+	if in.HasCommand && inIsolationWorktree(cwd) && isVetoedRewrite(in.Command) {
+		return Edit{}, false
 	}
-	output, ok := objectOf(root["hookSpecificOutput"])
-	if !ok {
-		return nil, false
+	edit := Edit{UpdatedInputOnly: true}
+	if !in.HasEvent {
+		edit.DefaultEvent = "PreToolUse"
 	}
-	updated, ok := objectOf(output["updatedInput"])
-	if !ok {
-		return nil, false
+	if miseLauncher != "" && in.HasCommand {
+		rest, ok := plainRewrite(in.Command)
+		if !ok {
+			return Edit{}, false
+		}
+		edit.Command = Quote(miseLauncher) + rest
 	}
-	command, ok := stringOf(updated["command"])
-	if !ok {
-		return nil, false
-	}
-	rest, ok := plainRewrite(command)
-	if !ok {
-		return nil, false
-	}
+	return edit, true
+}
+
+// Codex retains the entire answer, including denials. The path must work unquoted in pwsh.
+func Codex(in Rewrite, launcher string) (Edit, bool) {
+	rest, ok := plainRewrite(in.Command)
 	path := windowsPathWithSlashes(launcher)
-	if !isUnquotedPath(path) {
-		return nil, false
+	if !ok || !isUnquotedPath(path) {
+		return Edit{}, false
 	}
-	updated["command"] = stringValue(path + rest)
-	output["updatedInput"] = mustMarshal(updated)
-	root["hookSpecificOutput"] = mustMarshal(output)
-	return marshal(root)
+	return Edit{Command: path + rest}, true
 }
 
 // CodexLauncher is rtk's real binary for Codex: mise's answer to `mise which
@@ -134,50 +73,6 @@ func CodexLauncher(miseAnswer, onPath string) string {
 		return ""
 	}
 	return onPath
-}
-
-// objectOf reads a JSON value as an object, or ok=false.
-func objectOf(value jsontext.Value) (object, bool) {
-	if value.Kind() != '{' {
-		return nil, false
-	}
-	var members object
-	if err := json.Unmarshal(value, &members); err != nil {
-		return nil, false
-	}
-	return members, true
-}
-
-// stringOf reads a JSON value as a string, or ok=false.
-func stringOf(value jsontext.Value) (string, bool) {
-	if value.Kind() != '"' {
-		return "", false
-	}
-	var text string
-	if err := json.Unmarshal(value, &text); err != nil {
-		return "", false
-	}
-	return text, true
-}
-
-func stringValue(text string) jsontext.Value {
-	return mustMarshal(text)
-}
-
-func mustMarshal(v any) jsontext.Value {
-	value, ok := marshal(v)
-	if !ok {
-		panic("rtkpolicy: cannot write a JSON value") // only maps of JSON values and strings get here
-	}
-	return value
-}
-
-func marshal(v any) (jsontext.Value, bool) {
-	data, err := json.Marshal(v, json.Deterministic(true))
-	if err != nil {
-		return nil, false
-	}
-	return jsontext.Value(data), true
 }
 
 // plainRewrite returns what follows `rtk` in a rewrite of the plain shape

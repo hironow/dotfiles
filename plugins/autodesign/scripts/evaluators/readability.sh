@@ -8,7 +8,7 @@ set -euo pipefail
 
 TARGET="$1"
 
-bun -e "
+DESIGN_TARGET="$TARGET" bun -e "
 const { JSDOM } = require('jsdom');
 const { Readability, isProbablyReaderable } = require('@mozilla/readability');
 const fs = require('fs');
@@ -17,6 +17,7 @@ async function evaluate(target) {
   let html, url;
   if (target.startsWith('http://') || target.startsWith('https://')) {
     const res = await fetch(target);
+    if (!res.ok) throw Error(\`HTTP \${res.status}\`);
     html = await res.text();
     url = target;
   } else {
@@ -52,8 +53,8 @@ async function evaluate(target) {
   console.log('aeo_score: ' + aeo);
 }
 
-evaluate('$TARGET').catch(e => {
+evaluate(process.env.DESIGN_TARGET).catch(e => {
   console.error(e.message);
-  console.log('aeo_score: 0');
+  process.exitCode = 1;
 });
-" 2>/dev/null
+"

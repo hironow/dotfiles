@@ -22,12 +22,9 @@
 # jq-less environment would otherwise drown in asks. The setup skills
 # preflight jq so the tradeoff is surfaced, never silent.
 #
-# Scope matching (entries and file_path are normalized first: leading "./"
-# stripped, runs of "/" collapsed):
-#   - entry ending in "/" (directory): file_path starts with it, or
-#     contains it as a path segment ("src/" matches /repo/src/a.py).
-#   - other entries (files): file_path equals it or ends with "/<entry>"
-#     (no bare substring matches: "algo.py" must NOT match myalgo.py).
+# Scope matching uses python3 to resolve paths below the active config directory;
+# a directory entry ends in /. If resolution fails the hook asks, never approves.
+# Loop artifact names apply only at the root. This guards Edit/Write, not shell I/O.
 #
 # Input: PreToolUse JSON on stdin with tool_input.file_path
 # Output: empty (exit 0 = allow) or hookSpecificOutput JSON with
@@ -60,45 +57,10 @@ if [[ -z "$FILE_PATH" ]]; then
   exit 0
 fi
 
-# Whitelist: loop artifacts are always allowed (compared by basename)
-BASENAME=$(basename "$FILE_PATH")
-for allowed in $WHITELIST; do
-  if [[ "$BASENAME" == "$allowed" ]]; then
-    exit 0
-  fi
-done
-
-# Normalize a path for comparison: strip leading "./", collapse "//" runs.
-normalize() {
-  printf '%s' "$1" | sed 's#^\./##; s#//*#/#g'
-}
-
-FP=$(normalize "$FILE_PATH")
-
-# Extract the scope list: "- " items under LIST_KEY, until the next
-# top-level key. Hand-edited YAML spellings are tolerated: single or
-# double quotes, inline comments, space before the key's colon; indented
-# comments and blank lines do not end the list, and a list that closes
-# the file keeps its last entry (POSIX awk; full YAML is out of scope —
-# the config format is owned by this plugin's setup skill).
-IN_SCOPE=false
-while IFS= read -r target; do
-  [[ -z "$target" ]] && continue
-  t=$(normalize "$target")
-  if [[ "$t" == */ ]]; then
-    # directory entry: prefix (relative payload) or path segment (absolute)
-    if [[ "$FP" == "$t"* || "$FP" == *"/$t"* ]]; then
-      IN_SCOPE=true
-      break
-    fi
-  else
-    # file entry: exact match or suffix at a path-segment boundary
-    if [[ "$FP" == "$t" || "$FP" == */"$t" ]]; then
-      IN_SCOPE=true
-      break
-    fi
-  fi
-done < <(awk -v key="$LIST_KEY" -v sq="'" '
+# Keep the plugin's existing simple setup-YAML list format; compare resolved
+# paths in the active config directory. Missing leaves are valid Write targets.
+targets=()
+while IFS= read -r target; do targets+=("$target"); done < <(awk -v key="$LIST_KEY" -v sq="'" '
   $0 ~ ("^" key "[[:space:]]*:") { inlist = 1; next }
   inlist {
     if ($0 ~ /^[^[:space:]]/) exit
@@ -114,8 +76,32 @@ done < <(awk -v key="$LIST_KEY" -v sq="'" '
     }
   }
 ' "$CONFIG")
+read -r -a artifacts <<< "$WHITELIST" || true
+if python3 - "$FILE_PATH" ${artifacts[@]+"${artifacts[@]}"} -- ${targets[@]+"${targets[@]}"} <<'PY'
+import sys
+from pathlib import Path
 
-if [[ "$IN_SCOPE" == "true" ]]; then
+try:
+    root = Path.cwd().resolve()
+    path = Path(sys.argv[1]).resolve()
+    path.relative_to(root)
+    sep = sys.argv.index("--", 2)
+    for name in sys.argv[2:sep]:
+        if name and path == root / name:
+            sys.exit(0)
+    for entry in sys.argv[sep + 1:]:
+        if not entry:
+            continue
+        allowed = Path(entry).resolve()
+        if allowed.is_relative_to(root) and (
+            path == allowed or entry.endswith("/") and path.is_relative_to(allowed)
+        ):
+            sys.exit(0)
+except (OSError, RuntimeError, ValueError):
+    pass
+sys.exit(1)
+PY
+then
   exit 0
 fi
 

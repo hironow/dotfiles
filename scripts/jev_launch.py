@@ -22,11 +22,16 @@ from jev_core import (
     build_command,
     build_env,
     build_request_body,
-    claude_session_args,
+    claude_settings,
     codex_from_answers,
     effort_from_answers,
+    key_in,
     parse_args,
-    windows_acl_is_private,
+    private_acl,
+    private_mode,
+    provider_ready,
+    wire_workers,
+    worker_agents,
 )
 from jev_headroom import (
     claude_env,
@@ -77,9 +82,9 @@ def env_file_is_private(path: Path) -> bool:
         except (OSError, subprocess.SubprocessError):
             return False  # an unreadable ACL is not a private one
         sids = result.stdout.split()
-        return len(sids) >= 2 and windows_acl_is_private(sids[0], sids[1], sids[2:])
+        return private_acl(sids)
     stat = path.stat()
-    return stat.st_uid == os.getuid() and not stat.st_mode & 0o077
+    return private_mode(stat.st_uid, os.getuid(), stat.st_mode)
 
 
 def use_utf8_stdio() -> None:
@@ -129,16 +134,6 @@ def jev_key() -> str | None:
     return key_in(path.read_text(encoding="utf-8"))
 
 
-def key_in(text: str) -> str | None:
-    """The TYPESAFE_API_KEY a key file sets, read as data (never sourced)."""
-    for line in text.splitlines():
-        if "=" in line:
-            name, value = line.split("=", 1)
-            if name.removeprefix("export ").strip() == "TYPESAFE_API_KEY":
-                return value.strip().strip("\"'") or None
-    return None
-
-
 def ask_jev(body: dict[str, object], key: str) -> dict[str, object] | None:
     """Imperative shell: one bounded call. None means there was no usable answer."""
     request = urllib.request.Request(
@@ -169,9 +164,9 @@ def choose_effort(task: str, key: str | None) -> str:
     """One Jev call; no key, no answer or an unusable one keeps the host profile."""
     if not key:
         print("Jev: no TYPESAFE_API_KEY; using Sonnet 5.5 medium", file=sys.stderr)
-        return "medium"
+        return effort_from_answers({})
     answers = ask_jev(build_request_body(task), key)
-    return effort_from_answers(answers) if answers is not None else "medium"
+    return effort_from_answers(answers or {})
 
 
 def session_effort(launch: Launch, key: str | None) -> str:
@@ -180,7 +175,7 @@ def session_effort(launch: Launch, key: str | None) -> str:
         print(
             "Jev: resuming without a prompt; using Sonnet 5.5 medium", file=sys.stderr
         )
-        return "medium"
+        return effort_from_answers({})
     return choose_effort(launch.prompt, key)
 
 
@@ -223,9 +218,18 @@ def pi_route() -> str:
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
-        if check.returncode == 0 and check.stdout.strip() == "ready":
+        if provider_ready(check.returncode, check.stdout):
             return f"{provider}/{model}"
     raise SystemExit("Jev: no authenticated Pi Sonnet 5.5 provider (run pi /login)")
+
+
+def claude_session_args(hook_command: str) -> list[str]:
+    return [
+        "--settings",
+        json.dumps(claude_settings(hook_command)),
+        "--agents",
+        json.dumps(worker_agents()),
+    ]
 
 
 def hook_command() -> str:
@@ -276,10 +280,7 @@ def main() -> None:
     if host == "pi":
         model = pi_route()
         print(f"Pi route: {model}", file=sys.stderr)
-    # A resumed Claude Code session reads no --agents but keeps the --settings
-    # hook, which would then move every Agent launch onto a worker type that
-    # does not exist. So a resumed session gets neither.
-    worker_wiring = host == "claude" and not launch.resume
+    worker_wiring = wire_workers(launch)
     extra = claude_session_args(hook_command()) if worker_wiring else []
     command = build_command(
         host, launch.prompt, effort, model, extra, resume=launch.resume

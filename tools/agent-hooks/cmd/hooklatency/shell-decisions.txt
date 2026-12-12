@@ -1,0 +1,33 @@
+cmd/hooklatency/main.go	parse	*root != ""	branch	Resolve --root and its legacy --project alias; reject conflicting explicit checkout paths.
+cmd/hooklatency/main.go	parse	config.budget < 0	branch	Validate CLI arity, number of rounds and budget before starting a timed subprocess.
+cmd/hooklatency/main.go	parse	config.project != ""	branch	Resolve --root and its legacy --project alias; reject conflicting explicit checkout paths.
+cmd/hooklatency/main.go	parse	config.project != "" && config.project != *root	branch	Resolve --root and its legacy --project alias; reject conflicting explicit checkout paths.
+cmd/hooklatency/main.go	parse	config.project != *root	branch	Resolve --root and its legacy --project alias; reject conflicting explicit checkout paths.
+cmd/hooklatency/main.go	parse	config.runs <= 0	branch	Validate CLI arity, number of rounds and budget before starting a timed subprocess.
+cmd/hooklatency/main.go	parse	flags.NArg() != 0	branch	Validate CLI arity, number of rounds and budget before starting a timed subprocess.
+cmd/hooklatency/main.go	parse	flags.NArg() != 0 || config.runs <= 0	branch	Validate CLI arity, number of rounds and budget before starting a timed subprocess.
+cmd/hooklatency/main.go	parse	flags.NArg() != 0 || config.runs <= 0 || config.budget < 0	branch	Validate CLI arity, number of rounds and budget before starting a timed subprocess.
+cmd/hooklatency/main.go	parse	if config.project != "" && config.project != *root	nesting	Resolve --root and its legacy --project alias; reject conflicting explicit checkout paths.
+cmd/hooklatency/main.go	run	arg == "--help"	branch	Print CLI help before accessing a home, project or hook binary.
+cmd/hooklatency/main.go	run	arg == "--help" || arg == "-h"	branch	Print CLI help before accessing a home, project or hook binary.
+cmd/hooklatency/main.go	run	arg == "-h"	branch	Print CLI help before accessing a home, project or hook binary.
+cmd/hooklatency/main.go	run	err == nil && runtime.GOOS == "windows"	branch	Refuse timed measurements without the file-log adapter, which is unavailable on Windows.
+cmd/hooklatency/main.go	run	if arg == "--help" || arg == "-h"	nesting	Print CLI help before accessing a home, project or hook binary.
+cmd/hooklatency/main.go	run	runtime.GOOS == "windows"	branch	Refuse timed measurements without the file-log adapter, which is unavailable on Windows.
+cmd/hooklatency/measure.go	execute	config.binary == ""	branch	Build the default binary only when no executable path was supplied.
+cmd/hooklatency/measure.go	measurement.checked	!sameAnswer(got, p.expected)	branch	Report a mismatch from the harness-answer comparison before accepting the timed sample.
+cmd/hooklatency/measure.go	measurement.run	range latency.BinaryOrder(round)	nesting	Invoke each side in the order returned by the core.
+cmd/hooklatency/measure.go	measurement.run	range prepared	nesting	Run the prepared hook commands once each per requested round.
+cmd/hooklatency/measure.go	measurement.run	round <= m.config.runs	branch	Execute exactly the number of measured rounds requested by the CLI.
+cmd/hooklatency/measure.go	measurement.sample	binary	branch	Use the selected execution adapter: only the binary writes the log sampled before and after the command.
+cmd/hooklatency/measure.go	measurement.sample	binary	branch	Use the selected execution adapter: only the binary writes the log sampled before and after the command.
+cmd/hooklatency/measure.go	measurement.sample	p.Reset	branch	For cases marked Reset prepare the input file and read its resulting bytes outside the timed interval.
+cmd/hooklatency/measure.go	measurement.sample	p.Reset	branch	For cases marked Reset prepare the input file and read its resulting bytes outside the timed interval.
+cmd/hooklatency/measure.go	prepareFileLog	!ok	branch	Fail preparation when the log sink cannot provide its salt before timing.
+cmd/hooklatency/measure.go	sameAnswer	err == nil && same	branch	For the core’s CompareJSON result use the corpus adapter; malformed JSON cannot certify equality.
+cmd/hooklatency/process.go	buildBinary	!ok || !filepath.IsAbs(src)	branch	Fail with --binary guidance when the running tool cannot locate its source directory.
+cmd/hooklatency/process.go	environmentWith	!strings.HasPrefix(entry, key+"=")	branch	Remove any previous setting of this key before appending its isolated subprocess environment value.
+cmd/hooklatency/process.go	environmentWith	if !strings.HasPrefix(entry, key+"=")	nesting	Remove any previous setting of this key before appending its isolated subprocess environment value.
+cmd/hooklatency/process.go	projectDirectory	!stat.IsDir()	branch	Reject non-directory project paths before selecting a process working directory.
+cmd/hooklatency/process.go	projectDirectory	project == ""	branch	Discover a Git top level only when the CLI did not specify a project directory.
+cmd/hooklatency/process.go	shellRunner.Run	exit != nil	branch	Extract a child process exit status separately from non-exit execution failures.
