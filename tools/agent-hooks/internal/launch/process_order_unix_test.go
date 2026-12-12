@@ -63,3 +63,15 @@ func TestAnExitedMacOSGroupDoesNotLoseItsCommandResult(t *testing.T) {
 		t.Errorf("lifetime = %v", got)
 	}
 }
+
+func TestDarwinCleanupPreservesOtherSignalFailures(t *testing.T) {
+	for _, pair := range [][2]error{{syscall.EPERM, syscall.EINVAL}, {syscall.EINVAL, syscall.EPERM}} {
+		err := signalErrors(pair[0], pair[1], true)
+		if !errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.EPERM) {
+			t.Fatalf("cleanup returned %v", err)
+		}
+	}
+	if !errors.Is(signalErrors(syscall.EPERM, nil, false), syscall.EPERM) {
+		t.Fatal("lost EPERM before exit")
+	}
+}

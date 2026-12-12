@@ -2,11 +2,19 @@
 package rtkjson
 
 import (
+	"bytes"
+
 	"github.com/goccy/go-json/jsontext"
 	json "github.com/goccy/go-json/v2"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/rtkpolicy"
 )
+
+// IsObject reports whether a JSON text's value is an object.
+func IsObject(text []byte) bool {
+	text = bytes.TrimLeft(text, " \t\r\n")
+	return len(text) > 0 && text[0] == '{'
+}
 
 type object map[string]jsontext.Value
 

@@ -26,3 +26,13 @@ func TestFormatterDirectory(t *testing.T) {
 		t.Error("shim must resolve to the actual working directory")
 	}
 }
+
+func TestRejectedRewritePassesWithoutEdits(t *testing.T) {
+	rewrite := ir.Outcome{Action: ir.Rewrite}
+	if got := AfterRewrite(rewrite, false); got != (ir.Outcome{}) {
+		t.Errorf("rejected rewrite: %+v", got)
+	}
+	if got := AfterRewrite(rewrite, true); got != rewrite {
+		t.Errorf("accepted rewrite: %+v", got)
+	}
+}

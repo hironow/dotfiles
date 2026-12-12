@@ -86,7 +86,7 @@ func TestForNamesTheCommandsOfEachSuffix(t *testing.T) {
 		{"", formatter.Formatting{}, false},
 	}
 	for _, c := range cases {
-		got, ok := formatter.For(c.path)
+		got, ok := formatter.For(c.path, true)
 		if ok != c.ok || got.Program != c.want.Program || got.Reported != c.want.Reported ||
 			!slices.EqualFunc(got.Commands, c.want.Commands, slices.Equal) {
 			t.Errorf("For(%q) = %+v, %v; want %+v, %v", c.path, got, ok, c.want, c.ok)
@@ -110,5 +110,11 @@ func TestNoticeReportsWhatRuffStillFinds(t *testing.T) {
 		if got := formatter.Notice("a.py", c.output); got != c.want {
 			t.Errorf("Notice(%q) = %q, want %q", c.output, got, c.want)
 		}
+	}
+}
+
+func TestSkipNonRegularFormatterTargets(t *testing.T) {
+	if _, ok := formatter.For("dir.py", false); ok {
+		t.Fatal("selected a directory for formatting")
 	}
 }

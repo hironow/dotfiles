@@ -6,6 +6,13 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 )
 
+func AfterRewrite(outcome ir.Outcome, encodable bool) ir.Outcome {
+	if !encodable {
+		return ir.Outcome{}
+	}
+	return outcome
+}
+
 // A failed tool left no change for post hooks to process.
 func Dispatch(call ir.Call) bool { return !call.ToolFailed }
 

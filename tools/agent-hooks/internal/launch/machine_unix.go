@@ -71,7 +71,7 @@ type unixProcess struct {
 
 func (p unixProcess) WaitExit() error { return waitExit(p.cmd.Process.Pid) }
 
-func (p unixProcess) KillGroup() error {
+func (p unixProcess) KillGroup() (error, error) {
 	pid := p.cmd.Process.Pid
 	groupErr := syscall.Kill(-pid, syscall.SIGKILL)
 	if errors.Is(groupErr, syscall.ESRCH) {
@@ -82,10 +82,25 @@ func (p unixProcess) KillGroup() error {
 	if errors.Is(leaderErr, syscall.ESRCH) {
 		leaderErr = nil
 	}
-	if err := errors.Join(groupErr, leaderErr); err != nil {
-		return fmt.Errorf("kill process group %d and its leader: %w", pid, err)
+	if groupErr != nil {
+		groupErr = fmt.Errorf("kill process group %d: %w", pid, groupErr)
 	}
-	return nil
+	if leaderErr != nil {
+		leaderErr = fmt.Errorf("kill group leader %d: %w", pid, leaderErr)
+	}
+	return groupErr, leaderErr
+}
+
+func signalErrors(group, leader error, exitedOnDarwin bool) error {
+	if exitedOnDarwin {
+		if errors.Is(group, syscall.EPERM) {
+			group = nil
+		}
+		if errors.Is(leader, syscall.EPERM) {
+			leader = nil
+		}
+	}
+	return errors.Join(group, leader)
 }
 
 func (p unixProcess) Reap() error { return p.cmd.Wait() }
@@ -93,7 +108,7 @@ func (p unixProcess) Reap() error { return p.cmd.Wait() }
 // processLifetime keeps the group ID reserved until its owner finishes cleanup.
 type processLifetime interface {
 	WaitExit() error
-	KillGroup() error
+	KillGroup() (error, error)
 	Reap() error
 }
 
@@ -106,7 +121,8 @@ func finishProcess(life processLifetime, drained <-chan struct{}, deadline <-cha
 	case exitErr = <-exited:
 	case <-deadline:
 		limitErr = context.DeadlineExceeded
-		killErr = life.KillGroup()
+		group, leader := life.KillGroup()
+		killErr = signalErrors(group, leader, false)
 		exitErr = <-exited
 	}
 	if exitErr == nil {
@@ -120,13 +136,11 @@ func finishProcess(life processLifetime, drained <-chan struct{}, deadline <-cha
 			limitErr = fmt.Errorf("command output pipes stayed open after exit: %w", exec.ErrWaitDelay)
 		}
 	}
-	cleanupErr := life.KillGroup()
+	group, leader := life.KillGroup()
 	// macOS returns EPERM for a group with only an unreaped leader, or with
 	// members this user cannot signal (such as a setuid descendant). Keep the
 	// command's result in both cases; the latter is a known cleanup limit.
-	if exitErr == nil && runtime.GOOS == "darwin" && errors.Is(cleanupErr, syscall.EPERM) {
-		cleanupErr = nil
-	}
+	cleanupErr := signalErrors(group, leader, exitErr == nil && runtime.GOOS == "darwin")
 	killErr = errors.Join(killErr, cleanupErr)
 	reapErr := life.Reap()
 	return errors.Join(limitErr, exitErr, killErr, reapErr)

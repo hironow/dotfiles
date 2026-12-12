@@ -45,3 +45,19 @@ func TestLauncherSources(t *testing.T) {
 		t.Error("wrong path separator")
 	}
 }
+
+func TestClaudeUsesMiseOnlyWhenRTKIsAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		found, relative bool
+		want            Source
+	}{
+		{true, false, FromPath}, {true, true, Unavailable}, {false, false, FromMise},
+	} {
+		if got := ClaudeSource(tc.found, tc.relative); got != tc.want {
+			t.Errorf("%+v: source %v", tc, got)
+		}
+	}
+	if ClaudeCandidate("rtk", false) || !ClaudeCandidate("/opt/rtk", false) || !ClaudeCandidate("C:\\rtk", true) {
+		t.Error("expected an explicit launcher path")
+	}
+}

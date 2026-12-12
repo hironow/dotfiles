@@ -15,8 +15,6 @@ import (
 	"slices"
 	"time"
 
-	json "github.com/goccy/go-json/v2"
-
 	agenthooks "github.com/hironow/dotfiles/tools/agent-hooks"
 	"github.com/hironow/dotfiles/tools/agent-hooks/harnesses"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/commandguard"
@@ -26,6 +24,7 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/ir"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logline"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/manifestjson"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/pipath"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/process"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/secretguard"
@@ -91,26 +90,6 @@ var hooks = map[string]hook{
 	"secrets-guard": secretsGuard,
 	"rtk":           rtkHook,
 	"formatter":     formatterHook,
-}
-
-// manifest reads manifest.json.
-func manifest() ([]hookpolicy.Spec, error) {
-	return decodeManifest(agenthooks.Manifest)
-}
-
-func decodeManifest(encoded []byte) ([]hookpolicy.Spec, error) {
-	var file struct {
-		Hooks []hookpolicy.Spec `json:"hooks"`
-	}
-	if err := json.Unmarshal(encoded, &file, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("manifest.json: %w", err)
-	}
-	for _, spec := range file.Hooks {
-		if err := spec.Validate(); err != nil {
-			return nil, err
-		}
-	}
-	return file.Hooks, nil
 }
 
 // Run runs the binary with its arguments (without the program's name):
@@ -291,10 +270,11 @@ func decideInput(event definition.Event, spec hookpolicy.Spec, decide hook, payl
 	if outcome.Action == ir.Rewrite {
 		// The codec writes the new value where the definition maps the field
 		// and checks the result; what it cannot write is no rewrite.
-		if _, err := event.Rewrite(payload, outcome.Set); err != nil {
+		_, err := event.Rewrite(payload, outcome.Set)
+		outcome = hookpolicy.AfterRewrite(outcome, err == nil)
+		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "agent-hook: the %s hook's rewrite was dropped, so the call goes on: %v\n", spec.ID, err)
 			firing.Error = logline.ErrRewriteDropped
-			return ir.Outcome{}
 		}
 	}
 	return outcome
@@ -400,7 +380,7 @@ func parse(args []string, hooks map[string]hook) (definition.Event, hookpolicy.S
 	if flags.NArg() > 0 {
 		return definition.Event{}, hookpolicy.Spec{}, nil, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	specs, err := manifest()
+	specs, err := manifestjson.Decode(agenthooks.Manifest)
 	if err != nil {
 		return definition.Event{}, hookpolicy.Spec{}, nil, err
 	}

@@ -1,7 +1,6 @@
 package launch
 
 import (
-	"bytes"
 	"strings"
 	"time"
 
@@ -76,16 +75,17 @@ func piRTK(call ir.Call, machine Machine) ir.Outcome {
 // claudeRTK is ROOT_AGENTS_hooks_rtk-hook-claude.py: rtk from PATH, else
 // through mise; rtk's answer edited by rtkpolicy.Claude.
 func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
-	if !isJSONObject(call.Native) {
+	if !rtkjson.IsObject(call.Native) {
 		return ir.Outcome{} // the script read only an object
 	}
 	path, miseLauncher := "", ""
-	if program, found := machine.LookPath("rtk"); found {
-		if !hookpolicy.Runnable(found, program.Relative) {
-			return ir.Outcome{}
-		}
+	program, found := machine.LookPath("rtk")
+	switch rtkpolicy.ClaudeSource(found, program.Relative) {
+	case rtkpolicy.Unavailable:
+		return ir.Outcome{}
+	case rtkpolicy.FromPath:
 		path = program.Path
-	} else {
+	case rtkpolicy.FromMise:
 		mise, found := machine.LookPath("mise")
 		if !hookpolicy.Runnable(found, mise.Relative) {
 			return ir.Outcome{}
@@ -94,7 +94,7 @@ func claudeRTK(call ir.Call, machine Machine) ir.Outcome {
 		result, err := machine.Run(process.Command{Path: mise.Path, Args: []string{"mise", "which", "rtk"}, Timeout: miseTimeout})
 		candidate := rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit)
 		// A name with no separator would be searched for, and PATH has no rtk.
-		if !rtkpolicy.NamesPath(candidate, machine.IsWindows()) || !machine.IsExecutable(candidate) {
+		if !rtkpolicy.ClaudeCandidate(candidate, machine.IsWindows()) || !machine.IsExecutable(candidate) {
 			return ir.Outcome{}
 		}
 		// The script names Path(found).as_posix(), and Path follows the OS.
@@ -190,12 +190,6 @@ func inShimCwd(call ir.Call, machine Machine) bool {
 	return hookpolicy.SameProject(real, machine.Getwd())
 }
 
-// isJSONObject reports whether a JSON text's value is an object.
-func isJSONObject(text []byte) bool {
-	text = bytes.TrimLeft(text, " \t\r\n")
-	return len(text) > 0 && text[0] == '{'
-}
-
 // formatterHook is ROOT_AGENTS_hooks_format-after-edit.sh: each named file
 // that is a regular file is formatted by its suffix's formatter, when that is
 // on PATH. A formatter found through a relative PATH entry is not run, and
@@ -222,8 +216,8 @@ func formatterHook(call ir.Call, machine Machine) ir.Outcome {
 				continue
 			}
 		}
-		formatting, ok := formatter.For(target)
-		if !ok || !machine.IsRegularFile(target) {
+		formatting, ok := formatter.For(target, machine.IsRegularFile(target))
+		if !ok {
 			continue
 		}
 		program, found := machine.LookPath(formatting.Program)

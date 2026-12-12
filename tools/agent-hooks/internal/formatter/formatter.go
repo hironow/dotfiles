@@ -61,7 +61,10 @@ type Formatting struct {
 // For returns how a path is formatted, by its suffix: .py through ruff under
 // uv (format, fix, then the check whose findings are reported), .go through
 // gofmt. ok is false for any other path.
-func For(path string) (Formatting, bool) {
+func For(path string, regular bool) (Formatting, bool) {
+	if !regular {
+		return Formatting{}, false
+	}
 	switch {
 	case strings.HasSuffix(path, ".py"):
 		// --frozen: never touch uv.lock; the lint group holds ruff.
