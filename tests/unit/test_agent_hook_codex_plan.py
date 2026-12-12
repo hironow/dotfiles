@@ -450,6 +450,12 @@ def _hooks_of(result: plan.HomePlan) -> dict:
     return json.loads(result.settings)["hooks"]
 
 
+def test_missing_release_without_a_diagnostic_cannot_install() -> None:
+    result = codex.plan_codex("install", _facts(release=None, reason=""))
+    assert (result.action, result.reason) == ("stop", "no release")
+    assert not result.changed
+
+
 def test_install_preserves_render_failure_with_a_present_release() -> None:
     result = codex.plan_codex("install", _facts(rendered=None, reason="no render"))
     assert (result.action, result.reason) == ("stop", "no release: no render")

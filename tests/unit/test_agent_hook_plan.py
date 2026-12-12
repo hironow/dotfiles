@@ -165,6 +165,13 @@ def test_install_stops_before_reading_settings_if_render_failed() -> None:
     assert not result.changed
 
 
+def test_sync_without_a_render_keeps_the_scripts() -> None:
+    before = replace(facts(), rendered=None)
+    result = plan.plan_home("sync", before)
+    assert result.action == "scripts"
+    assert result.new_target == before.target
+
+
 def test_sync_stop_still_merges_shared_settings() -> None:
     before = replace(
         facts(wired=True, marked=True),
