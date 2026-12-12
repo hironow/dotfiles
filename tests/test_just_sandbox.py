@@ -1755,25 +1755,35 @@ def test_just_check_passes_on_clean_tree(docker_image):
 
 @pytest.mark.check
 def test_just_install_hooks_wires_prek_into_git(docker_image):
-    """`just install-hooks` runs `prek install` and writes a git pre-commit hook.
-
-    The hook it writes is removed again: in CI the mounted `.git` is the real
-    checkout's, and nothing else in the suite wants a pre-commit hook there.
-    Only the one file prek creates is removed, never `.git/hooks` itself.
+    """Install both hooks without changing the mounted checkout's Git config."""
+    script = """
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        cp justfile .pre-commit-config.yaml "$tmp/"
+        cd "$tmp"
+        git init -q
+        just install-hooks
+        for hook in pre-commit commit-msg; do
+            if test -x ".git/hooks/$hook"; then
+                command=$(<".git/hooks/$hook")
+            else
+                name="prek-managed-$hook"
+                git hook list "$hook" | grep -Fx "$name"
+                test "$(git config --local "hook.$name.event")" = "$hook"
+                command=$(git config --local "hook.$name.command")
+            fi
+            grep -qi prek <<< "$command"
+            grep -F 'hook-impl' <<< "$command" >/dev/null
+            grep -F -- "--hook-type=$hook " <<< "$command" >/dev/null
+            echo "$hook hook present"
+        done
     """
-    script = (
-        _GIT_INIT
-        + "rc=0 && { just install-hooks && "
-        + "[ -f .git/hooks/pre-commit ] && echo 'pre-commit hook present' ; } "
-        + "|| rc=$? ; "
-        + "rm -f .git/hooks/pre-commit ; "
-        + "exit $rc"
-    )
     result = run_in_sandbox(docker_image, script)
     assert result.returncode == 0, (
         f"install-hooks failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
     assert "pre-commit hook present" in result.stdout
+    assert "commit-msg hook present" in result.stdout
 
 
 @pytest.mark.check
