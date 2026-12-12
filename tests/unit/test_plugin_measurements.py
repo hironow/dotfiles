@@ -126,7 +126,8 @@ def test_text_evaluators_preserve_failure_and_quoted_filename(design, tmp_path):
 def test_iteration_compares_both_files_and_rejects_incomplete_scan(
     tmp_path, regressing_category
 ):
-    cli = PLUGINS / "autoreview/scripts/scan-iteration.py"
+    cli = tmp_path / "copied plugin" / "scan-iteration"
+    shutil.copytree(PLUGINS / "autoreview/scripts/scan-iteration", cli)
 
     def git(*args):
         subprocess.run(
@@ -158,7 +159,7 @@ def test_iteration_compares_both_files_and_rejects_incomplete_scan(
     git("commit", "-qm", "base")
     fake = tmp_path / "semgrep"
     fake.write_text(
-        f'#!{sys.executable}\nimport os,sys,json,pathlib\nargs=sys.argv;cat=pathlib.Path(args[args.index("--config")+1]).name;files=args[args.index("--")+1:];print(json.dumps({{"version":"1","errors":["partial"] if os.getenv("FAIL") else [],"paths":{{"scanned":files}},"results":[{{"path":f}} for f in files for _ in range(pathlib.Path(f).read_text(encoding="utf-8").count(cat))]}}))\n',
+        f'#!{sys.executable}\nimport os,sys,json,pathlib\nargs=sys.argv;cat=pathlib.Path(args[args.index("--config")+1]).name;files=args[args.index("--")+1:];print(json.dumps({{"version":"1","errors":["partial"] if os.getenv("FAIL") else [],"paths":{{"scanned":files}},"results":[{{"path":f,"check_id":"rule","start":{{"line":3}},"extra":{{"message":"fix"}}}} for f in files for _ in range(pathlib.Path(f).read_text(encoding="utf-8").count(cat))]}}))\n',
         encoding="utf-8",
     )
     fake.chmod(0o755)
@@ -167,8 +168,14 @@ def test_iteration_compares_both_files_and_rejects_incomplete_scan(
         return invoke(
             tmp_path,
             [
-                sys.executable,
+                "go",
+                "-C",
                 str(cli),
+                "run",
+                "-mod=readonly",
+                ".",
+                "--root",
+                str(tmp_path),
                 "--rules",
                 "rules",
                 *opts,
@@ -182,6 +189,14 @@ def test_iteration_compares_both_files_and_rejects_incomplete_scan(
 
     raw = scan()
     assert raw.returncode == 0, raw.stderr
+    findings = json.loads(raw.stdout)["primary_findings"]
+    assert len(findings) == 2
+    assert findings[0] == {
+        "path": "a.py",
+        "check_id": "rule",
+        "start": {"line": 3},
+        "extra": {"message": "fix"},
+    }
     base = tmp_path / "baseline"
     base.write_bytes(raw.stdout)
     (tmp_path / "a.py").write_text("", encoding="utf-8")

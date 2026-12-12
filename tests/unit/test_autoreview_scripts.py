@@ -87,6 +87,14 @@ def _next(tmp_path: Path) -> subprocess.CompletedProcess[str]:
 # --- next-target.sh -------------------------------------------------------
 
 
+def test_reverted_fix_does_not_reduce_findings(tmp_path: Path) -> None:
+    _setup(tmp_path, _config(["naming"]), [_row("naming", "a.py", 2, 0, "revert")])
+    assert _next(tmp_path).stdout.startswith("naming\ta.py\t2 findings remaining")
+    summary = _parse(tmp_path / "review-results.tsv")
+    assert summary["net_reduction"] == 0
+    assert summary["by_category"][0]["findings_end"] == 2
+
+
 def test_failed_scan_preserves_last_measured_file(tmp_path: Path) -> None:
     _setup(
         tmp_path,

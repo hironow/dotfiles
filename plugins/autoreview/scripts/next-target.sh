@@ -114,7 +114,7 @@ fi
 # Per-category summary from the results file, one tab-separated row of:
 #   <category> <iterations> <consecutive_no_improvement> <remaining>
 #   <best_file> <retired> <oscillating> <files_logged>
-# remaining is the sum of the latest findings_after over the category's files;
+# remaining is the sum of the latest retained count over the category's files;
 # best_file is the file holding the most of them, or "-" when none is known.
 summarize() {
   [[ -f "$RESULTS" ]] || return 0
@@ -136,7 +136,7 @@ summarize() {
         nfiles[cat]++
         order[cat, nfiles[cat]] = f
       }
-      rem[key] = $6 + 0
+      rem[key] = ($7 == "revert" ? $5 : $6) + 0
     }
     END {
       for (c in seen) {

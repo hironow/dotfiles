@@ -21,9 +21,9 @@ def _row(parts: list[str]) -> dict:
         "findings_before": None
         if parts[6] in {"skip", "crash"}
         else int(float(parts[4])),
-        "findings_after": None
+        "retained": None
         if parts[6] in {"skip", "crash"}
-        else int(float(parts[5])),
+        else int(float(parts[4] if parts[6] == "revert" else parts[5])),
         "status": parts[6],
         "description": parts[7] if len(parts) > 7 else "",
     }
@@ -41,7 +41,7 @@ def _group(rows: list[dict], key: str) -> list[dict]:
         member = [r for r in rows if r[key] == name]
         attempts = [r for r in member if r["status"] in {"keep", "revert"}]
         start = attempts[0]["findings_before"] if attempts else 0
-        end = attempts[-1]["findings_after"] if attempts else 0
+        end = attempts[-1]["retained"] if attempts else 0
         groups.append(
             {
                 key: name,
@@ -80,7 +80,7 @@ def parse_results(filepath: str) -> dict:
     attempts = [r for r in rows if r["status"] in {"keep", "revert"}]
     keeps = [r for r in rows if r["status"] == "keep"]
     baseline = attempts[0]["findings_before"] if attempts else 0
-    final = attempts[-1]["findings_after"] if attempts else 0
+    final = attempts[-1]["retained"] if attempts else 0
 
     return {
         "total_iterations": len(rows),

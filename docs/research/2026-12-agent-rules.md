@@ -106,7 +106,7 @@
 |---|---|---|
 |emulator の関数内 import|`emulator/pyproject.toml` で Ruff `PLC0415` を有効化。26箇所のうち24箇所は先頭に移動。残り2箇所は同一 MLflow テストの任意 SDK で、サービス確認前に import しないための行単位例外。|導入前後の pytest 収集は順序を含め同じ587 ID。別に `test_podman_remediation.py` と `test_podman_support.py` の126件を実行して全件成功。実サービスの動作証明ではない。|
 |文書の文字コードと GRIT の重複|承認後は `tests/README.md:75` の二重の列挙を `docs/runbook/windows-host.md` の文字コード節と `just meta-semgrep` への参照に短縮。runbook の「unit のみで enforced」は AST と Semgrep の両検査に訂正する。|ロケールの理由は runbook に残す。`grit-grill/SKILL.md:70–97` の手書き見本は Go 非導入環境のフォールバックでもあるため、Go 必須にしない限り削らない。|
-|autoreview の全カテゴリ回帰|実装済み。下表の `scan-iteration.py` が同じファイル・カテゴリ・規則・版で比較し、あるファイルの改善で別ファイルの悪化を相殺しない。|同件数での単純化、spec-review の意味評価は別途判断。|
+|autoreview の全カテゴリ回帰|実装済み。下表の `scan-iteration` が同じファイル・カテゴリ・規則・版で比較し、あるファイルの改善で別ファイルの悪化を相殺しない。|同件数での単純化、spec-review の意味評価は別途判断。|
 |plugin の scope、判断、数値計算|`plugins/_shared/check-scope.sh` はサポートする操作に限定。評価設定・スケジューラ・パーサは該当 plugin の入力と出力でテストする。|外側の変更に確認を求めることと書き込み禁止は異なる。実装差がある評価器を prose の削除で正当化しない。|
 |agent の権限・レビュー完了|このセッションの Pi `get` と capability 一覧で user の `egm-reviewer`、4 tools、fresh、モデル継承を確認。これは起動後の receipt ではない。dotfiles の Jev は呼出し入力を調整するが、実効 child tool plan と acceptance は外部 `pi-subagents` が生成する。|「独立したレビューをした」「承認を得た」は lint、型、一致する文字列だけでは保証できない。|
 |ポートの公開可否、テストの real I/O 性、決裁者の承認|上表の自動検査は手順のうち機械的な部分のみを置き換える。|プロトコルやテスト種別を選ぶ理由、誰が採択したかを示す記録は削除しない。|
@@ -118,7 +118,7 @@
 
 | 対象 | 実装した検査 | 承認後に短縮できる部分／残す部分 |
 | --- | --- | --- |
-| autoreview | `scripts/scan-iteration.py`（plugin 内）。変更予定の全ファイルをカテゴリごとに走査し、同じ対象・規則・版で比較する。対象外のコミット差分や走査失敗なら判定を出さない。`next-target.sh` は crash で直前の測定を上書きしない。 | reviewer の手集計をスクリプト呼出しに置換。横ばいの単純化、定性レビュー、revert の許可は残す。 |
+| autoreview | `scripts/scan-iteration`（plugin 内）。変更予定の全ファイルをカテゴリごとに走査し、同じ対象・規則・版で比較する。対象外のコミット差分や走査失敗なら判定を出さない。`next-target.sh` は crash で直前の測定を上書きしない。 | reviewer の手集計をスクリプト呼出しに置換。横ばいの単純化、定性レビュー、revert の許可は残す。 |
 | autodesign | 5つの個別評価器で、評価できなかった結果を正常な数値にしない。Lighthouse は既存 CLI と自分が起動した一時 loopback サーバーだけを使う。 | 自動計算式の重複説明だけ短縮可能。依存ツール、CLI の findings 終了値、採点指標の意味は残す。 |
 | Compose | `compose-portless-http-aliases` は明示した HTTP 対象の service・container port とマニフェストの既定 published port を登録コマンドに照合する。 | `docs/portless-urls.md` の手照合指示は lint への案内に置換可。登録コマンド、非 HTTP の除外理由、利用者のポート上書きは残す。 |
 | workflow | `workflow-action-pinned-to-a-full-sha` を行正規表現から repo-lint の YAML scalar＋コメント検査に移行。step と再利用 workflow が対象。 | 旧 Semgrep 実装・専用 fixture は置換済み。SHA が実際に版タグを指すか、組織の allowlist は別であり、採択済み ADR は削らない。 |

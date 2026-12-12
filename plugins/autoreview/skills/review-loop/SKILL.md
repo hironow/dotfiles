@@ -23,10 +23,10 @@ applied to one file (or a small group of related files).
 ```bash
 RULES=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-guardrails.sh")
 baseline=$(mktemp)
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration.py" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
+GOWORK=off GOTOOLCHAIN=local go -C "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration" run -mod=readonly . --root "$PWD" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
 ```
 
-Record `primary_count`. Include every file the fix may change; restart the baseline before editing if the file list changes.
+Record `primary_count` and inspect `primary_findings`. Include every file the fix may change; restart the baseline before editing if the file list changes.
 
 **spec-review mode:**
 Read the target file and evaluate against guardrails principles for the

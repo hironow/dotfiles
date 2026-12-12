@@ -82,10 +82,10 @@ For **scan-fix** mode:
 
 ```bash
 baseline=$(mktemp) # outside the worktree; keep the path for Step 7
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration.py" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
+GOWORK=off GOTOOLCHAIN=local go -C "${CLAUDE_PLUGIN_ROOT}/scripts/scan-iteration" run -mod=readonly . --root "$PWD" --rules "$RULES" <category> <primary-file> [other-planned-files...] > "$baseline"
 ```
 
-Read `primary_count` for `findings_before`. If the fix needs another file, restart from the unchanged baseline with that file included.
+Read `primary_count` and inspect `primary_findings` for `findings_before`. If the fix needs another file, restart from the unchanged baseline with that file included.
 If zero findings for this category+file, move to the next file or category.
 
 For **spec-review** mode:
