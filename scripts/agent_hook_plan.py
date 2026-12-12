@@ -65,11 +65,13 @@ class HomePlan:
 
     @property
     def changed(self) -> bool:
-        return (
-            self.settings is not UNCHANGED
-            or self.state is not UNCHANGED
-            or self.old_target != self.new_target
-            or self.old_mark != self.new_mark
+        return policy.home_changed(
+            self.settings is not UNCHANGED,
+            self.state is not UNCHANGED,
+            self.old_target,
+            self.new_target,
+            self.old_mark,
+            self.new_mark,
         )
 
 

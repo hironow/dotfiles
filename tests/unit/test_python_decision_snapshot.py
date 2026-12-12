@@ -4,6 +4,36 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import re as regex",
+        "from re import purge",
+        "import re\nf = re.compile",
+        "import re\nre.purge()",
+        "import re\nre.compile(pattern)",
+        "import re\nimport re",
+        "from collections.abc import Callable",
+        "from collections.abc import Mapping as Alias",
+        "from collections.abc import Mapping\nvalue = Mapping",
+        "from collections.abc import Mapping\ndef f(x: Mapping()): pass",
+    ],
+)
+def test_import_exceptions_only_allow_annotations_and_literal_regexes(
+    tmp_path, monkeypatch, source
+):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import cli_boundary as gate
+
+    path = tmp_path / "core.py"
+    path.write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match="core.py"):
+        gate.check_python_imports(path)
+
+
 ROOT = Path(__file__).resolve().parents[2]
 
 

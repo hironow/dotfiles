@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import os
 import shutil
@@ -253,7 +254,145 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
     return 0
 
 
-PYTHON_TESTS = ("doctor_lines", "jev_core", "agent_hook_plan", "agent_hook_codex_plan")
+PYTHON_TESTS = {
+    "doctor_lines": "doctor_lines",
+    "jev_core": "jev_core",
+    "agent_hook_policy": "agent_hook_plan",
+    "agent_hook_codex_policy": "agent_hook_codex_plan",
+}
+PYTHON_ADAPTERS = (
+    "doctor_output",
+    "jev_launch",
+    "jev_claude_hook",
+    "jev_codex_exec",
+    "agent_hook_plan",
+    "agent_hook_codex_plan",
+)
+
+
+def check_python_imports(path: Path) -> None:
+    """Narrow the checker's two module-wide exceptions to the APIs used here."""
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    allowed_types = {"Iterable", "Mapping", "Sequence"}
+    bindings: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        for alias in node.names:
+            module = node.module if isinstance(node, ast.ImportFrom) else alias.name
+            if module not in {"collections.abc", "re"}:
+                continue
+            valid = (
+                isinstance(node, ast.Import)
+                and module == "re"
+                or isinstance(node, ast.ImportFrom)
+                and node.level == 0
+                and module == "collections.abc"
+                and alias.name in allowed_types
+            )
+            if (
+                not valid
+                or alias.asname
+                or alias.name in bindings
+                or parents[node] is not tree
+            ):
+                raise ValueError(
+                    f"{path}:{node.lineno}: unsupported import of {module}"
+                )
+            bindings.add(alias.name)
+
+    for name in ast.walk(tree):
+        if not isinstance(name, ast.Name) or name.id not in bindings:
+            continue
+        parent = parents[name]
+        if name.id == "re":
+            call = parents.get(parent)
+            if (
+                isinstance(parent, ast.Attribute)
+                and parent.attr == "compile"
+                and isinstance(call, ast.Call)
+                and call.func is parent
+                and not call.keywords
+                and len(call.args) == 1
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[0].value, str)
+            ):
+                continue
+        else:
+            annotation: ast.AST = name
+            while isinstance(parent, (ast.Subscript, ast.Tuple, ast.BinOp)):
+                annotation = parent
+                parent = parents[annotation]
+            if isinstance(parent, ast.arg) and parent.annotation is annotation:
+                continue
+        raise ValueError(f"{path}:{name.lineno}: unsupported use of {name.id}")
+
+
+def check_python(binary: Path, digest: str, module: Path) -> int:
+    module.mkdir()
+    args = [str(binary), "-lang", "python", "-module", str(module)]
+    for role, names in (("-core", PYTHON_TESTS), ("-shell", PYTHON_ADAPTERS)):
+        for name in names:
+            source = name + ".py"
+            _snapshot(ROOT / "scripts" / source, module / source)
+            args.extend([role, source])
+    decisions = module / "shell-decisions.txt"
+    _snapshot(ROOT / "scripts" / decisions.name, decisions)
+    before = _manifest(module)
+    for name in PYTHON_TESTS:
+        check_python_imports(module / (name + ".py"))
+    if _manifest(module) != before:
+        raise ValueError("Python snapshot changed during import preflight")
+    _verify(binary, digest)
+    return subprocess.run(
+        [
+            *args,
+            "-allow-import",
+            "collections.abc",
+            "-allow-import",
+            "re",
+            "-decisions",
+            decisions,
+        ],
+        cwd=module,
+        env=python_env(),
+        check=False,
+    ).returncode
+
+
+def sweep_python(binary: Path, digest: str, module: Path, workers: int) -> None:
+    stage_python(module)
+    for core, suite in PYTHON_TESTS.items():
+        print("mutation", core, flush=True)
+        survivors = ROOT / "scripts" / "mutation" / core / "mutation-survivors.txt"
+        _verify(binary, digest)
+        subprocess.run(
+            [
+                binary,
+                "-lang",
+                "python",
+                "-python",
+                sys.executable,
+                "-module",
+                module,
+                "-package",
+                f"scripts/{core}.py",
+                "-tests",
+                f"tests/unit/test_{suite}.py",
+                "-survivors",
+                survivors,
+                "-workers",
+                str(workers),
+            ],
+            cwd=module,
+            env=python_env(),
+            check=True,
+        )
 
 
 def stage_python(destination: Path) -> None:
@@ -270,7 +409,7 @@ def stage_python(destination: Path) -> None:
         "_checkout_guard.py",
         "jev_effort_cases.json",
         "jev_codex_cases.json",
-        *(f"test_{target}.py" for target in PYTHON_TESTS),
+        *(f"test_{target}.py" for target in PYTHON_TESTS.values()),
     ):
         _snapshot(ROOT / "tests/unit" / name, tests / name)
 
@@ -306,6 +445,10 @@ def run(mode: str, workers: int) -> int:
     with tempfile.TemporaryDirectory(prefix="cli-gates-") as tmp:
         private = Path(tmp)
         binary = _copy_tool(Path(os.environ[key]), digest, private)
+        if mutation:
+            sweep_python(binary, digest, private / "python", workers)
+        elif rc := check_python(binary, digest, private / "python"):
+            return rc
         for target in TARGETS:
             module = ROOT / target.module
             print(mode, target.module, flush=True)

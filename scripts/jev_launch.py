@@ -164,9 +164,9 @@ def choose_effort(task: str, key: str | None) -> str:
     """One Jev call; no key, no answer or an unusable one keeps the host profile."""
     if not key:
         print("Jev: no TYPESAFE_API_KEY; using Sonnet 5.5 medium", file=sys.stderr)
-        return "medium"
+        return effort_from_answers({})
     answers = ask_jev(build_request_body(task), key)
-    return effort_from_answers(answers) if answers is not None else "medium"
+    return effort_from_answers(answers or {})
 
 
 def session_effort(launch: Launch, key: str | None) -> str:
@@ -175,7 +175,7 @@ def session_effort(launch: Launch, key: str | None) -> str:
         print(
             "Jev: resuming without a prompt; using Sonnet 5.5 medium", file=sys.stderr
         )
-        return "medium"
+        return effort_from_answers({})
     return choose_effort(launch.prompt, key)
 
 

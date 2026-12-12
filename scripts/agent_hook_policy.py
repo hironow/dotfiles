@@ -88,6 +88,22 @@ def registration_plan(operation: str, facts: Registration) -> MergePlan:
     )
 
 
+def home_changed(
+    settings_written: bool,
+    state_written: bool,
+    old_target: str | None,
+    new_target: str | None,
+    old_mark: bool,
+    new_mark: bool,
+) -> bool:
+    return (
+        settings_written
+        or state_written
+        or old_target != new_target
+        or old_mark != new_mark
+    )
+
+
 def hook_merge_problem(actual: dict, desired: dict) -> str:
     if actual != desired:
         return (
