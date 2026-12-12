@@ -246,7 +246,11 @@ func (a App) Table(ctx context.Context) ([]bump.Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	trees := map[string]map[string]string{} // repo -> dir -> sha, at HEAD
+	type treeResult struct {
+		dirs map[string]string
+		note string
+	}
+	trees := map[string]treeResult{}
 	var rows []bump.Row
 	for _, it := range d.Items {
 		var r bump.Row
@@ -258,16 +262,14 @@ func (a App) Table(ctx context.Context) ([]bump.Row, error) {
 			latest, _, err := a.Registry.Versions(ctx, it.Name)
 			r = bump.VersionRow(it, latest, errNote(err), err == nil)
 		case bump.Skill:
-			dirs, ok := trees[it.Repo]
+			tree, ok := trees[it.Repo]
 			if !ok {
-				dirs, err = a.dirSHAs(ctx, it.Repo)
-				if err != nil {
-					r.Note = errNote(err)
-				}
-				trees[it.Repo] = dirs
+				dirs, lookupErr := a.dirSHAs(ctx, it.Repo)
+				tree = treeResult{dirs: dirs, note: errNote(lookupErr)}
+				trees[it.Repo] = tree
 			}
-			sha, found := dirs[bump.SkillDir(it)]
-			r = bump.SkillRow(it, sha, found, r.Note)
+			sha, found := tree.dirs[bump.SkillDir(it)]
+			r = bump.SkillRow(it, sha, found, tree.note)
 		}
 		rows = append(rows, r)
 	}

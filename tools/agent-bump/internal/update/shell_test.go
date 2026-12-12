@@ -344,10 +344,15 @@ func TestTableReportsLookupErrorsInsteadOfUpdates(t *testing.T) {
 	w := newWorld()
 	w.app.Registry = &registry.Fake{}
 	delete(w.releases.Repos, "cloudflare/security-audit-skill")
+	w.repo.Files[bump.SkillLock] = `{"version": 1, "skills": [
+		{"installed_dir":"first","source":"cloudflare/security-audit-skill","skill_path":"first/SKILL.md"},
+		{"installed_dir":"second","source":"cloudflare/security-audit-skill","skill_path":"second/SKILL.md"}
+	]}`
 	got := tableByName(t, w)
 	for name, cause := range map[string]string{
 		"@ollama/pi-web-search": "no package",
-		"security-audit":        "no such repository",
+		"first":                 "no such repository",
+		"second":                "no such repository",
 	} {
 		if r := got[name]; r.Newer || !strings.Contains(r.Note, cause) {
 			t.Errorf("%s: want lookup error %q and no update, got %+v", name, cause, r)

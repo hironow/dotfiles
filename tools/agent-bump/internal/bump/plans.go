@@ -1,10 +1,19 @@
 package bump
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 )
+
+// CheckInstallRoot prevents installers from linking live agent homes into a temporary worktree.
+func CheckInstallRoot(linked bool) error {
+	if linked {
+		return errors.New("run a bump from the main checkout, not a linked worktree")
+	}
+	return nil
+}
 
 // Result says what a bump did.
 type Result struct {

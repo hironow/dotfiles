@@ -28,5 +28,4 @@ main.go	run	flags.NArg() == 0	branch	Use operand count to reject nameless previe
 main.go	run	flags.NArg() == 0	branch	Use operand count to reject nameless previews and select the no-operand listing mode.
 main.go	run	flags.NArg() == 2	branch	Pass the explicit version operand when it is present.
 main.go	run	flags.NArg() > 2	branch	Validate CLI syntax: require --root, at most name and version, and a name for --dry-run.
-main.go	run	linked	branch	Refuse to run machine installers from a linked checkout so live agent homes do not point into its worktree.
 npm.go	npmRegistry.Versions	resp.StatusCode != http.StatusOK	branch	Reject a failed registry HTTP request before decoding its payload.

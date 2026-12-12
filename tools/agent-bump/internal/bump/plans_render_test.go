@@ -7,6 +7,15 @@ import (
 	"testing"
 )
 
+func TestInstallRequiresMainCheckout(t *testing.T) {
+	if err := CheckInstallRoot(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckInstallRoot(true); err == nil {
+		t.Fatal("accepted a linked worktree as an installation root")
+	}
+}
+
 func TestPiSourceAppendsThePinOnlyWhenOneExists(t *testing.T) {
 	if got := PiSource("pi-subagents", ""); got != "npm:pi-subagents" {
 		t.Fatalf("unpinned: %q", got)
