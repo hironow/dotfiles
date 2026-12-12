@@ -36,7 +36,14 @@ func TestLayout(t *testing.T) {
 		{"100644 aa 0\tcompose.yaml", false},
 		{"100644 aa 0\tnested/compose.yaml", true},
 		{"100644 aa 0\tdocker-compose.yaml", true},
-		{"", false}, {"100644 aa 0\tglossary/mod.just", false}, {"100644 aa 0\tnested/justfile", true}, {"160000 aa 0\tnested/justfile", false}, {"100644 aa 1\tunmerged", true}, {"100644 aa 0\tdocker/a.Dockerfile", true}, {"100644 aa 0\tdocker/a.Dockerfile\x00100644 bb 0\tdocker/b.Dockerfile", false}} {
+		{"", false},
+		{"100644 aa 0\tglossary/mod.just", false},
+		{"100644 aa 0\tnested/justfile", true},
+		{"160000 aa 0\tnested/justfile", false},
+		{"100644 aa 1\tunmerged", true},
+		{"100644 aa 0\tdocker/a.Dockerfile", true},
+		{"100644 aa 0\tdocker/a.Dockerfile\x00100644 bb 0\tdocker/b.Dockerfile", false},
+	} {
 		if err := CheckLayout(root + tc.entries); (err != nil) != tc.bad {
 			t.Errorf("%q: %v", tc.entries, err)
 		}
