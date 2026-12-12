@@ -1,0 +1,1 @@
+windowspath.go	AsPosixWindows	root == "" && strings.HasPrefix(drive, `\\`)	&& -> ||	A UNC drive with a root already has the backslash assigned by the branch. Without a UNC prefix the drive is empty or two bytes, never four or six components.

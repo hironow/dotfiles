@@ -86,10 +86,15 @@ def test_cli_inventory_covers_every_decision_and_survivor_list(monkeypatch):
     survivors = {
         Path(t.module) / "internal" / name / "mutation-survivors.txt"
         for t in targets
-        for name in t.cores + t.extra_sweeps
+        for name in t.sweeps
     }
-    assert len(decisions) == len(targets) == 9
-    assert len(survivors) == 12
+    assert len(decisions) == len(targets) == 10
+    assert len(survivors) == 23
+    assert {
+        t.module
+        for t in targets
+        if "bashsubst" in t.cores and "bashsubst" not in t.sweeps
+    } == {"tools/agent-hooks"}
     for files, name in [
         (decisions, "shell-decisions.txt"),
         (survivors, "mutation-survivors.txt"),
@@ -119,6 +124,36 @@ def test_gate_requires_admin_digest_and_executable(monkeypatch, tmp_path, mode, 
     path.write_bytes(b"not an approved tool")
     with pytest.raises(ValueError, match="digest"):
         gate.run(mode, 1)
+
+
+def test_launch_gate_pairs_target_platform_and_decisions(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    gate = importlib.import_module("cli_boundary")
+    calls = {}
+    binary = tmp_path / "checker"
+    binary.write_bytes(b"spy")
+
+    def record(args, *, cwd, env, check, **kwargs):
+        if args[0] == str(binary):
+            assert cwd == ROOT / "tools/agent-hooks"
+            platform = env["GOOS"], env["GOARCH"]
+            rows = Path(args[args.index("-decisions") + 1]).read_text(encoding="utf-8")
+            assert "internal/rtkjson/answer.go" in rows
+            assert ("machine_windows.go" in rows) == (platform[0] == "windows")
+            assert ("machine_unix.go" in rows) == (platform[0] != "windows")
+            calls[platform] = rows
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    assert gate.check_packages(gate.HOOKS, binary, digest, tmp_path / "go") == 0
+    assert set(calls) == {
+        ("linux", "amd64"),
+        ("linux", "arm64"),
+        ("darwin", "amd64"),
+        ("darwin", "arm64"),
+        ("windows", "amd64"),
+    }
 
 
 def test_checker_does_not_run_on_changed_snapshot(monkeypatch, tmp_path):

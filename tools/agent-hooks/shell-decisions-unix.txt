@@ -1,0 +1,20 @@
+internal/launch/machine_unix.go	ExecMachine.HomeDir	current.HomeDir == ""	branch	Report the home directory as unknown when the account lookup fails or supplies no path.
+internal/launch/machine_unix.go	ExecMachine.HomeDir	err != nil || current.HomeDir == ""	branch	Report the home directory as unknown when the account lookup fails or supplies no path.
+internal/launch/machine_unix.go	ExecMachine.HomeDir	ok	branch	Use HOME when set, including the empty value, before consulting the account database.
+internal/launch/machine_unix.go	ExecMachine.Run	pipes.stdinDone != nil	branch	Wait only for a stdin writer that was started.
+internal/launch/machine_unix.go	finishProcess	exitErr == nil && runtime.GOOS == "darwin"	branch	On Darwin, group cleanup after observed exit can yield EPERM for an unreaped leader; preserve other cleanup errors.
+internal/launch/machine_unix.go	finishProcess	runtime.GOOS == "darwin"	branch	On Darwin, group cleanup after observed exit can yield EPERM for an unreaped leader; preserve other cleanup errors.
+internal/launch/machine_unix.go	isExecutableFile	err == nil && !info.IsDir()	branch	Test execute access only for a path that stat resolved to a nondirectory.
+internal/launch/machine_unix.go	isExecutableFile	err == nil && !info.IsDir() && syscall.Access(path, xOK) == nil	branch	Test execute access only for a path that stat resolved to a nondirectory.
+internal/launch/machine_unix.go	signalErrors	exitedOnDarwin	branch	Ignore Darwin EPERM separately for group and leader only after observing exit; keep other syscall failures.
+internal/launch/machine_unix.go	signaled	ok && status.Signaled()	branch	Read the POSIX signal flag only from a syscall wait status.
+internal/launch/process_pipes_unix.go	commandPipes.close	p.stdinReader != nil	branch	Close the optional stdin pipe only when allocated.
+internal/launch/process_pipes_unix.go	commandPipes.result	len(p.outputs) > 1	branch	Read a separate stderr buffer only when the child has two output pipes.
+internal/launch/process_pipes_unix.go	commandPipes.serve	p.stdinReader != nil	branch	Start a stdin writer only for a child with a stdin pipe.
+internal/launch/process_pipes_unix.go	openCommandPipes	!command.Combined	branch	Allocate a second output pipe unless stderr shares stdout.
+internal/launch/process_pipes_unix.go	openCommandPipes	command.Stdin != nil	branch	Set up a stdin pipe only when output setup succeeded and the caller provided input.
+internal/launch/process_pipes_unix.go	openCommandPipes	err == nil && command.Stdin != nil	branch	Set up a stdin pipe only when output setup succeeded and the caller provided input.
+internal/launch/waitid_unix.go	waitExit	errno != 0	branch	Propagate a nonzero waitid errno after handling interrupts.
+internal/launch/waitid_unix.go	waitExit	errno == syscall.EINTR	branch	Retry waitid when the system call was interrupted.
+internal/launch/waitid_unix.go	waitExit	if errno != 0	nesting	Propagate a nonzero waitid errno after handling interrupts.
+internal/launch/waitid_unix.go	waitExit	if errno == syscall.EINTR	nesting	Retry waitid when the system call was interrupted.

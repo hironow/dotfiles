@@ -1,0 +1,1 @@
+project.go	Directory	len(workspace) > len(best)	> -> >=	A matching workspace is a byte prefix of the same file, including any trailing slash. Equal-length matching prefixes are identical.

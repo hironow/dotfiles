@@ -1,4 +1,4 @@
-"""Run the nine CLI boundaries or the local mutation sweep (see docs/cli-gates.md)."""
+"""Run the CLI and hook boundaries or the local mutation sweep (see docs/cli-gates.md)."""
 
 from __future__ import annotations
 
@@ -23,10 +23,48 @@ class Target:
     shells: tuple[str, ...] = (".",)
     decisions: str = "shell-decisions.txt"
     extra_sweeps: tuple[str, ...] = ()
+    boundary_only: tuple[str, ...] = ()
+
+    @property
+    def sweeps(self) -> tuple[str, ...]:
+        return (
+            tuple(name for name in self.cores if name not in self.boundary_only)
+            + self.extra_sweeps
+        )
+
+
+HOOKS = Target(
+    "tools/agent-hooks",
+    (
+        "applypatch",
+        "bashsubst",
+        "commandguard",
+        "fileguard",
+        "formatter",
+        "hookpolicy",
+        "ir",
+        "pipath",
+        "project",
+        "pyshlex",
+        "rtkpolicy",
+        "secretguard",
+    ),
+    ("./internal/launch", "./internal/rtkjson", "./internal/manifestjson"),
+    # Output only strips NULs and trailing newlines; no supported mutation sites.
+    boundary_only=("bashsubst",),
+)
+HOOK_PLATFORMS = (
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "amd64"),
+    ("darwin", "arm64"),
+    ("windows", "amd64"),
+)
 
 
 REPO_LINT = Target("tools/repo-lint", ("rules", "jsonc"), (".", "./internal/load"))
 TARGETS = (
+    HOOKS,
     Target(
         "tools/agent-bump",
         ("bump",),
@@ -111,8 +149,11 @@ def _check(
     digest: str,
     go: Path,
     preflight: Path | None = None,
+    *,
+    platform: tuple[str, str] = ("linux", "amd64"),
+    decisions: Path | None = None,
 ) -> int:
-    env = dict(_go_env(), GOPROXY="off", GOOS="linux", GOARCH="amd64")
+    env = dict(_go_env(), GOPROXY="off", GOOS=platform[0], GOARCH=platform[1])
     args = [str(binary), "-go", str(go), "-module", str(module)]
     for core in target.cores:
         args.extend(["-core", "./internal/" + core])
@@ -136,7 +177,7 @@ def _check(
         args.extend(["-allow-import", "go/version", "-allow-import", "html"])
     _verify(binary, digest)
     return subprocess.run(
-        [*args, "-decisions", module / target.decisions],
+        [*args, "-decisions", decisions or module / target.decisions],
         cwd=module,
         env=env,
         check=False,
@@ -174,6 +215,44 @@ def check_repo_lint(
         return _check(REPO_LINT, captured, binary, trusted_digest, go, preflight)
 
 
+def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
+    module = ROOT / target.module
+    packages = [*target.shells, *("./internal/" + core for core in target.cores)]
+    platforms = HOOK_PLATFORMS if target == HOOKS else (("linux", "amd64"),)
+    with tempfile.TemporaryDirectory(prefix="cli-decisions-") as tmp:
+        for system, arch in platforms:
+            print(f"{target.module} {system}/{arch}", flush=True)
+            # Warm dependencies for the build tags used by the offline inspector.
+            subprocess.run(
+                [go, "list", "-deps", *packages],
+                cwd=module,
+                env=dict(_go_env(), GOOS=system, GOARCH=arch),
+                stdout=subprocess.DEVNULL,
+                check=True,
+            )
+            decisions = module / target.decisions
+            if target == HOOKS:
+                family = "windows" if system == "windows" else "unix"
+                extra = module / f"shell-decisions-{family}.txt"
+                combined = Path(tmp) / "shell-decisions.txt"
+                combined.write_bytes(
+                    decisions.read_bytes().rstrip(b"\r\n") + b"\n" + extra.read_bytes()
+                )
+                decisions = combined
+            rc = _check(
+                target,
+                module,
+                binary,
+                digest,
+                go,
+                platform=(system, arch),
+                decisions=decisions,
+            )
+            if rc:
+                return rc
+    return 0
+
+
 def _revision() -> bytes:
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise ValueError("mutation sweep requires a clean checkout")
@@ -202,7 +281,7 @@ def run(mode: str, workers: int) -> int:
             module = ROOT / target.module
             print(mode, target.module, flush=True)
             if mutation:
-                for core in target.cores + target.extra_sweeps:
+                for core in target.sweeps:
                     pkg = "./internal/" + core
                     survivors = module / pkg / "mutation-survivors.txt"
                     if not survivors.is_file():
@@ -231,19 +310,7 @@ def run(mode: str, workers: int) -> int:
             if target == REPO_LINT:
                 rc = check_repo_lint(module, None, binary, digest, go)
             else:
-                # Populate a cold cache without writing module manifests.
-                packages = [
-                    *target.shells,
-                    *("./internal/" + core for core in target.cores),
-                ]
-                subprocess.run(
-                    [go, "list", "-deps", *packages],
-                    cwd=module,
-                    env=dict(env, GOOS="linux", GOARCH="amd64"),
-                    stdout=subprocess.DEVNULL,
-                    check=True,
-                )
-                rc = _check(target, module, binary, digest, go)
+                rc = check_packages(target, binary, digest, go)
             if rc:
                 return rc
     if mutation and _revision() != revision:
