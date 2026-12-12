@@ -40,8 +40,8 @@ literals. The checker must support `-lang python` on the host and in Podman.
 
 The local sweep uses the invoking Python interpreter with pytest installed.
 It stages sibling scripts, the selected test modules, the checkout guard
-and both Jev fixtures without cached bytecode. A passing unmodified suite
-is required for each core. The temporary directory has no Git baseline;
+and three Jev fixtures without cached bytecode. It runs the unmodified core
+and adapter suites before mutating each core against its targeted suite. The temporary directory has no Git baseline;
 the outer command checks the real checkout before and after the sweep.
 
 ## Coverage limits

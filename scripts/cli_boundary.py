@@ -279,7 +279,7 @@ def check_python_imports(path: Path) -> None:
         for child in ast.iter_child_nodes(parent)
     }
     allowed_types = {"Iterable", "Mapping", "Sequence"}
-    bindings: set[str] = set()
+    bindings: dict[str, ast.alias] = {}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -304,9 +304,35 @@ def check_python_imports(path: Path) -> None:
                 raise ValueError(
                     f"{path}:{node.lineno}: unsupported import of {module}"
                 )
-            bindings.add(alias.name)
+            bindings[alias.name] = alias
 
     for name in ast.walk(tree):
+        # Parameters, declarations and pattern captures bind without a Name(Store).
+        match name:
+            case ast.alias():
+                bound = name.asname or name.name.partition(".")[0]
+                if bindings.get(bound) is name:
+                    continue
+            case ast.arg():
+                bound = name.arg
+            case ast.MatchMapping():
+                bound = name.rest
+            case (
+                ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.ClassDef()
+                | ast.ExceptHandler()
+                | ast.MatchAs()
+                | ast.MatchStar()
+                | ast.TypeVar()
+                | ast.TypeVarTuple()
+                | ast.ParamSpec()
+            ):
+                bound = name.name
+            case _:
+                bound = None
+        if bound in bindings or (bound == "*" and bindings):
+            raise ValueError(f"{path}: shadows an import exception: {bound}")
         if not isinstance(name, ast.Name) or name.id not in bindings:
             continue
         parent = parents[name]
@@ -367,6 +393,22 @@ def check_python(binary: Path, digest: str, module: Path) -> int:
 
 def sweep_python(binary: Path, digest: str, module: Path, workers: int) -> None:
     stage_python(module)
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/unit",
+        ],
+        cwd=module,
+        env=python_env(),
+        check=True,
+    )
     for core, suite in PYTHON_TESTS.items():
         print("mutation", core, flush=True)
         survivors = ROOT / "scripts" / "mutation" / core / "mutation-survivors.txt"
@@ -409,6 +451,10 @@ def stage_python(destination: Path) -> None:
         "_checkout_guard.py",
         "jev_effort_cases.json",
         "jev_codex_cases.json",
+        "jev_questions.json",
+        "test_jev_launch.py",
+        "test_jev_claude_hook.py",
+        "test_jev_codex_exec.py",
         *(f"test_{target}.py" for target in PYTHON_TESTS.values()),
     ):
         _snapshot(ROOT / "tests/unit" / name, tests / name)

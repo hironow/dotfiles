@@ -12,8 +12,8 @@ agent_hook_plan.py	changed	self.state is not UNCHANGED	branch	Pass the state wri
 agent_hook_plan.py	plan_home	desired is not None	branch	Run the requested hook merge only for a supplied fragment.
 agent_hook_plan.py	plan_home	facts.release is not None	branch	Project the optional release path into the registration value.
 agent_hook_plan.py	plan_home	hook_part is UNCHANGED	branch	Compare against the original hooks when no hook merge ran.
-agent_hook_plan.py	plan_home	request.shared	branch	Perform shared settings I/O only for the requested sync.
-agent_hook_plan.py	plan_home	request.shared	branch	Perform shared settings I/O only for the requested sync.
+agent_hook_plan.py	plan_home	request.shared	branch	Run the shared settings merge requested by the sync plan.
+agent_hook_plan.py	plan_home	request.shared	branch	Serialize updated shared state only for a sync plan.
 agent_hook_plan.py	plan_home	request.stop_after_decode	branch	Report the missing fragment after checking the input documents.
 agent_hook_plan.py	plan_home	request.stop_before_decode	branch	Honor an install refusal before parsing the settings files.
 agent_hook_plan.py	settings_value	not isinstance(value, dict)	branch	Reject non-object JSON at the settings decoder boundary.

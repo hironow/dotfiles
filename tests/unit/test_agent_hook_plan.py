@@ -165,6 +165,19 @@ def test_install_stops_before_reading_settings_if_render_failed() -> None:
     assert not result.changed
 
 
+def test_wired_uninstall_checks_settings_before_refusing_missing_scripts() -> None:
+    before = replace(facts(wired=True), scripts=None)
+    result = plan.plan_home("uninstall", before)
+    assert (result.action, result.reason) == (
+        "stop",
+        "missing scripts fragment; cannot uninstall",
+    )
+    assert result.settings is result.hooks is result.state is plan.UNCHANGED
+    assert not result.changed
+    with pytest.raises(json.JSONDecodeError):
+        plan.plan_home("uninstall", replace(before, settings=b"{"))
+
+
 def test_sync_without_a_render_keeps_the_scripts() -> None:
     before = replace(facts(), rendered=None)
     result = plan.plan_home("sync", before)
