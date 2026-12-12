@@ -253,6 +253,35 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
     return 0
 
 
+PYTHON_TESTS = ("doctor_lines", "jev_core", "agent_hook_plan", "agent_hook_codex_plan")
+
+
+def stage_python(destination: Path) -> None:
+    scripts = destination / "scripts"
+    tests = destination / "tests/unit"
+    scripts.mkdir(parents=True)
+    tests.mkdir(parents=True)
+    # Include the adapters and their sibling imports, never cached bytecode.
+    for source in (ROOT / "scripts").iterdir():
+        if source.suffix == ".py":
+            _snapshot(source, scripts / source.name)
+    for name in (
+        "conftest.py",
+        "_checkout_guard.py",
+        "jev_effort_cases.json",
+        "jev_codex_cases.json",
+        *(f"test_{target}.py" for target in PYTHON_TESTS),
+    ):
+        _snapshot(ROOT / "tests/unit" / name, tests / name)
+
+
+def python_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
+        env.pop(key, None)
+    return dict(env, PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+
+
 def _revision() -> bytes:
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise ValueError("mutation sweep requires a clean checkout")
