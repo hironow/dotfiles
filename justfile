@@ -1150,7 +1150,6 @@ check-except-go:
     @mise exec -- go run tools/text-hygiene/main.go
     @echo '🔎 Repository policies across files (tools/repo-lint, ADR-0093)...'
     @just repo-lint
-    @{{ UV_RUN }} scripts/cli_boundary.py check
 
 # ty needs project imports (--group lint) and narrows sys.platform separately for each OS.
 [doc('Check: ty type check of the root tooling, once per OS')]

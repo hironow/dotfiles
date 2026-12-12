@@ -1,7 +1,8 @@
 # CLI checks
 
-`just check` and its CI leg `just check-except-go` run the core/shell checker.
-To run just this check from the checkout root:
+Run both checks locally on a clean commit before pushing. Until `hironow/skills`
+distributes these tools, `just check`, GitHub Actions and the Podman sandbox
+do not invoke them. Start at the checkout root:
 
 ```bash
 uv run --frozen python scripts/cli_boundary.py check
@@ -21,11 +22,6 @@ For repo-lint, the host Go compiler builds the symbol preflight in a private
 copy of the module. The checker only receives the two package exceptions
 after that preflight passes without changing the captured files.
 
-For the disposable Podman check, provide the corresponding Linux executable
-on the Podman host and set `CORE_SHELL_GATE_LINUX` and
-`CORE_SHELL_GATE_LINUX_SHA256`. The test mounts the file read-only.
-Both GitHub workflows require these two repository variables and the file
-at that absolute path on the runner. A variable alone does not install it.
 Do not put private sources, binaries or download credentials in this checkout.
 Missing tools or digest mismatches fail the check.
 
@@ -36,7 +32,7 @@ The Python check pairs four cores (`jev_core`, `doctor_lines`,
 listed in `PYTHON_ADAPTERS`. It checks the same private snapshot for import
 usage and boundaries. The exceptions permit `Iterable`, `Mapping` and
 `Sequence` in parameter annotations and direct `re.compile` calls on string
-literals. The checker must support `-lang python` on the host and in Podman.
+literals. The local checker must support `-lang python`.
 
 The local sweep uses the invoking Python interpreter with pytest installed.
 It stages sibling scripts, the selected test modules, the checkout guard

@@ -45,8 +45,6 @@ jobs:
         run: bash .devcontainer/ci-bootstrap.sh
       - name: Run required disposable devcontainer acceptance and sandbox tests
         env:
-          CORE_SHELL_GATE_LINUX: ${{ vars.CORE_SHELL_GATE_LINUX }}
-          CORE_SHELL_GATE_LINUX_SHA256: ${{ vars.CORE_SHELL_GATE_LINUX_SHA256 }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # The tests make tracked-only snapshots, not a real repository bind.
