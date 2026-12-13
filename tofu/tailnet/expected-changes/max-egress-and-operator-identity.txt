@@ -1,0 +1,12 @@
+# The reviewed change list for the first apply after the max stack's tags, its
+# egress rule and its operator's identity were declared, with both
+# max_upstream_addresses and max_operator_issuer set in terraform.tfvars:
+# - the policy gains tag:max-operator, tag:max-egress and, in place of the
+#   marker, one rule (tag:max-egress to TCP 18021 on the given addresses);
+# - one federated identity is created for the operator.
+# Read the policy's diff in the plan itself: this list names the resources,
+# not what changed inside them. If the policy was applied earlier, the first
+# line is absent and this list does not fit: review the summary by hand.
+#   just tailnet-plan && just tailnet-plan-summary --expect-changes expected-changes/max-egress-and-operator-identity.txt
+~ tailscale_acl.this
++ tailscale_federated_identity.max_operator[0]

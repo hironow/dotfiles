@@ -9,6 +9,13 @@ tailnet = "-"
 # gitignored terraform.tfvars, never here.
 max_upstream_addresses = []
 
+# The OIDC issuer of the cluster whose Tailscale operator may log in
+# (identity.tf). Leave unset for no identity. Read it from the cluster, do not
+# compose it: `kubectl get --raw /.well-known/openid-configuration` prints the
+# `issuer` its tokens carry. The real value goes only in the gitignored
+# terraform.tfvars, never here.
+# max_operator_issuer = "https://..."
+
 # The state's bucket and prefix are in main.tf, and its passphrase comes from
 # ~/.config/tofu/tailnet.passphrase through TF_ENCRYPTION (just _tailnet-encryption).
 # Neither belongs here.
