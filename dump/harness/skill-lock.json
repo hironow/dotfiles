@@ -1199,6 +1199,15 @@
       "resolved_by": "installed"
     },
     {
+      "installed_dir": "reframe",
+      "upstream_name": "reframe",
+      "lock_key": "reframe",
+      "source": "hironow/skills",
+      "skill_path": "reframe/SKILL.md",
+      "skill_folder_hash": "613737af34c04f37278291913571eb17828139c3",
+      "resolved_by": "installed"
+    },
+    {
       "installed_dir": "release",
       "upstream_name": "release",
       "lock_key": "Release",
