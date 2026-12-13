@@ -12,6 +12,10 @@ const (
 	tailnetVariables = "tofu/tailnet/variables.tf"
 )
 
+// tailnetACLValue accepts the policy file itself, or the file with its one
+// marker replaced by the one egress rule the stack writes from a variable.
+const tailnetACLValue = `acl\s*=\s*(?:file\("\$\{path\.module\}/acl\.hujson"\)|replace\(file\("\$\{path\.module\}/acl\.hujson"\),\s*"// __MAX_EGRESS_RULE__",\s*local\.max_egress_rule\))`
+
 // tailnetStatePosture ports the raw text checks of test_coder_retirement.py
 // and test_tailnet_handover.py. Runtime guards also live in the sandbox suite.
 func tailnetStatePostureForOS(goos string) Rule {
@@ -32,7 +36,7 @@ func tailnetStatePostureForOS(goos string) Rule {
 				tailnetBlock(`\bimport`, false, matches(tailnetGlob, `to\s*=\s*tailscale_acl\.this\b`, `for_each\s*=\s*var\.adopt_live_acl\b`))),
 			fact("test_the_new_stack_cannot_destroy_the_acl",
 				tailnetBlock(`resource "tailscale_acl" "this"`, false,
-					matches(tailnetGlob, `prevent_destroy\s*=\s*true`, `acl\s*=\s*file\("\$\{path\.module\}/acl\.hujson"\)`))),
+					matches(tailnetGlob, `prevent_destroy\s*=\s*true`, tailnetACLValue))),
 		})
 	check := r.check
 	r.Inputs[0].FilesystemGlob = true

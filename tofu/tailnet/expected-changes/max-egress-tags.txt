@@ -1,0 +1,9 @@
+# The reviewed change list for the max stack's tags and its one rule.
+# tag:max-operator and tag:max-egress join the tag owners. With
+# max_upstream_addresses set in terraform.tfvars, one rule lets tag:max-egress
+# reach TCP port 18021 on those addresses; with it empty there is no rule, only
+# a marker comment. Nothing else changes: both break-glass rules, the owner's
+# rule and the steiner rule stay. Read the policy's diff in the plan itself:
+# this list names the resource, not what changed inside it.
+#   just tailnet-plan && just tailnet-plan-summary --expect-changes expected-changes/max-egress-tags.txt
+~ tailscale_acl.this
