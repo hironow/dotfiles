@@ -4,6 +4,11 @@
 # The tailnet's name as the Tailscale API knows it; "-" means the API key's own.
 tailnet = "-"
 
+# The tailnet addresses of the one host the max stack's egress proxies may
+# reach (TCP 18021). Leave empty for no rule. Real addresses go only in the
+# gitignored terraform.tfvars, never here.
+max_upstream_addresses = []
+
 # The state's bucket and prefix are in main.tf, and its passphrase comes from
 # ~/.config/tofu/tailnet.passphrase through TF_ENCRYPTION (just _tailnet-encryption).
 # Neither belongs here.

@@ -32,6 +32,9 @@ resource "tailscale_acl" "this" {
 }
 `
 
+// tailnetACLFile is the fixture's reading of the policy file.
+const tailnetACLFile = `file("${path.module}/acl.hujson")`
+
 func tailnetBase() Inputs {
 	return Inputs{tailnetGlob: map[string]any{tailnetMain: tailnetFixture, tailnetVariables: "# no encryption variable\n"}, tailnetVariables: "# no encryption variable\n"}
 }
@@ -76,6 +79,9 @@ func TestTailnetStatePosture(t *testing.T) {
 		{"no adoption reference", tailnetEdit("var.adopt_live_acl", "true"), adopt},
 		{"destroy allowed", tailnetEdit("prevent_destroy = true", "prevent_destroy = false"), protect},
 		{"other ACL", tailnetEdit("/acl.hujson", "/other.hujson"), protect},
+		{"other replacement", tailnetEdit(tailnetACLFile, `replace(`+tailnetACLFile+`, "// __MAX_EGRESS_RULE__", var.anything)`), protect},
+		{"other marker", tailnetEdit(tailnetACLFile, `replace(`+tailnetACLFile+`, "tag:owner", local.max_egress_rule)`), protect},
+		{"wrapped ACL", tailnetEdit(tailnetACLFile, `join("", [`+tailnetACLFile+`])`), protect},
 		{"exact resource header", tailnetEdit(`resource "tailscale_acl"`, "resource  \"tailscale_acl\""), protect},
 		{"first resource wins", tailnetEdit(`resource "tailscale_acl" "this" {`, "resource \"tailscale_acl\" \"this\" {}\nresource \"tailscale_acl\" \"this\" {"), protect},
 		{"unclosed block", tailnetEdit("lifecycle { prevent_destroy = true }", "lifecycle { prevent_destroy = true"), protect},
@@ -105,6 +111,7 @@ func TestTailnetPythonReading(t *testing.T) {
 		},
 		"raw braces in comments": tailnetEdit("    prefix =", "    # { }\n    prefix ="),
 		"raw braces in strings":  tailnetEdit("    prefix =", "    example = \"{}\"\n    prefix ="),
+		"the one egress rule":    tailnetEdit(tailnetACLFile, `replace(`+tailnetACLFile+`, "// __MAX_EGRESS_RULE__", local.max_egress_rule)`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := tailnetBase()

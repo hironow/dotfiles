@@ -9,6 +9,26 @@ variable "adopt_live_acl" {
   default     = true
 }
 
+variable "max_upstream_addresses" {
+  description = "The tailnet addresses (IPv4, and IPv6 if wanted) of the one host the max stack's egress proxies may reach on TCP 18021. Empty means no rule. The host is user-owned and untagged, so it is named by address, and the address stays in the gitignored tfvars because this repo is public."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for address in var.max_upstream_addresses :
+      can(regex("^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$", address))
+      || (can(regex("^fd7a:115c:a1e0:[0-9a-f:]*$", address)) && can(cidrhost("${address}/128", 0)))
+    ])
+    error_message = "Each entry must be one tailnet address: IPv4 inside 100.64.0.0/10, or lower-case IPv6 inside fd7a:115c:a1e0::/48. No ranges and no names."
+  }
+
+  validation {
+    condition     = length(distinct(var.max_upstream_addresses)) == length(var.max_upstream_addresses)
+    error_message = "Each address may appear once."
+  }
+}
+
 # There is no variable for the state's encryption: a passphrase is a secret, so
 # it reaches OpenTofu through TF_ENCRYPTION only (main.tf), never a variable a
 # plan file or the state could record.

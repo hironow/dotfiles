@@ -21,16 +21,15 @@
   //   tag:max-egress        the egress proxies that operator creates. The
   //                         operator issues this tag, so no admin key is
   //                         handed to the cluster.
-  //   tag:max-upstream      the on-tailnet host those proxies read. Per-device
-  //                         state from the admin console, as for
-  //                         tag:steiner-upstream.
+  //                         The host those proxies read is a shared machine
+  //                         that stays logged in as its user, so no tag stands
+  //                         for it: a tag would remove that identity.
   "tagOwners": {
     "tag:owner":            ["autogroup:admin"],
     "tag:steiner":          ["autogroup:admin"],
     "tag:steiner-upstream": ["autogroup:admin"],
     "tag:max-operator":     ["autogroup:admin"],
     "tag:max-egress":       ["tag:max-operator"],
-    "tag:max-upstream":     ["autogroup:admin"],
   },
 
   // ----- groups --------------------------------------------------------
@@ -79,14 +78,13 @@
       "dst":    ["tag:steiner-upstream:8080"],
     },
 
-    // The max stack's egress proxies reach ONLY their upstream host's single
-    // forwarded port. The operator itself (tag:max-operator) gets no rule: it
-    // talks to Tailscale's control plane, not to devices.
-    {
-      "action": "accept",
-      "src":    ["tag:max-egress"],
-      "dst":    ["tag:max-upstream:18021"],
-    },
+    // The max stack's egress proxies reach ONLY one TCP port on their upstream
+    // host. acl.tf writes that rule in place of the marker below, from an
+    // address this public file never holds (var.max_upstream_addresses); with
+    // no address the marker stays and default deny covers the proxies. The
+    // operator itself (tag:max-operator) gets no rule: it talks to
+    // Tailscale's control plane, not to devices.
+    // __MAX_EGRESS_RULE__
   ],
 
   // ----- ssh -----------------------------------------------------------
