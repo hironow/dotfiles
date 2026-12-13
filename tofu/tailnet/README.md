@@ -19,7 +19,9 @@ just tailnet-apply                 # OPERATOR ONLY, the saved plan above
 [`terraform.tfvars.example`](./terraform.tfvars.example).
 
 The Tailscale credential needs the policy file's read and write scopes, and
-device read for the retirement sheet's tag check. It comes from the
+device read for the retirement sheet's tag check. With
+`max_operator_issuer` set it also needs `federated_keys` (write) for the
+operator's federated identity ([`identity.tf`](./identity.tf)). It comes from the
 environment only, so it never reaches the state or a saved plan.
 
 ## Guards

@@ -29,6 +29,17 @@ variable "max_upstream_addresses" {
   }
 }
 
+variable "max_operator_issuer" {
+  description = "The OIDC issuer of the cluster whose Tailscale operator may log in to the tailnet (identity.tf), exactly as the cluster's ServiceAccount tokens name it in `iss`. Null means no identity. It names a private cluster, so it stays in the gitignored tfvars because this repo is public."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.max_operator_issuer == null ? true : can(regex("^https://[^\\s/]+(/[^\\s]*[^\\s/])?$", var.max_operator_issuer))
+    error_message = "The issuer must be an https:// URL with no whitespace and no trailing slash: a token's `iss` claim must equal it character for character."
+  }
+}
+
 # There is no variable for the state's encryption: a passphrase is a secret, so
 # it reaches OpenTofu through TF_ENCRYPTION only (main.tf), never a variable a
 # plan file or the state could record.

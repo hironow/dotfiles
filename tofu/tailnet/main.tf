@@ -85,5 +85,7 @@ provider "tailscale" {
   # _SECRET) from the environment, never a variable: a credential must not
   # reach the state or a saved plan. Scope: acl:read and acl:write (policy
   # file), devices:read for the sheet's tag check.
+  # With max_operator_issuer set, also federated_keys (write), which creates
+  # the operator's federated identity (identity.tf).
   tailnet = var.tailnet
 }
