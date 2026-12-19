@@ -360,7 +360,7 @@ uv = "0.13.9"
 "npm:@devcontainers/cli" = { version = "0.90.0", bun_args = "--minimum-release-age=0" }
 vp = "1.6.0"
 node = "24.22.3"
-go = "1.27.4"
+go = "1.27.5"
 "aqua:golangci/golangci-lint" = "2.15.0"
 "aqua:mikefarah/yq" = "4.54.3"
 "npm:@informalsystems/quint" = "0.33.0"
