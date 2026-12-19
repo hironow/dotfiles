@@ -61,6 +61,26 @@ func (a App) Preview(w io.Writer, name, version string) error {
 	return nil
 }
 
+// ResolveEGM validates the latest release for one deploy without moving any pins.
+func (a App) ResolveEGM(ctx context.Context) (bump.Target, error) {
+	_, d, err := a.load()
+	if err != nil {
+		return bump.Target{}, err
+	}
+	it, err := bump.Resolve(d, "egm")
+	if err != nil {
+		return bump.Target{}, err
+	}
+	t, up, err := a.target(ctx, it, "")
+	if err != nil {
+		return bump.Target{}, err
+	}
+	if err := bump.Check(it, t, up); err != nil {
+		return bump.Target{}, err
+	}
+	return t, nil
+}
+
 // Bump moves one declared item to version ("" means the newest).
 func (a App) Bump(ctx context.Context, name, version string) (bump.Result, error) {
 	files, d, err := a.load()

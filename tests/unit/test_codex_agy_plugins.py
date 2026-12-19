@@ -243,3 +243,38 @@ def test_install_removes_the_banned_plugins_from_codex_and_then_has_nothing_to_d
     plugins.install(tmp_path, which=which, run=cli.run)
     assert cli.ran == [["/bin/codex", "plugin", "remove", pid] for pid in BANNED]
     assert plugins.missing(tmp_path, which=which, run=cli.run) == []
+
+
+def test_deploy_release_drives_both_plugin_installers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "a" * 40)
+    codex = FakeCli(COMMIT, _installed())
+    which = _which({"codex", "git"})
+    with pytest.raises(ValueError, match="DOTFILES_EGM"):
+        plugins.install(tmp_path, which=which, run=codex.run)
+    assert not codex.ran
+    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
+    assert any(
+        "--ref v8.9.7" in step
+        for step in plugins.missing(tmp_path, which=which, run=codex.run)
+    )
+    plugins.install(tmp_path, which=which, run=codex.run)
+    assert [
+        "/bin/codex",
+        "plugin",
+        "marketplace",
+        "add",
+        plugins.EGM_REPO,
+        "--ref",
+        "v8.9.7",
+        "--json",
+    ] in codex.ran
+    current = FakeCli("a" * 40, _installed("8.9.7"))
+    assert plugins.missing(tmp_path, which=which, run=current.run) == []
+    agy = FakeAntigravity({"version": VERSION, "enabled": True})
+    verified: list[Path] = []
+    monkeypatch.setattr(plugins, "verify_egm", verified.append)
+    plugins.install(tmp_path, which=_which({"antigravity"}), run=agy.run)
+    assert verified == [tmp_path / installer.EGM_RELATIVE]
+    assert agy.ran == [["/bin/antigravity", "plugin", "install", str(verified[0])]]

@@ -60,6 +60,7 @@ def _isolated_deploy(
     mise: bool,
     pi: bool = False,
     python3: bool = False,
+    release: bool = True,
 ) -> tuple[str, list[list[str]], Path]:
     bash = shutil.which("bash")
     if bash is None:
@@ -103,8 +104,17 @@ def _isolated_deploy(
     stub("git", f'{{ {receipt}; }} >> "$CALLS"; exit 91')
     stub("sheldon", 'test "$#" -eq 1 && [ "$1" = lock ]')
     if mise:
+        stub(
+            "just",
+            'test "$3 $4" = "agent-bump --resolve-egm" || exit 1\n'
+            + ('echo "v0.2.0 ' + "a" * 40 + '"' if release else "exit 1"),
+        )
         log_mise = f'{{ printf "%s\\t" "${{MISE_NODE_COREPACK:-unset}}"; {receipt}; }} >> "$CALLS"'
-        stub("mise", log_mise)
+        stub(
+            "mise",
+            log_mise
+            + '\ncase "$6" in *plugins.py|*extensions.py) echo "release=$DOTFILES_EGM_TAG $DOTFILES_EGM_COMMIT";; esac',
+        )
     if pi:
         stub("pi", f'{{ {receipt}; }} >> "$CALLS"; exit 92')
     if python3:
@@ -143,13 +153,25 @@ def _isolated_deploy(
 def test_deploy_runs_the_agent_steps_after_mise_installs(
     tmp_path: Path, uname: str, corepack: str
 ) -> None:
-    _, calls, scripts = _isolated_deploy(tmp_path, uname=uname, mise=True)
+    output, calls, scripts = _isolated_deploy(tmp_path, uname=uname, mise=True)
+    assert output.count("release=v0.2.0 " + "a" * 40) == 3
     assert calls == [
         [corepack, "mise", "-C", "/", "install"],
         *(
             [corepack, "mise", "-C", "/", "exec", "--", "python", str(scripts / script)]
             for script in AGENT_SCRIPTS
         ),
+    ]
+
+
+@needs_posix
+def test_release_failure_keeps_plugins_and_runs_mcp(tmp_path: Path) -> None:
+    output, calls, scripts = _isolated_deploy(
+        tmp_path, uname="Linux", mise=True, release=False
+    )
+    assert "EGM" in output
+    assert [call[-1] for call in calls[1:]] == [
+        str(scripts / script) for script in AGENT_SCRIPTS[3:]
     ]
 
 
@@ -169,6 +191,9 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
     mise.chmod(0o755)
     script = (
         f'PATH="{bash_path(bin_dir)}:$PATH"\n'
+        + 'just() { echo "v0.2.0 '
+        + "a" * 40
+        + '"; }\n'
         + STEPS_BLOCK
         + "(export MISE_NODE_COREPACK=0 && run_agent_steps)\n"
     )

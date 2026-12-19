@@ -53,6 +53,7 @@ from pathlib import Path
 
 import claude_homes
 from doctor_lines import fmt
+from install_pi_extensions import deploy_egm_release
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "claude-plugins"
@@ -383,7 +384,11 @@ def reconcile(
 
 
 def load(path: Path, root: Path = ROOT) -> Declaration:
+    release = deploy_egm_release()
     data = json.loads(path.read_text(encoding="utf-8"))
+    if release and "egm" in data["marketplaces"]:
+        repo, _ = parse_source(data["marketplaces"]["egm"])
+        data["marketplaces"]["egm"] = f"{repo}#{release[0]}"
     return Declaration(
         marketplaces={
             name: resolve_source(source, root)
@@ -526,7 +531,11 @@ def _cli(claude: str, home: Path, deadline: float | None) -> Cli:
 
 
 def main(argv: Sequence[str]) -> int:
-    declaration = load(DECLARATION)
+    try:
+        declaration = load(DECLARATION)
+    except ValueError as error:
+        print(f"Claude plugin setup failed: {error}", file=sys.stderr)
+        return 1
     egm_only = "--egm-only" in argv
     if egm_only:
         declaration = Declaration(
