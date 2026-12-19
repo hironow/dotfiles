@@ -2463,11 +2463,15 @@ dump-skills-lock *args:
 
 # Best-effort (upstream HEAD); hironow/skills installed last so ours wins a
 # name collision; ends with skills-place.
-# New machine: install every declared skill into the CLI store, then place homes
-[doc('New machine: install every declared skill, then place the homes')]
+[doc('Restore declared skills and set up the Rex skill and hooks when Rex is installed')]
 [group('agents')]
 restore-skills-lock *args:
     @{{ UV_RUN }} scripts/skills_lock.py restore {{ args }}
+
+[doc('Manage the Rex skill and hooks (status, setup or remove; preview changes with --dry-run)')]
+[group('agents')]
+skills-rex action='status' *args:
+    @{{ UV_RUN }} scripts/skills_lock.py rex-{{ quote(action) }} {{ args }}
 
 # Idempotent; copies where symlinks are unavailable; a differing real
 # directory is kept and reported (--force replaces it).

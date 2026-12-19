@@ -834,8 +834,41 @@ def test_restore_retries_a_failed_install_in_the_skill_folder(
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(skills_lock.subprocess, "run", cli)
+    monkeypatch.setattr(skills_lock, "rex_cli", lambda: None)
     assert skills_lock._cmd_restore(tmp_path, force=False, copy=True) == 0
     assert [cmd[3] for cmd in calls] == [
         "mattpocock/skills",
         "mattpocock/skills/skills",
     ]
+
+
+@pytest.mark.parametrize(("available", "code"), [(False, 0), (True, 0), (True, 1)])
+def test_restore_rex_when_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool, code: int
+) -> None:
+    import subprocess
+
+    import skills_lock
+
+    home = tmp_path / "home"
+    (home / ".agents" / "skills").mkdir(parents=True)
+    monkeypatch.setenv("SKILLS_LOCK_HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", "/outside")
+    dump = tmp_path / skills_lock.DUMP_RELATIVE
+    dump.parent.mkdir(parents=True)
+    dump.write_text(json_dumps_records([]), encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def cli(
+        cmd: list[str], *, check: bool, env: dict[str, str]
+    ) -> subprocess.CompletedProcess:
+        assert not check
+        assert env["HOME"] == str(home)
+        assert "CODEX_HOME" not in env
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, code)
+
+    monkeypatch.setattr(skills_lock, "rex_cli", lambda: "rex" if available else None)
+    monkeypatch.setattr(skills_lock.subprocess, "run", cli)
+    assert skills_lock._cmd_restore(tmp_path, force=True, copy=True) == code
+    assert calls == ([["rex", "skill", "setup"]] if available else [])

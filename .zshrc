@@ -116,6 +116,15 @@ path_prepend "$HOME/.kimi-code/bin"
 path_prepend "/usr/local/bin"
 path_prepend "$HOME/.local/bin"
 
+# Rex terminals supply their own CLI. Other shells can use the app bundle.
+if ! _cmd_exists rex; then
+    rex_bin="/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
+    if [ -x "$rex_bin/rex" ]; then
+        path_prepend "$rex_bin"
+    fi
+    unset rex_bin
+fi
+
 # mise activate is intentionally NOT here — it lives at EOF so its
 # chpwd/precmd hook runs after every later PATH edit (vite-plus,
 # antigravity, dbt, ...) and mise-managed tool dirs end up first in
