@@ -104,8 +104,13 @@ def _codex_state(codex: str, run: Run) -> tuple[str | None, dict | None]:
 
 
 def _codex_installed_ids(codex: str, run: Run) -> list[str]:
-    plugins = json.loads(_out(run, [codex, "plugin", "list", "--json"]))
-    return [p.get("pluginId", "") for p in plugins.get("installed", [])]
+    # Global discovery waits on unrelated remote marketplaces.
+    installed = []
+    for market in dict.fromkeys(pid.rpartition("@")[2] for pid in CODEX_BANNED):
+        args = [codex, "plugin", "list", "--json", "-m", market]
+        plugins = json.loads(_out(run, args))
+        installed.extend(p["pluginId"] for p in plugins.get("installed", []))
+    return installed
 
 
 def antigravity_steps(listed: list | None, tag: str, bundle: Path) -> list[list[str]]:

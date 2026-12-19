@@ -212,8 +212,7 @@ def test_codex_removals_name_only_the_banned_plugins_that_are_installed() -> Non
 
 
 class FakeCodexWithWarp(FakeCli):
-    """FakeCli plus the warp plugins in `plugin list --json` (all marketplaces)
-    and `plugin remove`."""
+    """Serve individual marketplaces while global discovery is unavailable."""
 
     def __init__(self) -> None:
         super().__init__(COMMIT, _installed())
@@ -221,8 +220,11 @@ class FakeCodexWithWarp(FakeCli):
 
     def run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         tail = args[1:]
-        if tail[:2] == ["plugin", "list"] and "-m" not in tail:
-            ids = ["egm@egm", *self.warp]
+        if tail[:2] == ["plugin", "list"] and "egm" not in tail:
+            if "-m" not in tail:
+                raise subprocess.TimeoutExpired(args, 180)
+            market = tail[tail.index("-m") + 1]
+            ids = [pid for pid in self.warp if pid.endswith("@" + market)]
             listed = [{"pluginId": pid, "enabled": True} for pid in ids]
             return subprocess.CompletedProcess(
                 args, 0, stdout=json.dumps({"installed": listed})
