@@ -1,4 +1,4 @@
-"""EGM is a complete pinned plugin/package, not seven detached skills."""
+"""Verify the complete EGM package and its pinned revision."""
 
 import subprocess
 import sys
@@ -103,9 +103,8 @@ def test_wrong_or_extra_bundle_content_fails_without_cleanup(
     assert (target.read_bytes() if target.exists() else None) == before
 
 
-def test_the_required_layout_is_the_one_v0_1_1_ships() -> None:
-    # Recorded from the v0.1.1 tree (commit dea7761) on 2026-11-12: the skill
-    # directories use hyphens, and the TRIZ reviewer persona is new.
+def test_the_required_layout_is_the_one_v0_2_0_ships() -> None:
+    # The v0.2.0 tree (commit 95a088f) adds the lightweight workflow.
     paths = installer.egm_required_paths()
     skills = sorted(p for p in paths if p.startswith("skills/"))
     assert skills == [
@@ -113,8 +112,27 @@ def test_the_required_layout_is_the_one_v0_1_1_ships() -> None:
         "skills/egm-brainstorm/SKILL.md",
         "skills/egm-draft/SKILL.md",
         "skills/egm-drift-report/SKILL.md",
+        "skills/egm-lite/SKILL.md",
         "skills/egm-resolve/SKILL.md",
         "skills/egm-review-loop/SKILL.md",
         "skills/egm-review/SKILL.md",
     ]
     assert "agents/inventive_catalyst.md" in paths
+
+
+def test_a_bundle_without_egm_lite_is_incomplete(bundle: Path) -> None:
+    (bundle / "skills/egm-lite/SKILL.md").unlink(missing_ok=True)
+    with pytest.raises(RuntimeError, match="incomplete.*egm-lite"):
+        installer.verify_egm(bundle)
+
+
+def test_deploy_requires_the_resolved_commit(
+    bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
+    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "a" * 40)
+    with pytest.raises(RuntimeError, match="wrong revision"):
+        installer.verify_egm(bundle)
+    monkeypatch.setenv("DOTFILES_EGM_COMMIT", _git(bundle, "rev-parse", "HEAD"))
+    monkeypatch.setattr(installer, "EGM_COMMIT", "b" * 40)
+    installer.verify_egm(bundle)

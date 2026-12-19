@@ -196,6 +196,24 @@ func TestFailedVerificationReportsAFailedReinstall(t *testing.T) {
 	}
 }
 
+func TestDeployResolvesOneCompatibleEGMWithoutInstallingOrWriting(t *testing.T) {
+	w := newWorld()
+	if _, err := w.app.ResolveEGM(t.Context()); err == nil || !strings.Contains(err.Error(), "layout") {
+		t.Fatalf("accepted incompatible release: %v", err)
+	}
+	const repo = "google/elephant-goldfish-model"
+	r := w.releases.Repos[repo]
+	r.Latest = "v0.1.2"
+	w.releases.Repos[repo] = r
+	got, err := w.app.ResolveEGM(t.Context())
+	if err != nil || got.Version != r.Latest || got.Commit != r.Tags[r.Latest].Commit {
+		t.Fatalf("resolved %+v: %v", got, err)
+	}
+	if w.machine.Installed["egm"] != "v0.1.0" || !strings.Contains(w.repo.Files[bump.PiInstaller], egmOld) {
+		t.Fatal("resolution changed local state")
+	}
+}
+
 func TestEGMMovesEveryPinOnlyWhenTheNewTreeHasTheRequiredFiles(t *testing.T) {
 	w := newWorld()
 	if _, err := w.app.Bump(context.Background(), "egm", ""); err == nil || !strings.Contains(err.Error(), "layout") {

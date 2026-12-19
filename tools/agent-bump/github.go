@@ -27,6 +27,10 @@ type gitHub struct {
 // newGitHub uses GITHUB_TOKEN, else `gh auth token`. Without a token the
 // API allows 60 requests an hour, which the table alone can use up.
 func newGitHub(ctx context.Context) (*gitHub, error) {
+	return githubClient(ctx, false)
+}
+
+func githubClient(ctx context.Context, allowAnonymous bool) (*gitHub, error) {
 	token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
 	if token == "" {
 		out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
@@ -34,7 +38,7 @@ func newGitHub(ctx context.Context) (*gitHub, error) {
 			token = strings.TrimSpace(string(out))
 		}
 	}
-	if token == "" {
+	if token == "" && !allowAnonymous {
 		return nil, errors.New("no GitHub token: set GITHUB_TOKEN or run `gh auth login`")
 	}
 	return &gitHub{client: &http.Client{Timeout: 30 * time.Second}, base: "https://api.github.com", token: token}, nil
@@ -46,7 +50,9 @@ func (g *gitHub) get(ctx context.Context, path, accept string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", accept)
-	req.Header.Set("Authorization", "Bearer "+g.token)
+	if g.token != "" {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := g.client.Do(req)
 	if err != nil {

@@ -8,6 +8,7 @@ retired_extension); every other file in the extensions directory is left alone.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,8 +50,8 @@ AGENT_MARKER = "<!-- dotfiles-managed: jev-codex-agent -->"
 EGM_AGENT_MARKER = "<!-- dotfiles-managed: egm-reviewer -->"
 EGM_PACKAGE = "git:github.com/google/elephant-goldfish-model"
 # `just agent-bump egm` rewrites both lines (and every other EGM pin) together.
-EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.1.1"
-EGM_COMMIT = "dea7761de06ce5b51c177ebb9bba0469f24af5a4"
+EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.2.0"
+EGM_COMMIT = "95a088f4348798a1e0053d026d27d9b4b81ec613"
 EGM_RELATIVE = Path("git/github.com/google/elephant-goldfish-model")
 EGM_GUIDE = ROOT / "ROOT_AGENTS_docs_agents_egm.md"
 EGM_GUIDE_MARKER = "<!-- dotfiles-managed: egm-guide -->\n"
@@ -63,6 +64,7 @@ EGM_SKILLS = (
     "brainstorm",
     "draft",
     "drift-report",
+    "lite",
     "resolve",
     "review",
     "review-loop",
@@ -88,9 +90,35 @@ EGM_STANDARDS = (
 )
 
 
+def deploy_egm_release() -> tuple[str, str] | None:
+    """Read the release resolved once for all four installers by deploy."""
+    tag = os.environ.get("DOTFILES_EGM_TAG")
+    commit = os.environ.get("DOTFILES_EGM_COMMIT")
+    if tag is None and commit is None:
+        return None
+    if (
+        tag is None
+        or commit is None
+        or not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag)
+        or not re.fullmatch(r"[0-9a-f]{40}", commit)
+        or commit == "0" * 40
+    ):
+        raise ValueError(
+            "DOTFILES_EGM_TAG and DOTFILES_EGM_COMMIT require a stable vX.Y.Z "
+            "tag and its full lowercase commit hash"
+        )
+    return tag, commit
+
+
+def egm_release() -> tuple[str, str]:
+    return deploy_egm_release() or (EGM_SOURCE.rpartition("@")[2], EGM_COMMIT)
+
+
 def install(
     agent_dir: Path, *, symlinks: bool = os.name != "nt", egm_only: bool = False
 ) -> None:
+    tag, _ = egm_release()
+    egm_source = f"{EGM_PACKAGE}@{tag}"
     settings_path = agent_dir / "settings.json"
     settings = (
         json.loads(settings_path.read_text(encoding="utf-8"))
@@ -102,33 +130,34 @@ def install(
         for item in settings.get("packages", [])
     }
     sources = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    sources = [egm_source if source == EGM_SOURCE else source for source in sources]
     if egm_only:
-        if EGM_SOURCE not in sources:
+        if egm_source not in sources:
             raise RuntimeError("EGM is not declared")
-        sources = [EGM_SOURCE]
+        sources = [egm_source]
     env = os.environ | {"PI_CODING_AGENT_DIR": str(agent_dir.resolve())}
     bundle = agent_dir / EGM_RELATIVE
     # Another tag of the same package: `just agent-bump egm` moved the pin.
     old_egm = sorted(
         source
         for source in configured
-        if source.startswith(EGM_PACKAGE + "@") and source != EGM_SOURCE
+        if source.startswith(EGM_PACKAGE + "@") and source != egm_source
     )
-    if EGM_SOURCE in sources and old_egm and (bundle.exists() or bundle.is_symlink()):
+    if egm_source in sources and old_egm and (bundle.exists() or bundle.is_symlink()):
         egm_clean(bundle)  # never replace a bundle that holds local edits
-    elif EGM_SOURCE in sources and (bundle.exists() or bundle.is_symlink()):
+    elif egm_source in sources and (bundle.exists() or bundle.is_symlink()):
         verify_egm(bundle)
     for retired in [] if egm_only else retired_configured(settings.get("packages", [])):
         # Bare name: also retires a pin such as npm:pi-web-access@0.37.0.
         subprocess.run(["pi", "remove", retired], check=True, env=env)
     for source in sources:
-        if source in configured and not (source == EGM_SOURCE and not bundle.is_dir()):
+        if source in configured and not (source == egm_source and not bundle.is_dir()):
             continue
         # A changed pin (added, moved, or dropped) replaces the configured one.
-        for replaced in replaced_sources(source, configured, old_egm):
+        for replaced in replaced_sources(source, configured, old_egm, egm_source):
             subprocess.run(["pi", "remove", replaced], check=True, env=env)
         subprocess.run(["pi", "install", source], check=True, env=env)
-    if EGM_SOURCE in sources:
+    if egm_source in sources:
         verify_egm(bundle)
     # Reconcile a settings entry whose installed files were lost; do not update
     # healthy unpinned packages just because `just deploy` ran again.
@@ -139,7 +168,7 @@ def install(
         if name is not None
     ):
         subprocess.run(["pi", "update", "--extensions"], check=True, env=env)
-        if EGM_SOURCE in sources:
+        if egm_source in sources:
             verify_egm(bundle)  # Recovery also reconciles pinned git packages.
     # `pi` rewrote settings.json above (removals, installs); edit it last so
     # this stays the final word on the telemetry keys.
@@ -165,7 +194,7 @@ def install(
     if not egm_only:
         refused += _retire_extensions(agent_dir)
     _render_agents(agent_dir, egm_only=egm_only)
-    if EGM_SOURCE in sources:
+    if egm_source in sources:
         _place_egm_guide(agent_dir)
     if refused:
         raise RuntimeError("; ".join(refused))
@@ -185,11 +214,11 @@ def npm_name(source: str) -> str | None:
 
 
 def replaced_sources(
-    source: str, configured: set[str], old_egm: list[str]
+    source: str, configured: set[str], old_egm: list[str], egm_source: str
 ) -> list[str]:
     """Configured sources a newly declared source replaces: the same npm
     package under another pin, or another tag of the EGM package."""
-    if source == EGM_SOURCE:
+    if source == egm_source:
         return old_egm
     name = npm_name(source)
     if name is None:
@@ -241,13 +270,14 @@ def egm_clean(root: Path) -> None:
 
 def verify_egm(root: Path) -> None:
     """Accept only the approved complete checkout; never repair over local edits."""
+    _, commit = egm_release()
     if root.is_symlink() or not (root / ".git").is_dir():
         raise RuntimeError(f"EGM is not a managed git checkout: {root}")
     for path in egm_required_paths():
         if not (root / path).is_file():
             raise RuntimeError(f"EGM bundle is incomplete: {root / path}")
     egm_clean(root)
-    if _git_out(root, "rev-parse", "HEAD") != EGM_COMMIT:
+    if _git_out(root, "rev-parse", "HEAD") != commit:
         raise RuntimeError(
             f"EGM checkout has the wrong revision: {root}; "
             "preserve your changes and resolve it before installing (no reset applied)"

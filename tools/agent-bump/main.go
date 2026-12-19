@@ -28,6 +28,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("agent-bump", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	root := flags.String("root", "", "the dotfiles checkout")
+	resolve := flags.Bool("resolve-egm", false, "print the verified release tag and commit for deploy")
 	dry := flags.Bool("dry-run", false, "describe a named change without contacting upstream, writing files or running installers")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "usage: agent-bump --root DIR [--dry-run] [NAME [VERSION]]")
@@ -37,7 +38,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
-	if err != nil || *root == "" || flags.NArg() > 2 || *dry && flags.NArg() == 0 {
+	if err != nil || *root == "" || flags.NArg() > 2 || *dry && flags.NArg() == 0 || *resolve && flags.NArg() != 0 {
 		fmt.Fprintln(stderr, "usage: agent-bump --root DIR [NAME [VERSION]]")
 		return 2
 	}
@@ -49,7 +50,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	gh, err := newGitHub(ctx)
+	gh, err := githubClient(ctx, *resolve)
 	if err != nil {
 		fmt.Fprintln(stderr, "agent-bump:", err)
 		return 1
@@ -59,6 +60,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Registry: newNpmRegistry(),
 		Repo:     checkout{root: *root},
 		Machine:  host{root: *root, out: stdout, err: stderr},
+	}
+	if *resolve {
+		target, err := app.ResolveEGM(ctx)
+		if err != nil {
+			fmt.Fprintln(stderr, "agent-bump:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, target.Version, target.Commit)
+		return 0
 	}
 	if flags.NArg() == 0 {
 		rows, err := app.Table(ctx)
