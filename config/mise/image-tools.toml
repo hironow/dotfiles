@@ -89,7 +89,7 @@ mise_tools = ["uv", "just"]
 # 検査する。tarball の per-arch SHA256 はハッシュであって版ではないので
 # install.sh に残す（この版を上げるときは、release の新しい sums を install.sh の
 # 2 行に入れる。生成器はネットワークを使わない）。
-"aqua:rossmacarthur/sheldon" = "0.8.5"
+"aqua:rossmacarthur/sheldon" = "0.8.6"
 
 [bootstrap]
 # install.sh の bare Linux 経路（mise がまだ無い機体）と CI の bootstrap、画像の
