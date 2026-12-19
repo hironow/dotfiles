@@ -372,8 +372,6 @@ brew "pipx"
 brew "podman"
 # Object-relational database system
 brew "postgresql@17"
-# Fast Git hook manager written in Rust, drop-in alternative to pre-commit
-brew "prek"
 # Hook preloader
 brew "proxychains-ng"
 # Reverse proxy for realtime web services

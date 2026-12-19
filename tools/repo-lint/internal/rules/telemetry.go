@@ -14,7 +14,7 @@ const (
 	telCompose       = telemetryDir + "/compose.yaml"
 	pyprojectPath    = "pyproject.toml"
 	markdownlintPath = ".markdownlint-cli2.yaml"
-	precommitPath    = ".pre-commit-config.yaml"
+	precommitPath    = "hk.pkl"
 )
 
 func newLgtmImage() *regexp.Regexp { return pyRegexp(`^docker\.io/grafana/otel-lgtm:\d+\.\d+\.\d+$`) }
@@ -50,9 +50,7 @@ func telemetryTrackedInventory() Rule {
 	}
 }
 
-// excludeRegexp compiles a prek exclude, a Python regexp that prek searches
-// each path with, as RE2. With the x flag, it first drops what Python's
-// verbose mode ignores.
+// excludeRegexp handles extended regex flags for hook exclusions.
 func excludeRegexp(pattern string) (*regexp.Regexp, error) {
 	// leadingFlags is the inline flags at the start of a Python regexp.
 	leadingFlags := regexp.MustCompile(`^\(\?([a-zA-Z]+)\)`)
@@ -237,7 +235,7 @@ func rootLintCoversTelemetry() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: pyprojectPath, Format: TOML},
 			{Path: markdownlintPath, Format: YAML},
-			{Path: precommitPath, Format: YAML},
+			{Path: precommitPath, Format: Text},
 		},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id}
@@ -260,17 +258,8 @@ func rootLintCoversTelemetry() Rule {
 					r.addAt(precommitPath, "%s leaves telemetry/ out", where)
 				}
 			}
-			if exclude, ok := str(in[precommitPath], "exclude"); ok {
-				checkExclude("the exclude", exclude)
-			}
-			for _, repo := range tables(in[precommitPath], "repos") {
-				for _, hook := range tables(repo, "hooks") {
-					if exclude, ok := str(hook, "exclude"); ok {
-						hookID, _ := str(hook, "id")
-						checkExclude("the exclude of hook "+hookID, exclude)
-					}
-				}
-			}
+			cfg, _ := in[precommitPath].(string)
+			hkExclusions(cfg, checkExclude)
 			return r.out
 		},
 	}

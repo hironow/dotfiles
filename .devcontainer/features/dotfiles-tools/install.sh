@@ -296,9 +296,9 @@ export MISE_DATA_DIR=/opt/mise
 export QUINT_HOME=/opt/quint
 
 # Add mise's shim directory to PATH so tools managed by mise
-# (prek, markdownlint-cli2, vp, ...) are reachable without a `mise
-# exec` wrapper. Critical for git hooks installed by `prek install`
-# — the pre-commit hook execs `prek` directly and sh -c hooks do
+# (hk, markdownlint-cli2, vp, ...) are reachable without a `mise
+# exec` wrapper. Critical for git hooks installed by `hk install`
+# — the pre-commit hook execs `hk` directly and sh -c hooks do
 # not source profile.d again, so PATH must already carry the shim.
 case ":$PATH:" in
   *":/opt/mise/shims:"*) ;;
@@ -354,7 +354,7 @@ package_manager = "bun"
 bun = "1.4.4"
 just = "1.59.0"
 markdownlint-cli2 = "0.24.1"
-prek = "0.5.10"
+"packslip:github.com/jdx/hk" = "2.16.0"
 uv = "0.13.9"
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }
 "npm:@devcontainers/cli" = { version = "0.90.0", bun_args = "--minimum-release-age=0" }

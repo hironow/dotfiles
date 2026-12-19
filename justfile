@@ -571,9 +571,9 @@ sync-agents *args:
     @{{ UV_RUN }} scripts/sync_agents.py --yes {{ args }}
 
 # Scaffold: copy the agent-baseline template (per-repo enforcement: just check
-# gate, check-only prek hooks, quality-gate CI, agentcore semgrep rules) into a
+# gate, check-only hk hooks, quality-gate CI, agentcore semgrep rules) into a
 # target repo, then enable its git hooks (`just install-hooks` there). NOT applied to this repo (dotfiles
-# uses prek + its own CI/.semgrep). See templates/agent-baseline/README-agents-setup.md.
+# uses hk + its own CI/.semgrep). See templates/agent-baseline/README-agents-setup.md.
 [doc('Scaffold: copy the agent-baseline template into a target repo')]
 [group('agents')]
 [script]
@@ -1483,29 +1483,15 @@ lint-claude:
       else echo '  (claude CLI not available via mise -- skipping official validate)'; fi
 
 # ------------------------------
-# prek (j178/prek) — Rust reimplementation of pre-commit
-# Install: just install-hooks  (== prek install, both shim types)
-# Run:     just pre-commit     (== mise exec -- prek run --all-files)
-# ------------------------------
-
-# Install prek-managed git hooks once per clone (pre-commit AND commit-msg)
-#
-# Both types are named explicitly, not left to prek's default: the
-# confidentiality guard scans the commit MESSAGE as well as the staged diff,
-# and without the commit-msg shim a leaking message sails through a hook set
-# that looks fully installed. .pre-commit-config.yaml declares the same pair
-# in `default_install_hook_types`, so a bare `prek install` agrees with this.
-# --force overwrites an existing shim so an older install (e.g. one made
-# before commit-msg existed) is actually replaced instead of skipped.
-[doc('Install the prek git hooks once per clone (pre-commit and commit-msg)')]
+[doc('Install hk pre-commit and commit-msg hooks for this clone')]
 [group('setup')]
 install-hooks:
-    mise exec -- prek install --force --hook-type pre-commit --hook-type commit-msg
+    mise exec -- hk install
 
-# Run every prek hook against all files (matches what git invokes pre-commit)
+[doc('Run read-only hk checks on all tracked files')]
 [group('gate')]
 pre-commit:
-    mise exec -- prek run --all-files
+    mise exec -- hk check --all
 
 # ------------------------------
 # Confidentiality guard (this repo is PUBLIC).
@@ -1515,7 +1501,7 @@ pre-commit:
 # tracking it would publish the very strings it protects.
 #
 # The two recipes `just ci` runs AND the two pre-commit hooks
-# (.pre-commit-config.yaml) pass FORBIDDEN_TOKEN_GATE, which makes a missing or
+# (hk.pkl) pass FORBIDDEN_TOKEN_GATE, which makes a missing or
 # empty list a FAILURE rather than a skip: a list that moved, or a typo in the
 # env var, would otherwise leave the gate printing "OK" while scanning nothing --
 # and a commit-time hook that skipped silently is how a private identifier
@@ -1626,7 +1612,7 @@ ci-emu:
     {{ UV_RUN }} --group dev pytest tests/e2e -v -m e2e -ra
     {{ UV_RUN }} --group dev pytest tests/test_postgres_features.py tests/test_postgres_emulator.py -v
 
-# CI-equivalent gate: prek hooks plus the full non-emulator suite (= pre-commit + ci-all)
+# CI-equivalent gate: hk hooks plus the full non-emulator suite (= pre-commit + ci-all)
 [group('gate')]
 check-all: pre-commit ci-all
     @echo "✅ all checks passed"

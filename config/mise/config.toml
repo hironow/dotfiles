@@ -56,11 +56,7 @@ python = "latest"
 # Keep auxiliary LSP/MCP and temporary runners unchanged; dependency-policy spoke.
 vp = { version = "latest", bun_args = "--minimum-release-age=0" }
 markdownlint-cli2 = { version = "latest", bun_args = "--minimum-release-age=0" }
-# prek — pre-commit runner. Declared here so it resolves on the Mac
-# host outside the dotfiles dir (ADR 0023 is activate-only with no
-# shims PATH, so a repo-only tool is invisible elsewhere).
-prek = "latest"
-# Pilot hk alongside prek. Each repository selects its own Git hooks.
+# Install Git hooks per clone with just install-hooks.
 "packslip:github.com/jdx/hk" = "2.16.0"
 # portless (local-dev HTTPS proxy). De-orphaned from the retired
 # pnpm-global subsystem (ADR 0017): declare it here so `mise ls` shows

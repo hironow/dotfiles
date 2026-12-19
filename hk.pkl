@@ -1,0 +1,66 @@
+amends "hk:/Config.pkl"
+
+min_hk_version = "2.16.0"
+
+local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md)"#)
+
+steps {
+  ["forbidden-tokens-staged"] {
+    allow_binary = true
+    allow_symlinks = true
+    check = "python3 scripts/check_forbidden_tokens.py staged --require-list --min-tokens 11"
+  }
+  ["check-yaml"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    glob = List("*.yaml", "*.yml")
+    check = #"for f in {{files}}; do yq ea -o=yaml -p=yaml -e '[.] | length <= 1' -- "$f" > /dev/null || exit 1; done"#
+  }
+  ["check-toml"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    glob = "*.toml"
+    check = "yq -o=yaml -p=toml '.' -- {{files}} > /dev/null"
+  }
+  ["check-json"] {
+    depends = "forbidden-tokens-staged"
+    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
+    glob = "*.json"
+    check = #"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#
+  }
+  ["check-added-large-files"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    allow_binary = true
+    check = "hk util check-added-large-files --maxkb 1024 -- {{files}}"
+  }
+  ["check-merge-conflict"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    check = "hk util check-merge-conflict --assume-in-merge -- {{files}}"
+  }
+  ["detect-private-key"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    check = "hk util detect-private-key -- {{files}}"
+  }
+  ["mise-versions-check"] {
+    depends = "forbidden-tokens-staged"
+    glob = Regex(#"^(config/mise/(image-tools|config)\.toml|\.devcontainer/features/dotfiles-tools/install\.sh|install\.sh|tools/mise-versions/.*)$"#)
+    check = "just mise-versions-check"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+  }
+  ["commit-msg"] {
+    fix = false
+    steps {
+      ["forbidden-tokens-commit-msg"] {
+        check = "python3 scripts/check_forbidden_tokens.py commit-msg --require-list --min-tokens 11 {{commit_msg_file}}"
+      }
+    }
+  }
+}

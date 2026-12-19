@@ -1689,8 +1689,7 @@ _MISE_STUB = _MISE_PRETTIER_STUB
 # throwaway snapshot of just the tracked files (no host .git — see
 # _snapshot_tracked_worktree), in CI the runner checkout it declares disposable,
 # and a refusal in every other case. They can never reach a real repo. We
-# init a normal repo at /root/dotfiles/.git, which `prek install` /
-# `just install-hooks` need (they wire hooks into .git/hooks).
+# init a normal repo at /root/dotfiles/.git for Git-dependent recipes.
 _GIT_INIT = (
     "cd /root/dotfiles && "
     "git init -q && "
@@ -1734,36 +1733,38 @@ def test_just_check_passes_on_clean_tree(docker_image):
 
 
 @pytest.mark.check
-def test_just_install_hooks_wires_prek_into_git(docker_image):
-    """Install both hooks without changing the mounted checkout's Git config."""
-    script = """
+def test_just_install_hooks_wires_hk_into_git(docker_image):
+    """Exercise both Git hook backends through real commits in a disposable repo."""
+    script = r"""
         tmp=$(mktemp -d)
         trap 'rm -rf "$tmp"' EXIT
-        cp justfile .pre-commit-config.yaml "$tmp/"
+        cp justfile hk.pkl "$tmp/"
+        mkdir "$tmp/scripts"
+        cp scripts/check_forbidden_tokens.py "$tmp/scripts/"
         cd "$tmp"
         git init -q
+        git config user.name test
+        git config user.email test@example.invalid
+        export DOTFILES_FORBIDDEN_TOKENS="$tmp/tokens"
+        printf 'sandbox-block-%s\n' {1..11} > "$DOTFILES_FORBIDDEN_TOKENS"
+        chmod 600 "$DOTFILES_FORBIDDEN_TOKENS"
         just install-hooks
-        for hook in pre-commit commit-msg; do
-            if test -x ".git/hooks/$hook"; then
-                command=$(<".git/hooks/$hook")
-            else
-                name="prek-managed-$hook"
-                git hook list "$hook" | grep -Fx "$name"
-                test "$(git config --local "hook.$name.event")" = "$hook"
-                command=$(git config --local "hook.$name.command")
-            fi
-            grep -qi prek <<< "$command"
-            grep -F 'hook-impl' <<< "$command" >/dev/null
-            grep -F -- "--hook-type=$hook " <<< "$command" >/dev/null
-            echo "$hook hook present"
-        done
+        echo sandbox-block-3 > example.txt
+        git add example.txt
+        if git commit -m clean > log 2>&1; then exit 1; fi
+        grep -F 'matches forbidden token #3' log
+        echo clean > example.txt
+        git add example.txt
+        if git commit -m sandbox-block-4 > log 2>&1; then exit 1; fi
+        grep -F 'commit message line 1 matches forbidden token #4' log
+        git commit -m clean
     """
     result = run_in_sandbox(docker_image, script)
     assert result.returncode == 0, (
         f"install-hooks failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
-    assert "pre-commit hook present" in result.stdout
-    assert "commit-msg hook present" in result.stdout
+    assert "matches forbidden token #3" in result.stdout
+    assert "commit message line 1 matches forbidden token #4" in result.stdout
 
 
 @pytest.mark.check

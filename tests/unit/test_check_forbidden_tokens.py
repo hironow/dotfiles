@@ -653,21 +653,21 @@ def test_added_lines_does_not_mistake_the_plus_plus_plus_header() -> None:
     assert mod.added_lines(diff) == [("f.md", 1, "new")]
 
 
-# --- prek wiring ----------------------------------------------------------
+# --- hk wiring ----------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("prek") is None, reason="prek not on PATH")
+@pytest.mark.skipif(shutil.which("hk") is None, reason="hk not on PATH")
 @pytest.mark.skipif(
     sys.platform == "win32", reason="POSIX file modes do not exist on Windows"
 )
-def test_prek_install_really_creates_a_commit_msg_hook(tmp_path: Path) -> None:
+def test_hk_install_really_creates_a_commit_msg_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The DoD is "hooks actually installed", so install them for real."""
     repo = _init_repo(tmp_path)
-    shutil.copy(
-        _REPO_ROOT / ".pre-commit-config.yaml", repo / ".pre-commit-config.yaml"
-    )
+    shutil.copy(_REPO_ROOT / "hk.pkl", repo / "hk.pkl")
     subprocess.run(
-        ["prek", "install", "--hook-type", "pre-commit", "--hook-type", "commit-msg"],
+        ["hk", "install"],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -681,12 +681,31 @@ def test_prek_install_really_creates_a_commit_msg_hook(tmp_path: Path) -> None:
             assert path.stat().st_mode & stat.S_IXUSR
             command = path.read_text(encoding="utf-8")
         else:
-            name = f"prek-managed-{hook}"
+            name = f"hk-{hook}"
             assert name in _git(repo, "hook", "list", hook).splitlines()
             assert _git(repo, "config", "--local", f"hook.{name}.event").strip() == hook
             command = _git(repo, "config", "--local", f"hook.{name}.command")
-        assert "prek" in command.lower() and "hook-impl" in command
-        assert f"--hook-type={hook}" in command.split()
+        assert "hk" in command.lower() and f"run {hook}" in command
+        assert "--from-hook" in command
+
+    (repo / "scripts").mkdir()
+    shutil.copy(_REPO_ROOT / "scripts/check_forbidden_tokens.py", repo / "scripts")
+    tokens = _token_list(tmp_path, TOKEN_A, *(f"synthetic-{i}" for i in range(10)))
+    monkeypatch.setenv(mod.TOKENS_ENV, str(tokens))
+    _git(repo, "add", "scripts/check_forbidden_tokens.py", "hk.pkl")
+    _git(repo, "commit", "-m", "chore: track hook inputs")
+    with pytest.raises(subprocess.CalledProcessError) as rejected:
+        _git(repo, "commit", "--allow-empty", "-m", TOKEN_A)
+    assert "commit message line 1 matches forbidden token" in rejected.value.stderr
+    _stage(repo, "a.txt", TOKEN_A + "\n")
+    (repo / "a.txt").write_text("clean\n", encoding="utf-8")
+    with pytest.raises(subprocess.CalledProcessError) as staged:
+        _git(repo, "commit", "-m", "chore: clean message")
+    assert "matches forbidden token" in staged.value.stderr
+    assert _git(repo, "show", ":a.txt") == TOKEN_A + "\n"
+    assert (repo / "a.txt").read_text(encoding="utf-8") == "clean\n"
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-m", "chore: clean message")
 
 
 # --- tree mode: every tracked file at HEAD -----------------------------------

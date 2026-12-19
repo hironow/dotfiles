@@ -193,11 +193,8 @@ func justfileRecipeFacts() Rule {
 // secretScanFacts: the commit-msg secret scan is installed, and the staged
 // scan passes the gate's value (ADR-0093 D4 guards).
 func secretScanFacts(r *report, f factFiles) {
-	hooks := splitBlock(f.just, "\ninstall-hooks:")
-	for _, hook := range []string{"--hook-type commit-msg", "--hook-type pre-commit"} {
-		if !strings.Contains(hooks, hook) {
-			r.add("install-hooks must run prek install %s: the secret scan runs there", hook)
-		}
+	if !slices.Equal(recipeCommands(f.just, "install-hooks"), []string{"mise exec -- hk install"}) {
+		r.add("install-hooks must run mise exec -- hk install locally for pre-commit and commit-msg")
 	}
 	if staged := splitBlock(f.just, "\ncheck-forbidden-tokens:"); !strings.Contains(staged, "FORBIDDEN_TOKEN_GATE") {
 		r.add("check-forbidden-tokens must pass FORBIDDEN_TOKEN_GATE, the value the hook runs with")

@@ -54,27 +54,31 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/uv" tool install rust-just==1.59.0
 
-      # prek runs the repo template's hooks in tests/unit/test_template_prek_hooks.py
-      # (ADR 0084). The version is config/mise/image-tools.toml's pin; the
-      # archive is checked against the sha256 its release publishes.
-      - name: Install prek
+      # Match the hook tools pinned in config/mise/image-tools.toml.
+      - name: Install hk and yq
         env:
-          PREK_VERSION: 0.5.10
-          PREK_SHA256: 5c832a9ccd0855b7c054320d8921d90165a37459d3ac175923bdf121ff1aa9b1
+          HK_VERSION: 2.16.0
+          HK_SHA256: d6c0cc24138dadf16ac63f815316db3a7d596868f49b6ac11cde2f7c9add1a33
+          YQ_VERSION: 4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
-          curl -fsSL --retry 3 -o "$tmp/prek.tar.gz" \
-            "https://github.com/j178/prek/releases/download/v${PREK_VERSION}/prek-x86_64-unknown-linux-gnu.tar.gz"
-          echo "${PREK_SHA256}  $tmp/prek.tar.gz" | sha256sum -c -
-          tar -xzf "$tmp/prek.tar.gz" -C "$tmp"
-          install -m 0755 "$tmp/prek-x86_64-unknown-linux-gnu/prek" "$HOME/.local/bin/prek"
-          "$HOME/.local/bin/prek" --version
+          curl -fsSL -o "$tmp/hk.tar.gz" \
+            "https://github.com/jdx/hk/releases/download/v${HK_VERSION}/hk-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "$tmp/yq" \
+            "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${HK_SHA256}  $tmp/hk.tar.gz" | sha256sum -c -
+          echo "${YQ_SHA256}  $tmp/yq" | sha256sum -c -
+          tar -xzf "$tmp/hk.tar.gz" -C "$tmp" hk
+          install -m 0755 "$tmp/hk" "$tmp/yq" "$HOME/.local/bin/"
+          hk --version
+          yq --version
 
       - name: Run this shard of the unit tests
         env:
-          # The prek runtime tests fail here instead of skipping.
-          DOTFILES_REQUIRE_PREK: "1"
+          # The hk runtime tests fail here instead of skipping.
+          DOTFILES_REQUIRE_HK: "1"
         # The same parallel run as `just test-unit` (pytest-xdist, loadgroup).
         run: >-
           uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0
