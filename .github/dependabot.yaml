@@ -141,6 +141,7 @@ updates:
     directories:
       - "/emulator/*"
       - "/tools/simple-server"
+      - "/tools/guest-*"
     allow:
       - dependency-type: "all"
     cooldown:
