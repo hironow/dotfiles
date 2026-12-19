@@ -75,6 +75,11 @@ jobs:
           hk --version
           yq --version
 
+      # The plugin tests run a consumer copy with go run. Keep toolchain
+      # downloads and cold compilation outside the 30-second command budget.
+      - name: Build the scan-iteration plugin for the unit tests
+        run: go -C plugins/autoreview/scripts/scan-iteration build -mod=readonly -o /dev/null .
+
       - name: Run this shard of the unit tests
         env:
           # The hk runtime tests fail here instead of skipping.
