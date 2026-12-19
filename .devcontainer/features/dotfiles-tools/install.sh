@@ -240,14 +240,14 @@ tar -xz -f "/tmp/${JUST_FILE}" -C /usr/local/bin just
 rm -f "/tmp/${JUST_FILE}" /tmp/just.SHA256SUMS
 
 # ---- sheldon (zsh plugin manager) -----------------------------------
-SHELDON_VERSION="0.8.5"
+SHELDON_VERSION="0.8.6"
 case "$ARCH" in
   x86_64)
     SHELDON_TARGET="x86_64-unknown-linux-musl"
-    SHELDON_SHA256="80aa0be617072c278d67fd6c5fbce4903d3801d78b6abf8f058f0648d2242c78" ;;
+    SHELDON_SHA256="1903adbede5fbcac3037e21c8a0cee203f71192419408a44900028136e1b96e5" ;;
   aarch64)
     SHELDON_TARGET="aarch64-unknown-linux-musl"
-    SHELDON_SHA256="1f6b792e49e259f7c313e9921c8d4ad638d827abc2c023efe0588a55678f9a3e" ;;
+    SHELDON_SHA256="166a334defa72bef306ca95a61eb2f2cf766beb55c8bb837be3188b21e401582" ;;
   *) echo "[dotfiles-tools] unsupported arch: $ARCH" >&2; exit 1 ;;
 esac
 SHELDON_URL="https://github.com/rossmacarthur/sheldon/releases/download/${SHELDON_VERSION}/sheldon-${SHELDON_VERSION}-${SHELDON_TARGET}.tar.gz"
