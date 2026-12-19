@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from install_pi_extensions import EGM_COMMIT, EGM_RELATIVE, EGM_SOURCE, verify_egm
+from install_pi_extensions import EGM_RELATIVE, egm_release, verify_egm
 
 EGM_REPO = "google/elephant-goldfish-model"
 # mise names the Antigravity executable `antigravity` (config/mise/config.toml,
@@ -104,12 +104,13 @@ def _codex_state(codex: str, run: Run) -> tuple[str | None, dict | None]:
 
 
 def _codex_installed_ids(codex: str, run: Run) -> list[str]:
-    plugins = json.loads(_out(run, [codex, "plugin", "list", "--json"]))
-    return [p.get("pluginId", "") for p in plugins.get("installed", [])]
-
-
-def _tag() -> str:
-    return EGM_SOURCE.rpartition("@")[2]
+    # Global discovery waits on unrelated remote marketplaces.
+    installed = []
+    for market in dict.fromkeys(pid.rpartition("@")[2] for pid in CODEX_BANNED):
+        args = [codex, "plugin", "list", "--json", "-m", market]
+        plugins = json.loads(_out(run, args))
+        installed.extend(p["pluginId"] for p in plugins.get("installed", []))
+    return installed
 
 
 def antigravity_steps(listed: list | None, tag: str, bundle: Path) -> list[list[str]]:
@@ -154,11 +155,12 @@ def missing(
 ) -> list[str]:
     """The commands Codex and Antigravity still need; empty when each is
     absent or current."""
+    tag, commit = egm_release()
     needed = []
     codex = which("codex")
     if codex is not None:
         head, installed = _codex_state(codex, run)
-        steps = codex_steps(head, installed, _tag(), EGM_COMMIT)
+        steps = codex_steps(head, installed, tag, commit)
         needed += ["codex " + " ".join(step) for step in steps]
         removals = codex_removals(_codex_installed_ids(codex, run))
         needed += ["codex " + " ".join(step) for step in removals]
@@ -172,7 +174,7 @@ def missing(
                 f"{name} plugin list --json (could not read the installed plugins)",
             ]
         bundle = agent_dir / EGM_RELATIVE
-        steps = antigravity_steps(listed, _tag(), bundle)
+        steps = antigravity_steps(listed, tag, bundle)
         needed += [f"{name} " + " ".join(step) for step in steps]
     return needed
 
@@ -180,12 +182,13 @@ def missing(
 def install(
     agent_dir: Path, *, which: Which = shutil.which, run: Run = subprocess.run
 ) -> None:
+    tag, commit = egm_release()
     codex = which("codex")
     if codex is None:
         print("==> codex not on PATH; skipping EGM for Codex")
     else:
         head, installed = _codex_state(codex, run)
-        for step in codex_steps(head, installed, _tag(), EGM_COMMIT):
+        for step in codex_steps(head, installed, tag, commit):
             run([codex, *step], check=True)
         for step in codex_removals(_codex_installed_ids(codex, run)):
             run([codex, *step], check=True)
@@ -197,7 +200,7 @@ def install(
         return
     _name, path = found
     bundle = agent_dir / EGM_RELATIVE
-    for step in antigravity_steps(_antigravity_list(path, run), _tag(), bundle):
+    for step in antigravity_steps(_antigravity_list(path, run), tag, bundle):
         if step[1] == "install":
             verify_egm(bundle)  # Antigravity gets only the approved Pi bundle
         run([path, *step], check=True)

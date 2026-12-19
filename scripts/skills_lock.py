@@ -711,6 +711,25 @@ def _cmd_place(dotfiles_dir: Path, *, force: bool, copy: bool) -> int:
     return 1 if result.unresolved else 0
 
 
+def rex_cli() -> str | None:
+    """Noninteractive restores may run before the first zsh login."""
+    if cli := shutil.which("rex"):
+        return cli
+    bundle = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+    return shutil.which(bundle) if sys.platform == "darwin" else None
+
+
+def _rex_skill(action: str, *, optional: bool = False, dry_run: bool = False) -> int:
+    cli = rex_cli()
+    if not cli:
+        print("Rex CLI not installed", file=sys.stderr)
+        return 0 if optional else 1
+    cmd = [cli, "skill", action]
+    if dry_run:
+        cmd.append("--dry-run")
+    return subprocess.run(cmd, check=False, env=cli_env()).returncode
+
+
 def _cmd_restore(dotfiles_dir: Path, *, force: bool, copy: bool) -> int:
     home = home_dir()
     records = restore_order(_load_dump(dotfiles_dir))
@@ -737,7 +756,9 @@ def _cmd_restore(dotfiles_dir: Path, *, force: bool, copy: bool) -> int:
     print(f"{'⚠️' if failures else '✅'} store restore done ({failures} failures)")
     placed = place(records, home, force=force, link=not copy)
     _report_place(placed)
-    return 1 if failures or placed.unresolved else 0
+    if failures or placed.unresolved:
+        return 1
+    return _rex_skill("setup", optional=True)
 
 
 def _cmd_update(dotfiles_dir: Path, *, force: bool, copy: bool) -> int:
@@ -814,7 +835,20 @@ def main() -> int:
     _configure_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=["dump", "restore", "place", "update", "check"]
+        "command",
+        choices=[
+            "dump",
+            "restore",
+            "place",
+            "update",
+            "check",
+            "rex-setup",
+            "rex-status",
+            "rex-remove",
+        ],
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="preview Rex setup or removal"
     )
     parser.add_argument(
         "--force",
@@ -837,6 +871,12 @@ def main() -> int:
         help="update: move only this declared skill and record its new hash",
     )
     args = parser.parse_args()
+    if args.dry_run and args.command not in ("rex-setup", "rex-remove"):
+        parser.error("--dry-run works with rex-setup or rex-remove only")
+    if args.command.startswith("rex-"):
+        if args.force or args.copy or args.only is not None or args.allow_self_drop:
+            parser.error("skill lock flags do not apply to Rex")
+        return _rex_skill(args.command.removeprefix("rex-"), dry_run=args.dry_run)
     dotfiles_dir = Path(__file__).resolve().parent.parent
     if args.only is not None and args.command != "update":
         parser.error("--only works with update only")

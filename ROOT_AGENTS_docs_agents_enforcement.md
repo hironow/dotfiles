@@ -11,7 +11,7 @@ every time are enforced at three points:
 1. **Claude Code and Codex hooks** run before and after tool calls. The
    dotfiles repo distributes them with `just sync-agents`, from one source
    (`.claude/settings.hooks.json`); Codex's registration is rendered from it.
-2. **Git hooks** (prek; `just install-hooks` per clone) only check, for
+2. **Git hooks** (hk or prek, installed per clone) only check, for
    humans and any tool that runs `git commit`: a hook never writes a file.
    They run guards against what cannot be undone (secret, forbidden-token and
    private-key scans, large files), fast checks of the staged files (syntax,

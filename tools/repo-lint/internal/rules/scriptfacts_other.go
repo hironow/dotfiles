@@ -36,7 +36,7 @@ type retiredFile struct {
 
 func newRetiredOperationalFiles() []retiredFile {
 	return []retiredFile{
-		{".pre-commit-config.yaml", []string{"coder", "tofu/exe"}},
+		{"hk.pkl", []string{"coder", "tofu/exe"}},
 		{"pyproject.toml", []string{`"exe:`}},
 		{".github/workflows/iac-test.yaml", []string{"Coder template", "tofu/exe/", "exe-platform", "exe-cluster"}},
 		{"config/mise/config.toml", []string{"google/ax", "ko-build/ko"}},

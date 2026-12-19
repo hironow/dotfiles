@@ -283,7 +283,7 @@ step_gcloud_components() {
 
 step_mise_bootstrap() {
   # Ensure `mise` is on PATH before the steps that consume it (mise install,
-  # prek shim). Dev containers get mise from the devcontainer feature (the
+  # hk shim). Dev containers get mise from the devcontainer feature (the
   # same pinned release, signature-checked; ADR 0068),
   # so the `command -v mise` guard early-returns there — a no-op
   # on any box that already has mise. On a bare Linux/WSL host, download the
@@ -335,7 +335,7 @@ step_mise_bootstrap() {
 }
 
 step_mise_install() {
-  # Materialize the config/mise/config.toml toolset (just, uv, node, prek, markdownlint, vp,
+  # Materialize the config/mise/config.toml toolset (just, uv, node, hk, markdownlint, vp,
   # and the AI CLIs). Dev containers pre-install these at build time; on a bare
   # host this is what turns a fresh mise into a working toolchain. Heavy, so it
   # honours INSTALL_SKIP_ADD_UPDATE (the Podman install-verification sets it to
@@ -599,37 +599,27 @@ step_sheldon() {
   esac
 }
 
-step_prek_shim() {
-  # prek (j178/prek) installs git hooks whose generated .git/hooks/* hardcode
-  # the absolute path of the prek binary that ran `prek install`, with a
-  # `PREK="prek"` PATH fallback. On a repo shared between Windows and WSL (a
-  # /mnt/c checkout) the hardcoded path belongs to whichever OS ran install and
-  # is wrong on the other, so the fallback fires — but mise keeps prek under
-  # ~/.local/share/mise (only on PATH when mise is *activated*), so a hook run
-  # from a non-interactive or cross-OS shell dies with "prek: not found".
-  # Symlink the mise-managed prek into ~/.local/bin (already on PATH via
-  # .zshrc) so the fallback resolves everywhere. ADR 0023 keeps the general
-  # toolchain activate-only; this is a narrow, deliberate exception for the one
-  # binary git must invoke outside an activated shell.
-  # mise makes `latest` a symlink to the version dir; the trailing slash makes
-  # find descend into it (a symlinked start point is otherwise not followed),
-  # and the shim keeps naming latest/ so a prek upgrade carries it along.
+step_hk_shim() {
+  # Git can invoke hk outside an activated shell. Link through the Packslip
+  # latest symlink so a mise upgrade carries the shim along.
   case "$DOTFILES_OS" in
     mac | linux)
-      _prek_bin="$(find "$HOME/.local/share/mise/installs/prek/latest/" -maxdepth 2 -name prek -type f 2>/dev/null | head -1)"
-      if [ -z "$_prek_bin" ]; then
-        _prek_bin="$(command -v prek 2>/dev/null || true)"
+      _hk_bin="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/installs/packslip-github-com-jdx-hk/latest/hk"
+      if [ ! -x "$_hk_bin" ]; then
+        _hk_bin="$(command -v hk 2>/dev/null || true)"
       fi
-      if [ -n "$_prek_bin" ] && [ -x "$_prek_bin" ]; then
-        mkdir -p "$HOME/.local/bin"
-        ln -sf "$_prek_bin" "$HOME/.local/bin/prek"
-        echo "[install] step_prek_shim: ~/.local/bin/prek -> ${_prek_bin}"
+      if [ -n "$_hk_bin" ] && [ -x "$_hk_bin" ]; then
+        if [ "$_hk_bin" != "$HOME/.local/bin/hk" ]; then
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$_hk_bin" "$HOME/.local/bin/hk"
+          echo "[install] step_hk_shim: ~/.local/bin/hk -> ${_hk_bin}"
+        fi
       else
-        echo "[install] step_prek_shim: prek not found under mise; skipping (run 'mise install' first)"
+        echo "[install] step_hk_shim: hk not found under mise; skipping (run 'mise install' first)"
       fi
       ;;
     windows)
-      _skip_windows "step_prek_shim" "prek's Windows hook path resolves via the scoop/mise prek.exe; the ~/.local/bin POSIX shim does not apply"
+      _skip_windows "step_hk_shim" "Native Windows uses hk.exe without a POSIX shim"
       ;;
   esac
 }
@@ -654,6 +644,6 @@ step_symlink_dotfiles
 step_wsl_clipboard
 step_zsh
 step_sheldon
-step_prek_shim
+step_hk_shim
 
 echo "[install] done (DOTFILES_OS=${DOTFILES_OS})"

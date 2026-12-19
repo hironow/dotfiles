@@ -6,7 +6,7 @@ Why this exists
 install.sh's Linux path historically skipped almost everything with
 "covered by apt + dev container feature". That is true inside a dev
 container image, but a plain WSL Ubuntu box running `curl … | bash`
-gets no mise, hence no uv/node/prek/… and every downstream step self-skips.
+gets no mise, hence no uv/node/hk/… and every downstream step self-skips.
 
 Two new steps close that, without disturbing the container flow (both are
 `command -v` guarded — a devcontainer with mise already present is a no-op):

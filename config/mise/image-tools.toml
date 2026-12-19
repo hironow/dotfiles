@@ -43,7 +43,7 @@ package_manager = "bun"
 bun = "1.4.4"
 just = "1.59.0"
 markdownlint-cli2 = "0.24.1"
-prek = "0.5.10"
+"packslip:github.com/jdx/hk" = "2.16.0"
 uv = "0.13.9"
 # Permanent provider: freeze the CLI, exempt only its dedicated dependency environment.
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }
@@ -54,7 +54,7 @@ node = "24.22.3"
 # sandbox has no project mise.toml, so /etc/mise must already pin both
 # (golangci typechecks with Go; recipes invoke
 # `mise exec aqua:golangci/golangci-lint -- golangci-lint`).
-go = "1.27.4"
+go = "1.27.5"
 "aqua:golangci/golangci-lint" = "2.15.0"
 # yq: `just check` runs `just repo-lint`, which reads TOML and YAML through it
 # (tools/repo-lint, ADR-0093). Same pin as config/mise/config.toml.
@@ -89,7 +89,7 @@ mise_tools = ["uv", "just"]
 # 検査する。tarball の per-arch SHA256 はハッシュであって版ではないので
 # install.sh に残す（この版を上げるときは、release の新しい sums を install.sh の
 # 2 行に入れる。生成器はネットワークを使わない）。
-"aqua:rossmacarthur/sheldon" = "0.8.5"
+"aqua:rossmacarthur/sheldon" = "0.8.6"
 
 [bootstrap]
 # install.sh の bare Linux 経路（mise がまだ無い機体）と CI の bootstrap、画像の

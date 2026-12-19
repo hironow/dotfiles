@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -10,13 +11,21 @@ import (
 	"time"
 
 	"cloud.google.com/go/bigtable"
+	admin "cloud.google.com/go/bigtable/admin/apiv2"
+	"cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	"github.com/olekukonko/tablewriter"
+	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 type clients struct {
 	project  string
 	instance string
-	admin    *bigtable.AdminClient
+	admin    *admin.BigtableTableAdminClient
 	data     *bigtable.Client
 }
 
@@ -28,6 +37,24 @@ func getenv(key, def string) string {
 	return v
 }
 
+// The data client reads BIGTABLE_EMULATOR_HOST itself. The generated admin
+// clients need the same endpoint and transport passed explicitly.
+func adminOptions() []option.ClientOption {
+	host := os.Getenv("BIGTABLE_EMULATOR_HOST")
+	if host == "" {
+		return nil
+	}
+	return []option.ClientOption{
+		option.WithEndpoint(host),
+		option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	}
+}
+
+func (c *clients) instanceName() string {
+	return "projects/" + c.project + "/instances/" + c.instance
+}
+
 func connect(ctx context.Context) (*clients, error) {
 	project := getenv("BIGTABLE_PROJECT", "test-project")
 	instance := getenv("BIGTABLE_INSTANCE", "test-instance")
@@ -35,13 +62,13 @@ func connect(ctx context.Context) (*clients, error) {
 	// Emulator is detected via BIGTABLE_EMULATOR_HOST env var (host:port)
 	// We intentionally do not enforce it to allow \h/exit flows without emulator.
 
-	admin, err := bigtable.NewAdminClient(ctx, project, instance)
+	admin, err := admin.NewBigtableTableAdminClient(ctx, adminOptions()...)
 	if err != nil {
 		return &clients{project: project, instance: instance}, fmt.Errorf("admin client: %w", err)
 	}
 	data, err := bigtable.NewClient(ctx, project, instance)
 	if err != nil {
-		admin.Close()
+		_ = admin.Close()
 		return &clients{project: project, instance: instance}, fmt.Errorf("data client: %w", err)
 	}
 	return &clients{project: project, instance: instance, admin: admin, data: data}, nil
@@ -130,32 +157,56 @@ func handleInit(ctx context.Context, cli *clients, parts []string, start time.Ti
 		}
 	}
 
-	ia, err := bigtable.NewInstanceAdminClient(ctx, cli.project)
+	ia, err := admin.NewBigtableInstanceAdminClient(ctx, adminOptions()...)
 	if err != nil {
 		fmt.Printf("❌ Error: %v\n\n", err)
 		return
 	}
-	if _, err := ia.InstanceInfo(ctx, inst); err != nil {
-		conf := &bigtable.InstanceConf{
-			InstanceId:   inst,
-			DisplayName:  inst,
-			ClusterId:    cl,
-			Zone:         zone,
-			NumNodes:     int32(nodes),
-			InstanceType: bigtable.DEVELOPMENT,
-		}
-		if err := ia.CreateInstance(ctx, conf); err != nil {
-			fmt.Printf("❌ Error: %v\n\n", err)
-			_ = ia.Close()
-			return
+	defer func() { _ = ia.Close() }()
+	parent := "projects/" + cli.project
+	_, err = ia.GetInstance(ctx, &adminpb.GetInstanceRequest{Name: parent + "/instances/" + inst})
+	if status.Code(err) == codes.NotFound {
+		op, createErr := ia.CreateInstance(ctx, &adminpb.CreateInstanceRequest{
+			Parent: parent, InstanceId: inst,
+			Instance: &adminpb.Instance{DisplayName: inst, Type: adminpb.Instance_DEVELOPMENT},
+			Clusters: map[string]*adminpb.Cluster{
+				cl: {
+					Location:           parent + "/locations/" + zone,
+					ServeNodes:         int32(nodes),
+					DefaultStorageType: adminpb.StorageType_SSD,
+				},
+			},
+		})
+		err = createErr
+		if err == nil {
+			_, err = op.Wait(ctx)
 		}
 	}
-	_ = ia.Close()
+	if err != nil {
+		fmt.Printf("❌ Error: %v\n\n", err)
+		return
+	}
 	fmt.Printf("\n✅ Instance %s ready with cluster %s (%v)\n\n", inst, cl, time.Since(start).Round(time.Millisecond))
 }
 
+func (c *clients) tableNames(ctx context.Context) ([]string, error) {
+	parent := c.instanceName()
+	tables := c.admin.ListTables(ctx, &adminpb.ListTablesRequest{Parent: parent})
+	var names []string
+	for {
+		tbl, err := tables.Next()
+		if errors.Is(err, iterator.Done) {
+			return names, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, strings.TrimPrefix(tbl.Name, parent+"/tables/"))
+	}
+}
+
 func handleTables(ctx context.Context, cli *clients, start time.Time) {
-	names, err := cli.admin.Tables(ctx)
+	names, err := cli.tableNames(ctx)
 	if err != nil {
 		fmt.Printf("❌ Error: %v\n\n", err)
 		return
@@ -180,11 +231,21 @@ func handleCreate(ctx context.Context, cli *clients, parts []string, start time.
 	if len(parts) >= 3 {
 		cf = parts[2]
 	}
-	if err := cli.admin.CreateTable(ctx, tbl); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	_, err := cli.admin.CreateTable(ctx, &adminpb.CreateTableRequest{
+		Parent: cli.instanceName(), TableId: tbl, Table: &adminpb.Table{},
+	})
+	if err != nil && status.Code(err) != codes.AlreadyExists {
 		fmt.Printf("❌ Error: %v\n\n", err)
 		return
 	}
-	if err := cli.admin.CreateColumnFamily(ctx, tbl, cf); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already exists") {
+	_, err = cli.admin.ModifyColumnFamilies(ctx, &adminpb.ModifyColumnFamiliesRequest{
+		Name: cli.instanceName() + "/tables/" + tbl,
+		Modifications: []*adminpb.ModifyColumnFamiliesRequest_Modification{{
+			Id:  cf,
+			Mod: &adminpb.ModifyColumnFamiliesRequest_Modification_Create{Create: &adminpb.ColumnFamily{}},
+		}},
+	})
+	if err != nil && status.Code(err) != codes.AlreadyExists {
 		fmt.Printf("❌ Error: %v\n\n", err)
 		return
 	}
@@ -197,7 +258,7 @@ func handleDelete(ctx context.Context, cli *clients, parts []string, start time.
 		return
 	}
 	tbl := parts[1]
-	if err := cli.admin.DeleteTable(ctx, tbl); err != nil {
+	if err := cli.admin.DeleteTable(ctx, &adminpb.DeleteTableRequest{Name: cli.instanceName() + "/tables/" + tbl}); err != nil {
 		fmt.Printf("❌ Error: %v\n\n", err)
 		return
 	}

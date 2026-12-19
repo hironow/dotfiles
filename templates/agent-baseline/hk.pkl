@@ -1,0 +1,60 @@
+amends "hk:/Config.pkl"
+
+min_hk_version = "2.16.0"
+
+// hk skips stashing before the first commit. Inspect a disposable copy of
+// the index when unstaged edits would otherwise change the result.
+local function staged(command: String): String = #"""
+  if ! git rev-parse --verify -q HEAD >/dev/null && ! git diff --quiet --; then
+    snapshot=$(mktemp -d) || exit 1
+    trap 'rm -r -- "$snapshot"' EXIT
+    git checkout-index --all --prefix="$snapshot/" || exit 1
+    cd "$snapshot" || exit 1
+  fi
+  \#(command)
+  """#
+
+steps {
+  ["trailing-whitespace"] {
+    check = staged("hk util trailing-whitespace -- {{files}}")
+  }
+  ["end-of-file-fixer"] {
+    check = staged("hk util end-of-file-fixer -- {{files}}")
+  }
+  ["check-yaml"] {
+    glob = List("*.yaml", "*.yml")
+    check = staged(#"for f in {{files}}; do yq ea -o=yaml -p=yaml -e '[.] | length <= 1' -- "$f" > /dev/null || exit 1; done"#)
+  }
+  ["check-toml"] {
+    glob = "*.toml"
+    check = staged("yq -o=yaml -p=toml '.' -- {{files}} > /dev/null")
+  }
+  ["check-json"] {
+    glob = "*.json"
+    check = staged(#"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#)
+  }
+  ["check-added-large-files"] {
+    allow_binary = true
+    check = staged("hk util check-added-large-files -- {{files}}")
+  }
+  ["check-merge-conflict"] {
+    check = staged("hk util check-merge-conflict --assume-in-merge -- {{files}}")
+  }
+  ["detect-private-key"] {
+    check = staged("hk util detect-private-key -- {{files}}")
+  }
+  ["ruff-format-check"] {
+    types = List("python")
+    check = staged("uv run --locked --only-group lint ruff format --check --force-exclude -- {{files}}")
+  }
+  ["ruff-check"] {
+    types = List("python")
+    check = staged("uv run --locked --only-group lint ruff check --no-fix --no-fix-only --force-exclude -- {{files}}")
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+  }
+}

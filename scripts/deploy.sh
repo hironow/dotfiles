@@ -27,7 +27,20 @@ headroom_mcp.py headroom-mcp-register Registering headroom'"'"'s MCP server
 agent_mcp.py agent-mcp-install Registering the declared MCP servers'
 
 run_agent_steps() {
+  local release DOTFILES_EGM_TAG DOTFILES_EGM_COMMIT
+  if release=$(just --justfile "$HOME/dotfiles/justfile" agent-bump --resolve-egm) && [[ -n "$release" ]]; then
+    read -r DOTFILES_EGM_TAG DOTFILES_EGM_COMMIT <<< "$release"
+    export DOTFILES_EGM_TAG DOTFILES_EGM_COMMIT
+    echo "==> Using EGM $DOTFILES_EGM_TAG ($DOTFILES_EGM_COMMIT)"
+  else
+    release=''
+    echo "==> WARN: cannot verify the latest EGM release; leaving agent plugins unchanged. Run just deploy again after resolving the error"
+  fi
   while read -r script recipe what; do
+    case "$script" in
+      install_pi_extensions.py|codex_agy_plugins.py|claude_plugins.py)
+        if [[ -z "$release" ]]; then continue; fi ;;
+    esac
     echo "==> $what..."
     mise -C / exec -- python ~/dotfiles/scripts/"$script" ||
       echo "==> WARN: $script failed; run 'just $recipe' after resolving the error"

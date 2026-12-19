@@ -748,3 +748,48 @@ def test_egm_required_paths_are_what_verify_checks() -> None:
     assert ".claude-plugin/plugin.json" in paths
     assert "skills/egm-review/SKILL.md" in paths
     assert len(paths) == len(set(paths))
+
+
+@pytest.mark.parametrize(
+    ("tag", "commit"),
+    [
+        (None, "a" * 40),
+        ("v8.9.7", None),
+        ("", ""),
+        ("v8.9.7-rc.1", "a" * 40),
+        ("v08.9.7", "a" * 40),
+        ("v8.9.7\n", "a" * 40),
+        ("v8.9.7", "a" * 39),
+        ("v8.9.7", "0" * 40),
+        ("v8.9.7", "z" * 40),
+    ],
+)
+def test_invalid_deploy_release_stops_before_pi_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag: str | None, commit: str | None
+) -> None:
+    if tag is not None:
+        monkeypatch.setenv("DOTFILES_EGM_TAG", tag)
+    if commit is not None:
+        monkeypatch.setenv("DOTFILES_EGM_COMMIT", commit)
+    run = Mock()
+    monkeypatch.setattr(installer.subprocess, "run", run)
+    with pytest.raises(ValueError, match="DOTFILES_EGM"):
+        installer.install(tmp_path, symlinks=False)
+    run.assert_not_called()
+
+
+def test_deploy_release_replaces_the_previous_pi_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
+    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "b" * 40)
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"packages": [installer.EGM_SOURCE]}), encoding="utf-8"
+    )
+    run = Mock()
+    monkeypatch.setattr(installer.subprocess, "run", run)
+    installer.install(tmp_path, symlinks=False, egm_only=True)
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["pi", "remove", installer.EGM_SOURCE],
+        ["pi", "install", f"{installer.EGM_PACKAGE}@v8.9.7"],
+    ]

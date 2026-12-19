@@ -56,10 +56,8 @@ python = "latest"
 # Keep auxiliary LSP/MCP and temporary runners unchanged; dependency-policy spoke.
 vp = { version = "latest", bun_args = "--minimum-release-age=0" }
 markdownlint-cli2 = { version = "latest", bun_args = "--minimum-release-age=0" }
-# prek — pre-commit runner. Declared here so it resolves on the Mac
-# host outside the dotfiles dir (ADR 0023 is activate-only with no
-# shims PATH, so a repo-only tool is invisible elsewhere).
-prek = "latest"
+# Install Git hooks per clone with just install-hooks.
+"packslip:github.com/jdx/hk" = "2.16.0"
 # portless (local-dev HTTPS proxy). De-orphaned from the retired
 # pnpm-global subsystem (ADR 0017): declare it here so `mise ls` shows
 # a config source instead of an untracked orphan.
@@ -95,7 +93,7 @@ shellcheck = "0.11.0"
 # (incl. WSL git hooks that pick up the Windows mise on the /mnt/c PATH). sheldon
 # is a zsh plugin manager — irrelevant on Windows anyway.
 starship = "1.27.0"
-"aqua:rossmacarthur/sheldon" = { version = "0.8.5", os = ["linux", "macos"] }
+"aqua:rossmacarthur/sheldon" = { version = "0.8.6", os = ["linux", "macos"] }
 # fzf — fuzzy finder. Its Ctrl-R / completion init (`fzf --zsh`) lives in
 # .zshrc AFTER `mise activate` for the same reason as the prompt tools above.
 # Declared here so WSL (no Homebrew) gets it; on a Mac brew also provides it.

@@ -701,3 +701,19 @@ def test_the_lsp_check_shares_doctors_time_budget(
     monkeypatch.setattr(plugins, "_cli", cli)
     assert plugins.main(["--check"]) == 1  # the list cannot be read: a WARN
     assert deadlines and all(d is not None for d in deadlines)
+
+
+def test_deploy_release_changes_only_the_egm_marketplace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pinned = plugins.load(plugins.DECLARATION)
+    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
+    with pytest.raises(ValueError, match="DOTFILES_EGM"):
+        plugins.load(plugins.DECLARATION)
+    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "a" * 40)
+    selected = plugins.load(plugins.DECLARATION)
+    assert selected.marketplaces == {
+        **pinned.marketplaces,
+        "egm": "google/elephant-goldfish-model#v8.9.7",
+    }
+    assert selected.plugins == pinned.plugins

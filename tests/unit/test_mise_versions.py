@@ -154,7 +154,7 @@ def test_a_source_only_edit_is_reported(tool: Path, tmp_path: Path) -> None:
     mutate(
         root,
         REL_SOURCE,
-        '"aqua:rossmacarthur/sheldon" = "0.8.5"',
+        '"aqua:rossmacarthur/sheldon" = "0.8.6"',
         '"aqua:rossmacarthur/sheldon" = "0.9.0"',
     )
     result = check(tool, root)
@@ -167,7 +167,7 @@ def test_a_host_only_edit_is_reported(tool: Path, tmp_path: Path) -> None:
     mutate(
         root,
         REL_HOST,
-        '"aqua:rossmacarthur/sheldon" = { version = "0.8.5"',
+        '"aqua:rossmacarthur/sheldon" = { version = "0.8.6"',
         '"aqua:rossmacarthur/sheldon" = { version = "0.9.0"',
     )
     result = check(tool, root)

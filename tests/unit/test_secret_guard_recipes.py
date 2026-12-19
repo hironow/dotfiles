@@ -171,10 +171,7 @@ def test_install_hooks_installs_the_commit_message_scan(tmp_path: Path) -> None:
     fakes = Fakes(tmp_path, "mise")
     _ok(fakes.just("install-hooks"))
     (call,) = fakes.calls()
-    assert call[:4] == ["mise", "exec", "--", "prek"]
-    assert "install" in call
-    hook_types = [call[i + 1] for i, word in enumerate(call) if word == "--hook-type"]
-    assert sorted(hook_types) == ["commit-msg", "pre-commit"]
+    assert call == ["mise", "exec", "--", "hk", "install"]
 
 
 def test_the_staged_scan_runs_with_the_gate(tmp_path: Path) -> None:

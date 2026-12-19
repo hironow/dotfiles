@@ -240,14 +240,14 @@ tar -xz -f "/tmp/${JUST_FILE}" -C /usr/local/bin just
 rm -f "/tmp/${JUST_FILE}" /tmp/just.SHA256SUMS
 
 # ---- sheldon (zsh plugin manager) -----------------------------------
-SHELDON_VERSION="0.8.5"
+SHELDON_VERSION="0.8.6"
 case "$ARCH" in
   x86_64)
     SHELDON_TARGET="x86_64-unknown-linux-musl"
-    SHELDON_SHA256="80aa0be617072c278d67fd6c5fbce4903d3801d78b6abf8f058f0648d2242c78" ;;
+    SHELDON_SHA256="1903adbede5fbcac3037e21c8a0cee203f71192419408a44900028136e1b96e5" ;;
   aarch64)
     SHELDON_TARGET="aarch64-unknown-linux-musl"
-    SHELDON_SHA256="1f6b792e49e259f7c313e9921c8d4ad638d827abc2c023efe0588a55678f9a3e" ;;
+    SHELDON_SHA256="166a334defa72bef306ca95a61eb2f2cf766beb55c8bb837be3188b21e401582" ;;
   *) echo "[dotfiles-tools] unsupported arch: $ARCH" >&2; exit 1 ;;
 esac
 SHELDON_URL="https://github.com/rossmacarthur/sheldon/releases/download/${SHELDON_VERSION}/sheldon-${SHELDON_VERSION}-${SHELDON_TARGET}.tar.gz"
@@ -296,9 +296,9 @@ export MISE_DATA_DIR=/opt/mise
 export QUINT_HOME=/opt/quint
 
 # Add mise's shim directory to PATH so tools managed by mise
-# (prek, markdownlint-cli2, vp, ...) are reachable without a `mise
-# exec` wrapper. Critical for git hooks installed by `prek install`
-# — the pre-commit hook execs `prek` directly and sh -c hooks do
+# (hk, markdownlint-cli2, vp, ...) are reachable without a `mise
+# exec` wrapper. Critical for git hooks installed by `hk install`
+# — the pre-commit hook execs `hk` directly and sh -c hooks do
 # not source profile.d again, so PATH must already carry the shim.
 case ":$PATH:" in
   *":/opt/mise/shims:"*) ;;
@@ -354,13 +354,13 @@ package_manager = "bun"
 bun = "1.4.4"
 just = "1.59.0"
 markdownlint-cli2 = "0.24.1"
-prek = "0.5.10"
+"packslip:github.com/jdx/hk" = "2.16.0"
 uv = "0.13.9"
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }
 "npm:@devcontainers/cli" = { version = "0.90.0", bun_args = "--minimum-release-age=0" }
 vp = "1.6.0"
 node = "24.22.3"
-go = "1.27.4"
+go = "1.27.5"
 "aqua:golangci/golangci-lint" = "2.15.0"
 "aqua:mikefarah/yq" = "4.54.3"
 "npm:@informalsystems/quint" = "0.33.0"

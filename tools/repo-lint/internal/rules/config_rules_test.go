@@ -94,19 +94,19 @@ func TestDropShellCommentPreservesHashesInsideWordsAndQuotes(t *testing.T) {
 	}
 }
 
-func TestPrekConfidentialityGuardsReportsMissingHooks(t *testing.T) {
-	in := prekInputs()
-	set(in[precommitPath], []any{}, "repos")
-	got := findingsOf(t, prekConfidentialityGuards(), in)
+func TestHKConfidentialityGuardsReportsMissingHooks(t *testing.T) {
+	in := hkInputs()
+	in[precommitPath] = ""
+	got := findingsOf(t, hkConfidentialityGuards(), in)
 	if len(got) != 2 {
 		t.Errorf("want a finding for each missing guard, got %v", got)
 	}
 }
 
-func TestTemplatePrekCheckOnlyAcceptsExplicitFilenamePassing(t *testing.T) {
+func TestTemplateHKCheckOnlyAcceptsExplicitFilenamePassing(t *testing.T) {
 	in := templateInputs()
-	templateHook(in, "ruff-check")["pass_filenames"] = true
-	if got := findingsOf(t, templatePrekCheckOnly(), in); len(got) != 0 {
+	in[templatePrecommitPath] = "// check staged files\n" + templateHKFixture
+	if got := findingsOf(t, templateHKCheckOnly(), in); len(got) != 0 {
 		t.Errorf("explicitly passing staged filenames: %v", got)
 	}
 }

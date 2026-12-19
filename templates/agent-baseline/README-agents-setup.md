@@ -17,7 +17,7 @@ are read when needed, and rules that must hold every time live in hooks and CI.
 | file | what it does |
 | --- | --- |
 | `justfile` | the only task runner; `just check` is the full gate |
-| `.pre-commit-config.yaml` | prek git hooks that only check (never write) the staged files before every commit |
+| `hk.pkl` | hk Git hooks that only check (never write) the staged files before every commit |
 | `.github/workflows/quality-gate.yaml` | runs `just check` in CI, plus a `tofu plan` drift check when `tofu/` exists; skips draft PRs |
 | `tools/consumerpolicy/` | `layout --root DIR` checks indexed justfiles and Dockerfiles. `locks --root DIR BASE HEAD` checks committed uv lockfiles for new or expanded LiteLLM use and rejects unverifiable or over-cap retained versions. It does not scan images or other lock formats or prove release age. |
 | `tools/draftci/` | checks PR workflow triggers and draft skips through `needs`; run `go -C tools/draftci run . --root ../..` with Go and mikefarah/yq v4 |
@@ -39,10 +39,10 @@ rule does not apply. These gates do not depend on that decision:
    writes them to `~/.claude/settings.json` and `~/.claude/hooks/`, so they
    are not files in this repo. A hook blocks with `exit 2`; `exit 1` is a
    non-blocking error, and the action goes ahead.
-2. **Git hooks** (prek, `.pre-commit-config.yaml`) check every commit, by a
+2. **Git hooks** (hk, `hk.pkl`) check every commit, by a
    human or any tool: whitespace and final newlines, YAML/TOML/JSON syntax,
    large files, merge markers, private keys, and ruff on the staged Python
-   files. They only report; fix with `just fmt` or by hand. prek stashes
+   files. They only report; fix with `just fmt` or by hand. hk stashes
    unstaged changes while they run, so they see what will be committed
    (untracked files are not stashed). No hook runs the whole gate or at
    pre-push (dotfiles ADR 0083, ADR 0084).
@@ -57,7 +57,7 @@ an agent applies it to cases a hook does not match.
 
 ```sh
 uv add --group lint --bounds exact ruff ty  # exact per-repo pins in the group that `just fmt`, `just lint` and the ruff hooks run
-just install-hooks                          # installs the prek hooks (needs prek 0.5.4 or newer on PATH)
+just install-hooks                          # install hk hooks (hk 2.16.0 and Mike Farah yq 4.54.3 on PATH)
 ```
 
 `uv`, and the interactive copies of `ruff` and `ty`, come from the global mise
@@ -67,6 +67,10 @@ those are the ones the lock must hold.
 `just lint` runs ty once per OS the code runs on (Windows, Linux, macOS by
 default; dotfiles ADR 0069). Delete a line only for an OS this code never
 runs on, never to hide a finding.
+
+TBD repositories keep their own hooks. Skip `just install-hooks` there.
+In other clones, the installer saves a generated prek shim as
+`pre-commit.prek-backup` before installing hk. It refuses custom hooks.
 
 Claude Code hooks need no setup per repo. Check that they load with `/hooks`
 inside Claude Code. Put personal experiments in `.claude/settings.local.json`
