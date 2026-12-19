@@ -1,6 +1,6 @@
 """Run the template hooks on staged files in a disposable Git repository.
 
-Repo-lint checks their configuration. The Linux unit job requires prek;
+Repo-lint checks their configuration. The Linux unit job requires hk;
 these execution tests use POSIX shims.
 """
 
@@ -17,9 +17,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "templates/agent-baseline"
-CONFIG = TEMPLATE / ".pre-commit-config.yaml"
+CONFIG = TEMPLATE / "hk.pkl"
 JUSTFILE = TEMPLATE / "justfile"
-PREKIGNORE = ROOT / ".prekignore"
 HOOK_IDS = [
     "trailing-whitespace",
     "end-of-file-fixer",
@@ -32,7 +31,7 @@ HOOK_IDS = [
     "ruff-format-check",
     "ruff-check",
 ]
-MIN_PREK = (0, 5, 4)
+MIN_HK = (2, 16, 0)
 
 
 def _config() -> str:
@@ -42,16 +41,14 @@ def _config() -> str:
 # --- runtime ----------------------------------------------------------------
 
 
-def _prek() -> str:
+def _hk() -> str:
     if sys.platform == "win32":
         pytest.skip("the runtime tests use POSIX shell shims")
-    found = shutil.which("prek")
+    found = shutil.which("hk")
     if found is None:
-        if os.environ.get("DOTFILES_REQUIRE_PREK") == "1":
-            pytest.fail(
-                "prek is required here (DOTFILES_REQUIRE_PREK=1) but not on PATH"
-            )
-        pytest.skip("prek is not installed")
+        if os.environ.get("DOTFILES_REQUIRE_HK") == "1":
+            pytest.fail("hk is required here (DOTFILES_REQUIRE_HK=1) but not on PATH")
+        pytest.skip("hk is not installed")
     out = subprocess.run(
         [found, "--version"],
         capture_output=True,
@@ -63,7 +60,7 @@ def _prek() -> str:
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
     assert match, out
     version = tuple(int(x) for x in match.groups())
-    assert version >= MIN_PREK, f"prek {out.strip()} is older than 0.5.4 (no --check)"
+    assert version >= MIN_HK, f"hk {out.strip()} is older than 2.16.0"
     return found
 
 
@@ -80,11 +77,11 @@ def _git(repo: Path, *args: str) -> str:
 
 
 class Repo:
-    """A temp git repo holding the template's prek config, with a `uv` shim on
+    """A temp git repo holding the template's hk config, with a `uv` shim on
     PATH that runs dotfiles' pinned ruff with the arguments after `ruff`."""
 
     def __init__(self, tmp: Path, config: str | None = None) -> None:
-        self.prek = _prek()
+        self.hk = _hk()
         uv = shutil.which("uv")
         if uv is None:
             pytest.skip("uv is not installed")
@@ -93,7 +90,7 @@ class Repo:
         _git(self.root, "init", "-q")
         _git(self.root, "config", "user.email", "t@example.invalid")
         _git(self.root, "config", "user.name", "t")
-        (self.root / ".pre-commit-config.yaml").write_text(
+        (self.root / "hk.pkl").write_text(
             config if config is not None else _config(), encoding="utf-8"
         )
         self.bin = tmp / "bin"
@@ -101,6 +98,7 @@ class Repo:
         shim = self.bin / "uv"
         shim.write_text(
             "#!/bin/sh\n"
+            f'if [ "$2" = --no-project ]; then exec "{uv}" "$@"; fi\n'
             'while [ "$#" -gt 0 ] && [ "$1" != ruff ]; do shift; done\n'
             "shift\n"
             f'exec "{uv}" run --project "{ROOT}" --frozen --only-group lint ruff "$@"\n',
@@ -120,7 +118,7 @@ class Repo:
 
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [self.prek, "run", *args],
+            [self.hk, "run", "pre-commit", "--step", *args],
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -194,10 +192,13 @@ def test_partial_staging_checks_what_will_be_committed(tmp_path: Path) -> None:
     assert path.read_bytes() == b"import os\n"
 
 
-def test_a_file_name_starting_with_a_dash_is_checked(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["-m.py", "types.pyi", "script"])
+def test_python_file_selection(tmp_path: Path, name: str) -> None:
     repo = Repo(tmp_path)
-    repo.write("-m.py", b"x=1\n")
-    repo.stage("-m.py")
+    path = repo.write(name, b"#!/usr/bin/env python3\nx=1\n")
+    if name == "script":
+        path.chmod(0o755)
+    repo.stage(name)
     _fails(repo.run("ruff-format-check"), "ruff-format-check")
 
 
@@ -205,21 +206,34 @@ def test_no_hook_runs_at_pre_push(tmp_path: Path) -> None:
     repo = Repo(tmp_path)
     repo.write("a.txt", b"x  \n")
     repo.stage("a.txt")
-    done = repo.run("--hook-stage", "pre-push", "--all-files")
+    _, installed = _install_hooks(tmp_path, env=repo.env)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    assert not (repo.root / ".git/hooks/pre-push").exists()
+    done = subprocess.run(
+        ["git", "hook", "run", "--ignore-missing", "pre-push"],
+        cwd=repo.root,
+        env=repo.env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     assert done.returncode == 0, done.stdout + done.stderr
     for hook in HOOK_IDS:
-        assert hook not in done.stdout
+        assert hook not in done.stdout + done.stderr
 
 
-def test_prekignore_stops_discovery_but_not_root_checks(tmp_path: Path) -> None:
-    root_config = "repos:\n  - repo: builtin\n    hooks:\n      - id: check-yaml\n"
-    repo = Repo(tmp_path, config=root_config)
-    repo.write(".prekignore", PREKIGNORE.read_bytes())
-    repo.write("templates/agent-baseline/.pre-commit-config.yaml", CONFIG.read_bytes())
+def test_nested_hk_config_does_not_replace_root_checks(tmp_path: Path) -> None:
+    repo = Repo(
+        tmp_path,
+        config='amends "hk:/Config.pkl"\nsteps { ["check-yaml"] { check = "yq -p=yaml . -- {{files}}" } }\n',
+    )
+    repo.write("templates/agent-baseline/hk.pkl", CONFIG.read_bytes())
     repo.write("templates/agent-baseline/broken.yaml", b"a: [\n")
-    repo.stage(".prekignore", "templates/agent-baseline/.pre-commit-config.yaml")
+    repo.stage("hk.pkl", "templates/agent-baseline/hk.pkl")
     listed = subprocess.run(
-        [repo.prek, "list", "--refresh"],
+        [repo.hk, "run", "pre-commit", "--plan"],
         cwd=repo.root,
         capture_output=True,
         text=True,
@@ -229,9 +243,41 @@ def test_prekignore_stops_discovery_but_not_root_checks(tmp_path: Path) -> None:
         check=False,
     )
     assert listed.returncode == 0, listed.stdout + listed.stderr
-    assert "ruff-format-check" not in listed.stdout
+    assert "ruff-format-check" not in listed.stdout + listed.stderr
     repo.stage("templates/agent-baseline/broken.yaml")
     _fails(repo.run("check-yaml"), "check-yaml")
+
+
+@pytest.mark.parametrize(
+    ("hook", "name", "bad", "good"),
+    [
+        ("check-json", "a.json", b"{} {}\n", b"{}\n"),
+        ("check-json", "empty.json", b"", b"null\n"),
+        ("check-yaml", "a.yaml", b"a: [\n", b"a: []\n"),
+        ("check-toml", "a.toml", b"a = [\n", b"a = []\n"),
+        ("check-added-large-files", "a.dat", b"\x00" * 512001, b"\x00" * 512000),
+        (
+            "detect-private-key",
+            "a.txt",
+            b"-----BEGIN " + b"PRIVATE KEY-----\n",
+            b"public\n",
+        ),
+        ("check-merge-conflict", "a.txt", b"<<<<<<< HEAD\n", b"resolved\n"),
+    ],
+    ids=["two-json", "empty-json", "yaml", "toml", "large", "secret", "merge"],
+)
+def test_other_guards_check_without_editing(
+    tmp_path: Path, hook: str, name: str, bad: bytes, good: bytes
+) -> None:
+    repo = Repo(tmp_path)
+    path = repo.write(name, bad)
+    repo.stage(name)
+    _fails(repo.run(hook), hook)
+    assert path.read_bytes() == bad
+    repo.write(name, good)
+    repo.stage(name)
+    result = repo.run(hook)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 # --- install-hooks ------------------------------------------------------------
@@ -240,7 +286,7 @@ def test_prekignore_stops_discovery_but_not_root_checks(tmp_path: Path) -> None:
 def _install_hooks(
     tmp: Path, *, env: dict[str, str] | None = None
 ) -> tuple[Path, subprocess.CompletedProcess[str]]:
-    """Run the template's recipe; use a fake prek for the collision cases."""
+    """Run the template's recipe; use a fake hk for the collision cases."""
     if sys.platform == "win32":
         pytest.skip("the runtime tests use POSIX shell shims")
     just = shutil.which("just")
@@ -250,13 +296,13 @@ def _install_hooks(
     if env is None:
         bin_dir = tmp / "bin"
         bin_dir.mkdir(exist_ok=True)
-        fake = bin_dir / "prek"
+        fake = bin_dir / "hk"
         fake.write_text(
             "#!/bin/sh\n"
             '[ "$1" = install ] || exit 2\n'
             'hooks="$(git rev-parse --git-common-dir)/hooks"\n'
             'mkdir -p "$hooks"\n'
-            "printf '#!/bin/sh\\n# File generated by prek: test\\n' > \"$hooks/pre-commit\"\n"
+            "printf '#!/bin/sh\\n# File generated by hk: test\\n' > \"$hooks/pre-commit\"\n"
             "echo installed\n",
             encoding="utf-8",
         )
@@ -308,7 +354,7 @@ def test_install_hooks_installs_when_nothing_is_in_the_way(tmp_path: Path) -> No
 
     def run_hook(data: bytes) -> subprocess.CompletedProcess[str]:
         fixture = repo.write("example.yaml", data)
-        repo.stage(".pre-commit-config.yaml", fixture.name)
+        repo.stage("hk.pkl", fixture.name)
         done = subprocess.run(
             ["git", "hook", "run", "pre-commit"],
             cwd=repo.root,
@@ -324,7 +370,7 @@ def test_install_hooks_installs_when_nothing_is_in_the_way(tmp_path: Path) -> No
         return done
 
     bad = run_hook(b"items: [unterminated\n")
-    assert bad.returncode != 0 and "check yaml" in (bad.stdout + bad.stderr).lower()
+    assert bad.returncode != 0 and "check-yaml" in (bad.stdout + bad.stderr).lower()
     good = run_hook(b"items: [value]\n")
     assert good.returncode == 0, good.stdout + good.stderr
 
@@ -337,7 +383,7 @@ def test_install_hooks_replaces_the_old_template_setting(tmp_path: Path) -> None
     assert _hooks_path(repo) == ""
 
 
-def test_install_hooks_reinstalls_over_its_own_shim(tmp_path: Path) -> None:
+def test_install_hooks_migrates_an_old_prek_shim(tmp_path: Path) -> None:
     repo = _new_repo(tmp_path)
     (repo / ".git/hooks").mkdir(exist_ok=True)
     (repo / ".git/hooks/pre-commit").write_text(
@@ -345,11 +391,24 @@ def test_install_hooks_reinstalls_over_its_own_shim(tmp_path: Path) -> None:
     )
     _, done = _install_hooks(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
+    assert (repo / ".git/hooks/pre-commit.prek-backup").is_file()
+
+
+def test_install_hooks_can_reinstall_a_legacy_hk_shim(tmp_path: Path) -> None:
+    repo = Repo(tmp_path)
+    subprocess.run(
+        [repo.hk, "install", "--legacy"], cwd=repo.root, env=repo.env, check=True
+    )
+    _, installed = _install_hooks(tmp_path, env=repo.env)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    assert (repo.root / ".git/hooks/pre-commit").is_file()
 
 
 @pytest.mark.parametrize(
     "setup",
     [
+        "tbd",
+        "backup-exists",
         "other-local",
         "worktree",
         "foreign-hook",
@@ -361,7 +420,16 @@ def test_install_hooks_stops_and_changes_nothing(tmp_path: Path, setup: str) -> 
     repo = _new_repo(tmp_path)
     hooks = repo / ".git/hooks"
     hooks.mkdir(exist_ok=True)
-    if setup == "other-local":
+    if setup == "tbd":
+        (repo / ".tbd").mkdir()
+        (repo / ".tbd/config.yaml").write_text("mode: queue\n", encoding="utf-8")
+        _git(repo, "config", "--local", "core.hooksPath", ".githooks")
+    elif setup == "backup-exists":
+        (hooks / "pre-commit").write_text(
+            "# File generated by prek: old", encoding="utf-8"
+        )
+        (hooks / "pre-commit.prek-backup").write_text("keep", encoding="utf-8")
+    elif setup == "other-local":
         _git(repo, "config", "--local", "core.hooksPath", "custom-hooks")
     elif setup == "worktree":
         _git(repo, "config", "extensions.worktreeConfig", "true")

@@ -7,7 +7,7 @@ JS_TRACKED := replace(JS_FILES, " ':!vendor/**'", "")
 GCLOUD_INSTALLED := "gcloud components list --filter='state.name=\"Installed\" OR state.name=\"Update Available\"' --format='value(id)'"
 
 install-hooks:
-    prek install --hook-type pre-commit --hook-type commit-msg
+    mise exec -- hk install
 
 check-forbidden-tokens:
     python3 scripts/check_forbidden_tokens.py {{ FORBIDDEN_TOKEN_GATE }} --staged
@@ -136,8 +136,8 @@ func TestJustfileRecipeFacts(t *testing.T) {
 	}
 	j, tpl := justfilePath, templateJustfile
 	runCases(t, justfileRecipeFacts(), base, []ruleCase{
-		{"install-hooks skips the commit-msg hook", edit(j, " --hook-type commit-msg", ""), "commit-msg"},
-		{"install-hooks skips the pre-commit hook", edit(j, "--hook-type pre-commit ", ""), "pre-commit"},
+		{"install-hooks skips the commit-msg hook", edit(j, "hk install", "hk install --global"), "commit-msg"},
+		{"install-hooks skips the pre-commit hook", edit(j, "hk install", "hk check"), "pre-commit"},
 		{"the staged scan loses the gate", edit(j, "{{ FORBIDDEN_TOKEN_GATE }} --staged", "--staged"), "FORBIDDEN_TOKEN_GATE"},
 		{"ci-audit splits its arguments", edit(j, "[positional-arguments]\nci-audit", "ci-audit"), "positional-arguments"},
 		{"ci-audit reads its arguments otherwise", edit(j, `args=("$@")`, "args={{ args }}"), `args=("$@")`},

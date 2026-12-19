@@ -43,7 +43,7 @@ package_manager = "bun"
 bun = "1.4.4"
 just = "1.59.0"
 markdownlint-cli2 = "0.24.1"
-prek = "0.5.10"
+"packslip:github.com/jdx/hk" = "2.16.0"
 uv = "0.13.9"
 # Permanent provider: freeze the CLI, exempt only its dedicated dependency environment.
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }

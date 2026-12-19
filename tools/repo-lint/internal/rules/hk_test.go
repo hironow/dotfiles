@@ -1,0 +1,252 @@
+package rules
+
+import (
+	"strings"
+	"testing"
+)
+
+const (
+	gateFlags     = "--require-list --min-tokens 11"
+	rootHKFixture = `amends "hk:/Config.pkl"
+
+min_hk_version = "2.16.0"
+
+local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md)"#)
+
+steps {
+  ["forbidden-tokens-staged"] {
+    allow_binary = true
+    allow_symlinks = true
+    check = "python3 scripts/check_forbidden_tokens.py staged --require-list --min-tokens 11"
+  }
+  ["check-yaml"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    glob = List("*.yaml", "*.yml")
+    check = #"for f in {{files}}; do yq ea -o=yaml -p=yaml -e '[.] | length <= 1' -- "$f" > /dev/null || exit 1; done"#
+  }
+  ["check-toml"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    glob = "*.toml"
+    check = "yq -o=yaml -p=toml '.' -- {{files}} > /dev/null"
+  }
+  ["check-json"] {
+    depends = "forbidden-tokens-staged"
+    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
+    glob = "*.json"
+    check = #"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#
+  }
+  ["check-added-large-files"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    allow_binary = true
+    check = "hk util check-added-large-files --maxkb 1024 -- {{files}}"
+  }
+  ["check-merge-conflict"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    check = "hk util check-merge-conflict --assume-in-merge -- {{files}}"
+  }
+  ["detect-private-key"] {
+    depends = "forbidden-tokens-staged"
+    exclude = excluded
+    check = "hk util detect-private-key -- {{files}}"
+  }
+  ["mise-versions-check"] {
+    depends = "forbidden-tokens-staged"
+    glob = Regex(#"^(config/mise/(image-tools|config)\.toml|\.devcontainer/features/dotfiles-tools/install\.sh|install\.sh|tools/mise-versions/.*)$"#)
+    check = "just mise-versions-check"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+  }
+  ["commit-msg"] {
+    fix = false
+    steps {
+      ["forbidden-tokens-commit-msg"] {
+        check = "python3 scripts/check_forbidden_tokens.py commit-msg --require-list --min-tokens 11 {{commit_msg_file}}"
+      }
+    }
+  }
+}`
+)
+
+const templateHKFixture = `amends "hk:/Config.pkl"
+
+min_hk_version = "2.16.0"
+
+// hk skips stashing before the first commit. Inspect a disposable copy of
+// the index when unstaged edits would otherwise change the result.
+local function staged(command: String): String = #"""
+  if ! git rev-parse --verify -q HEAD >/dev/null && ! git diff --quiet --; then
+    snapshot=$(mktemp -d) || exit 1
+    trap 'rm -r -- "$snapshot"' EXIT
+    git checkout-index --all --prefix="$snapshot/" || exit 1
+    cd "$snapshot" || exit 1
+  fi
+  \#(command)
+  """#
+
+steps {
+  ["trailing-whitespace"] {
+    check = staged("hk util trailing-whitespace -- {{files}}")
+  }
+  ["end-of-file-fixer"] {
+    check = staged("hk util end-of-file-fixer -- {{files}}")
+  }
+  ["check-yaml"] {
+    glob = List("*.yaml", "*.yml")
+    check = staged(#"for f in {{files}}; do yq ea -o=yaml -p=yaml -e '[.] | length <= 1' -- "$f" > /dev/null || exit 1; done"#)
+  }
+  ["check-toml"] {
+    glob = "*.toml"
+    check = staged("yq -o=yaml -p=toml '.' -- {{files}} > /dev/null")
+  }
+  ["check-json"] {
+    glob = "*.json"
+    check = staged(#"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#)
+  }
+  ["check-added-large-files"] {
+    allow_binary = true
+    check = staged("hk util check-added-large-files -- {{files}}")
+  }
+  ["check-merge-conflict"] {
+    check = staged("hk util check-merge-conflict --assume-in-merge -- {{files}}")
+  }
+  ["detect-private-key"] {
+    check = staged("hk util detect-private-key -- {{files}}")
+  }
+  ["ruff-format-check"] {
+    types = List("python")
+    check = staged("uv run --locked --only-group lint ruff format --check --force-exclude -- {{files}}")
+  }
+  ["ruff-check"] {
+    types = List("python")
+    check = staged("uv run --locked --only-group lint ruff check --no-fix --no-fix-only --force-exclude -- {{files}}")
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = false
+  }
+}`
+
+const hkJustfile = "FORBIDDEN_TOKEN_GATE := \"" + gateFlags + "\"\n\nmise-versions-check:\n    @mise exec -- go run tools/mise-versions/main.go check\n"
+
+func hkInputs() Inputs {
+	return Inputs{
+		precommitPath: rootHKFixture,
+		justfilePath:  hkJustfile,
+		siteFiles:     map[string]any{"site/copy.js": "", "site/vendor/ui-sdk/web.css": "", "site/vendor/ui-sdk/web.js": ""},
+	}
+}
+
+func templateInputs() Inputs { return Inputs{templatePrecommitPath: templateHKFixture} }
+
+func TestHKConfidentialityGuards(t *testing.T) {
+	runCases(t, hkConfidentialityGuards(), hkInputs, []ruleCase{
+		{"missing commit stage", edit(precommitPath, `["commit-msg"]`, `["pre-push"]`), "commit-msg"},
+		{"wrong staged step", edit(precommitPath, "forbidden-tokens-staged", "first"), "forbidden-tokens-staged"},
+		{"weaker staged threshold", edit(precommitPath, "staged "+gateFlags, "staged --require-list --min-tokens 1"), "forbidden-tokens-staged"},
+		{"different message threshold", edit(precommitPath, "commit-msg "+gateFlags, "commit-msg --require-list --min-tokens 12"), "commit-msg"},
+		{"commit message not passed", edit(precommitPath, " {{commit_msg_file}}", ""), "commit-msg"},
+		{"missed binary", edit(precommitPath, "allow_binary = true", "allow_binary = false"), "forbidden-tokens-staged"},
+		{"missed symlink", edit(precommitPath, "allow_symlinks = true", "allow_symlinks = false"), "forbidden-tokens-staged"},
+		{"parallel before staged scan", edit(precommitPath, `depends = "forbidden-tokens-staged"`, ""), "depends"},
+		{"no list", edit(justfilePath, "--require-list ", ""), "FORBIDDEN_TOKEN_GATE"},
+		{"no gate", edit(justfilePath, "FORBIDDEN_TOKEN_GATE", "x"), "FORBIDDEN_TOKEN_GATE"},
+		{"low gate everywhere", func(in Inputs) {
+			for _, p := range []string{justfilePath, precommitPath} {
+				in[p] = strings.ReplaceAll(in[p].(string), gateFlags, "--require-list --min-tokens 1")
+			}
+		}, "11"},
+	})
+}
+
+func TestHKReadOnly(t *testing.T) {
+	runCases(t, hkCheckOnlyHooks(), hkInputs, []ruleCase{
+		{"dependencies", edit(justfilePath, "mise-versions-check:", "mise-versions-check: lint"), "dependencies"},
+		{"command hidden in comment", edit(justfilePath, "@mise exec", "@true # mise exec"), "exactly"},
+		{"swallowed status", edit(justfilePath, "main.go check", "main.go check || true"), "exactly"},
+		{"empty recipe", edit(justfilePath, fastRecipe, "@true"), "exactly"},
+		{"excluded styles", edit(precommitPath, "emulator/", `site/vendor/.*\.css$|emulator/`), "site/vendor/ui-sdk/web.css"},
+		{"excluded folder", edit(precommitPath, "emulator/", "site/|emulator/"), "site/copy.js"},
+		{"json-only exclude", edit(precommitPath, `\.oxlintrc`, "site/|other"), "site/copy.js"},
+	})
+}
+
+func TestHKRejectsUnsupportedSyntax(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		rule          Rule
+		path, fixture string
+		mutations     [][2]string
+	}{
+		{"root", hkCheckOnlyHooks(), precommitPath, rootHKFixture, [][2]string{
+			{"check-yaml", "unknown"},
+			{"detect-private-key", "check-json"},
+			{"detect-private-key", "trailing-whitespace"},
+			{"just mise-versions-check", "just check"},
+			{"just mise-versions-check", "just mise-versions-check {{files}}"},
+			{"image-tools", "other"},
+			{"^(", "."},
+			{"glob = Regex", "always_run = true\n    glob = Regex"},
+			{"glob = Regex", "glob = unknown"},
+			{"1024", "2048"},
+			{"depends =", "when ="},
+			{"allow_binary = true", "allow_binary = false"},
+			{"--assume-in-merge ", ""},
+			{"exclude = excluded", "exclude = all"},
+			{"check-json", "check-json-replaced"},
+			{"check-added-large-files", "mixed-line-ending"},
+		}},
+		{"template", templateHKCheckOnly(), templatePrecommitPath, templateHKFixture, [][2]string{
+			{"check-yaml", "unknown"},
+			{"trailing-whitespace --", "trailing-whitespace --fix --"},
+			{"end-of-file-fixer --", "end-of-file-fixer --fix --"},
+			{"ruff check", "just lint"},
+			{"--no-fix ", "--fix "},
+			{"--no-fix-only ", ""},
+			{"format --check", "format"},
+			{"--locked ", ""},
+			{"--force-exclude ", ""},
+			{"--force-exclude -- {{files}}", "--force-exclude -- ."},
+			{"types = ", "batch = true\n    types = "},
+			{"python\")", "shell\")"},
+			{"ruff-check", "ruff-format-check"},
+			{"git checkout-index", "git reset"},
+			{"trap 'rm", "trap 'true; rm"},
+			{"staged(", "skipped("},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			common := [][2]string{
+				{"min_hk_version", "other"},
+				{"2.16.0", "2.15.9"},
+				{"pre-commit", "pre-push"},
+				{"fix = false", "fix = true"},
+				{"fix = false", "fix = false\n    stage = true"},
+				{"steps {", "steps {\n  [\"extra\"] { check = \"just check\" }"},
+				{"hooks {", "hooks {\n  [\"pre-push\"] { fix = false }"},
+				{"hk:/Config.pkl", "https://example.invalid/Config.pkl"},
+				{"steps {", "import \"other.pkl\"\nsteps {"},
+				{"check =", "fix ="},
+				{"{{files}}", "."},
+				{"steps {", "steps {\n}\nsteps {"},
+			}
+			for _, pair := range append(common, tc.mutations...) {
+				in := hkInputs()
+				in[tc.path] = tc.fixture
+				edit(tc.path, pair[0], pair[1])(in)
+				if len(findingsOf(t, tc.rule, in)) == 0 {
+					t.Errorf("accepted %q replaced by %q", pair[0], pair[1])
+				}
+			}
+		})
+	}
+}

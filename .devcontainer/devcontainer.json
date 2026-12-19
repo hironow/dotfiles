@@ -55,12 +55,12 @@
   // by the local `./features/dotfiles-tools` feature above and end
   // up baked into the saved image. The runtime onCreate step only
   // covers the bind-mount-dependent piece: resolving the mise toolset
-  // (markdownlint-cli2, prek, vp, ...) into the cached mise store.
+  // (markdownlint-cli2, hk, vp, ...) into the cached mise store.
   "onCreateCommand": "bash .devcontainer/post-create.sh",
 
-  // install-hooks wires prek into .git/hooks for the local-dev case.
+  // install-hooks wires hk into the local Git repository.
   // It is skipped silently in CI, where the bind mount may not expose
-  // a writable .git/ that prek can introspect; CI doesn't commit so
+  // a writable .git/ that hk can introspect; CI doesn't commit so
   // hooks are not needed there.
   "postCreateCommand": "if [ -d /root/dotfiles/.git ]; then just install-hooks || echo '[post-create] install-hooks failed; non-fatal'; else echo '[post-create] no .git, skipping install-hooks'; fi",
 

@@ -29,23 +29,15 @@ func telemetryInputs() Inputs {
 		justfilePath:     "lint:\n    git ls-files -z -- '*.py' ':!emulator'\n",
 		pyprojectPath:    map[string]any{"tool": map[string]any{"ruff": map[string]any{"extend-exclude": []any{".semgrep", "emulator"}}}},
 		markdownlintPath: map[string]any{"ignores": []any{"emulator/**", "skills/**"}},
-		precommitPath: map[string]any{
-			"exclude": "(?x)^(\n  emulator/|  # the vendored stack\n  skills/|\n  \\.venv/\n)\n",
-			// These leave out emulator/telemetry/, not the root telemetry/.
-			"repos": []any{map[string]any{"hooks": []any{
-				map[string]any{"id": "check-yaml", "exclude": "^emulator/(telemetry/|cache/)"},
-				map[string]any{"id": "check-json", "exclude": "(?x)^emulator/(\n  telemetry/|\n  cache/\n)\n"},
-			}}},
-		},
+		precommitPath:    rootHKFixture,
 	}
 }
 
 func hookExclude(exclude string) func(Inputs) {
 	return func(in Inputs) {
-		in[precommitPath].(map[string]any)["repos"] = []any{map[string]any{"hooks": []any{
-			map[string]any{"id": "check-json"},
-			map[string]any{"id": "check-toml", "exclude": exclude},
-		}}}
+		in[precommitPath] = `  ["check-toml"] {
+    exclude = Regex(#"` + exclude + `"#)
+  }`
 	}
 }
 
@@ -143,10 +135,10 @@ func TestRootLintCoversTelemetry(t *testing.T) {
 			set(in[pyprojectPath], []any{".semgrep", "telemetry"}, "tool", "ruff", "extend-exclude")
 		}, "extend-exclude"},
 		{"markdownlint ignore", func(in Inputs) { in[markdownlintPath] = map[string]any{"ignores": []any{"telemetry/**"}} }, "ignores"},
-		{"prek exclude", func(in Inputs) {
-			in[precommitPath] = map[string]any{"exclude": "(?x)^(\n  emulator/|\n  telemetry/|\n)\n"}
+		{"hk exclude", func(in Inputs) {
+			in[precommitPath] = `local excluded = Regex(#"^(emulator/|telemetry/)"#)`
 		}, "exclude"},
-		{"one hook's verbose exclude", hookExclude("(?x)^(\n  telemetry/|\n  x/\n)"), "check-toml"},
+		{"one hook's verbose exclude", hookExclude("(?x)^(\n  telemetry/|\n  x/\n)"), "check-toml leaves telemetry/"},
 		{"one hook's one-line exclude", hookExclude("^telemetry/"), "check-toml"},
 		{"one hook's group exclude", hookExclude("^(telemetry/|x/)"), "check-toml"},
 		{"a later alternative on the same line", hookExclude("^(emulator/|telemetry/)"), "check-toml"},
