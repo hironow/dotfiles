@@ -11,12 +11,12 @@ Keep existing aliases and the Windows bootstrap jq used before mise is installed
 ## Managing AWS CLI v2
 
 Manage the AWS CLI from the official `http:aws` distribution using mise.
-The pinned version is 2.39.6, verified against the official `v2/version.txt` and release artifacts as of 2026-11-07.
+The pinned version is 2.44.6, verified against the official `v2/version.txt` and signed release artifacts on 2026-12-22.
 Do not fall back automatically to PyPI AWS CLI v1 or the Homebrew version.
 
 ```shell
 env MISE_GLOBAL_CONFIG_FILE="$PWD/config/mise/config.toml" \
-  mise -C / install http:aws@2.39.6
+  mise -C / install http:aws@2.44.6
 just aws-list
 ```
 
@@ -37,10 +37,10 @@ Update the version, all URLs and checksums, and the Mac hook's version and diges
 Verify the Apple signature on Mac and the AWS CLI Team signature on Linux (fingerprint `FB5DB77FD5C118B80511ADA8A6310ACC4672475C`) before accepting any hash.
 Before execution, compare every path, type, content, executable bit, and symlink target between the signed payload and the installed directory.
 Also verify that checksum mismatches, swapped install destinations, and signature failures are rejected as incomplete installs and can be retried.
-Because the 2.39.6 Mac payload contains no symlinks, the hook rejects any new links.
+Because the 2.44.6 Mac payload contains no symlinks, the hook rejects any new links.
 If the distribution layout changes, re-verify the layout rather than relaxing the checks.
 
-On this Mac, all 8,706 entries matched and ARM64 startup succeeded.
+On this Mac, all 8,991 entries matched and ARM64 startup succeeded.
 For Linux, signatures and ELF CPU types were checked, which does not mean execution on Linux or Intel Mac was tested.
 Processes started before activating mise do not get an updated PATH automatically.
 Use a fresh mise environment or the explicit recipe, and do not delete the old root-owned AWS installation without separate permission.
@@ -50,7 +50,7 @@ References: [AWS installation guide](https://docs.aws.amazon.com/cli/latest/user
 ## Google Colab CLI
 
 `colab` is a CLI for using Google Colab CPU, GPU, and TPU runtimes from the terminal ([googlecolab/google-colab-cli](https://github.com/googlecolab/google-colab-cli)).
-Install it via mise as `pypi:google-colab-cli` and pin it to 0.8.0. Read the changelog before bumping the version.
+Install it via mise as `pypi:google-colab-cli` with `version = "latest"` on the host.
 Because upstream supports only Linux and macOS, mise does not install it on Windows.
 Authentication to the Colab API uses Application Default Credentials (`--auth adc`) by default. You can also use `--auth oauth2` with an OAuth client config file (default `~/.colab-cli-oauth-config.json`, per upstream README).
 
@@ -67,8 +67,8 @@ Keep pinned versions, LTS, and beta selections as they are, and do not bulk-upda
 | headroom | `--exclude-newer 0d` in its dedicated uv tool environment. Keep Python 3.13, extras, and pinned version |
 | Podman 5+ | Required permanent CLI. Do not add a 7-day check to Homebrew, Linux OS packages, or Podman's dedicated winget path |
 | podman-compose | Pinned to 1.6.0 on host and in images. Dedicated uv tool environment uses `--python 3.13 --exclude-newer 0d`, covering dependencies |
-| Google Colab CLI | Pinned to 0.8.0 on host only. Dedicated uv tool environment uses `--python 3.13 --exclude-newer 0d`, covering dependencies. Linux and macOS only |
-| devcontainer CLI | Keep existing pin at 0.90.0 on host and in images; CI uses the same source of truth. Dedicated npm environment dependencies also use 0 days |
+| Google Colab CLI | Tracks `latest` on the host only. Dedicated uv tool environment uses `--python 3.13 --exclude-newer 0d`, covering dependencies. Linux and macOS only |
+| devcontainer CLI | Keep existing pin at 0.93.0 on host and in images; CI uses the same source of truth. Dedicated npm environment dependencies also use 0 days |
 | Homebrew, Scoop, verified bootstrap | No 7-day check in this repo. Separate from upstream catalog update timing or pinned versions |
 | Machine-level npm and uv settings | Keep existing `min-release-age=7` and `exclude-newer = "7 days"` |
 | Repo Python dependencies | Keep 7-day cooldown per project. Keep existing exceptions for ruff/ty |

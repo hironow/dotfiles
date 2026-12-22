@@ -354,22 +354,22 @@ package_manager = "bun"
 bun = "1.4.4"
 just = "1.59.0"
 markdownlint-cli2 = "0.24.1"
-"packslip:github.com/jdx/hk" = "2.16.0"
+"packslip:github.com/jdx/hk" = "2.18.0"
 uv = "0.13.9"
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }
-"npm:@devcontainers/cli" = { version = "0.90.0", bun_args = "--minimum-release-age=0" }
+"npm:@devcontainers/cli" = { version = "0.93.0", bun_args = "--minimum-release-age=0" }
 vp = "1.6.0"
 node = "24.22.3"
 go = "1.27.5"
-"aqua:golangci/golangci-lint" = "2.15.0"
-"aqua:mikefarah/yq" = "4.54.3"
-"npm:@informalsystems/quint" = "0.33.0"
+"aqua:golangci/golangci-lint" = "2.16.0"
+"aqua:mikefarah/yq" = "4.55.1"
+"npm:@informalsystems/quint" = "0.35.0"
 "npm:@openai/codex" = "0.167.2"
 "npm:@anthropic-ai/claude-code" = "2.1.322"
 "npm:@github/copilot" = "1.0.109"
 "npm:@earendil-works/pi-coding-agent" = "1.5.2"
 "github:google-antigravity/antigravity-cli" = { version = "1.5.7", rename_exe = "antigravity" }
-"npm:cf" = "1.0.0-beta.30"
+"npm:cf" = "1.3.0"
 "npm:resend-cli" = "2.28.1"
 "npm:@stripe/cli" = "1.55.11"
 
@@ -394,17 +394,17 @@ MISE_TRUSTED_CONFIG_PATHS=/etc/mise mise reshim || true
 # its Cargo.lock (--locked), and install it where quint looks before it
 # downloads: $QUINT_HOME/rust-evaluator-<version>/quint_evaluator.
 #
-# QUINT_EVALUATOR_VERSION is the one the baked quint asks for (quint 0.33.0
-# asks for v0.7.0). A quint bump that asks for another makes quint try the
+# QUINT_EVALUATOR_VERSION is the one the baked quint asks for (quint 0.35.0
+# asks for v0.8.0). A quint bump that asks for another makes quint try the
 # download again, and the warm-up run below then fails the build rather than
 # the sandbox's `just check`. Rust is the workstation's pin
 # (config/mise/config.toml), from a rustup-init pinned by SHA256 per arch,
 # and lives in /tmp only for the build.
 export QUINT_HOME=/opt/quint
-QUINT_EVALUATOR_VERSION="v0.7.0"
-QUINT_EVALUATOR_REV="034db864f92e53e94258e19dd4df6526eedf3c48" # tag evaluator/v0.7.0
+QUINT_EVALUATOR_VERSION="v0.8.0"
+QUINT_EVALUATOR_REV="a37ccc7789ec1feede85393498cefe7b510bb3a9" # tag evaluator/v0.8.0
 RUSTUP_VERSION="1.29.2"
-RUST_TOOLCHAIN="1.99.1"
+RUST_TOOLCHAIN="1.100.1"
 case "$ARCH" in
   x86_64)
     RUSTUP_TARGET="x86_64-unknown-linux-gnu"

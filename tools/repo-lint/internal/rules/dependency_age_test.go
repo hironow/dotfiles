@@ -20,15 +20,15 @@ func TestDependencyAgePolicy(t *testing.T) {
 		bun := func(v string) any { return obj("version", v, "bun_args", bunArgs) }
 		return Inputs{
 			hostConfig: obj("tools", obj(
-				"vp", bun("latest"), "markdownlint-cli2", bun("latest"), "npm:portless", bun("0.17.0"),
-				"npm:@informalsystems/quint", bun("0.33.0"), "npm:@openai/codex", bun("latest"),
+				"vp", bun("latest"), "markdownlint-cli2", bun("latest"), "npm:portless", bun("0.19.0"),
+				"npm:@informalsystems/quint", bun("0.35.0"), "npm:@openai/codex", bun("latest"),
 				"npm:@anthropic-ai/claude-code", bun("latest"), "npm:@github/copilot", bun("latest"),
 				"npm:@earendil-works/pi-coding-agent", bun("latest"), "npm:@playwright/cli", bun("latest"),
-				"npm:cf", bun("1.0.0-beta.30"), "npm:resend-cli", bun("latest"), "npm:@stripe/cli", bun("latest"),
+				"npm:cf", bun("latest"), "npm:resend-cli", bun("latest"), "npm:@stripe/cli", bun("latest"),
 				"npm:@dataform/cli", bun("latest"),
 				"pypi:podman-compose", obj("version", "1.6.0", "uvx_args", uvxArgs),
-				"pypi:google-colab-cli", obj("version", "0.8.0", "uvx_args", uvxArgs, "os", []any{"linux", "macos"}),
-				"pypi:headroom-ai", obj("version", "0.41.0", "uvx_args", uvxArgs, "extras", "proxy,code"),
+				"pypi:google-colab-cli", obj("version", "latest", "uvx_args", uvxArgs, "os", []any{"linux", "macos"}),
+				"pypi:headroom-ai", obj("version", "0.46.0", "uvx_args", uvxArgs, "extras", "proxy,code"),
 			)),
 			uvProjects: obj(
 				"pyproject.toml", obj("tool", obj("uv", obj("exclude-newer", "7 days"))),
