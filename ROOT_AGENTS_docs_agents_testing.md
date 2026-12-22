@@ -55,33 +55,28 @@ These checks stay, because they do not test what a file says:
   few mocks as you can. Prefer test containers or local instances. Run each
   port's contract tests against the real adapter here, with a dedicated test
   account or a local emulator.
-- **e2e** — **Mocks are strictly prohibited.** Every dependency is real (DB,
-  services, filesystem, network). If you cannot use a real dependency, the test
-  is not e2e: move it to integration. The agent-baseline Semgrep rule checks Python test files whose path contains
-  `e2e` (a directory such as `tests/e2e/`, or a file such as
-  `test_checkout_e2e.py`), so give e2e tests such a path. The name only picks
-  the files to check; the kind still depends on what the test touches. Review
-  enforces the rule everywhere else (see docs/agents/semgrep.md).
+- **e2e** — **Mocks are strictly prohibited**, and so are stubs, fakes,
+  in-memory replacements, and monkey-patching. Every dependency is real (DB,
+  external services, filesystem, network). If you cannot use a real dependency,
+  the test is not e2e: move it to integration. The agent-baseline Semgrep rule
+  checks Python test files whose path contains `e2e` (a directory such as
+  `tests/e2e/`, or a file such as `test_checkout_e2e.py`), so give e2e tests
+  such a path. The name only picks the files to check; the kind still depends
+  on what the test touches. Review enforces the rule everywhere else
+  (docs/agents/semgrep.md).
 
 ## Unit test rules
 
 - Structure each test as **given / when / then**.
 - Do not put try/except inside tests. Keep tests flat; avoid deep nesting.
 - Prefer tests written as functions over classes.
-- Use real code, not large mocks.
 
 ## e2e test rules
 
-Principles: test what a user experiences; use only real dependencies; make
-every run deterministic and repeatable; keep each test independent.
-
-- Prohibited: mocks, stubs, fakes, in-memory replacements, patching and
-  monkey-patching.
-- Required: real DB connections, real external calls, real filesystem, real
-  network.
-
-Use a dedicated test environment with real services. Clean up test data after
-each test or session. Write down how to set up the environment.
+Test what a user experiences. Make every run deterministic and repeatable, and
+keep each test independent. Use a dedicated test environment with real services,
+clean up test data after each test or session, and write down how to set the
+environment up.
 
 ### Parameterize for coverage
 
@@ -104,7 +99,6 @@ dogfooding) are not covered.
   it from a root `just` recipe with `bunx --no-install e2e run`, so it never
   fetches an unpinned copy. Never `npx`. It is pre-1.0, so read the release
   notes on every bump (docs/agents/dependency-policy.md).
-- The e2e rules above still apply: real dependencies, no mocks.
 - Agent steps (`agent.act`) are recorded and replayed. That cuts model calls
   but does not remove them: a step with no recording, a retry, and every
   agent judgment (`agent.assert`, `agent.waitFor`, `agent.extract`) call the
@@ -130,10 +124,10 @@ dogfooding) are not covered.
 
 ## TypeScript tests
 
-Write new TypeScript suites with `bun:test` (`describe` / `test` / `expect`),
-never a hand-rolled harness. Web and mobile end-to-end suites are the
-exception: they use `e2e` (above). To convert an existing hand-rolled harness
-to `bun:test`, follow docs/agents/bun-test-migration.md.
+Write new TypeScript suites, except the web and mobile e2e suites above, with
+`bun:test` (`describe` / `test` / `expect`), never a hand-rolled harness. To
+convert an existing hand-rolled harness, follow
+docs/agents/bun-test-migration.md.
 
 How CI runs a `bun:test` suite (shards, and the tests a diff can reach):
 docs/agents/frontend-ci.md.

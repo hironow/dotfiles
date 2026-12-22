@@ -104,8 +104,6 @@ keeps. The docs for humans are generated from the glossary and the code
   first new domain term.
 - An established technical term (retry, cache, idempotency key) needs no
   glossary entry; the rules above cover it.
-- Leave existing names as they are until the human decides. A rename is a
-  structural commit of its own (below).
 - The glossary is the single source of truth for domain words. Code outside
   the glossary does not restate it in comments. Remove every comment that
   defines or explains a business term, rule, state, or invariant. Before you

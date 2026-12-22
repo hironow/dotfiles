@@ -15,11 +15,10 @@ Everything in AGENTS.md applies. The rules below apply only to Claude Code.
 Every plan that changes behavior (code, config, dependencies, infrastructure, or
 the rules in these instructions) gets an independent review **before** you show
 it. A plan that only fixes typos, comments, or formatting needs none. Never skip
-a required review, and never review a plan yourself in the context that wrote
-it. Codex is the preferred reviewer. If Codex is unavailable, start an
-independent subagent instead. Brief the reviewer with the requirements, accept
-only findings that show a bug or a broken requirement, and stop after three
-rounds. Full steps, the three lenses, and commands: docs/agents/plan-review.md.
+a required review, and never review a plan in the context that wrote it: use
+Codex, or a fresh subagent when Codex is unavailable. Read
+docs/agents/plan-review.md first. It has the commands, what to tell the
+reviewer, which findings to accept, and the three-round limit.
 
 ## ASCII diagrams in answers
 

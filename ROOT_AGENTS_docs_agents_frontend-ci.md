@@ -1,13 +1,10 @@
 # Frontend CI: TypeScript
 
 Read this when you write or change CI, or the `just` gates it calls, for
-TypeScript or other code that runs in a browser page. The rules for every
-language (budgets, selection, the merge queue) are in docs/agents/ci-speed.md.
-This guide is the TypeScript part.
-
-The target: a pull request gets its result in under one minute at the median
-and under two minutes at the 95th percentile (p95). Measure the run before and
-after a change, and give both numbers in the PR.
+TypeScript or other code that runs in a browser page. Read
+docs/agents/ci-speed.md first: it has the target, the budgets, and the rules
+for every language (selection, the merge queue). This guide is the TypeScript
+part.
 
 Speed never buys a weaker gate. List the required checks before and after the
 change (every lint, type check, build, and test suite), and show that the
