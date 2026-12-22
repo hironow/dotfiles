@@ -36,9 +36,9 @@ case "$file_path" in
       uv run --frozen --only-group lint ruff check --fix "$file_path"   >/dev/null 2>&1 || true
       # Surface anything auto-fix couldn't resolve, as feedback for Claude.
       remaining="$(uv run --frozen --only-group lint ruff check "$file_path" 2>&1 || true)"
-      # Without pipefail: grep -q exits early, and the writer's SIGPIPE would
-      # otherwise read as "no match".
-      if [ -n "$remaining" ] && ! (set +o pipefail; printf '%s' "$remaining" | grep -q "All checks passed"); then
+      # Not `printf | grep -q`: grep -q exits early, and pipefail would read the
+      # writer's SIGPIPE as "no match".
+      if [ -n "$remaining" ] && ! grep -q "All checks passed" < <(printf '%s' "$remaining"); then
         echo "ruff still reports issues in $file_path:" >&2
         printf '%s\n' "$remaining" >&2
       fi

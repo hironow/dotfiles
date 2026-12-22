@@ -17,7 +17,7 @@ command -v podman >/dev/null 2>&1 || { echo "podman not found; skipping" >&2; ex
 podman compose --in-pod=false version >/dev/null 2>&1 || { echo "podman compose --in-pod=false not available; skipping" >&2; exit 0; }
 
 # Only attempt export if container is running
-if podman ps --format '{{.Names}}' | grep -qx "$SERVICE"; then
+if running="$(podman ps --format '{{.Names}}')" && grep -qx "$SERVICE" < <(printf '%s\n' "$running"); then
   echo "📤 Exporting Firebase data from ${SERVICE} to ${EXPORT_PATH} ..."
   if podman compose --in-pod=false exec -T "$SERVICE" firebase emulators:export "$EXPORT_PATH" --force 2>/dev/null; then
     echo "✅ Firebase data export completed."

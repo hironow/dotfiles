@@ -319,7 +319,7 @@ if [[ -n "${PRINCIPAL}" ]]; then
       for pat in "${HIGH_PRIV_PATTERNS[@]}"; do
         if [[ "$r" == "$pat" ]]; then
           key="$proj"$'\t'"$r"
-          if ! printf '%s\n' "$PRIV_LINES_STR" | grep -Fqx "$key"; then
+          if ! grep -Fqx "$key" < <(printf '%s\n' "$PRIV_LINES_STR"); then
             PRIV_LINES_STR+="$key"$'\n'
             PRIV_COUNT=$((PRIV_COUNT+1))
           fi

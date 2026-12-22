@@ -19,7 +19,7 @@ command -v podman >/dev/null 2>&1 || { echo "podman not found. Nothing to stop."
 podman compose --in-pod=false version >/dev/null 2>&1 || { echo "podman compose --in-pod=false not available. Nothing to stop." >&2; exit 0; }
 
 # Show running containers if any
-if podman compose --in-pod=false ps --quiet 2>/dev/null | grep -q .; then
+if running="$(podman compose --in-pod=false ps --quiet 2>/dev/null)" && [ -n "$running" ]; then
   echo "📦 Currently running containers:"
   podman compose --in-pod=false ps
 else

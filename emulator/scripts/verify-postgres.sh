@@ -24,7 +24,7 @@ podman compose --in-pod=false version >/dev/null 2>&1 || { echo "❌ podman comp
 echo "🔎 Verifying PostgreSQL 19 features (service: ${SERVICE})"
 
 # Ensure service is running
-podman compose --in-pod=false ps --quiet "$SERVICE" 2>/dev/null | grep -q . || {
+{ running="$(podman compose --in-pod=false ps --quiet "$SERVICE" 2>/dev/null)" && [ -n "$running" ]; } || {
   echo "❌ Service '${SERVICE}' is not running. Start with: just emu-up or just emu-start" >&2
   exit 2
 }

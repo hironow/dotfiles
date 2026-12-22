@@ -45,7 +45,7 @@ mise_orphans() {
 }
 
 detect() {
-  local exe p name ver
+  local exe p name ver listed
   for exe in $RETIRED_EXES; do
     if p="$(command -v "$exe" 2>/dev/null)"; then
       printf 'path:%s:%s\n' "$exe" "$p"
@@ -54,9 +54,9 @@ detect() {
   for name in $RETIRED_UV_TOOLS; do
     [ -d "$UV_TOOLS/$name" ] && printf 'uv-tool:%s\n' "$name"
   done
-  if command -v brew >/dev/null 2>&1; then
+  if command -v brew >/dev/null 2>&1 && listed="$(brew list --formula 2>/dev/null)"; then
     for name in $RETIRED_BREW; do
-      if brew list --formula 2>/dev/null | grep -qx "$name"; then
+      if grep -qx "$name" < <(printf '%s\n' "$listed"); then
         printf 'brew:%s\n' "$name"
       fi
     done
@@ -68,8 +68,8 @@ detect() {
       done
     done
   fi
-  if command -v code >/dev/null 2>&1; then
-    if code --list-extensions 2>/dev/null | grep -qx "$VSCODE_EXT"; then
+  if command -v code >/dev/null 2>&1 && listed="$(code --list-extensions 2>/dev/null)"; then
+    if grep -qx "$VSCODE_EXT" < <(printf '%s\n' "$listed"); then
       printf 'vscode:%s\n' "$VSCODE_EXT"
     fi
   fi
