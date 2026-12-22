@@ -29,10 +29,10 @@ func run(args []string, stdout, stderr io.Writer, src load.Source, all []rules.R
 	root := flags.String("root", ".", "the repository root")
 	yq := flags.String("yq", "yq", "the yq executable (mikefarah/yq) that reads TOML and YAML")
 	coreImports := flags.Bool("check-core-imports", false, "check only the repo-lint core value API restrictions")
-	adrParent := flags.Bool("check-adr-parent", false, "check new decision records, proposal transitions and adopted bodies against HEAD and its first parent")
+	adrSinceMain := flags.Bool("check-adr-since-main", false, "check new decision records, proposal transitions and adopted bodies in HEAD against the commit where it left origin/main")
 	list := flags.Bool("list", false, "print each rule and why it exists")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "usage: repo-lint [--root DIR] [--list | --check-adr-parent | --check-core-imports]\nRead-only repository policy checks.")
+		fmt.Fprintln(flags.Output(), "usage: repo-lint [--root DIR] [--list | --check-adr-since-main | --check-core-imports]\nRead-only repository policy checks.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -46,14 +46,14 @@ func run(args []string, stdout, stderr io.Writer, src load.Source, all []rules.R
 		return 2
 	}
 	if *coreImports {
-		if *adrParent || *list {
+		if *adrSinceMain || *list {
 			flags.Usage()
 			return 2
 		}
 		all = []rules.Rule{rules.CoreValueAPIs()}
 	}
-	if *adrParent {
-		return checkADRParent(*root, stdout, stderr)
+	if *adrSinceMain {
+		return checkADRSinceMain(*root, stdout, stderr)
 	}
 	if *list {
 		for _, r := range all {

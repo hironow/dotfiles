@@ -10,7 +10,6 @@ import (
 )
 
 // A snapshot reader: membership and bytes always come from the same commit.
-// In PR CI HEAD^1 is the base of the synthetic merge, not a moving branch.
 type decisionSnapshot struct {
 	files map[string]bool
 	cache map[string]string
@@ -44,7 +43,10 @@ func (s *decisionSnapshot) blob(file string) (string, error) {
 	return text, err
 }
 
-func checkADRParent(root string, stdout, stderr io.Writer) int {
+// checkADRSinceMain compares HEAD with the commit where it left main, so it
+// reads every change that is not on main yet, however many commits hold it.
+// In pull request CI that commit is the base of the synthetic merge.
+func checkADRSinceMain(root string, stdout, stderr io.Writer) int {
 	git := func(args ...string) (string, error) {
 		// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 		cmd := exec.Command("git", args...) //nolint:gosec // G204: fixed Git subcommands and paths from the commit tree, no shell.
@@ -52,7 +54,12 @@ func checkADRParent(root string, stdout, stderr io.Writer) int {
 		b, err := cmd.Output()
 		return string(b), err
 	}
-	code, err := compareDecisionCommits(git, stdout)
+	base, err := git("merge-base", "origin/main", "HEAD")
+	if err != nil {
+		fmt.Fprintf(stderr, "cannot find where HEAD left origin/main; fetch its history: %v\n", err)
+		return 2
+	}
+	code, err := compareDecisionCommits(git, strings.TrimSpace(base), stdout)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -60,9 +67,9 @@ func checkADRParent(root string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func compareDecisionCommits(git func(...string) (string, error), stdout io.Writer) (int, error) {
+func compareDecisionCommits(git func(...string) (string, error), base string, stdout io.Writer) (int, error) {
 	const queue = "docs/decision-queue.md"
-	old, err := newDecisionSnapshot("HEAD^1", git)
+	old, err := newDecisionSnapshot(base, git)
 	if err != nil {
 		return 0, err
 	}
@@ -70,7 +77,7 @@ func compareDecisionCommits(git func(...string) (string, error), stdout io.Write
 	if err != nil {
 		return 0, err
 	}
-	changed, err := git("diff", "--name-only", "-z", "--no-renames", "HEAD^1", "HEAD", "--", "docs/adr", "docs/pdr", queue)
+	changed, err := git("diff", "--name-only", "-z", "--no-renames", base, "HEAD", "--", "docs/adr", "docs/pdr", queue)
 	if err != nil {
 		return 0, err
 	}

@@ -9,36 +9,64 @@ import (
 	"testing"
 )
 
-// Exercise the actual first-parent reader. No host hooks, signing keys or network.
-func TestDecisionCommitGate(t *testing.T) {
-	root := t.TempDir()
+// decisionRepo is a throwaway repository: no host hooks, signing keys or network.
+type decisionRepo struct {
+	t    *testing.T
+	root string
+}
+
+func newDecisionRepo(t *testing.T) decisionRepo {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(root, "no-hooks")}, args...)...)
-		cmd.Dir = root
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s: %v", args, b, err)
-		}
+	r := decisionRepo{t, t.TempDir()}
+	r.git("init", "-q")
+	return r
+}
+
+func (r decisionRepo) git(args ...string) {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(r.root, "no-hooks")}, args...)...)
+	cmd.Dir = r.root
+	if b, err := cmd.CombinedOutput(); err != nil {
+		r.t.Fatalf("git %v: %s: %v", args, b, err)
 	}
-	put := func(path, text string) {
-		t.Helper()
-		path = filepath.Join(root, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+}
+
+func (r decisionRepo) put(path, text string) {
+	r.t.Helper()
+	path = filepath.Join(r.root, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		r.t.Fatal(err)
 	}
-	commit := func() { git("add", "."); git("commit", "-qm", "fixture") }
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r decisionRepo) commit() {
+	r.t.Helper()
+	r.git("add", ".")
+	r.git("commit", "-qm", "fixture")
+}
+
+// gate runs the check on HEAD and wants its exit code and a part of its output.
+func (r decisionRepo) gate(want int, reason string) {
+	r.t.Helper()
+	var stdout, stderr bytes.Buffer
+	if got := checkADRSinceMain(r.root, &stdout, &stderr); got != want || !strings.Contains(stdout.String()+stderr.String(), reason) {
+		r.t.Fatalf("want %d %q; got %d: %s %s", want, reason, got, stdout.String(), stderr.String())
+	}
+}
+
+// Each case is one commit on top of main.
+func TestDecisionCommitGate(t *testing.T) {
+	r := newDecisionRepo(t)
+	git, put, commit := r.git, r.put, r.commit
 	gate := func(want int, reason string) {
 		t.Helper()
-		var stdout, stderr bytes.Buffer
-		if got := checkADRParent(root, &stdout, &stderr); got != want || !strings.Contains(stdout.String(), reason) {
-			t.Fatalf("want %d %q; got %d: %s %s", want, reason, got, stdout.String(), stderr.String())
-		}
+		git("update-ref", "refs/remotes/origin/main", "HEAD^1")
+		r.gate(want, reason)
 	}
 	const file = "docs/adr/0104-record.md"
 	const q = "docs/decision-queue.md"
@@ -47,7 +75,6 @@ func TestDecisionCommitGate(t *testing.T) {
 	const index = "## Index\n| 0104 | [R](./0104-record.md) | Proposed |\n"
 	const pending = "## Quick reference (pending approval)\n| ADR-0104 | choose | tech | A | @a | B | @b | 2027-01-01 | Proposed | https://github.com/hironow/dotfiles/pull/800 | - | note | [source](adr/0104-record.md) |\n"
 	const log = "## Decision log\n| ADR-0104 | chose | Accepted | A | @a | B | @b | 2027-01-02 | https://github.com/hironow/dotfiles/pull/800 | note | [source](adr/0104-record.md) |\n"
-	git("init", "-q")
 	put("docs/adr/0050-old.md", "# Pre-queue history\n")
 	commit()
 	put(file, head)
@@ -92,4 +119,33 @@ func TestDecisionCommitGate(t *testing.T) {
 	git("add", q)
 	git("commit", "--amend", "--no-edit", "-q")
 	gate(0, "")
+}
+
+func TestDecisionCommitGateReadsEveryChangeSinceMain(t *testing.T) {
+	const adopted = "docs/adr/0050-old.md"
+	const accepted = "**Status:** Accepted\n\nThe decision.\n"
+	r := newDecisionRepo(t)
+	r.put(adopted, accepted)
+	r.commit()
+	r.git("tag", "left-main")
+	r.gate(2, "origin/main") // without main, the check cannot know what is new
+
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.gate(0, "") // on main itself nothing is new
+
+	r.put(adopted, strings.Replace(accepted, "The", "Another", 1))
+	r.commit()
+	r.put("notes.md", "This commit touches no record.\n")
+	r.commit()
+	r.gate(1, adopted) // the rewrite is in the first of the two commits
+
+	// main adopts another record after the branch left: the branch did not delete it.
+	r.git("checkout", "-q", "--detach", "left-main")
+	r.put("docs/adr/0051-new.md", accepted)
+	r.commit()
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "--detach", "left-main")
+	r.put("notes.md", "This commit touches no record.\n")
+	r.commit()
+	r.gate(0, "")
 }
