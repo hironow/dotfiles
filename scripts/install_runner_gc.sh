@@ -43,6 +43,13 @@ _upsert_env() {
     grep -v "^${_key}=" "$_file" >"$_tmp" || true
   fi
   printf '%s=%s\n' "$_key" "$_value" >>"$_tmp"
+  # mktemp made it root's, mode 0600. Hand it to the runner's owner before the
+  # rename, so that a later failure never leaves a `.env` the runner cannot
+  # read (the service runs unprivileged).
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "$(stat -c '%u:%g' "$(dirname "$_file")")" "$_tmp"
+  fi
+  chmod 0644 "$_tmp"
   mv "$_tmp" "$_file"
 }
 
@@ -145,10 +152,6 @@ for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; 
   [ -f "${_dir}/config.sh" ] || continue
   _env="${_dir}/.env"
   _upsert_env "$_env" "$_hook_key" "$_dest"
-  # Preserve the runner user's ownership — the service runs unprivileged.
-  _owner="$(stat -c '%u:%g' "$_dir")"
-  chown "$_owner" "$_env"
-  chmod 0644 "$_env"
   echo "[4/4] hook: ${_env} -> ${_hook_key}=${_dest}"
   _installed_hook=1
 done

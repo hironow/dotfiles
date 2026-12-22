@@ -155,6 +155,15 @@ def test_upsert_env_works_when_tmp_is_unusable(tmp_path: Path) -> None:
     assert dotenv.read_text(encoding="utf-8").splitlines() == ["LANG=C.UTF-8"]
 
 
+@bashonly
+def test_upsert_env_leaves_a_file_the_runner_can_read(tmp_path: Path) -> None:
+    """`mktemp` makes its file 0600. A later installer step can still fail, and
+    the runner, which is not root, must be able to read `.env` then."""
+    dotenv = tmp_path / ".env"
+    _installer("_upsert_env", str(dotenv), "LANG", "C.UTF-8")
+    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o644
+
+
 # ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #
