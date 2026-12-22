@@ -47,8 +47,10 @@ BROKEN_NESTED = "temp/x"
 
 # Isolate git from the owner's config: no signing, no global hooks or URL
 # rewrites, and file:// submodules allowed for the local fixture repositories.
+# LC_ALL=C: the tests match git's messages, which git translates.
 GIT_ENV = {
     **os.environ,
+    "LC_ALL": "C",
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_TERMINAL_PROMPT": "0",
