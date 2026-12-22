@@ -114,3 +114,38 @@ func TestTarStreamReadsALinkedFileUnderBothNames(t *testing.T) {
 		t.Errorf("got %v, unread %v, %v", got, unread, err)
 	}
 }
+
+// A link through another link ends where the machine says, not where the text
+// of its path seems to lead.
+func TestTarStreamDoesNotGuessWhereALinkEnds(t *testing.T) {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, h := range []tar.Header{
+		{Typeflag: tar.TypeDir, Name: "home/pdf/", Mode: 0o755},
+		{Typeflag: tar.TypeReg, Name: "home/pdf/run.js", Mode: 0o644},
+		{Typeflag: tar.TypeSymlink, Name: "home/pdf/lib", Linkname: "/opt/shared/sub"},
+		{Typeflag: tar.TypeSymlink, Name: "home/pdf/start.js", Linkname: "lib/../run.js"},
+		{Typeflag: tar.TypeSymlink, Name: "home/pdf/through.js", Linkname: "lib/deep.js"},
+		{Typeflag: tar.TypeDir, Name: "home/pdf/sub/", Mode: 0o755},
+		{Typeflag: tar.TypeSymlink, Name: "home/pdf/up.js", Linkname: "sub/../run.js"},
+		{Typeflag: tar.TypeSymlink, Name: "home/pdf/unknown.js", Linkname: "/srv/x/../../home/pdf/run.js"},
+		{Typeflag: tar.TypeDir, Name: "opt/shared/", Mode: 0o755},
+		{Typeflag: tar.TypeDir, Name: "opt/shared/sub/", Mode: 0o755},
+		{Typeflag: tar.TypeReg, Name: "opt/shared/sub/deep.js", Mode: 0o644},
+	} {
+		if err := w.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	unread, err := TarStream(&b).Each(t.Context(), func(f File) { got[f.Path] = true })
+	if err != nil || len(unread) != 2 || unread[0].Path != "/home/pdf/start.js" || unread[1].Path != "/home/pdf/unknown.js" {
+		t.Errorf("unread %v, %v", unread, err)
+	}
+	if !got["/home/pdf/through.js"] || !got["/home/pdf/up.js"] || got["/home/pdf/start.js"] || got["/home/pdf/unknown.js"] {
+		t.Errorf("got %v", got)
+	}
+}

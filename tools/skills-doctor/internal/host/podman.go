@@ -162,7 +162,10 @@ func (t tarStream) Each(ctx context.Context, visit func(File)) ([]Unread, error)
 			folders[name] = true
 		case tar.TypeSymlink, tar.TypeLink:
 			links = append(links, name)
-			leadsTo[name] = linkTarget(name, h)
+			leadsTo[name] = h.Linkname
+			if h.Typeflag == tar.TypeLink {
+				leadsTo[name] = "/" + h.Linkname // counts from the root of the archive
+			}
 		case tar.TypeChar, tar.TypeBlock, tar.TypeFifo: // nothing to read
 		case tar.TypeReg:
 			read[name] = nil
@@ -183,14 +186,7 @@ func (t tarStream) Each(ctx context.Context, visit func(File)) ([]Unread, error)
 		}
 	}
 	for _, name := range links {
-		target := leadsTo[name]
-		for range maxLinks {
-			next, isLink := leadsTo[target]
-			if !isLink {
-				break
-			}
-			target = next
-		}
+		target := linkEnd(name, leadsTo, folders)
 		switch data := read[target]; {
 		case folders[target]: // its files came under their own names
 		case data != nil:
@@ -202,12 +198,38 @@ func (t tarStream) Each(ctx context.Context, visit func(File)) ([]Unread, error)
 	return unread, nil
 }
 
-// linkTarget is the path that the link entry called name leads to. A relative
-// symbolic link starts from its own folder, every other link from the root.
-func linkTarget(name string, h *tar.Header) string {
-	from := "/"
-	if h.Typeflag == tar.TypeSymlink && !path.IsAbs(h.Linkname) {
-		from = path.Dir(name)
+// linkEnd returns where the link called name ends, or "" when the archive does
+// not say: the links lead in a circle, or a path goes up again from a folder
+// that is not in the archive and can be a link itself.
+func linkEnd(name string, leadsTo map[string]string, folders map[string]bool) string {
+	done, sure := "/", true
+	rest := strings.Split(name, "/")
+	for links := 0; len(rest) > 0; {
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if !sure && !folders[done] {
+				return ""
+			}
+			done, sure = path.Dir(done), true
+			continue
+		}
+		next := path.Join(done, part)
+		target, isLink := leadsTo[next]
+		if !isLink {
+			done, sure = next, false
+			continue
+		}
+		if links++; links > maxLinks {
+			return ""
+		}
+		if path.IsAbs(target) {
+			done, sure = "/", true
+		}
+		rest = append(strings.Split(target, "/"), rest...)
 	}
-	return path.Join(from, h.Linkname) //nolint:gosec // G305: the path is only compared and reported; nothing is extracted to a disk.
+	return done
 }

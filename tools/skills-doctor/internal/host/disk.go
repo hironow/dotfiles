@@ -102,7 +102,7 @@ func (w *walk) dir(name string, insideSkill bool) {
 	}
 	entries, err := os.ReadDir(name)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
+		if insideSkill || !errors.Is(err, fs.ErrNotExist) {
 			w.skip(name, err, insideSkill)
 		}
 		return
@@ -129,7 +129,9 @@ func (w *walk) dir(name string, insideSkill bool) {
 }
 
 // link reads what a link leads to. A folder outside a skill can be a skill, a
-// folder of skills or an agent's whole folder, so it is walked as a root is.
+// folder of skills or an agent's whole folder, so it is walked as a root is. A
+// link to a folder in a skill is also a file of that skill, one that holds its
+// target, as in git.
 func (w *walk) link(name string, insideSkill bool) {
 	if !skills.Enters(filepath.Base(name), insideSkill) {
 		return
@@ -146,7 +148,10 @@ func (w *walk) link(name string, insideSkill bool) {
 	case insideSkill && !isSkill(real):
 		w.skip(name, errors.New("a link to a folder outside the skill"), true)
 	default:
-		w.do(func() { w.dir(real, false) })
+		if target, err := os.Readlink(name); err == nil && insideSkill && w.first(name) {
+			w.visit(File{Path: filepath.ToSlash(name), Data: []byte(filepath.ToSlash(target))})
+		}
+		w.do(func() { w.dir(real, insideSkill) })
 	}
 }
 

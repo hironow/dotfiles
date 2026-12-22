@@ -122,6 +122,24 @@ func TestDiskReadsASkillLinkedIntoASkill(t *testing.T) {
 	if got["/x/node_modules/run.js"] != "payload" || len(unread) != 0 {
 		t.Errorf("got %v, unread %v", names(got), unread)
 	}
+	// Git keeps a link as a file that holds its target. So does the scan, and a
+	// link that was added after the install shows as a changed file.
+	if want := filepath.ToSlash(filepath.Join(root, "x", "node_modules")); got["/s/a/lib"] != want {
+		t.Errorf("the link itself is %q, want %q", got["/s/a/lib"], want)
+	}
+}
+
+func TestDiskNamesALinkedSkillItCannotList(t *testing.T) {
+	root := writeTree(t, map[string]string{"/s/a/SKILL.md": "x", "/x/b/SKILL.md": "x"})
+	link(t, filepath.Join(root, "x", "b"), filepath.Join(root, "s", "a", "lib"))
+	lock(t, filepath.Join(root, "x", "b"))
+	if err := os.Chmod(filepath.Join(root, "x", "b"), 0o111); err != nil { //nolint:gosec // G302: a test folder that can be entered and not listed.
+		t.Fatal(err)
+	}
+	_, unread := collect(t, host.Disk{Roots: []string{filepath.Join(root, "s")}}, filepath.ToSlash(root))
+	if len(unread) != 1 || !unread[0].InSkill {
+		t.Errorf("unread %v", unread)
+	}
 }
 
 func TestDiskReadsALinkedLockFileUnderItsOwnName(t *testing.T) {

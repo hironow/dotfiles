@@ -23,8 +23,7 @@ type Unread struct {
 type SkillFiles interface {
 	// Each calls visit once for every file of every skill, and for every lock
 	// file of the skills CLI. visit may be called from several goroutines at
-	// once. After an error the visits are
-	// incomplete.
+	// once. After an error the visits are incomplete.
 	Each(ctx context.Context, visit func(File)) (unread []Unread, err error)
 }
 

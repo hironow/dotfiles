@@ -422,7 +422,8 @@ What it reads by default, with no network:
   A folder with a SKILL.md is a skill: every file in it is read, node_modules
   too, but not .git. Outside a skill, node_modules, .venv and site-packages are
   not entered. Links to other folders are followed, but never to a filesystem
-  root, the home folder or a network share.
+  root, the home folder or a network share (one that is mounted is a folder like
+  any other).
   - the lock files of the skills CLI (.skill-lock.json, skills-lock.json)
 
 What it reports:

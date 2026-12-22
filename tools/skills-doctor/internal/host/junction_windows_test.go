@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/skills-doctor/internal/host"
@@ -27,10 +26,7 @@ func TestDiskFollowsAJunction(t *testing.T) {
 		t.Errorf("Real(%s) = %s, %v", through, real, err)
 	}
 	got, unread := collect(t, host.Disk{Roots: []string{filepath.Join(root, "agent")}, Home: root}, filepath.ToSlash(root))
-	if want := []string{"/store/bad/SKILL.md"}; !slices.Equal(names(got), want) || len(unread) != 0 {
+	if want := []string{"/store/bad/SKILL.md", "/store/bad/up"}; !slices.Equal(names(got), want) || len(unread) != 0 {
 		t.Errorf("got %v, unread %v", names(got), unread)
-	}
-	if len(got) == 1 && !strings.HasPrefix(names(got)[0], "/store/") {
-		t.Errorf("the file must be read under its real path: %v", names(got))
 	}
 }
