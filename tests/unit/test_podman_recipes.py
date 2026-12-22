@@ -356,7 +356,7 @@ def test_formal_gate_runs_pinned_models_then_actual_script_simulation(
         for line in (sandbox / "mise.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert all(
-        row[:4] == ["x", "npm:@informalsystems/quint@0.33.0", "--", "quint"]
+        row[:4] == ["x", "npm:@informalsystems/quint@0.35.0", "--", "quint"]
         for row in tools[:3]
     )
     audit = json.loads((sandbox / "pytest.json").read_text(encoding="utf-8"))

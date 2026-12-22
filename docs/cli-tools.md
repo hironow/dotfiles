@@ -40,7 +40,7 @@ Also verify that checksum mismatches, swapped install destinations, and signatur
 Because the 2.44.6 Mac payload contains no symlinks, the hook rejects any new links.
 If the distribution layout changes, re-verify the layout rather than relaxing the checks.
 
-On this Mac, all 8,706 entries matched and ARM64 startup succeeded.
+On this Mac, all 8,991 entries matched and ARM64 startup succeeded.
 For Linux, signatures and ELF CPU types were checked, which does not mean execution on Linux or Intel Mac was tested.
 Processes started before activating mise do not get an updated PATH automatically.
 Use a fresh mise environment or the explicit recipe, and do not delete the old root-owned AWS installation without separate permission.
