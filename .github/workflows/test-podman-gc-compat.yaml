@@ -26,6 +26,7 @@ on:
       - 'tests/unit/test_podman_gc_simulation.py'
       - 'tests/unit/_pwsh.py'
       - '.github/workflows/test-podman-gc-compat.yaml'
+  workflow_call:
 
 permissions:
   contents: read

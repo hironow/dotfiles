@@ -26,6 +26,7 @@ on:
       - '.devcontainer/allow-podman-stop-pasta.sh'
       - '.github/workflows/test-emulators.yaml'
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
 
 permissions:
   contents: read
