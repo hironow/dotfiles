@@ -219,7 +219,7 @@ The list of aliases and excluded TCP ports is in [`docs/portless-urls.md`](./doc
 
 ## Dev Container
 
-`.devcontainer/devcontainer.json` (Debian 12, official Microsoft features, and the local `dotfiles-tools` feature) defines the shared environment for [Dev Container](https://containers.dev/) and CI (`devcontainers/ci`) (ADR 0002).
+`.devcontainer/devcontainer.json` (Debian 13, official Microsoft features, and the local `dotfiles-tools` feature) defines the shared environment for [Dev Container](https://containers.dev/) and CI (`devcontainers/ci`) (ADR 0002).
 It includes `just`, `mise`, `hk`, `ruff`, `shellcheck`, `markdownlint-cli2`, Node.js (LTS), and five AI CLIs (`codex`, `antigravity`, `claude`, `copilot`, `pi`).
 The operator authenticates each CLI once per container.
 If the clone has `.git`, `postCreateCommand` installs hk hooks via `just install-hooks`.
