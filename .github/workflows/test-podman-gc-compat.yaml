@@ -3,10 +3,9 @@ name: Podman GC PowerShell compatibility
 # scripts/runner_gc_win.ps1 runs on Windows PowerShell 5.1 in production
 # (scripts/runner_gc.sh calls powershell.exe); the unit job replays it on the
 # runner's pwsh 7. windows-powershell-51 runs its JSON reader on the real 5.1.
-# linux-powershell-74-observation only observes PowerShell 7.4, whose
-# ConvertFrom-Json has no -DateKind: a Created it reads as a date becomes
-# DateTime, and the GC keeps that item (it fails closed). That is recorded,
-# not supported, and the job is not a required check.
+# linux-powershell-74 replays it on PowerShell 7.4, which the GC does not
+# support: its ConvertFrom-Json has no -DateKind, so a Created it reads as a
+# date becomes DateTime. The replays expect the GC to keep that item.
 on:
   push:
     branches: [main]
@@ -49,8 +48,8 @@ jobs:
         shell: cmd
         run: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests\powershell\get_podman_json_51.ps1
 
-  linux-powershell-74-observation:
-    name: GC replays on PowerShell 7.4 (observation only)
+  linux-powershell-74:
+    name: GC replays on PowerShell 7.4
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -81,25 +80,5 @@ jobs:
             exit 1
           fi
           echo "PODMAN_GC_TEST_PWSH=$RUNNER_TEMP/powershell-7.4.22/pwsh" >> "$GITHUB_ENV"
-      # Expected: positive-collection cases whose Created 7.4 reads as a date
-      # fail (the GC keeps those items). A Created it does not read as a date,
-      # such as nanoseconds, stays a string and may still collect. Anything
-      # else - a safety oracle failure, an error, a skip - is not expected.
       - name: Run the PowerShell GC replays on 7.4.22
-        shell: bash
-        run: |
-          uvx pytest -q -rA --tb=line tests/unit/test_podman_gc_simulation.py -k powershell 2>&1 | tee "$RUNNER_TEMP/gc-powershell-74.txt"
-      - name: Record each case's outcome
-        if: always()
-        shell: bash
-        run: |
-          report="$RUNNER_TEMP/gc-powershell-74.txt"
-          {
-            echo '## GC replays on PowerShell 7.4.22 (observation only)'
-            echo
-            echo 'Expected: only positive-collection cases fail whose Created 7.4 reads as a date (it becomes DateTime and the GC keeps the item). A Created it does not read as a date, such as nanoseconds, stays a string and may collect. Any other failure, error, or skip is not expected.'
-            echo
-            echo '```text'
-            if [[ -f "$report" ]]; then cat "$report"; else echo 'no report: the replays did not run'; fi
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: uvx pytest -q -rA tests/unit/test_podman_gc_simulation.py -k powershell

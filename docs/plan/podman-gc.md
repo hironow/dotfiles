@@ -117,9 +117,9 @@ comes back as the object itself, with `RepoTags` still an array (5.1's
 reply throws. The full replays run on native 5.1 with
 `DOTFILES_TEST_PWSH=powershell.exe`, outside CI. The real watchdog and engine
 remain platform acceptance work. The same workflow runs the PowerShell replays on
-PowerShell 7.4.22 as an observation only; 7.4 is not supported. Its
-`ConvertFrom-Json` has no `-DateKind`: a `Created` it reads as a date becomes
-`DateTime`, and that item is kept. A form it does not read as a date, such as
+PowerShell 7.4.22, which is not supported. Its `ConvertFrom-Json` has no
+`-DateKind`: a `Created` it reads as a date becomes `DateTime`, and the replays
+expect the GC to keep that item. A form it does not read as a date, such as
 nanoseconds, stays a string and passes the usual checks.
 
 ## Parent integration contract
