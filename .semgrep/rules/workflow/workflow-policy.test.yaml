@@ -21,25 +21,39 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
-      # ruleid: workflow-cache-save-only-on-push
+      # ruleid: workflow-cache-save-only-on-main
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x
           key: k
-      # ruleid: workflow-cache-save-only-on-push
+      # ruleid: workflow-cache-save-only-on-main
       - if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x
           key: k
-      # ok: workflow-cache-save-only-on-push
+      # A push to another branch: no other run can read that entry.
+      # ruleid: workflow-cache-save-only-on-main
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x
           key: k
-      # ruleid: workflow-cache-save-only-on-push
-      - if: github.event_name == 'push' || github.event_name == 'pull_request'
+      # Also true for pull_request_target, which can build a pull request's code.
+      # ruleid: workflow-cache-save-only-on-main
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: x
+          key: k
+      # ok: workflow-cache-save-only-on-main
+      - if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: x
+          key: k
+      # ruleid: workflow-cache-save-only-on-main
+      - if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') || github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x
@@ -125,13 +139,13 @@ jobs:
         group: [1, 2]
     steps:
       # ruleid: workflow-cache-save-has-one-writer
-      - if: github.event_name == 'push'
+      - if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x
           key: k
       # ok: workflow-cache-save-has-one-writer
-      - if: github.event_name == 'push' && matrix.group == 1
+      - if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.group == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: x

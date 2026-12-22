@@ -46,10 +46,12 @@ rules:
           metavariable: $COND
           regex: '\A(?![\s\S]*github\.event\.pull_request\.draft == false)'
 
-  # ci-speed.md: the default branch seeds caches; a pull request only restores.
-  - id: workflow-cache-save-only-on-push
+  # ci-speed.md: the default branch seeds caches; every other run only restores.
+  # The event is named too, because pull_request_target also runs on main's ref
+  # and can build a pull request's code.
+  - id: workflow-cache-save-only-on-main
     message: >-
-      Save a cache only on a push: the `if:` is `github.event_name == 'push'`, optionally `&& matrix.<key> == <value>`, and nothing else.
+      Save a cache only from main: the `if:` is `github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')`, optionally `&& matrix.<key> == <value>`, and nothing else.
     severity: ERROR
     languages: [yaml]
     patterns:
@@ -71,7 +73,7 @@ rules:
                     ...
               - metavariable-regex:
                   metavariable: $COND
-                  regex: "\\A(?!\\s*(?:\\$\\{\\{\\s*)?github\\.event_name == 'push'(?:\\s*&&\\s*matrix\\.[A-Za-z_]+ == ['\"]?[A-Za-z0-9_-]+['\"]?)?(?:\\s*\\}\\})?\\s*\\Z)"
+                  regex: "\\A(?!\\s*(?:\\$\\{\\{\\s*)?github\\.ref == 'refs/heads/main' && \\(github\\.event_name == 'push' \\|\\| github\\.event_name == 'workflow_dispatch'\\)(?:\\s*&&\\s*matrix\\.[A-Za-z_]+ == ['\"]?[A-Za-z0-9_-]+['\"]?)?(?:\\s*\\}\\})?\\s*\\Z)"
       - metavariable-regex:
           metavariable: $ACTION
           regex: '\Aactions/cache/save@'
