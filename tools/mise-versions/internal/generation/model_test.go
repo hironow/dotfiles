@@ -337,7 +337,7 @@ func TestValidateRejects(t *testing.T) {
 			want:   "not declared",
 		},
 		"exact pin disagrees with the host": {
-			mutate: func(d *table) { d.must("tools").set(`npm:cf`, strValue("9.9.9")) },
+			mutate: func(d *table) { d.must("tools").set(`npm:@informalsystems/quint`, strValue("9.9.9")) },
 			want:   "must agree",
 		},
 		"fetch names a tool that is not in [tools]": {

@@ -49,7 +49,7 @@ PDOC := "mise exec -- uv run pdoc"
 UV := "mise exec -- uv"
 # Project gates must not re-resolve or rewrite uv.lock on drift (ADR-0044).
 UV_RUN := "mise exec -- uv run --frozen"
-QUINT := "mise x npm:@informalsystems/quint@0.33.0 -- quint"
+QUINT := "mise x npm:@informalsystems/quint@0.35.0 -- quint"
 PODMAN_COMPOSE := "PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --in-pod=false"
 # semgrep's CLI wrapper. The interpreter is pinned to 3.14: on Python 3.15
 # semgrep-core dies at startup on Linux, because semgrep derives its stack soft
@@ -1765,13 +1765,16 @@ update-all-submodules:
     @echo "✅ Submodules updated. Working tree status (empty = clean):"
     @git status --short
 
+# The AWS HTTP backend has no release feed. Verify its signed archives separately.
+MISE_UP := "mise up --exclude http:aws"
+
 # Update (all): update gcloud/brew and tools (bun-only Node policy per ADR 0027)
 [group('setup')]
 update-all:
     just update-gcloud
     just update-brew
     @echo "◆ mise..."
-    @if command -v mise >/dev/null 2>&1; then mise up && mise plugins up; else echo 'mise not found; skip'; fi
+    @if command -v mise >/dev/null 2>&1; then {{ MISE_UP }} && mise plugins up; else echo 'mise not found; skip'; fi
     @echo "◆ gh..."
     @if command -v gh >/dev/null 2>&1; then gh extension upgrade --all; else echo 'gh not found; skip'; fi
     @echo "◆ tldr..."
@@ -1789,7 +1792,7 @@ update-all-safe:
     just update-gcloud
     just update-brew
     @echo "◆ mise..."
-    @if command -v mise >/dev/null 2>&1; then mise up && mise plugins up; else echo 'mise not found; skip'; fi
+    @if command -v mise >/dev/null 2>&1; then {{ MISE_UP }} && mise plugins up; else echo 'mise not found; skip'; fi
     @echo "◆ gh..."
     @if command -v gh >/dev/null 2>&1; then gh extension upgrade --all; else echo 'gh not found; skip'; fi
     @echo "◆ tldr..."

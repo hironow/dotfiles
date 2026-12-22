@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-MAC_SHA = "ec350e9e8e9ceb49ccd2cb7fcdc69f3b6a424f83dbae64f3dc6499157a5eca07"
+MAC_SHA = "5d46bfdb99fa7f467d43c1d7e3d11daff3bb6cf012d28e5c452df42edf08372a"
 
 
 def aws_spec() -> dict:
@@ -55,7 +55,7 @@ def fixture_hook(tmp_path: Path) -> tuple[str, Path, Path, Path, dict[str, str]]
     executable(
         home / ".local/bin/mise",
         "#!/bin/sh\nset -eu\n"
-        '[ "$*" = "-C / where http:aws@2.39.6" ] || exit 79\n'
+        '[ "$*" = "-C / where http:aws@2.44.6" ] || exit 79\n'
         'printf "%s\\n" "$FIXTURE_ENGINE_PATH"\n',
     )
     pkgutil = tmp_path / "pkgutil"
@@ -76,7 +76,7 @@ def fixture_hook(tmp_path: Path) -> tuple[str, Path, Path, Path, dict[str, str]]
         "HOME": str(home),
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "MISE_TOOL_NAME": "http:aws",
-        "MISE_TOOL_VERSION": "2.39.6",
+        "MISE_TOOL_VERSION": "2.44.6",
         "MISE_TOOL_INSTALL_PATH": str(install),
         "FIXTURE_ENGINE_PATH": str(install),
         "FIXTURE_RUNTIME": str(runtime),
@@ -182,7 +182,7 @@ def test_unpack_guards_fail_before_outside_or_archive_mutation(
         script = script.replace(hashlib.sha256(before).hexdigest(), "0" * 64)
     elif fault == "query":
         script = script.replace(
-            '"$manager" -C / where http:aws@2.39.6', "/usr/bin/false"
+            '"$manager" -C / where http:aws@2.44.6', "/usr/bin/false"
         )
     elif fault == "signature":
         script = script.replace("94KV3E626L", "0000000000")

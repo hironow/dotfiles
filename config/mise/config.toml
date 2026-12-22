@@ -18,12 +18,12 @@ just = "latest"
 # rust-analyzer: the LSP server of the shared rust-analyzer-lsp Claude plugin
 # (ADR 0057). A component of this toolchain, so it moves with the pin; rustup's
 # proxy alone runs nothing ("Unknown binary 'rust-analyzer'").
-rust = { version = "1.99.1", components = ["rust-analyzer"] }
+rust = { version = "1.100.1", components = ["rust-analyzer"] }
 # opentofu — terraform-compatible IaC. Required by `just test-iac`
 # so `mise x -- tofu` resolves from the non-mise-activated bash
 # sub-shell that `just` spawns under ADR 0023 (mise-activate-only,
 # no shims PATH). Pinned for repeatable IaC test runs across machines.
-opentofu = "1.13.9"
+opentofu = "1.13.12"
 # Python toolchain = the astral trio, always: uv (packages/runner), ruff
 # (lint + format), ty (type checking; https://github.com/astral-sh/ty).
 # mypy / pyright are retired (2026-09-08) — do not reintroduce them. Declared
@@ -42,12 +42,12 @@ opentofu = "1.13.9"
 # hook run `uv run --frozen --only-group lint ruff`, i.e. that repo's own
 # lint-group pin, never these.
 uv = "latest"
-ruff = "0.17.4"
-ty = "0.0.101"
+ruff = "0.17.8"
+ty = "1.5.0"
 # golangci-lint v2: the Go quality gate (`just go-lint` / `just check`).
 # Aqua backend. Bare `mise exec -- golangci-lint` can still resolve Go's
 # GOBIN copy, so justfile recipes pin `aqua:golangci/golangci-lint`.
-"aqua:golangci/golangci-lint" = "2.15.0"
+"aqua:golangci/golangci-lint" = "2.16.0"
 kotlin = "latest"
 java = "latest"
 gradle = "latest"
@@ -57,11 +57,11 @@ python = "latest"
 vp = { version = "latest", bun_args = "--minimum-release-age=0" }
 markdownlint-cli2 = { version = "latest", bun_args = "--minimum-release-age=0" }
 # Install Git hooks per clone with just install-hooks.
-"packslip:github.com/jdx/hk" = "2.16.0"
+"packslip:github.com/jdx/hk" = "2.18.0"
 # portless (local-dev HTTPS proxy). De-orphaned from the retired
 # pnpm-global subsystem (ADR 0017): declare it here so `mise ls` shows
 # a config source instead of an untracked orphan.
-"npm:portless" = { version = "0.17.0", bun_args = "--minimum-release-age=0" }
+"npm:portless" = { version = "0.19.0", bun_args = "--minimum-release-age=0" }
 # eza — modern ls replacement aliased unconditionally-now-guarded in
 # .zshrc (`alias ls='eza ...'`). Declared here so `mise activate` puts
 # it on PATH for every dir; without a config source the installed
@@ -73,7 +73,7 @@ eza = "0.23.5"
 # an orphan and `mise x` fails with "couldn't exec process" (seen live
 # 2026-08-17 on WSL, where brew never provides it). Pinned (not "latest")
 # for cross-machine reproducibility (ADR 0006).
-shellcheck = "0.11.0"
+shellcheck = "0.12.0"
 # jactionlint — a GitHub Actions workflow linter that some repositories this
 # host works on run in `just check` (with shellcheck). Their CI installs 1.8.2,
 # so the host pins the same version; a newer major would lint differently from
@@ -92,41 +92,41 @@ shellcheck = "0.11.0"
 # an ungated entry makes `mise install` / `mise exec` hard-fail on Windows
 # (incl. WSL git hooks that pick up the Windows mise on the /mnt/c PATH). sheldon
 # is a zsh plugin manager — irrelevant on Windows anyway.
-starship = "1.27.0"
+starship = "1.28.1"
 "aqua:rossmacarthur/sheldon" = { version = "0.8.6", os = ["linux", "macos"] }
 # fzf — fuzzy finder. Its Ctrl-R / completion init (`fzf --zsh`) lives in
 # .zshrc AFTER `mise activate` for the same reason as the prompt tools above.
 # Declared here so WSL (no Homebrew) gets it; on a Mac brew also provides it.
 # Pinned for cross-machine reproducibility. (opentofu, the other
 # WSL-orphaned alias `t`, is already declared earlier in this file.)
-fzf = "0.75.0"
+fzf = "0.76.0"
 
 # Review, content search, path search, and replacement tools on every host.
 # Use upstream binaries through aqua, including native Windows (no Node
 # wrapper or Ubuntu's fdfind rename). Exact pins keep CLI syntax consistent.
 # hunk needs mise >= 2026.8.6 on Windows; its binaries support Windows x64
 # and macOS/Linux x64 or arm64 (Linux needs glibc). See docs/cli-tools.md.
-hunk = "0.25.0"
-ripgrep = "15.2.0"
+hunk = "0.26.0"
+ripgrep = "16.0.0"
 fd = "10.5.2"
 sd = "1.1.0"
 # Read-only structured queries and targeted process diagnosis.
 # Explicit aqua backends identify upstream jq/mikefarah yq and resolve fq
 # even without a bare registry shorthand.
-witr = "0.3.4"
+witr = "0.4.0"
 "aqua:jqlang/jq" = "1.8.2"
-"aqua:mikefarah/yq" = "4.54.3"
+"aqua:mikefarah/yq" = "4.55.1"
 "aqua:wader/fq" = "0.18.0"
 # gh: GitHub CLI. skills-update/restore and `gh auth` need it (unauthenticated
 # API calls hit the 60/h rate limit).
-gh = "2.106.0"
+gh = "latest"
 # mq: only the main raw CLI, not helper binaries or deb/rpm. Skip Intel macOS
 # (no upstream asset), even in unrestricted `mise install`. Per-platform SHA256
 # pins are checked BEFORE execution: API + checksums.txt agree on integrity,
 # not publisher provenance. Keep inline for tools/mise-versions' TOML subset.
 # Explicit platform assets also avoid host-expanded os()/arch() templates
 # incorrectly resolving every cross-platform lock entry to the host binary.
-"github:harehare/mq" = { version = "0.10.1", os = ["macos/arm64", "linux/x64", "linux/arm64", "windows/x64", "windows/arm64"], rename_exe = "mq", platforms = { macos-arm64 = { asset_pattern = "mq-aarch64-apple-darwin", checksum = "sha256:223516efdc8f3c14f7934b3bc0791c86cc3f2c84bfa1159bb164dee3cccde083" }, linux-x64 = { asset_pattern = "mq-x86_64-unknown-linux-gnu", checksum = "sha256:1c08db356c9c4231df449d634f25802799b5f6ca92a7a3ef1c5c7fc682306464" }, linux-arm64 = { asset_pattern = "mq-aarch64-unknown-linux-gnu", checksum = "sha256:8a42a4898fd982b10f17e5bf40991a706d33117f2cf7e8fb66a94da18a5e4023" }, windows-x64 = { asset_pattern = "mq-x86_64-pc-windows-msvc.exe", checksum = "sha256:3c2a1ea8bc27af55178045a4d5e1a987a380c2972477456303ac0a9a5d51801f" }, windows-arm64 = { asset_pattern = "mq-aarch64-pc-windows-msvc.exe", checksum = "sha256:493f106633a7929b4700b426550c87cb9dc36bf387dcea95fb17e0a217d4fc1e" } } }
+"github:harehare/mq" = { version = "0.12.0", os = ["macos/arm64", "linux/x64", "linux/arm64", "windows/x64", "windows/arm64"], rename_exe = "mq", platforms = { macos-arm64 = { asset_pattern = "mq-aarch64-apple-darwin", checksum = "sha256:aa8d46c500a656dff5888305bd6608b7191fc6b4f1b1f97594c59c665937a76e" }, linux-x64 = { asset_pattern = "mq-x86_64-unknown-linux-gnu", checksum = "sha256:50b94c76fc2b69f33607c018e05f99877c3695d67064406aeab0e3633ff697ea" }, linux-arm64 = { asset_pattern = "mq-aarch64-unknown-linux-gnu", checksum = "sha256:b6a0f3f30657d673f085f579b8dc6ff71178faaa7f7de9428cb41550c31e9d34" }, windows-x64 = { asset_pattern = "mq-x86_64-pc-windows-msvc.exe", checksum = "sha256:ccb6a153c5cc1fdd597f6eb47e0988dcf0de6b5446c91b37bf87930b165a1874" }, windows-arm64 = { asset_pattern = "mq-aarch64-pc-windows-msvc.exe", checksum = "sha256:05a30151b96e210bb5de661f9e3295f35e74310aa3c08cde4846d3e919184460" } } }
 
 # rtk + headroom — base tooling every agent session goes through (ADR 0047):
 # rtk compresses command output (dotfiles owns its Claude hook; never run
@@ -141,11 +141,11 @@ gh = "2.106.0"
 # telemetry is pinned off in [env] below. After either moves, `just doctor`
 # checks the contracts dotfiles relies on (rtk-guard, *-telemetry, headroom-cli).
 rtk = "latest"
-"pypi:headroom-ai" = { version = "0.41.0", extras = "proxy,code", uvx_args = "--python 3.13 --exclude-newer 0d" }
+"pypi:headroom-ai" = { version = "0.46.0", extras = "proxy,code", uvx_args = "--python 3.13 --exclude-newer 0d" }
 # Required Podman Compose provider; only its dedicated CLI environment is age-exempt.
 "pypi:podman-compose" = { version = "1.6.0", uvx_args = "--python 3.13 --exclude-newer 0d" }
 # Shared IDE/CI CLI: freeze the already validated local version.
-"npm:@devcontainers/cli" = { version = "0.90.0", bun_args = "--minimum-release-age=0" }
+"npm:@devcontainers/cli" = { version = "0.93.0", bun_args = "--minimum-release-age=0" }
 
 # quint — the Quint model checker, i.e. the formal-methods gate: a Quint model
 # plus a seeded simulation is mandatory for autonomous stop/delete logic in any
@@ -159,7 +159,7 @@ rtk = "latest"
 # exactly (ADR 0006): a checker sitting under a mandatory gate must change its
 # verdicts deliberately. `quint verify` (apalache) needs a JVM, `quint run` /
 # `quint test` do not — `java` is already declared above either way.
-"npm:@informalsystems/quint" = { version = "0.33.0", bun_args = "--minimum-release-age=0" }
+"npm:@informalsystems/quint" = { version = "0.35.0", bun_args = "--minimum-release-age=0" }
 
 # LSP servers for the shared Claude plugins (dump/harness/claude-plugins.json,
 # ADR 0057): gopls-lsp runs `gopls`, typescript-lsp runs
@@ -224,7 +224,7 @@ rtk = "latest"
 # directory: no installer/sudo, root-owned legacy replacement or credentials IO.
 # Keep inline for the frozen-version parser. String "false" is a native mise bool
 # option. Windows stays external; Linux requires glibc. See docs/cli-tools.md.
-"http:aws" = { version = "2.39.6", os = ["macos/x64", "macos/arm64", "linux/x64", "linux/arm64"], shared_extraction = "false", bin = "aws", postinstall = "set -eu\ncase \"$(/usr/bin/uname -s)\" in\n  Linux) exit 0 ;;\n  Darwin) ;;\n  *) printf '%s\\n' 'Unsupported AWS package host' >&2; exit 65 ;;\nesac\nfail() { printf 'AWS unpack refused: %s\\n' \"$1\" >&2; exit 65; }\n[ \"${MISE_TOOL_NAME-}\" = 'http:aws' ] || fail 'unexpected tool identity'\n[ \"${MISE_TOOL_VERSION-}\" = '2.39.6' ] || fail 'unexpected tool version'\nroot=${MISE_TOOL_INSTALL_PATH-}\ncase \"$root\" in /*) ;; *) fail 'install path must be absolute' ;; esac\n[ \"$root\" != / ] || fail 'root directory is not an install'\n[ -d \"$root\" ] && [ ! -L \"$root\" ] || fail 'install directory is missing or a symlink'\ntrusted_path=\"$HOME/.local/bin:$HOME/.local/share/mise/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin\"\nmanager=$(PATH=\"$trusted_path\" command -v mise) || fail 'trusted mise manager not found'\ncase \"$manager\" in /*) ;; *) fail 'mise manager must be an absolute path' ;; esac\n[ -f \"$manager\" ] && [ -x \"$manager\" ] || fail 'mise manager is not executable'\nexpected=$(PATH=\"$trusted_path\" \"$manager\" -C / where http:aws@2.39.6) || fail 'engine path query rejected current installation'\ncase \"$expected\" in /*) ;; *) fail 'engine path must be absolute' ;; esac\n[ \"$expected\" != / ] || fail 'root directory is not an install'\n[ -d \"$expected\" ] && [ ! -L \"$expected\" ] || fail 'engine directory is missing or a symlink'\nroot=$(CDPATH= cd \"$root\" && pwd -P)\nexpected=$(CDPATH= cd \"$expected\" && pwd -P)\n[ \"$root\" = \"$expected\" ] || fail 'install path differs from engine path'\npayload=\"$root/payload\"\n[ -d \"$payload\" ] && [ ! -L \"$payload\" ] || fail 'payload directory is missing or a symlink'\n[ \"$(CDPATH= cd \"$payload\" && pwd -P)\" = \"$root/payload\" ] || fail 'payload escaped install directory'\nraw=\"$payload/aws\"\n[ -f \"$raw\" ] && [ ! -L \"$raw\" ] || fail 'raw package must be a regular non-symlink file'\nfor entry in \"$payload\"/.[!.]* \"$payload\"/..?* \"$payload\"/*; do\n  if [ -e \"$entry\" ] || [ -L \"$entry\" ]; then\n    [ \"$entry\" = \"$raw\" ] || fail 'unexpected pre-existing payload entry'\n  fi\ndone\nsum=$(/usr/bin/shasum -a 256 \"$raw\")\n[ \"${sum%% *}\" = 'ec350e9e8e9ceb49ccd2cb7fcdc69f3b6a424f83dbae64f3dc6499157a5eca07' ] || fail 'raw package digest changed'\ntmp=$(/usr/bin/mktemp -d \"$root/.aws-pkg.XXXXXX\")\ntrap '/bin/rm -rf \"$tmp\"' 0\nLC_ALL=C /usr/sbin/pkgutil --check-signature \"$raw\" > \"$tmp/signature\"\n/usr/bin/grep -E 'Developer ID Installer: .*\\(94KV3E626L\\)' \"$tmp/signature\" >/dev/null || fail 'unexpected Apple developer Team ID'\n/usr/bin/grep -F 'Apple Root CA' \"$tmp/signature\" >/dev/null || fail 'missing Apple certificate chain'\n/usr/bin/grep -E 'trusted by (the Apple notary service|macOS)' \"$tmp/signature\" >/dev/null || fail 'package trust not confirmed'\n/usr/sbin/pkgutil --expand-full \"$raw\" \"$tmp/expanded\"\nsource=\"$tmp/expanded/aws-cli.pkg/Payload/aws-cli\"\n[ -d \"$source\" ] && [ ! -L \"$source\" ] || fail 'unexpected package layout'\n[ -f \"$source/aws\" ] && [ -x \"$source/aws\" ] && [ ! -L \"$source/aws\" ] || fail 'missing payload launcher'\n[ -f \"$source/aws_completer\" ] && [ -x \"$source/aws_completer\" ] && [ ! -L \"$source/aws_completer\" ] || fail 'missing payload completer'\n# The signature-verified 2.39.6 payload has no links; any new layout needs review.\n[ -z \"$(/usr/bin/find \"$source\" -type l -print)\" ] || fail 'unexpected payload links'\n/bin/rm -f \"$raw\"\n/bin/cp -pR \"$source/.\" \"$payload/\"\n[ -f \"$payload/aws\" ] && [ -x \"$payload/aws\" ] && [ ! -L \"$payload/aws\" ] || fail 'invalid installed launcher'\n[ -f \"$payload/aws_completer\" ] && [ -x \"$payload/aws_completer\" ] && [ ! -L \"$payload/aws_completer\" ] || fail 'invalid installed completer'\n/usr/bin/file -b \"$payload/aws\" | /usr/bin/grep -F 'arm64' >/dev/null || fail 'installed launcher lacks ARM64'\n", platforms = { macos-arm64 = { url = "https://awscli.amazonaws.com/AWSCLIV2-2.39.6.pkg", checksum = "sha256:ec350e9e8e9ceb49ccd2cb7fcdc69f3b6a424f83dbae64f3dc6499157a5eca07", format = "raw", bin_path = "payload" }, macos-x64 = { url = "https://awscli.amazonaws.com/AWSCLIV2-2.39.6.pkg", checksum = "sha256:ec350e9e8e9ceb49ccd2cb7fcdc69f3b6a424f83dbae64f3dc6499157a5eca07", format = "raw", bin_path = "payload" }, linux-x64 = { url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.39.6.zip", checksum = "sha256:7a121264f2637a3b90767aaf5bdd43ee88b8c925a931d0479fa2ce22b1a2fa76", format = "zip", bin_path = "aws/dist" }, linux-arm64 = { url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.39.6.zip", checksum = "sha256:5763332bdcb432c19ee122545856fd350c3bb306753212deedcfccc76f4d20c3", format = "zip", bin_path = "aws/dist" } } }
+"http:aws" = { version = "2.44.6", os = ["macos/x64", "macos/arm64", "linux/x64", "linux/arm64"], shared_extraction = "false", bin = "aws", postinstall = "set -eu\ncase \"$(/usr/bin/uname -s)\" in\n  Linux) exit 0 ;;\n  Darwin) ;;\n  *) printf '%s\\n' 'Unsupported AWS package host' >&2; exit 65 ;;\nesac\nfail() { printf 'AWS unpack refused: %s\\n' \"$1\" >&2; exit 65; }\n[ \"${MISE_TOOL_NAME-}\" = 'http:aws' ] || fail 'unexpected tool identity'\n[ \"${MISE_TOOL_VERSION-}\" = '2.44.6' ] || fail 'unexpected tool version'\nroot=${MISE_TOOL_INSTALL_PATH-}\ncase \"$root\" in /*) ;; *) fail 'install path must be absolute' ;; esac\n[ \"$root\" != / ] || fail 'root directory is not an install'\n[ -d \"$root\" ] && [ ! -L \"$root\" ] || fail 'install directory is missing or a symlink'\ntrusted_path=\"$HOME/.local/bin:$HOME/.local/share/mise/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin\"\nmanager=$(PATH=\"$trusted_path\" command -v mise) || fail 'trusted mise manager not found'\ncase \"$manager\" in /*) ;; *) fail 'mise manager must be an absolute path' ;; esac\n[ -f \"$manager\" ] && [ -x \"$manager\" ] || fail 'mise manager is not executable'\nexpected=$(PATH=\"$trusted_path\" \"$manager\" -C / where http:aws@2.44.6) || fail 'engine path query rejected current installation'\ncase \"$expected\" in /*) ;; *) fail 'engine path must be absolute' ;; esac\n[ \"$expected\" != / ] || fail 'root directory is not an install'\n[ -d \"$expected\" ] && [ ! -L \"$expected\" ] || fail 'engine directory is missing or a symlink'\nroot=$(CDPATH= cd \"$root\" && pwd -P)\nexpected=$(CDPATH= cd \"$expected\" && pwd -P)\n[ \"$root\" = \"$expected\" ] || fail 'install path differs from engine path'\npayload=\"$root/payload\"\n[ -d \"$payload\" ] && [ ! -L \"$payload\" ] || fail 'payload directory is missing or a symlink'\n[ \"$(CDPATH= cd \"$payload\" && pwd -P)\" = \"$root/payload\" ] || fail 'payload escaped install directory'\nraw=\"$payload/aws\"\n[ -f \"$raw\" ] && [ ! -L \"$raw\" ] || fail 'raw package must be a regular non-symlink file'\nfor entry in \"$payload\"/.[!.]* \"$payload\"/..?* \"$payload\"/*; do\n  if [ -e \"$entry\" ] || [ -L \"$entry\" ]; then\n    [ \"$entry\" = \"$raw\" ] || fail 'unexpected pre-existing payload entry'\n  fi\ndone\nsum=$(/usr/bin/shasum -a 256 \"$raw\")\n[ \"${sum%% *}\" = '5d46bfdb99fa7f467d43c1d7e3d11daff3bb6cf012d28e5c452df42edf08372a' ] || fail 'raw package digest changed'\ntmp=$(/usr/bin/mktemp -d \"$root/.aws-pkg.XXXXXX\")\ntrap '/bin/rm -rf \"$tmp\"' 0\nLC_ALL=C /usr/sbin/pkgutil --check-signature \"$raw\" > \"$tmp/signature\"\n/usr/bin/grep -E 'Developer ID Installer: .*\\(94KV3E626L\\)' \"$tmp/signature\" >/dev/null || fail 'unexpected Apple developer Team ID'\n/usr/bin/grep -F 'Apple Root CA' \"$tmp/signature\" >/dev/null || fail 'missing Apple certificate chain'\n/usr/bin/grep -E 'trusted by (the Apple notary service|macOS)' \"$tmp/signature\" >/dev/null || fail 'package trust not confirmed'\n/usr/sbin/pkgutil --expand-full \"$raw\" \"$tmp/expanded\"\nsource=\"$tmp/expanded/aws-cli.pkg/Payload/aws-cli\"\n[ -d \"$source\" ] && [ ! -L \"$source\" ] || fail 'unexpected package layout'\n[ -f \"$source/aws\" ] && [ -x \"$source/aws\" ] && [ ! -L \"$source/aws\" ] || fail 'missing payload launcher'\n[ -f \"$source/aws_completer\" ] && [ -x \"$source/aws_completer\" ] && [ ! -L \"$source/aws_completer\" ] || fail 'missing payload completer'\n# The signature-verified 2.44.6 payload has no links; any new layout needs review.\n[ -z \"$(/usr/bin/find \"$source\" -type l -print)\" ] || fail 'unexpected payload links'\n/bin/rm -f \"$raw\"\n/bin/cp -pR \"$source/.\" \"$payload/\"\n[ -f \"$payload/aws\" ] && [ -x \"$payload/aws\" ] && [ ! -L \"$payload/aws\" ] || fail 'invalid installed launcher'\n[ -f \"$payload/aws_completer\" ] && [ -x \"$payload/aws_completer\" ] && [ ! -L \"$payload/aws_completer\" ] || fail 'invalid installed completer'\n/usr/bin/file -b \"$payload/aws\" | /usr/bin/grep -F 'arm64' >/dev/null || fail 'installed launcher lacks ARM64'\n", platforms = { macos-arm64 = { url = "https://awscli.amazonaws.com/AWSCLIV2-2.44.6.pkg", checksum = "sha256:5d46bfdb99fa7f467d43c1d7e3d11daff3bb6cf012d28e5c452df42edf08372a", format = "raw", bin_path = "payload" }, macos-x64 = { url = "https://awscli.amazonaws.com/AWSCLIV2-2.44.6.pkg", checksum = "sha256:5d46bfdb99fa7f467d43c1d7e3d11daff3bb6cf012d28e5c452df42edf08372a", format = "raw", bin_path = "payload" }, linux-x64 = { url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.6.zip", checksum = "sha256:b708499fae77c88d3ba061ca06ac1b0391f2a743b5f23f1f727a78dff33b5b42", format = "zip", bin_path = "aws/dist" }, linux-arm64 = { url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.44.6.zip", checksum = "sha256:3bcfe314760883f68a7791f9bdb1db6adc6f389f7f3c7fb5c2f0320e383983e6", format = "zip", bin_path = "aws/dist" } } }
 
 # Cloud-service dev CLIs (npm-distributed). Declared "latest" like the
 # AI CLIs above — tracks the true newest release. Concrete pins for the
@@ -232,9 +232,7 @@ rtk = "latest"
 # backend avoids registry-alias ambiguity.
 #   cf -> Cloudflare CLI, resend-cli -> Resend, @stripe/cli -> Stripe,
 #   @dataform/cli -> Dataform (BigQuery ELT)
-# Keep cf on an explicit beta pin until 1.0.0. When bumping it, also update
-# config/mise/image-tools.toml and run `just mise-versions-sync` for host/image parity.
-"npm:cf" = { version = "1.0.0-beta.30", bun_args = "--minimum-release-age=0" }
+"npm:cf" = { version = "latest", bun_args = "--minimum-release-age=0" }
 "npm:resend-cli" = { version = "latest", bun_args = "--minimum-release-age=0" }
 "npm:@stripe/cli" = { version = "latest", bun_args = "--minimum-release-age=0" }
 "npm:@dataform/cli" = { version = "latest", bun_args = "--minimum-release-age=0" }
@@ -244,8 +242,8 @@ rtk = "latest"
 # uvx like the other Python CLIs. The owner exempts it from the seven-day wait
 # (2026-11-10), like headroom and podman-compose: only its dedicated tool
 # environment, through --exclude-newer 0d. Upstream supports Linux and macOS
-# only: mise skips it on Windows. Pinned; bump deliberately. See docs/cli-tools.md.
-"pypi:google-colab-cli" = { version = "0.8.0", uvx_args = "--python 3.13 --exclude-newer 0d", os = ["linux", "macos"] }
+# only: mise skips it on Windows. See docs/cli-tools.md.
+"pypi:google-colab-cli" = { version = "latest", uvx_args = "--python 3.13 --exclude-newer 0d", os = ["linux", "macos"] }
 
 [env]
 # Anonymous telemetry off for the base tools (ADR 0047): rtk only reports after
