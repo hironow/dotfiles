@@ -455,6 +455,14 @@ def test_rtk_1_1_ng_is_recorded_as_a_fixed_tool_proxy() -> None:
     assert "ng" not in guard.RTK_RUN_SUBCOMMANDS
 
 
+def test_rtk_1_4_nix_is_recorded_as_a_fixed_tool_proxy() -> None:
+    # rtk 1.4.0 added `nix`: it filters `nix search` and hands every other
+    # argument list to nix, so the walk checks `nix` like a bare command
+    guard = check._load_command_guard()
+    assert "nix" in guard.RTK_FILTER_SUBCOMMANDS
+    assert "nix" not in guard.RTK_RUN_SUBCOMMANDS
+
+
 def test_a_proxy_answering_health_in_a_new_shape_warns() -> None:
     # j-cc would never recognise it: each launch waits, then goes direct
     facts = _facts(headroom_proxy=(4321, {"status": "ok"}))

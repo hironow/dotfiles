@@ -354,7 +354,7 @@ func checkPiRTK(t *testing.T, tool string) {
 		m := &fake.Machine{
 			Programs: map[string]process.Program{"rtk": {Path: "/b/rtk"}},
 			Replay: []fake.Invocation{{
-				Command: process.Command{Path: "/b/rtk", Args: []string{"rtk", "rewrite", "git status"}, Timeout: 2 * time.Second},
+				Command: process.Command{Path: "/b/rtk", Args: []string{"rtk", "rewrite", "--", "git status"}, Timeout: 2 * time.Second},
 				Result:  test.result,
 			}},
 		}

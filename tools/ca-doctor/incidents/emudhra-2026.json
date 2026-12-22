@@ -3,8 +3,8 @@
   "type": "tls-endpoint-and-version",
   "title": "eMudhra intermediate CA private key compromise",
   "source": "https://emudhra.we-have-a-problem.com/",
-  "reviewedAt": "2026-11-26",
-  "reviewAfter": "2026-12-24",
+  "reviewedAt": "2026-12-23",
+  "reviewAfter": "2027-01-20",
   "controlURL": "https://emudhra.we-have-a-problem.com/",
   "hosts": [
     "dv-g3b-emudhra.we-have-a-problem.com",
@@ -25,11 +25,11 @@
   "floors": {
     "go": [{"branch": "1.27", "minimum": "1.27.3"}, {"branch": "1.26", "minimum": "1.26.10"}],
     "node": [{"branch": "22", "minimum": "22.23.4"}, {"branch": "24", "minimum": "24.22.1"}, {"branch": "26", "minimum": "26.12.1"}],
-    "uv": [{"branch": "0.13", "minimum": "0.13.5"}],
+    "uv": [{"branch": "0.13", "minimum": "0.13.5"}, {"branch": "0.14", "minimum": "0.14.0"}],
     "certifi": [{"branch": "2026", "minimum": "2026.10.19"}],
     "pip": [{"branch": "26", "minimum": "26.2.2"}],
     "rustup": [{"branch": "1", "minimum": "1.29.2"}],
-    "bun": [{"branch": "1.4", "minimum": "1.4.4"}],
+    "bun": [{"branch": "1.4", "minimum": "1.4.4"}, {"branch": "1.5", "minimum": "1.5.0"}],
     "mise": [{"branch": "2026", "minimum": "2026.10.17"}]
   },
   "untrustedRoots": [
@@ -47,6 +47,8 @@
     "OS/browser revocation, PEM bundles and runtime CA stores are independent; update each consumer.",
     "Rust: inspect each Cargo.lock for rustls-webpki 0.103.16 or later and webpki-roots/webpki-root-certs 1.0.11 or later (1.0.10 removed emSign ECC Root CA - G3; 1.0.11 also removed emSign Root CA - C1 and emSign ECC Root CA - C3), or a documented backport; rustc alone is not evidence.",
     "macOS 27.2.1, 26.7.3 and 15.8.3 block the 12 certificates in the command-line tools and remove the two roots from /etc/ssl/cert.pem (Apple, 2026-11-09): update macOS before editing the OS bundle.",
-    "Windows CPython takes trust anchors from the ROOT store and ignores the CTL; CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10 and 3.15.2 (2026-10-25) carry the fix (gh-160040): update every Python, including the ones uv manages."
+    "Windows CPython takes trust anchors from the ROOT store and ignores the CTL; CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10 and 3.15.2 (2026-10-25) carry the fix (gh-160040): update every Python, including the ones uv manages.",
+    "uv 0.14 and later let the operating system verify certificates on macOS and Windows by default: there the OS checks decide, not uv's version. On Linux uv keeps its bundled roots.",
+    "eMudhra also revoked eight RSA CAs (G2B/G2C, 2026-11-07), because it cannot show how their keys were handled. No leak is known, and the test hosts of this record do not cover them. Bun 1.5.0 blocks their keys (https://bugzilla.mozilla.org/show_bug.cgi?id=2083449#c82)."
   ]
 }

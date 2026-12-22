@@ -20,7 +20,7 @@ func TestRenderParsePreservesTheOracleRun(t *testing.T) {
 		},
 	}}
 	answers := []pirtk.Answer{{
-		Registered: true, Argv: [][]string{{"--version"}, {"rewrite", "git status"}}, Command: "rtk git status",
+		Registered: true, Argv: [][]string{{"--version"}, {"rewrite", "--", "git status"}}, Command: "rtk git status",
 	}}
 	extension := []byte("vendored extension\n")
 	corpus, err := pirtk.Render(extension, scenarios, answers)

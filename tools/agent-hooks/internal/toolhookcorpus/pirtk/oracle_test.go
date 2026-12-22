@@ -155,7 +155,7 @@ func TestRunUsesPiExecAndLogsArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []pirtk.Answer{{
-		Registered: true, Argv: [][]string{{"--version"}, {"rewrite", "git status"}}, Command: "rtk git status",
+		Registered: true, Argv: [][]string{{"--version"}, {"rewrite", "--", "git status"}}, Command: "rtk git status",
 	}}
 	if !reflect.DeepEqual(answers, want) {
 		t.Fatalf("Pi answered %+v; want %+v", answers, want)
