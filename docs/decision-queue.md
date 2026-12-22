@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0105 | Land changes in dotfiles through a commit queue instead of merging pull requests | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-15 | Proposed | The owner asked for the move on 2026-12-22 (quoted in the record); [PR #796](https://github.com/hironow/dotfiles/pull/796) | - | Would supersede 0103, and parts of 0051, 0078, 0079, 0084, 0085, 0088, 0089 and 0104 | [0105](adr/0105-dotfiles-lands-changes-through-a-commit-queue.md) |
 
 ## Decision log
 
