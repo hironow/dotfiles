@@ -115,6 +115,7 @@ tools/simple-server/simple-server.exe
 /output/brotli-doctor/
 /output/crypto-doctor/
 /output/kernel-doctor/
+/output/skills-doctor/
 /output/run-hidden/
 
 # Stray `bunx skills` output. The CLI's real lock is ~/.agents/.skill-lock.json

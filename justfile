@@ -2142,6 +2142,21 @@ brotli-doctor *args:
 brotli-doctor-build-all:
     @bash -c 'set -eu; for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do os="${target%/*}"; arch="${target#*/}"; suffix=""; if [ "$os" = windows ]; then suffix=.exe; fi; (cd tools/brotli-doctor && CGO_ENABLED=0 GOTOOLCHAIN=local GOOS="$os" GOARCH="$arch" mise exec -- go build -trimpath -o "../../output/brotli-doctor/brotli-doctor-$os-$arch$suffix" .); done'
 
+# Build the skills doctor: it checks the installed agent skills against reviewed
+# records of attacks on published skills. It never writes (skills-doctor --help).
+[doc('Build the skills doctor (reads this machine, never writes)')]
+[group('doctor')]
+skills-doctor-build:
+    @cd tools/skills-doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/skills-doctor/ .
+
+# Run the built skills doctor (build it first with skills-doctor-build). Opt-in:
+# it reads every installed skill, so just doctor does not call it.
+[doc('Run the skills doctor: installed skills against known attacks (--upstream, --podman, --root)')]
+[group('doctor')]
+[positional-arguments]
+skills-doctor *args:
+    @bash -c 'bin=output/skills-doctor/skills-doctor; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin="$bin.exe" ;; esac; if [ ! -x "$bin" ]; then echo "WARN skills-build - run just skills-doctor-build first"; exit 1; fi; exec "$bin" --source tools/skills-doctor "$@"' -- "$@"
+
 # Opt-in Linux kernel CVE evidence. Compares the kernel version a host
 # reports against reviewed, source-cited fix floors; never a verdict, and it
 # patches nothing. doctor treats its output as advisory only (ADR-0065).
