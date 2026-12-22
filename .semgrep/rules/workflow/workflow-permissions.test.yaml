@@ -1,8 +1,15 @@
-name: Podman GC PowerShell compatibility
-on: [push]
-# ruleid: workflow-gc-compat-token-reads-only
+name: Fixture
+on:
+  workflow_call:
+# A caller that may write to issues would pass that right on.
+permissions:
+  contents: read
+  issues: write
+# ruleid: workflow-token-reads-only
 jobs:
+  # ruleid: workflow-token-reads-only
   a:
     runs-on: ubuntu-latest
+    "permissions": write-all
     steps:
       - run: echo hi

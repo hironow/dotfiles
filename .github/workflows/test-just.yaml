@@ -21,6 +21,9 @@ on:
       - 'tests/durations/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: Just Sandbox Tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true

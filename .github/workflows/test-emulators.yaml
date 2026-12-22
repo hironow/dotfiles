@@ -27,6 +27,9 @@ on:
       - '.github/workflows/test-emulators.yaml'
     types: [opened, synchronize, reopened, ready_for_review]
 
+permissions:
+  contents: read
+
 concurrency:
   group: Test Emulators-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true

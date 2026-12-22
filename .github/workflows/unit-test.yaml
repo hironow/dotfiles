@@ -15,6 +15,9 @@ on:
     # marked ready would not get a run until its next push.
     types: [opened, synchronize, reopened, ready_for_review]
 
+permissions:
+  contents: read
+
 concurrency:
   group: Unit Tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true

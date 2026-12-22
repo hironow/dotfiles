@@ -1,11 +1,24 @@
 rules:
-  # The GC compatibility workflow only reads the repository.
-  - id: workflow-gc-compat-token-reads-only
+  # These workflows run code that is not on main yet. A called workflow without
+  # `permissions:` gets its caller's token, and can only lower those rights.
+  # The one workflow that publishes is named here.
+  - id: workflow-token-reads-only
     message: >-
-      Podman GC PowerShell compatibility must declare `permissions:` with `contents: read`.
+      Declare `permissions:` with `contents: read` and nothing else for the workflow, and none for a job. A workflow that must write needs an exception in this rule.
     severity: ERROR
-    languages: [generic]
+    languages: [yaml]
     patterns:
-      - pattern-regex: '(?m)^jobs:'
-      - pattern-regex: '(?s)\Aname: Podman GC PowerShell compatibility\n.*'
-      - pattern-not-regex: '(?ms)\A.*^permissions:\n  contents: read\n.*'
+      - pattern-either:
+          - patterns:
+              - pattern-regex: '(?m)^jobs:'
+              - pattern-not-regex: '(?ms)\A.*^permissions:\n  contents: read\n(?! ).*'
+          - patterns:
+              - pattern-inside: |
+                  jobs:
+                    ...
+              - pattern: |
+                  $JOB:
+                    ...
+                    permissions: $RIGHTS
+                    ...
+      - pattern-not-regex: '(?s)\Aname: Deploy to GitHub Pages\n.*'
