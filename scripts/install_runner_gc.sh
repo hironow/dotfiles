@@ -30,12 +30,15 @@ _dest="/usr/local/bin/runner-gc.sh"
 _legacy_dest="/usr/local/bin/runner-gc"
 
 # The runner reads `.env` from its own install dir at service start. Upsert the
-# key (portable, no `sed -i`) so re-running never duplicates the line.
+# key (portable, no `sed -i`) so re-running never duplicates the line. The
+# temporary file sits next to `.env`, not in /tmp: /tmp can be a full tmpfs,
+# and a rename within one directory is atomic where a move across file systems
+# is not.
 _upsert_env() {
   _file="$1"
   _key="$2"
   _value="$3"
-  _tmp="$(mktemp)"
+  _tmp="$(mktemp "${_file}.XXXXXX")"
   if [ -f "$_file" ]; then
     grep -v "^${_key}=" "$_file" >"$_tmp" || true
   fi

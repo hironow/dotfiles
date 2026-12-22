@@ -141,6 +141,20 @@ def test_upsert_env_replaces_the_key_and_keeps_the_rest(tmp_path: Path) -> None:
     ]
 
 
+@bashonly
+def test_upsert_env_works_when_tmp_is_unusable(tmp_path: Path) -> None:
+    """The incident that moved TMPDIR: `/tmp` was a full tmpfs."""
+    dotenv = tmp_path / ".env"
+    _installer(
+        "_upsert_env",
+        str(dotenv),
+        "LANG",
+        "C.UTF-8",
+        env={"TMPDIR": str(tmp_path / "missing")},
+    )
+    assert dotenv.read_text(encoding="utf-8").splitlines() == ["LANG=C.UTF-8"]
+
+
 # ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #
