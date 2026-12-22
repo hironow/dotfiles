@@ -445,8 +445,9 @@ def basename_flavors() -> dict[str, str]:
 
 def run_guard(script: Path, kind: str, text: str, path_dir: str | None = None) -> dict:
     """What the guard does with one input: its exit code, and its reason when it
-    blocks. path_dir, when given, goes first on PATH (it holds a basename)."""
-    env = dict(os.environ)
+    blocks. path_dir, when given, goes first on PATH (it holds a basename). The
+    locale is fixed, because LEADING_DIAGNOSTICS knows bash's English."""
+    env = os.environ | {"LC_ALL": "C.UTF-8"}
     if path_dir is not None:
         env["PATH"] = path_dir + os.pathsep + env["PATH"]
     done = subprocess.run(

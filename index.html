@@ -252,7 +252,7 @@
             <tr><td class="k">just</td><td class="mut hide-narrow">runner</td><td>the only entrypoint: every task is a recipe in one root justfile</td></tr>
             <tr><td class="k">uv</td><td class="mut hide-narrow">python</td><td>packages and venvs; a new release waits seven days before it resolves</td></tr>
             <tr><td class="k">bun</td><td class="mut hide-narrow">node</td><td>the only Node package manager; npm, yarn, and pnpm are blocked by a hook</td></tr>
-            <tr><td class="k">prek</td><td class="mut hide-narrow">git hook</td><td>format, lint, and semgrep gates before every commit</td></tr>
+            <tr><td class="k">hk</td><td class="mut hide-narrow">git hook</td><td>read-only checks before every commit: private keys, forbidden words, file syntax</td></tr>
             <tr><td class="k">ruff, semgrep</td><td class="mut hide-narrow">lint</td><td>guardrail rules with co-located fixtures, self-tested in CI</td></tr>
             <tr><td class="k">agent CLIs</td><td class="mut hide-narrow">agents</td><td>claude, codex, gemini (antigravity), copilot, pi, pinned like any other tool</td></tr>
             <tr><td class="k">fzf, ghostty</td><td class="mut hide-narrow">terminal</td><td>fuzzy everything, GPU-accelerated terminal</td></tr>
@@ -285,7 +285,7 @@
             <tr><td class="k">skills</td><td>declared in one lock file; the self-authored ones live in <a href="https://github.com/hironow/skills" rel="noopener noreferrer">hironow/skills</a>, each with its provenance and upstream credit; homes link into one store</td></tr>
             <tr><td class="k">plugins</td><td>this repo's own autodesign, autoresearch, autoreview, and grilling, plus a shared set every Claude home gets</td></tr>
             <tr><td class="k">doctrine</td><td>TDD (red, green, refactor), Tidy First, Conventional Commits, semgrep guardrails, decision records for every rule</td></tr>
-            <tr><td class="k">gates</td><td>Claude Code hooks, prek, and CI hold the rules whatever an agent decides</td></tr>
+            <tr><td class="k">gates</td><td>Claude Code hooks, hk, and CI hold the rules whatever an agent decides</td></tr>
             <tr><td class="k">web ui</td><td>the platform first, then <a href="https://github.com/vercel-labs/ui" rel="noopener noreferrer">ui-sdk</a> web components; this page loads them from a hash-checked copy</td></tr>
           </tbody>
         </table>

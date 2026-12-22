@@ -10,7 +10,7 @@ OS packages such as Podman use native installation paths and check the minimum v
 | Source | Role |
 | --- | --- |
 | `install.sh` / `bootstrap.ps1` | Detect the OS and run initial setup (ADR 0005, ADR 0039; Podman exception in ADR 0067) |
-| `config/mise/config.toml` | Pin versions of host tools (`just`, `uv`, `prek`, `vp`, `markdownlint-cli2`, `node`, five AI CLIs, etc.) across all three OSes (ADR 0006) |
+| `config/mise/config.toml` | Pin versions of host tools (`just`, `uv`, `hk`, `vp`, `markdownlint-cli2`, `node`, five AI CLIs, etc.) across all three OSes (ADR 0006) |
 | `config/mise/image-tools.toml` | Hold the single source for `/etc/mise/config.toml` baked into the Dev Container, verified tarballs, and Linux bootstrap versions. The matching section in `install.sh` is generated from this file, and `just lint` / `just check` detect drift (ADR 0060) |
 | `.devcontainer/devcontainer.json` | Trixie / Podman sandbox shared by CI and IDEs (ADR 0001, ADR 0002, ADR 0067) |
 | `dump/<host>/` | Per-OS package lists (Homebrew, Scoop, gcloud, etc.; ADR 0030) |
@@ -156,7 +156,7 @@ mx mise set WORLD=hello         # Write to mise environment without encryption
 | `just ci` | `just check` (Python, Go, shell, Markdown, and JS/TS lint; Pi extension and Go tests; Quint models), Claude config check, unit tests, semgrep rule tests, IaC tests, instruction budget, skill declarations, emulator lint, and forbidden tokens | No |
 | `just ci-all` | `ci` + Dev Container sandbox tests + `install.sh` check (`just test-install` standalone) | Yes |
 | `just ci-emu` | Emulator lint, startup, fast tests, and e2e | Yes |
-| `just check-all` | prek hooks + `ci-all` (manual final gate before push; not a git hook, ADR 0085) | Yes |
+| `just check-all` | hk hooks + `ci-all` (manual final gate before push; not a git hook, ADR 0085) | Yes |
 | `just test` | Sandbox tests inside Dev Container (filter with `install`, `validate`, `versions`, `deploy`, or `check`, e.g., `just test-mark validate`) | Yes |
 
 `tests/unit/` passes on native Windows too (POSIX-only checks are skipped).
@@ -220,9 +220,9 @@ The list of aliases and excluded TCP ports is in [`docs/portless-urls.md`](./doc
 ## Dev Container
 
 `.devcontainer/devcontainer.json` (Debian 12, official Microsoft features, and the local `dotfiles-tools` feature) defines the shared environment for [Dev Container](https://containers.dev/) and CI (`devcontainers/ci`) (ADR 0002).
-It includes `just`, `mise`, `prek`, `ruff`, `shellcheck`, `markdownlint-cli2`, Node.js (LTS), and five AI CLIs (`codex`, `antigravity`, `claude`, `copilot`, `pi`).
+It includes `just`, `mise`, `hk`, `ruff`, `shellcheck`, `markdownlint-cli2`, Node.js (LTS), and five AI CLIs (`codex`, `antigravity`, `claude`, `copilot`, `pi`).
 The operator authenticates each CLI once per container.
-If the clone has `.git`, `postCreateCommand` installs prek hooks via `just install-hooks`.
+If the clone has `.git`, `postCreateCommand` installs hk hooks via `just install-hooks`.
 
 - Claude Code: `/devcontainer`
 - VS Code / Cursor: `Reopen in Container` via the Dev Containers extension

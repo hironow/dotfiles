@@ -5,8 +5,9 @@ or third-party skills in `dump/harness/skill-lock.json`).
 
 ## Where skills live and how they reach agents
 
-- **hironow/skills** holds self-authored skills and forks with local changes
-  (branch → PR with `just check` → squash merge).
+- **hironow/skills** holds self-authored skills and forks with local changes. It
+  takes no PRs: run `just check`, then land the change through its commit queue
+  (the `trunk-based-development` skill).
 - **`~/.agents/skills` (the store)** holds every skill, installed by
   `bunx skills` (`-a universal` so the CLI writes only the store) and declared
   in `dump/harness/skill-lock.json` (dotfiles ADR 0043). Pi reads the store
@@ -67,11 +68,11 @@ metadata:
    `REPLACE_FORK_WITH_UPSTREAM` / `KEEP_BOTH_DIFFERENTIATE` (edit only the
    fork's description).
 5. **Execute (place successor → verify consumers → retire old copy)**:
-   - keep/port: merge in `hironow/skills`, run `just skills-update`, retire
+   - keep/port: land it in `hironow/skills`, run `just skills-update`, retire
      upstream with `bunx skills remove -g <upstream-name> -y`, then run
      `just dump-skills-lock` and `just skills-place`.
-   - replace: `bunx skills add <repo> -g -s <name> -y -a universal`, delete fork
-     in `hironow/skills` (PR, merge), then run `just skills-update` and
+   - replace: `bunx skills add <repo> -g -s <name> -y -a universal`, delete the
+     fork in `hironow/skills` and land that, then run `just skills-update` and
      `just dump-skills-lock --allow-self-drop`.
    - verify: `just skills-place` (0 kept, 0 missing) and `just audit-consumers`
      in `hironow/skills`.
@@ -112,4 +113,4 @@ Write instructions in English; keep the reader's language for Japanese-writing
 skills and human-facing templates/outputs. After a rewrite, run a read-only
 model fidelity check comparing original and rewrite for semantic differences
 (omission, addition, meaning change, reference break) and fix every medium/high
-finding before merging.
+finding before you land it.

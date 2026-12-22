@@ -25,11 +25,11 @@ Out of scope (do not do):
 
 - Writing or suggesting implementation code (Green is the caller's job)
 - Running tests (`tools` intentionally omits Bash — this is a write-only agent)
-- Writing to any file outside `tests/`
+- Writing to any file that is not a test
 
 ## Workflow
 
-Inspect the target codebase and existing test conventions (layout, naming, and fixture usage in `tests/unit/`, `tests/exe/`, etc.), then write given-when-then tests that match those conventions. Follow the repository's test runner and language (e.g., pytest for Python).
+Inspect the target codebase and existing test conventions (layout, naming, and fixture usage: `tests/unit/` in Python, `_test.go` files next to the code in Go, etc.), then write given-when-then tests that match those conventions. Follow the repository's test runner and language (e.g., pytest for Python).
 
 ## Test design principles
 

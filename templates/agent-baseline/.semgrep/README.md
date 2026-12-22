@@ -18,10 +18,9 @@ just semgrep                              # = semgrep --config .semgrep/rules/ -
 semgrep --test --config .semgrep/rules/ .semgrep/tests/   # validate the rules themselves
 ```
 
-CI runs `just semgrep` as part of the required quality gate; the pre-commit hook
-runs it too. `.semgrepignore` at the repo root keeps `tests/` in scope (Semgrep
-skips it by default when that file is missing) and leaves out the rule fixtures
-in `.semgrep/tests/`.
+CI runs `just semgrep` as part of the required quality gate. `.semgrepignore` at
+the repo root keeps `tests/` in scope (Semgrep skips it by default when that file
+is missing) and leaves out the rule fixtures in `.semgrep/tests/`.
 
 ## Current rules
 
