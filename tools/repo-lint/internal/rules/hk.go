@@ -184,6 +184,14 @@ func (s hkStep) declaration(template bool) string {
 	if s.filter != "" {
 		fmt.Fprintf(&b, "    %s\n", s.filter)
 	}
+	if !template {
+		switch s.name {
+		case "check-yaml", "check-toml", "check-json":
+			// On Windows hk runs a string command with cmd.exe, which cannot run
+			// these POSIX commands. This is the shell hk uses everywhere else.
+			b.WriteString("    shell = \"sh -o errexit -c\"\n")
+		}
+	}
 	fmt.Fprintf(&b, "    check = %s\n  }\n", s.command)
 	return b.String()
 }

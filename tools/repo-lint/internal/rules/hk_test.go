@@ -23,18 +23,21 @@ steps {
     depends = "forbidden-tokens-staged"
     exclude = excluded
     glob = List("*.yaml", "*.yml")
+    shell = "sh -o errexit -c"
     check = #"for f in {{files}}; do yq ea -o=yaml -p=yaml -e '[.] | length <= 1' -- "$f" > /dev/null || exit 1; done"#
   }
   ["check-toml"] {
     depends = "forbidden-tokens-staged"
     exclude = excluded
     glob = "*.toml"
+    shell = "sh -o errexit -c"
     check = "yq -o=yaml -p=toml '.' -- {{files}} > /dev/null"
   }
   ["check-json"] {
     depends = "forbidden-tokens-staged"
     exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
     glob = "*.json"
+    shell = "sh -o errexit -c"
     check = #"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#
   }
   ["check-added-large-files"] {
@@ -204,6 +207,10 @@ func TestHKRejectsUnsupportedSyntax(t *testing.T) {
 			{"exclude = excluded", "exclude = all"},
 			{"check-json", "check-json-replaced"},
 			{"check-added-large-files", "mixed-line-ending"},
+			{"    shell = \"sh -o errexit -c\"\n", ""},
+			{"sh -o errexit -c", "sh -c"},
+			{"sh -o errexit -c", "bash -o errexit -c"},
+			{"check = \"hk util", "shell = \"sh -o errexit -c\"\n    check = \"hk util"},
 		}},
 		{"template", templateHKCheckOnly(), templatePrecommitPath, templateHKFixture, [][2]string{
 			{"check-yaml", "unknown"},
