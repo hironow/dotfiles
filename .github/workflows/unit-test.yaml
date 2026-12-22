@@ -14,9 +14,14 @@ on:
     # ready_for_review is not in the default event set; without it a draft
     # marked ready would not get a run until its next push.
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: Unit Tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

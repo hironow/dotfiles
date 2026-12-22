@@ -1,12 +1,26 @@
 rules:
-  # The GC compatibility workflow cancels the run a newer push to the same ref
-  # replaces, checked by the test this rule replaced.
-  - id: workflow-gc-compat-cancels-stale-runs
+  # A called workflow gets its caller's github.workflow and github.ref: groups
+  # built from them are equal, and the called workflows cancel each other. The
+  # workflow's own name keeps them apart. The pull request, else the commit,
+  # keeps one change from cancelling the run of another. The site has one
+  # deployment at a time, so its workflow is named here.
+  - id: workflow-cancels-only-its-own-stale-runs
     message: >-
-      Podman GC PowerShell compatibility must declare `concurrency:` with `group: ${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: true`.
+      Declare `concurrency:` with `group: <the workflow's name>-${{ github.event.pull_request.number || github.sha }}` and `cancel-in-progress: true` for the workflow, and none for a job. A workflow that needs another group needs an exception in this rule.
     severity: ERROR
-    languages: [generic]
+    languages: [yaml]
     patterns:
-      - pattern-regex: '(?m)^jobs:'
-      - pattern-regex: '(?s)\Aname: Podman GC PowerShell compatibility\n.*'
-      - pattern-not-regex: '(?ms)\A.*^concurrency:\n  group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true\n.*'
+      - pattern-either:
+          - patterns:
+              - pattern-regex: '(?m)^jobs:'
+              - pattern-not-regex: '(?s)\Aname: ([^\n]+)\n(?:.*\n)?concurrency:\n  group: \1-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: true\n.*'
+          - patterns:
+              - pattern-inside: |
+                  jobs:
+                    ...
+              - pattern: |
+                  $JOB:
+                    ...
+                    concurrency: $GROUP
+                    ...
+      - pattern-not-regex: '(?s)\Aname: Deploy to GitHub Pages\n.*'

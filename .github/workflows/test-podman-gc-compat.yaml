@@ -26,12 +26,13 @@ on:
       - 'tests/unit/test_podman_gc_simulation.py'
       - 'tests/unit/_pwsh.py'
       - '.github/workflows/test-podman-gc-compat.yaml'
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: Podman GC PowerShell compatibility-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

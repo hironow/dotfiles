@@ -1,11 +1,15 @@
-name: Podman GC PowerShell compatibility
-on: [push]
+name: Fixture
+on:
+  workflow_call:
+# Another workflow's name: called side by side, the two cancel each other.
 concurrency:
-  group: ${{ github.run_id }}
+  group: Another fixture-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
-# ruleid: workflow-gc-compat-cancels-stale-runs
+# ruleid: workflow-cancels-only-its-own-stale-runs
 jobs:
+  # ruleid: workflow-cancels-only-its-own-stale-runs
   a:
     runs-on: ubuntu-latest
+    "concurrency": ${{ github.workflow }}
     steps:
       - run: echo hi

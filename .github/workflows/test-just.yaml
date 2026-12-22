@@ -20,9 +20,13 @@ on:
       - 'tests/unit/**'
       - 'tests/durations/**'
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: Just Sandbox Tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
