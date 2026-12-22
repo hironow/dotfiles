@@ -61,7 +61,7 @@ func piRTK(call ir.Call, machine Machine) ir.Outcome {
 	}
 	// rtk.ts runs "rtk" by name (Node's spawn), so argv[0] is "rtk".
 	result, err := machine.Run(process.Command{
-		Path: program.Path, Args: []string{"rtk", "rewrite", command}, Timeout: piRTKTimeout,
+		Path: program.Path, Args: []string{"rtk", "rewrite", "--", command}, Timeout: piRTKTimeout,
 	})
 	rewritten, ok := rtkpolicy.PiRewrite(command, rtkpolicy.PiRun{
 		Ended: err == nil, Signaled: result.Signaled, Exit: result.Exit, Stdout: result.Stdout,

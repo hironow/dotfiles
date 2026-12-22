@@ -30,7 +30,7 @@ func fakeScript(scenario Scenario) (string, error) {
 		script.WriteString("sleep 0.100\n")
 		script.WriteString(printBytes(stdout[rewrite.PauseAt:]))
 	} else if command, ok := scenario.Command.(string); ok && string(stdout) == "rtk "+command+"\n" {
-		script.WriteString("printf 'rtk %s\\n' \"$2\"\n")
+		script.WriteString("[ \"$2\" = -- ] && shift\nprintf 'rtk %s\\n' \"$2\"\n")
 	} else {
 		script.WriteString(printBytes(stdout))
 	}

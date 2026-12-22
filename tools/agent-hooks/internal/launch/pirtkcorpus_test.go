@@ -77,14 +77,15 @@ func replayMachine(t *testing.T, entry pirtk.Entry) *fake.Machine {
 	default:
 		t.Fatalf("unknown placement %q", entry.Fake.Path)
 	}
-	if entry.Fake.Path != "absolute" || !runsRewrite(entry) {
+	argv, asked := rewriteArgv(entry)
+	if entry.Fake.Path != "absolute" || !asked {
 		return m
 	}
 	rewrite := entry.Fake.Rewrite
 	stdout := decode(t, rewrite.StdoutB64) + decode(t, rewrite.LateB64)
 	invocation := fake.Invocation{
 		Command: process.Command{
-			Path: "/fake/rtk", Args: []string{"rtk", "rewrite", entry.Scenario.Command.(string)}, Timeout: 2 * time.Second,
+			Path: "/fake/rtk", Args: append([]string{"rtk"}, argv...), Timeout: 2 * time.Second,
 		},
 	}
 	switch {
@@ -99,17 +100,20 @@ func replayMachine(t *testing.T, entry pirtk.Entry) *fake.Machine {
 	return m
 }
 
-// runsRewrite is whether the binary asks `rtk rewrite`, read off the oracle,
-// not the code under test: rtk.ts asked it, so its gates passed; or rtk.ts
-// never registered (it probes the version once, which the binary does not),
-// where the scenario's command passes the gates.
-func runsRewrite(entry pirtk.Entry) bool {
+// rewriteArgv is how the binary asks `rtk rewrite`, if it does, read off the
+// oracle, not the code under test: as rtk.ts asked it, so its gates passed; or
+// rtk.ts never registered (it probes the version once, which the binary does
+// not), where the scenario's command passes the gates.
+func rewriteArgv(entry pirtk.Entry) (argv []string, asked bool) {
 	for _, argv := range entry.Argv {
 		if len(argv) > 0 && argv[0] == "rewrite" {
-			return true
+			return argv, true
 		}
 	}
-	return !entry.Registered && slices.Contains(entry.Differences, "rtk-version-probe")
+	if entry.Registered || !slices.Contains(entry.Differences, "rtk-version-probe") {
+		return nil, false
+	}
+	return []string{"rewrite", "--", entry.Scenario.Command.(string)}, true
 }
 
 func decode(t *testing.T, b64 string) string {

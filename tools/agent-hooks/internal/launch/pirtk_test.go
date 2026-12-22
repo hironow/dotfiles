@@ -17,7 +17,7 @@ func piRewrite(command string) string {
 // answers.
 func rtkRewrite(command string, result process.Result) fake.Invocation {
 	return fake.Invocation{
-		Command: process.Command{Path: "/b/rtk", Args: []string{"rtk", "rewrite", command}, Timeout: 2 * time.Second},
+		Command: process.Command{Path: "/b/rtk", Args: []string{"rtk", "rewrite", "--", command}, Timeout: 2 * time.Second},
 		Result:  result,
 	}
 }
