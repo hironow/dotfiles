@@ -19,12 +19,12 @@ Rejecting certificates still reports `WARN`, because distrust of that CA cannot 
 | --- | --- |
 | Go | 1.27.3 / 1.26.10 |
 | Node.js | 22.23.4 / 24.22.1 / 26.12.1 |
-| uv | 0.13.5 |
+| uv | 0.13.5 / 0.14.0 |
 | mise | 2026.10.17 |
 | certifi | 2026.10.19 |
 | pip | 26.2.2 |
 | rustup | 1.29.2 |
-| Bun | 1.4.4 (1.4 branch) |
+| Bun | 1.4.4 / 1.5.0 |
 
 The source of truth is `tools/ca-doctor/incidents/emudhra-2026.json`, which also records the review deadline.
 Go and Node.js compare only the branches shown in the table.
@@ -36,8 +36,8 @@ Bun canary builds are not judged against stable floors either.
 Pinned image versions live in `config/mise/image-tools.toml` and sync into install scripts via `just mise-versions-sync`.
 Versions for Go, Node.js, uv, Bun, and initial Linux bootstrap mise must be at or above the incident rule floors.
 rustup used for temporary builds inside images lives in a manually maintained feature block; update its version and per-CPU verified SHA-256 together.
-Numeric fix floors live only in the incident JSON, and `tests/unit/test_ca_version_pins.py` checks SSOT and manual install pins against them (run by `just test-unit` and `just ci`).
-Missing declarations or floors, unlisted branches, and pinned prereleases also fail the test.
+Numeric fix floors live only in the incident JSON, and the `ca-incident-floors` rule of `just repo-lint` checks SSOT and manual install pins against them.
+Missing declarations or floors, unlisted branches, and pinned prereleases also fail the rule.
 
 `latest` and `lts` in host `config/mise/config.toml` are not pinned or minimum versions.
 Keep them as-is, and verify installed tools on existing machines separately with `just ca-doctor` after updating.
