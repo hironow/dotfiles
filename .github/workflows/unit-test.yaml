@@ -63,9 +63,9 @@ jobs:
       - name: Install hk and yq
         env:
           HK_VERSION: 2.18.0
-          HK_SHA256: d6c0cc24138dadf16ac63f815316db3a7d596868f49b6ac11cde2f7c9add1a33
+          HK_SHA256: f9e7474101c07082c5c2f527a133099429d744fe82d8cc5f61f58e5e1095e6dd
           YQ_VERSION: 4.55.1
-          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+          YQ_SHA256: 6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
