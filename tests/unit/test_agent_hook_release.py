@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,21 +19,48 @@ import agent_hook_release as release
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows host B3 covers job objects")
-def test_timeout_kills_grandchildren_before_they_can_write(tmp_path: Path) -> None:
+def test_timeout_kills_grandchildren_before_they_can_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A skip in the body, not skipif: the type checker narrows on it.
+    if sys.platform == "win32":
+        pytest.skip("Windows host B3 covers job objects")
+    # given a grandchild that holds a FIFO and stderr open, says it is ready,
+    # lets go of stdout, and would write a file later. It waits for its input,
+    # which run() sends only after it has set the deadline.
     written = tmp_path / "grandchild-wrote"
+    alive = tmp_path / "alive"
+    ready = tmp_path / "ready"
+    os.mkfifo(alive)
     grandchild = (
-        "import time; from pathlib import Path; "
-        "print('ready', flush=True); time.sleep(1); "
-        f"Path({str(written)!r}).write_text('late', encoding='utf-8')"
+        "import os, sys, time; from pathlib import Path; "
+        f"held = os.open({str(alive)!r}, os.O_WRONLY); sys.stdin.read(); "
+        f"print('ready', flush=True); Path({str(ready)!r}).touch(); os.close(1); "
+        f"time.sleep(30); Path({str(written)!r}).write_text('late', encoding='utf-8')"
     )
     child = (
-        "import subprocess, sys, time; "
-        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); time.sleep(10)"
+        "import os, subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); os.close(1); "
+        "time.sleep(60)"
     )
-    outcome = release.run([sys.executable, "-c", child], timeout=0.5)
+    # The deadline passes once the grandchild is ready, however long the two
+    # interpreters take to start.
+    real_monotonic = time.monotonic
+    clock = SimpleNamespace(
+        monotonic=lambda: real_monotonic() + (1000 if ready.exists() else 0)
+    )
+    monkeypatch.setattr(release, "time", clock)
+    # Reading the FIFO ends when its only writer, the grandchild, is gone.
+    ended: list[bytes] = []
+    reader = Thread(target=lambda: ended.append(alive.read_bytes()), daemon=True)
+    reader.start()
+    # when the call runs past its deadline
+    outcome = release.run([sys.executable, "-c", child], timeout=60, input=b"")
     assert outcome.timed_out and "ready" in outcome.stdout
-    time.sleep(1.2)
+    # then the grandchild is dead, and it was killed: at its own end it would
+    # have written the file
+    reader.join(timeout=10)
+    assert ended == [b""], "the grandchild outlived the timeout"
     assert not written.exists()
 
 
