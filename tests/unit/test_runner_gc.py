@@ -99,6 +99,49 @@ def test_scripts_parse() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Installer — what it writes into each runner's `.env`
+#
+# The installer itself needs root and systemd, so these source it and call
+# its functions. Sourcing stops before the root check.
+# ---------------------------------------------------------------------------
+
+bashonly = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="native Windows: bare `bash` resolves to System32 (WSL) bash",
+)
+
+
+def _installer(call: str, *args: str, env: dict[str, str] | None = None) -> str:
+    proc = subprocess.run(
+        [BASH, "-c", f'. "$0" && {call} "$@"', str(INSTALL), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, **(env or {})},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+@bashonly
+def test_upsert_env_replaces_the_key_and_keeps_the_rest(tmp_path: Path) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "LANG=C.UTF-8\nTMPDIR=/tmp\nACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/runner-gc.sh\n",
+        encoding="utf-8",
+    )
+    for _ in range(2):
+        _installer("_upsert_env", str(dotenv), "TMPDIR", "/var/tmp/actions-runner-ci")
+    assert dotenv.read_text(encoding="utf-8").splitlines() == [
+        "LANG=C.UTF-8",
+        "ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/runner-gc.sh",
+        "TMPDIR=/var/tmp/actions-runner-ci",
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #
 # `_diag` and `_work/_temp` are rounding errors (0.3 GB and 12 KB on the host

@@ -39,7 +39,7 @@ func runnerGcFacts() Rule {
 			has(gcWin, `\A(?:sha256:)?([a-f0-9]{64})\z`, "$container.Id -cne $containerId", "$references += ConvertTo-PodmanImageId $container.Image")),
 		fact("test_gc_never_reclaims_unfiltered_persistent_cache", noUnfilteredPrune(gcSh), noUnfilteredPrune(gcWin)),
 		fact("test_installer_upserts_hook_without_duplicating",
-			matches(gcInstallSh, `grep -v "\^\$\{_hook_key\}="`),
+			matches(gcInstallSh, `grep -v "\^\$\{_key\}="`, `(?m)^\s*_upsert_env "\$_env" "\$_hook_key" "\$_dest"$`),
 			noLine(gcInstallSh, `^\s*(?:[^#]*[^#\w])?sed\s+-i\b`)),
 		fact("test_compaction_stays_advisory",
 			has(compactSh, "--shutdown"),

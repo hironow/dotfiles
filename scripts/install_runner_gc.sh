@@ -29,6 +29,23 @@ _src="${_here}/runner_gc.sh"
 _dest="/usr/local/bin/runner-gc.sh"
 _legacy_dest="/usr/local/bin/runner-gc"
 
+# The runner reads `.env` from its own install dir at service start. Upsert the
+# key (portable, no `sed -i`) so re-running never duplicates the line.
+_upsert_env() {
+  _file="$1"
+  _key="$2"
+  _value="$3"
+  _tmp="$(mktemp)"
+  if [ -f "$_file" ]; then
+    grep -v "^${_key}=" "$_file" >"$_tmp" || true
+  fi
+  printf '%s=%s\n' "$_key" "$_value" >>"$_tmp"
+  mv "$_tmp" "$_file"
+}
+
+# The unit tests source this file to call the functions above; stop here then.
+(return 0 2>/dev/null) && return 0
+
 # --- Windows host dispatch --------------------------------------------------
 # The runner (and therefore everything this installs) lives inside WSL. Re-enter
 # as root there, translating the Git-Bash path (/c/...) to the WSL mount
@@ -118,22 +135,15 @@ EOF
 echo "[3/4] journald: SystemMaxUse=${JOURNAL_MAX}"
 
 # 4. runner job-completed hook ----------------------------------------------
-# The runner reads `.env` from its own install dir at service start. Upsert the
-# key (portable, no `sed -i`) so re-running never duplicates the line.
 _hook_key="ACTIONS_RUNNER_HOOK_JOB_COMPLETED"
 _installed_hook=0
 for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; do
   [ -d "$_dir" ] || continue
   [ -f "${_dir}/config.sh" ] || continue
   _env="${_dir}/.env"
-  _tmp="$(mktemp)"
-  if [ -f "$_env" ]; then
-    grep -v "^${_hook_key}=" "$_env" >"$_tmp" || true
-  fi
-  printf '%s=%s\n' "$_hook_key" "$_dest" >>"$_tmp"
+  _upsert_env "$_env" "$_hook_key" "$_dest"
   # Preserve the runner user's ownership — the service runs unprivileged.
   _owner="$(stat -c '%u:%g' "$_dir")"
-  mv "$_tmp" "$_env"
   chown "$_owner" "$_env"
   chmod 0644 "$_env"
   echo "[4/4] hook: ${_env} -> ${_hook_key}=${_dest}"

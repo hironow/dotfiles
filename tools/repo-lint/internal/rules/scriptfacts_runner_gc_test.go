@@ -56,7 +56,8 @@ function Get-PodmanJson {
 `
 
 const installShFixture = `_dest="/usr/local/bin/runner-gc.sh"
-grep -v "^${_hook_key}=" .env > tmp
+grep -v "^${_key}=" "$_file" > tmp
+_upsert_env "$_env" "$_hook_key" "$_dest"
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' wsl.exe -d x -- bash /x
 powershell.exe -File install_runner_gc_win.ps1
 `
@@ -118,7 +119,8 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"an image prune", edit(g, "find _diag", "podman image prune -a\nfind _diag"), "test_gc_never_reclaims_unfiltered_persistent_cache"},
 		{"a forced rmi", edit(w, "@('rmi', '--no-prune', $imageId)", "@('rmi', '--no-prune', $imageId); & podman rmi -f $imageId"), "test_gc_never_reclaims_unfiltered_persistent_cache"},
 		{"a ps prune argument", edit(w, "$items.Count", "$items.Count; Invoke-PodmanGuarded @('image', 'prune')"), "test_gc_never_reclaims_unfiltered_persistent_cache"},
-		{"the hook line is not stripped", edit(is, `grep -v "^${_hook_key}=" .env > tmp`, "cat .env > tmp"), "test_installer_upserts_hook_without_duplicating"},
+		{"the old line is not stripped", edit(is, `grep -v "^${_key}=" "$_file" > tmp`, `cat "$_file" > tmp`), "test_installer_upserts_hook_without_duplicating"},
+		{"the hook skips the upsert", edit(is, `_upsert_env "$_env" "$_hook_key" "$_dest"`, `echo "$_hook_key=$_dest" >>"$_env"`), "test_installer_upserts_hook_without_duplicating"},
 		{"sed -i", edit(is, "_dest=", "sed -i 's/x/y/' .env\n_dest="), "test_installer_upserts_hook_without_duplicating"},
 		{"compaction stops WSL", edit(compactSh, "du -B1", "wsl.exe --shutdown\ndu -B1"), "test_compaction_stays_advisory"},
 		{"compaction forces sparse", edit(compactSh, "du -B1", "wsl --manage x --set-sparse true\ndu -B1"), "test_compaction_stays_advisory"},
