@@ -14,7 +14,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: Small checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

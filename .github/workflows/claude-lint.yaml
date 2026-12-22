@@ -17,7 +17,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: Claude Config Lint-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
