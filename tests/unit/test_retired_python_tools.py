@@ -124,6 +124,36 @@ def test_detect_reports_every_retired_artefact(machine: dict[str, Path]) -> None
     ]
 
 
+@requires_symlinks
+def test_detect_finds_a_match_that_a_long_list_follows(
+    machine: dict[str, Path],
+) -> None:
+    # given lists with more than a pipe buffer left after the match, from tools
+    # that fail when their reader goes away
+    rest = 'i=0; while [ $i -lt 20000 ]; do echo "other-package-$i"; i=$((i+1)); done'
+    _stub(machine["bin"], "brew", f"set -e; echo ruff; {rest}")
+    _stub(machine["bin"], "code", f"set -e; echo ms-python.mypy-type-checker; {rest}")
+    # when the machine is checked
+    lines = _run("detect", machine).stdout.splitlines()
+    # then both are reported
+    assert "brew:ruff" in lines
+    assert "vscode:ms-python.mypy-type-checker" in lines
+
+
+@requires_symlinks
+def test_detect_trusts_no_list_from_a_tool_that_failed(
+    machine: dict[str, Path],
+) -> None:
+    # given tools that print a retired name and then fail
+    _stub(machine["bin"], "brew", "echo ruff; exit 1")
+    _stub(machine["bin"], "code", "echo ms-python.mypy-type-checker; exit 1")
+    # when the machine is checked
+    result = _run("detect", machine)
+    # then neither is reported, so prune uninstalls nothing on that word
+    assert result.returncode == 0, result.stderr
+    assert "brew:" not in result.stdout and "vscode:" not in result.stdout
+
+
 def test_detect_is_silent_and_zero_on_a_clean_machine(tmp_path: Path) -> None:
     bindir = tmp_path / "bin"
     bindir.mkdir()

@@ -63,13 +63,16 @@ scope. Every word of the prompt tilts the answer, so:
 ```sh
 # ~/.codex/config.toml chooses the model. Never pin -m here: a pinned model id
 # stops working when Codex retires that model, and then every review fails.
+# The variable keeps the hooks of the security-guidance plugin working: in a
+# Codex that Claude Code starts, the plugin takes the host for Claude Code and
+# prints a field that Codex rejects ("hook: Stop Failed").
 
 # Round 1: the whole plan or diff:
-codex exec --skip-git-repo-check \
+SECURITY_GUIDANCE_PORTABLE_OUTPUT=1 codex exec --skip-git-repo-check \
   "{plan_or_diff_full_path} を、次の要件に照らしてレビューして: {要件: 依頼の引用、完了の条件、関係する規則のファイルパス}。報告するのは 2 種類だけ: (a) 破っている要件または規則 (引用して)、(b) 実際に起きる不具合 (状況と、何がどう悪くなるか)。好みや改善の提案は挙げない。どちらも無ければ「指摘なし」とだけ答えてよい。それは正しい答えであることが多い。just check・just ci・just test のような全体の gate は実行しない。確かめるなら、指摘に関わるテストとチェックだけを最小で回して。ファイルは変更しない。"
 
 # Rounds 2 and 3 (`resume --last` keeps the earlier context):
-codex exec resume --skip-git-repo-check --last \
+SECURITY_GUIDANCE_PORTABLE_OUTPUT=1 codex exec resume --skip-git-repo-check --last \
   "更新しました。採った指摘が直っているかと、変えた部分だけを、同じ要件で見て: (a) 破っている要件・規則 (引用して)、(b) 実際に起きる不具合。無ければ「指摘なし」とだけ答えてよい。just check・just ci・just test のような全体の gate は実行しない。ファイルは変更しない。"
 ```
 
