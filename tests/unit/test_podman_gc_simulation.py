@@ -6,8 +6,10 @@ arbitrary-precision oracle. Failed assertions include the scenario and full trac
 
 from __future__ import annotations
 
+import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -441,6 +443,21 @@ def run_platform(platform, tmp_path, state, **kwargs):
     return replay(tmp_path, state, **kwargs)
 
 
+@functools.cache
+def powershell_reads_dates():
+    """Whether this is PowerShell 7.0 to 7.4: ConvertFrom-Json has no -DateKind."""
+    return re.match(r"7\.[0-4]\.", powershell_identity(PWSH)) is not None
+
+
+def ages(platform, created=OLD):
+    """Whether the GC can tell the age of an item with this Created.
+
+    PowerShell 7.0 to 7.4, which the GC does not support, turns a date into a
+    DateTime, and the GC keeps that item. Nanoseconds stay a string there.
+    """
+    return platform == "shell" or "." in created or not powershell_reads_dates()
+
+
 def test_public_gc_uses_nonforced_no_parent_prune(tmp_path):
     assert replay(tmp_path, inventory(), legacy=True)["removed"] == [IMAGE]
 
@@ -456,7 +473,8 @@ def test_native_full_image_identity_collects(
     state = inventory(enumeration_ids=[("sha256:" if enum_prefix else "") + IMAGE])
     state["images"][IMAGE]["Id"] = ("sha256:" if inspect_prefix else "") + IMAGE
     final = run_platform(platform, tmp_path, state)
-    assert final["removed"] == [IMAGE], final  # Positive collection, never retain-all.
+    # Positive collection, never retain-all.
+    assert final["removed"] == ([IMAGE] if ages(platform) else []), final
 
 
 @pytest.mark.parametrize("platform", ["shell", "powershell"])
@@ -524,7 +542,8 @@ def test_invalid_or_excessive_retention_retains_both_inventories(
 def test_decimal_leading_zeros_and_explicit_zero_collect(tmp_path, platform, retention):
     state = inventory(containers={"def": container(status="exited")})
     final = run_platform(platform, tmp_path, state, retention=retention)
-    assert final["removed"] == [IMAGE] and final["removed_containers"] == ["def"], final
+    assert final["removed"] == ([IMAGE] if ages(platform) else []), final
+    assert final["removed_containers"] == (["def"] if ages(platform) else []), final
 
 
 @pytest.mark.parametrize(
@@ -752,7 +771,8 @@ def test_other_native_reference_allows_positive_collection(
 ):
     state = inventory(containers={"def": container(reference=reference)})
     final = run_platform(platform, tmp_path, state)
-    assert final["removed"] == [IMAGE] and final["removed_containers"] == [], final
+    assert final["removed"] == ([IMAGE] if ages(platform) else []), final
+    assert final["removed_containers"] == [], final
 
 
 def test_powershell_runtime_required_when_selected():
@@ -826,7 +846,8 @@ def test_powershell_public_gc_replay(tmp_path, scenario):
         busy="own" if scenario == "own" else scenario == "foreign",
         prefix="registry.example/archive/" if scenario == "custom_keep" else "keep/",
     )
-    assert final["removed"] == ([IMAGE] if scenario == "own" else []), final
+    collects = scenario == "own" and ages("powershell")
+    assert final["removed"] == ([IMAGE] if collects else []), final
     if scenario == "timeout":
         assert (tmp_path / "killed").read_text(encoding="utf-8") == "/PID 12345 /T /F"
 
@@ -844,6 +865,7 @@ def test_real_script_two_hour_boundary(tmp_path, created, deleted, platform):
     state = inventory(containers={"def": container(created=created, status="exited")})
     state["images"][IMAGE]["Created"] = created
     final = run_platform(platform, tmp_path, state)
+    deleted = deleted and ages(platform, created)
     assert final["removed"] == ([IMAGE] if deleted else []), final
     assert final["removed_containers"] == (["def"] if deleted else []), final
 
@@ -922,7 +944,8 @@ def test_real_script_replay_scenarios(
     if fresh:
         state["images"][IMAGE]["Created"] = NOW
     final = run_platform(platform, tmp_path, state)
-    assert final["removed"] == ([] if keep or fresh or fault != "none" else [IMAGE]), {
+    kept = keep or fresh or fault != "none" or not ages(platform)
+    assert final["removed"] == ([] if kept else [IMAGE]), {
         "trace": final["trace"],
         "state": final,
     }
@@ -1079,6 +1102,7 @@ def test_powershell_ages_created_as_the_wire_string(tmp_path, created, deleted):
     state = inventory(containers={"def": container(created=created, status="exited")})
     state["images"][IMAGE]["Created"] = created
     final = run_platform("powershell", tmp_path, state)
+    deleted = deleted and ages("powershell", created)
     assert final["removed"] == ([IMAGE] if deleted else []), final
     assert final["removed_containers"] == (["def"] if deleted else []), final
 
