@@ -4,11 +4,11 @@
 
 Everything in AGENTS.md applies. The rules below apply only to Claude Code.
 
-## How to format answers
+## Updates while you work
 
-- Label each suggestion with its TDD phase: **[Red] / [Green] / [Refactor]**.
-- When you propose code, **show the failing test first**, then the
-  implementation.
+Before you start, say in a sentence or two what you plan to do. While you work,
+give a short update when you start a major new part of the work, change your
+plan, or launch something slow. These notes are not plans that need a review.
 
 ## Plan review (before you show a plan to the human)
 

@@ -4,17 +4,15 @@ Read this before you write a commit message. AGENTS.md has the short version.
 
 ## Before you commit, all of these must hold
 
-- All tests pass.
-- ruff reports zero violations and ty reports zero diagnostics for every OS
-  the code runs on.
-- semgrep reports zero findings under `.semgrep/` (when it exists).
+- The tests, lint, and type checks that cover the change pass, with no finding.
 - The change is one logical unit of work.
 - The message follows Conventional Commits v1.0.0.
 
-`just check` runs the whole gate. Run it before you commit. CI runs it on
-every pull request that is ready for review, and blocks the merge where it is a
-required check. A commit hook runs only fast checks, so a passing hook does not
-mean the tree is green (see docs/agents/enforcement.md).
+The full gate, `just check`, belongs at the end of the work, not before each
+commit (AGENTS.md). CI runs it again on every pull request that is ready for
+review, and blocks the merge where it is a required check. A commit hook runs
+only fast checks, so a passing hook does not mean the tree is green
+(docs/agents/enforcement.md).
 
 ## Message format
 

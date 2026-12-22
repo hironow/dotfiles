@@ -11,9 +11,8 @@ time, and act on it. Write for a busy reader who reads once.
 
 - **Put the main point first.** Start each document, section, and message with
   the conclusion or the action. Background comes after.
-- **One idea per sentence.** Keep most sentences under about 20 words in
-  English, or about 50 characters in Japanese. Split a sentence that needs
-  "and" twice.
+- **One idea per sentence.** Split a sentence that needs "and" twice. Do not
+  chop one idea into fragments to make it look short.
 - **Use the active voice and name who acts.** Write "the hook blocks the
   command", not "the command is blocked".
 - **Write instructions as commands.** Write "Run `just check`.", not "It is

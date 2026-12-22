@@ -23,8 +23,9 @@ set script-interpreter := ["sh", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/bas
 help:
     @just --list
 
-# The full local gate. CI runs it; run it before you commit. It never writes:
-# `lint` checks formatting, and `just fmt` is what you run to fix it.
+# The full local gate. CI runs it; run it yourself once, before you push
+# finished work. It never writes: `lint` checks formatting, and `just fmt` is
+# what you run to fix it.
 # Keep this as the single source of truth for "is the tree green?".
 [doc('The full local gate: lint, Semgrep, and the tests; never writes')]
 [group('gate')]

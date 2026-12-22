@@ -61,8 +61,8 @@ with `bun add --exact --ignore-scripts --minimum-release-age 7d @ui-sdk/web@<ver
 (bun checks the bytes against the registry's integrity). Copy
 `node_modules/@ui-sdk/web/browser/` and the package's `LICENSE` into a folder
 named after the version, keeping `web.js` next to its `web/` folder. Record a
-SHA-256 for every file and check them in a test, so a later edit or a formatter
-cannot change the bytes unnoticed.
+SHA-256 for every file and check them in the gate, so a later edit or a
+formatter cannot change the bytes unnoticed.
 
 ```html
 <link rel="stylesheet" href="vendor/ui-sdk/<version>/web.css" />

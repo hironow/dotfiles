@@ -43,12 +43,14 @@ either silently reverts your change or fails on state it did not expect.
 2. If the IaC PR cannot land right away (it waits on review), record the drift
    in `docs/handover.md`. Then the next actor will not run `tofu apply`
    blindly and revert the fix.
-3. About to type `gcloud ... update/resize` on a resource that appears anywhere
-   in `tofu/`? **Stop. Open a PR.** 30 minutes of delay beats a drift incident.
+3. Before you type `gcloud ... update` or `resize` on a resource that appears
+   anywhere in `tofu/`, stop and open a PR instead.
 
 ## How to spot drift
 
-- `tofu plan` shows changes you did not write: someone edited by hand.
+- `tofu plan` shows changes you did not write. The cause can be a manual edit, a
+  merged commit that nobody applied, or a provider update. Find out which before
+  you apply.
 - CD's apply step fails with "resource already exists" or "permission denied on
   existing resource": IaC and live state disagree about who owns what.
 - A VM or Cloud Run revision behaves differently from a peer on the same
@@ -64,6 +66,8 @@ either silently reverts your change or fails on state it did not expect.
 - Refuse to **chain** manual changes. One emergency change is acceptable; a
   sequence means the IaC needs restructuring.
 
-(A PreToolUse hook blocks `gcloud … add-iam-policy-binding` /
-`… set-iam-policy` / `… update` / `… resize` / `… deploy` with exit 2 and no
-confirmation step; see docs/agents/enforcement.md.)
+A hook blocks `add-iam-policy-binding` and `set-iam-policy` in any `gcloud`
+command, and `set-machine-type`, `resize`, `update`, `deploy`, and
+`versions add` in `gcloud compute`, `run`, `sql`, and `secrets`, with no
+confirmation step (docs/agents/enforcement.md). It does not cover `kubectl`, the
+console, or other tools; the rules above do.

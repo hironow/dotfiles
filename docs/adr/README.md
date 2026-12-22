@@ -128,6 +128,7 @@ and what outlived it.
 | 0101 | [TradingView の remote MCP server を、宣言済みの MCP server に足す](./0101-declare-the-tradingview-mcp-server.md) | Accepted (2026-12-02; supplements [0087](./0087-declared-mcp-servers-for-every-agent.md)) | 2026-12-02 | `dump/harness/mcp-servers.json`、`tests/unit/test_agent_mcp.py` |
 | 0102 | [crypto-doctor は、operator が名前を書いた host の TLS も `--probe-host` で調べる](./0102-crypto-doctor-probes-named-hosts.md) | Accepted (2026-12-04; partly supersedes [0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md)) | 2026-12-04 | `tools/crypto-doctor/` |
 | 0103 | [dotfiles の PR は merge commit で取り込む](./0103-use-merge-commits-for-dotfiles-pull-requests.md) | Accepted (2026-12-06) | 2026-12-06 | `AGENTS.md` |
+| 0104 | [Agents keep to the task, run the full gate once, and report for a reader who was not there](./0104-agents-keep-to-the-task-and-run-the-full-gate-once.md) | Proposed | 2026-12-22 | `ROOT_AGENTS.md`, `ROOT_CLAUDE.md`, `ROOT_AGENTS_docs_agents_*.md`, `templates/agent-baseline/` |
 
 ## Reading order for newcomers
 
@@ -256,3 +257,4 @@ and what outlived it.
 - 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を起票（Proposed、決裁待ち）。crypto-doctor に `--probe-host` を足し、operator が名前を書いた host の TLS を調べる。[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換える。
 - 2026-12-04: [ADR-0102](./0102-crypto-doctor-probes-named-hosts.md)を採択し、[ADR-0097](./0097-crypto-doctor-read-only-rsa-and-quantum-diagnosis.md) の D5 のうち、接続先を固定するところを置き換えた。所有者の裁定は PR に引用した。
 - 2026-12-06: [ADR-0103](./0103-use-merge-commits-for-dotfiles-pull-requests.md) を採択。dotfiles の PR は merge commit で取り込む（[裁定](https://github.com/hironow/dotfiles/pull/758#issuecomment-7445220086)）。
+- 2026-12-22: [ADR-0104](./0104-agents-keep-to-the-task-and-run-the-full-gate-once.md)を起票（Proposed、決裁待ち）。agent は、作業中は変えた範囲だけを確かめ、全体の gate は最後に 1 回だけ走らせる。頼まれたことだけを全部行い、ほかの agent の言葉は確かめるべき主張として扱い、報告は結果から書く。[ADR-0083](./0083-git-hooks-run-no-whole-repository-check.md) の D5 のうち、`just check` を走らせる時点だけを置き換える。

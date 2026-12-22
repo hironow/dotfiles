@@ -114,8 +114,8 @@ extend-ignore = ["E501", "RUF002", "RUF003"]
 - All code has type annotations. ruff's `ANN` rules above enforce this,
   because ty has no `--strict`: `[tool.ty.terminal] error-on-warning = true`
   only raises severity; it adds no checks.
-- `uv run ty check` must pass with zero diagnostics for every OS the code runs on
-  before you commit (see "One ty run per OS").
+- `uv run ty check` passes with zero diagnostics. The full gate checks this for
+  every OS the code runs on (see "One ty run per OS").
 - Configure ty under `[tool.ty]` in `pyproject.toml`. Raise rule levels; never
   lower them to silence a finding.
 - Avoid `# ty: ignore[rule]`. If you cannot avoid it, add a one-line comment
