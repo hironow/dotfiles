@@ -88,18 +88,24 @@ Instead of numeric comparisons, verified builds can be added one by one to an in
 
 | Source | Score | Attack complexity |
 | --- | --- | --- |
-| NVD / Tenable / Rapid7 | 9.8 | `AC:L` (low) |
+| kernel.org CNA / NVD / Tenable / Rapid7 | 9.8 | `AC:L` (low) |
 | Oracle internal record (marked provisional) | 8.1 | `AC:H` (requires winning a race) |
-| Red Hat (marked verified, 2026-11-26) | 9.8 | `AC:L` (low) |
+| Red Hat (marked verified) | 9.8 | `AC:L` (low) |
 
 Red Hat raised its rating from high to **Critical** and has shipped fixes for RHEL 8, 9 and 10; Bugzilla 2553390 is still `NEW` with no fixed version.
-EPSS rose from 0.00388 (2026-10-29) to **0.8484** (FIRST, 2026-11-25, percentile 99.8%).
-**Not listed in the CISA KEV catalog (version 2026.11.25). This is not evidence of absence of active exploitation, public exploits, or CISA evaluation status.**
+EPSS rose from 0.00388 (2026-10-29) to **0.8484** (FIRST, 2026-11-25) and is 0.85109 now (2026-12-22, percentile 99.7%).
+**Not listed in the CISA KEV catalog (version 2026.12.22). This is not evidence of absence of active exploitation, public exploits, or CISA evaluation status.**
+
+**A full exploit has been described.** Anthropic's report (2026-10-27) runs commands as root on a server with a Multipath TCP (MPTCP) listener, without credentials.
+Go 1.24 and later listens with MPTCP by default on Linux.
+Until the fixed kernel runs, `sysctl -w net.mptcp.enabled=0` refuses new MPTCP sockets in the current network namespace; restart the listeners after it.
+`GODEBUG=multipathtcp=0` changes only Go's default, not a program that turns MPTCP on itself.
+Project Zero (2026-12-18) shows a way to the same race without MPTCP, so only the fixed kernel is a fix.
 
 There are two triggers, both requiring specific conditions:
 
 1. A race where another CPU processes a retransmitted SYN (building SYNACK while the child socket is freed).
-   This path requires **sockets with IP options** (`ip_options_build()` reads `optlen`).
+   This path requires **sockets with IP options** (`ip_options_build()` reads `optlen`). The remote peer can send them in its SYN (Record Route or Timestamp).
 2. Request socket migration: `net.ipv4.tcp_migrate_req=1` **or** a `BPF_SK_REUSEPORT_SELECT_OR_MIGRATE` program.
 
 This tool reads the one sysctl in trigger 2, but **0 does not clear the host** (the BPF path remains).
@@ -152,9 +158,12 @@ WSL instances specifying a custom kernel via `kernel=` are managed separately an
 - Oracle assessment (8.1 / `AC:H`): <https://linux.oracle.com/cve/CVE-2026-98432.html>
 - Red Hat Bugzilla 2553390: <https://bugzilla.redhat.com/show_bug.cgi?id=2553390>
 - Tenable (9.8 / EPSS): <https://www.tenable.com/cve/CVE-2026-98432>
+- FIRST EPSS: <https://api.first.org/data/v1/epss?cve=CVE-2026-98432>
+- Exploit report: <https://www.anthropic.com/research/discovering-vulnerabilities-with-claude>
+- Race without MPTCP: <https://projectzero.google/2026/12/linux-ip-concurrency.html>
 - CISA KEV catalog: <https://www.cisa.gov/known-exploited-vulnerabilities-catalog>
 - Microsoft WSL2 kernel releases: <https://github.com/microsoft/WSL2-Linux-Kernel/releases>
 - Red Hat CVE page: <https://access.redhat.com/security/cve/CVE-2026-98432>
 
-Reviewed on 2026-11-26; review deadline 2026-12-24.
+Reviewed on 2026-12-23; review deadline 2027-01-20.
 The source of truth for records is `tools/kernel-doctor/incidents/`.
