@@ -4,6 +4,7 @@
 - **title**: Agents keep to the task, run the full gate once, and report for a reader who was not there
 - **status**: Proposed
 - **date**: 2026-12-22
+- **deadline**: 2026-12-29
 - **decided-date**: none
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
@@ -12,7 +13,7 @@
 - **supersedes**: once accepted, [0083](0083-git-hooks-run-no-whole-repository-check.md) (D5, only when an agent runs `just check`)
 - **superseded-by**: none
 - **related**: [0051](0051-adopt-decision-queue-for-new-records.md), [0052](0052-renew-global-agent-instructions.md), [0084](0084-git-hooks-only-check.md), [0088](0088-ci-speed-standard-for-every-language.md), [0091](0091-review-against-requirements-three-rounds.md), [0093](0093-tests-check-code-not-file-text.md)
-- **consultation-trace**: on 2026-12-22 the owner asked Claude Code to read Anthropic's post on Opus 5.6 and the pages it links to, and to renew, clean up and restructure the instructions dotfiles gives every agent so that they are better, simpler and clearer; the pull request that adds this record quotes the request
+- **consultation-trace**: on 2026-12-22 the owner asked Claude Code to read Anthropic's post on Opus 5.6 and the pages it links to, and to renew, clean up and restructure the instructions dotfiles gives every agent so that they are better, simpler and clearer; [PR #789](https://github.com/hironow/dotfiles/pull/789) adds this record and quotes the request
 
 ## Plain summary
 

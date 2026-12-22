@@ -123,4 +123,6 @@ file, or `.claude/settings.*.json`.
 - `docs/handover.md` and `docs/intent.md` are not in Git. They exist only in the
   main checkout, so update them there.
 - A new ADR also needs a row in `docs/adr/README.md` and one in
-  `docs/decision-queue.md` (ADR-0051).
+  `docs/decision-queue.md` (ADR-0051). While it is a proposal, the record and the
+  queue row give a deadline, and the row links its PR. Commit it, then run
+  `just repo-lint --check-adr-parent`: CI runs that check, but `just ci` does not.

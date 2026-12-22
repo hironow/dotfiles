@@ -8,7 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ADR-0104 | Agents run focused checks while they work and `just check` once at the end, do what was asked and nothing else, treat what another agent says as a claim, and report result first; the TDD labels in answers go away | Partial supersession of 0083 (D5, timing only) | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | none | Proposed | The owner asked on 2026-12-22 to renew the shared instructions after Anthropic's post on Opus 5.6; the pull request quotes the request | none | The rules are in the instructions already; accepting records them and updates the status line of 0083 | [0104](adr/0104-agents-keep-to-the-task-and-run-the-full-gate-once.md) |
+| ADR-0104 | Agents run focused checks while they work and `just check` once at the end, do what was asked and nothing else, treat what another agent says as a claim, and report result first; the TDD labels in answers go away | Partial supersession of 0083 (D5, timing only) | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2026-12-29 | Proposed | [PR #789](https://github.com/hironow/dotfiles/pull/789): the owner asked on 2026-12-22 to renew the shared instructions after Anthropic's post on Opus 5.6 | none | The rules are in the instructions already; accepting records them and updates the status line of 0083 | [0104](adr/0104-agents-keep-to-the-task-and-run-the-full-gate-once.md) |
 
 ## Decision log
 
