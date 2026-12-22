@@ -263,15 +263,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "claude-handoff",
-      "upstream_name": "claude-handoff",
-      "lock_key": "claude-handoff",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/in-progress/claude-handoff/SKILL.md",
-      "skill_folder_hash": "57d198aca08eddccb113632d52c6c13f1f3066ac",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "cloud-build-basics",
       "upstream_name": "cloud-build-basics",
       "lock_key": "cloud-build-basics",
@@ -308,15 +299,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "code-review",
-      "upstream_name": "code-review",
-      "lock_key": "code-review",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/engineering/code-review/SKILL.md",
-      "skill_folder_hash": "a9a6c457e738cf5761263878fb5a85c80b464b62",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "codebase-design",
       "upstream_name": "codebase-design",
       "lock_key": "codebase-design",
@@ -350,15 +332,6 @@
       "source": "hironow/skills",
       "skill_path": "core-shell-gate/SKILL.md",
       "skill_folder_hash": "8189e9d00092b1b7026a3eeeb003b8588cf9d0fe",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "create-mcp-app",
-      "upstream_name": "create-mcp-app",
-      "lock_key": "create-mcp-app",
-      "source": "modelcontextprotocol/ext-apps",
-      "skill_path": "plugins/mcp-apps/skills/create-mcp-app/SKILL.md",
-      "skill_folder_hash": "c639826dbde03bd859de94e8ebc3a2111a66f9cc",
       "resolved_by": "installed"
     },
     {
@@ -467,15 +440,6 @@
       "source": "elevenlabs/skills",
       "skill_path": "dubbing/SKILL.md",
       "skill_folder_hash": "adf0768273be39de6a8d1ce6d7d56654e92ad777",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "dune",
-      "upstream_name": "dune",
-      "lock_key": "dune",
-      "source": "duneanalytics/skills",
-      "skill_path": "skills/dune/SKILL.md",
-      "skill_folder_hash": "63a8b6959ae8a5c8f6e5f695c68e27dee29ef1b5",
       "resolved_by": "installed"
     },
     {
@@ -965,15 +929,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "handoff",
-      "upstream_name": "handoff",
-      "lock_key": "handoff",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/productivity/handoff/SKILL.md",
-      "skill_folder_hash": "44fecd2acde867438e5373f50921487af6313a83",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "hatch-pet",
       "upstream_name": "hatch-pet",
       "lock_key": "hatch-pet",
@@ -1073,15 +1028,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "loop-me",
-      "upstream_name": "loop-me",
-      "lock_key": "loop-me",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/in-progress/loop-me/SKILL.md",
-      "skill_folder_hash": "a0dfdc3562686d920900973b50289b36e2f7eafe",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "manager-loop",
       "upstream_name": "manager-loop",
       "lock_key": "manager-loop",
@@ -1106,15 +1052,6 @@
       "source": "anthropics/skills",
       "skill_path": "skills/mcp-builder/SKILL.md",
       "skill_folder_hash": "ea6e4d7bc108b44b3009129688049e23d801f0f3",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "migrate-oai-app",
-      "upstream_name": "migrate-oai-app",
-      "lock_key": "migrate-oai-app",
-      "source": "modelcontextprotocol/ext-apps",
-      "skill_path": "plugins/mcp-apps/skills/migrate-oai-app/SKILL.md",
-      "skill_folder_hash": "b0da6910cf1ac4b2694eec834dc81becf10f1f09",
       "resolved_by": "installed"
     },
     {
@@ -1316,15 +1253,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "retro-marimo-pair",
-      "upstream_name": "retro-marimo-pair",
-      "lock_key": "retro-marimo-pair",
-      "source": "marimo-team/marimo-pair",
-      "skill_path": "skills/retro-marimo-pair/SKILL.md",
-      "skill_folder_hash": "f10091ce773b03746ede4ab90c92b972dd590765",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "review",
       "upstream_name": "review",
       "lock_key": "review",
@@ -1394,15 +1322,6 @@
       "source": "elevenlabs/skills",
       "skill_path": "setup-api-key/SKILL.md",
       "skill_folder_hash": "920e4a534e72b12e31190c56bf8b38e5339c3b84",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "setup-matt-pocock-skills",
-      "upstream_name": "setup-matt-pocock-skills",
-      "lock_key": "setup-matt-pocock-skills",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
-      "skill_folder_hash": "c85acd4903824897834415e21a54643ca9b9c4c9",
       "resolved_by": "installed"
     },
     {
@@ -1496,24 +1415,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "teardown",
-      "upstream_name": "teardown",
-      "lock_key": "teardown",
-      "source": "jakubkrehel/skills",
-      "skill_path": "skills/teardown/SKILL.md",
-      "skill_folder_hash": "91d64102b1eed1bba2cff8455ce4a0b0185f174b",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "template-skill",
-      "upstream_name": "template",
-      "lock_key": "template-skill",
-      "source": "anthropics/skills",
-      "skill_path": "template/SKILL.md",
-      "skill_folder_hash": "a38aa7fa73fd2835b9ce77a60274f7dc62d015a6",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "terraform-skill",
       "upstream_name": "terraform-skill",
       "lock_key": "terraform-skill",
@@ -1565,15 +1466,6 @@
       "source": "mattpocock/skills",
       "skill_path": "skills/productivity/to-questionnaire/SKILL.md",
       "skill_folder_hash": "46dfbeeba12a9e52eef446676f42e7551023d9a9",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "to-spec",
-      "upstream_name": "to-spec",
-      "lock_key": "to-spec",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/engineering/to-spec/SKILL.md",
-      "skill_folder_hash": "136b9651747cfccbfbb7c50a6b0dfb757e7547d2",
       "resolved_by": "installed"
     },
     {
@@ -1739,15 +1631,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "wandb-autoresearch",
-      "upstream_name": "wandb-autoresearch",
-      "lock_key": "wandb-autoresearch",
-      "source": "wandb/skills",
-      "skill_path": "skills/wandb-autoresearch/SKILL.md",
-      "skill_folder_hash": "9cbe3bd6cc770cd3ae320c1c9f8eae55d8cbed20",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "wandb-eval-tables",
       "upstream_name": "wandb-eval-tables",
       "lock_key": "wandb-eval-tables",
@@ -1808,15 +1691,6 @@
       "source": "anthropics/skills",
       "skill_path": "skills/webapp-testing/SKILL.md",
       "skill_folder_hash": "5ffb7dc66b9fd4c25c3e400a4c00da99a349b714",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "wizard",
-      "upstream_name": "wizard",
-      "lock_key": "wizard",
-      "source": "mattpocock/skills",
-      "skill_path": "skills/engineering/wizard/SKILL.md",
-      "skill_folder_hash": "937925e7d23471881ab9cdd0c04cc61af9c36a4d",
       "resolved_by": "installed"
     },
     {
