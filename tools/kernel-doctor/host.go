@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Probe is everything observed about the kernel under assessment. Tests build
-// it directly, so no test needs /proc, Linux, or a fixture file.
+// Probe is everything observed about the kernel under assessment. Tests of the
+// policy build it directly, so they need no /proc, Linux, or fixture file.
 type Probe struct {
 	GOOS         string
 	OSRelease    string // raw contents of /proc/sys/kernel/osrelease
