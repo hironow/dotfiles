@@ -128,6 +128,18 @@ def test_a_reason_that_holds_blocked_is_kept_whole() -> None:
     }
 
 
+def test_a_guard_runs_in_english_whatever_the_callers_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The known diagnostics are bash's English ones; in another language they
+    # hide the reason that follows them.
+    monkeypatch.setenv("LC_ALL", "ja_JP.UTF-8")
+    guard = tmp_path / "guard.sh"
+    guard.write_text('echo "BLOCKED: $LC_ALL" >&2\nexit 2\n', encoding="utf-8")
+    result = file_guards_corpus.run_guard(guard, "content", "x")
+    assert result == {"exit": 2, "reason": "C.UTF-8"}
+
+
 def test_the_files_corpus_records_the_old_guards_bugs_and_their_fixes() -> None:
     # A line that starts with "-" stopped the old guard under both flavors;
     # fixed, the line after it, or the line itself, blocks.
