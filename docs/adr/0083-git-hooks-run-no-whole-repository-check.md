@@ -2,7 +2,7 @@
 
 - **id**: ADR-0083
 - **title**: Git hooks run no whole-repository check
-- **status**: Accepted; partly superseded by [ADR-0084](0084-git-hooks-only-check.md) (D2, D4)
+- **status**: Accepted; partly superseded by [ADR-0084](0084-git-hooks-only-check.md) (D2, D4) and by [ADR-0104](0104-agents-keep-to-the-task-and-run-the-full-gate-once.md) (D5, only when an agent runs `just check`)
 - **date**: 2026-11-20
 - **decided-date**: 2026-11-20
 - **decision-maker**: Hiroto N.

@@ -2,18 +2,17 @@
 
 - **id**: ADR-0104
 - **title**: Agents keep to the task, run the full gate once, and report for a reader who was not there
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-22
-- **deadline**: 2026-12-29
-- **decided-date**: none
+- **decided-date**: 2026-12-22
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code (owner session)
 - **author-contact**: @hironow
-- **supersedes**: once accepted, [0083](0083-git-hooks-run-no-whole-repository-check.md) (D5, only when an agent runs `just check`)
+- **supersedes**: [0083](0083-git-hooks-run-no-whole-repository-check.md) (D5, only when an agent runs `just check`)
 - **superseded-by**: none
 - **related**: [0051](0051-adopt-decision-queue-for-new-records.md), [0052](0052-renew-global-agent-instructions.md), [0084](0084-git-hooks-only-check.md), [0088](0088-ci-speed-standard-for-every-language.md), [0091](0091-review-against-requirements-three-rounds.md), [0093](0093-tests-check-code-not-file-text.md)
-- **consultation-trace**: on 2026-12-22 the owner asked Claude Code to read Anthropic's post on Opus 5.6 and the pages it links to, and to renew, clean up and restructure the instructions dotfiles gives every agent so that they are better, simpler and clearer; [PR #789](https://github.com/hironow/dotfiles/pull/789) adds this record and quotes the request
+- **consultation-trace**: on 2026-12-22 the owner asked Claude Code to read Anthropic's post on Opus 5.6 and the pages it links to, and to renew, clean up and restructure the instructions dotfiles gives every agent so that they are better, simpler and clearer; [PR #789](https://github.com/hironow/dotfiles/pull/789) adds this record and quotes the request; the owner's ruling is [on that PR](https://github.com/hironow/dotfiles/pull/789#issuecomment-7946396090)
 
 ## Plain summary
 
@@ -77,7 +76,7 @@ Restore the earlier wording of the files named under Decision from git history, 
 
 ADRs 0001 to 0103 were searched for the gate and commit timing, hooks, drafts, GRIT, TDD labels, scope, delegation, reports and sentence limits.
 
-- 0083: D5 says the guides "say to run `just check` before a commit". D1 above changes that time. The rest of D5 stays (no guide says a hook runs the whole check; CI runs it on every ready pull request), and so do D1 to D3 of 0083. Its status line changes when this record is accepted.
+- 0083: D5 says the guides "say to run `just check` before a commit". D1 above changes that time. The rest of D5 stays (no guide says a hook runs the whole check; CI runs it on every ready pull request), and so do D1 to D3 of 0083. Its status line names this record.
 - 0084 and 0085: what hooks may do does not change.
 - 0088: the three rules that outrank speed, the budgets and "no retries, no wider timeouts, and no skipped tests" stay as they are.
 - 0091: the review rules stay. `plan-review.md` now says that the author runs the full gate "once, at the end".
@@ -85,8 +84,8 @@ ADRs 0001 to 0103 were searched for the gate and commit timing, hooks, drafts, G
 - 0093: no test reads these files; `instruction-budget`, `repo-lint` and the reference check cover them.
 - 0051: this record is in the decision queue.
 
-## Decision
+## Decision (2026-12-22)
 
-- [ ] Accept / [ ] Accept with changes / [ ] Reject / [ ] Defer
-- Decision-maker and date: open
-- Action after acceptance: update the status line of ADR-0083 and move the queue row to the decision log
+- [x] Accept A / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- Decision-maker and date: Hiroto N. (@hironow), 2026-12-22 19:00 JST. Claude Code showed the changed rules, the checks and the open points, and asked in one question to accept this record, merge the pull request and deploy the instructions; the owner answered "マージしましょう" (translated: let's merge). Filled in on the owner's behalf from that ruling ([PR #789 ruling](https://github.com/hironow/dotfiles/pull/789#issuecomment-7946396090)).
+- Action: ADR-0083's status line says that this record replaced the timing in its D5; nothing else in it changes. Merge PR #789 when all its CI checks pass. Then `just sync-agents-preview all` and `just sync-agents all`.
