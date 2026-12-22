@@ -1,11 +1,11 @@
-adr_parent.go	compareDecisionCommits	changed == ""	branch	Stop before reading blobs when Git reports no changed record or queue paths.
-adr_parent.go	compareDecisionCommits	if indexPath != ""	nesting	Fetch the index blob only when the core requests its path.
-adr_parent.go	compareDecisionCommits	indexPath != ""	branch	Fetch the index blob only when the core requests its path.
-adr_parent.go	compareDecisionCommits	range rules.CheckDecisionRecord(rules.RecordRevision{File: file, Before: a, After: b, Queue: q, Existed: old.files[file], Exists: next.files[file], Strict: strict}, index)	nesting	Concatenate the core findings per record; which findings and their order stay in the core.
-adr_parent.go	decisionSnapshot.blob	!s.files[file]	branch	A side missing from a snapshot contributes no blob; the core handles absent record states.
-adr_parent.go	decisionSnapshot.blob	ok	branch	Reuse the cached blob instead of invoking Git again.
-adr_parent.go	newDecisionSnapshot	if name != ""	nesting	Skip empty names projected from the Git path list.
-adr_parent.go	newDecisionSnapshot	name != ""	branch	Skip empty names projected from the Git path list.
+adr_since_main.go	compareDecisionCommits	changed == ""	branch	Stop before reading blobs when Git reports no changed record or queue paths.
+adr_since_main.go	compareDecisionCommits	if indexPath != ""	nesting	Fetch the index blob only when the core requests its path.
+adr_since_main.go	compareDecisionCommits	indexPath != ""	branch	Fetch the index blob only when the core requests its path.
+adr_since_main.go	compareDecisionCommits	range rules.CheckDecisionRecord(rules.RecordRevision{File: file, Before: a, After: b, Queue: q, Existed: old.files[file], Exists: next.files[file], Strict: strict}, index)	nesting	Concatenate the core findings per record; which findings and their order stay in the core.
+adr_since_main.go	decisionSnapshot.blob	!s.files[file]	branch	A side missing from a snapshot contributes no blob; the core handles absent record states.
+adr_since_main.go	decisionSnapshot.blob	ok	branch	Reuse the cached blob instead of invoking Git again.
+adr_since_main.go	newDecisionSnapshot	if name != ""	nesting	Skip empty names projected from the Git path list.
+adr_since_main.go	newDecisionSnapshot	name != ""	branch	Skip empty names projected from the Git path list.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!opened || !closed	branch	A definition without a nonempty front matter block is a load error, not a rule finding.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!opened || !closed || strings.TrimSpace(header) == ""	branch	A definition without a nonempty front matter block is a load error, not a rule finding.
 internal/load/agent_definitions.go	Files.readAgentDefinitionPair	!utf8.Valid(data)	branch	Reject invalid bytes before decoding; the load error wording is a loader contract.
@@ -62,14 +62,14 @@ internal/load/load.go	Files.one	os.IsNotExist(err) || errors.Is(err, syscall.ENO
 internal/load/load.go	Files.one	switch in.Format	switch	Per-format decoding stays in the loader; the core receives projections only.
 internal/load/load.go	directoryNames	err == nil && info.IsDir()	branch	Collect only directories under the Pages vendor root, excluding files and failed stats.
 internal/load/load.go	directoryNames	if err == nil && info.IsDir()	nesting	Collect only directories under the Pages vendor root, excluding files and failed stats.
-main.go	run	*adrParent	branch	The ADR-parent mode needs Git evidence, not rule inputs.
-main.go	run	*adrParent || *list	branch	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
+main.go	run	*adrSinceMain	branch	The ADR mode needs Git evidence, not rule inputs.
+main.go	run	*adrSinceMain || *list	branch	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
 main.go	run	*coreImports	branch	Select the standalone import check rather than running the rule suite.
 main.go	run	*list	branch	The list mode prints rule IDs and stops.
 main.go	run	*root == ""	branch	Validate CLI arity and the required root before touching the module.
 main.go	run	failed	branch	Any load failure overrides findings with exit status 2.
 main.go	run	flags.NArg() != 0	branch	Validate CLI arity and the required root before touching the module.
 main.go	run	flags.NArg() != 0 || *root == ""	branch	Validate CLI arity and the required root before touching the module.
-main.go	run	if *adrParent || *list	nesting	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
+main.go	run	if *adrSinceMain || *list	nesting	Reject --check-core-imports combined with a reporting mode before loading rule inputs.
 main.go	run	range all	nesting	Print each rule ID for list mode and exit successfully without checking files.
 main.go	run	src == nil	branch	Construct the filesystem source when the caller did not supply one.

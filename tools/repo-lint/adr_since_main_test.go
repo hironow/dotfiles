@@ -50,16 +50,23 @@ func (r decisionRepo) commit() {
 	r.git("commit", "-qm", "fixture")
 }
 
-// Exercise the actual first-parent reader.
+// gate runs the check on HEAD and wants its exit code and a part of its output.
+func (r decisionRepo) gate(want int, reason string) {
+	r.t.Helper()
+	var stdout, stderr bytes.Buffer
+	if got := checkADRSinceMain(r.root, &stdout, &stderr); got != want || !strings.Contains(stdout.String()+stderr.String(), reason) {
+		r.t.Fatalf("want %d %q; got %d: %s %s", want, reason, got, stdout.String(), stderr.String())
+	}
+}
+
+// Each case is one commit on top of main.
 func TestDecisionCommitGate(t *testing.T) {
 	r := newDecisionRepo(t)
-	root, git, put, commit := r.root, r.git, r.put, r.commit
+	git, put, commit := r.git, r.put, r.commit
 	gate := func(want int, reason string) {
 		t.Helper()
-		var stdout, stderr bytes.Buffer
-		if got := checkADRParent(root, &stdout, &stderr); got != want || !strings.Contains(stdout.String(), reason) {
-			t.Fatalf("want %d %q; got %d: %s %s", want, reason, got, stdout.String(), stderr.String())
-		}
+		git("update-ref", "refs/remotes/origin/main", "HEAD^1")
+		r.gate(want, reason)
 	}
 	const file = "docs/adr/0104-record.md"
 	const q = "docs/decision-queue.md"
@@ -112,4 +119,33 @@ func TestDecisionCommitGate(t *testing.T) {
 	git("add", q)
 	git("commit", "--amend", "--no-edit", "-q")
 	gate(0, "")
+}
+
+func TestDecisionCommitGateReadsEveryChangeSinceMain(t *testing.T) {
+	const adopted = "docs/adr/0050-old.md"
+	const accepted = "**Status:** Accepted\n\nThe decision.\n"
+	r := newDecisionRepo(t)
+	r.put(adopted, accepted)
+	r.commit()
+	r.git("tag", "left-main")
+	r.gate(2, "origin/main") // without main, the check cannot know what is new
+
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.gate(0, "") // on main itself nothing is new
+
+	r.put(adopted, strings.Replace(accepted, "The", "Another", 1))
+	r.commit()
+	r.put("notes.md", "This commit touches no record.\n")
+	r.commit()
+	r.gate(1, adopted) // the rewrite is in the first of the two commits
+
+	// main adopts another record after the branch left: the branch did not delete it.
+	r.git("checkout", "-q", "--detach", "left-main")
+	r.put("docs/adr/0051-new.md", accepted)
+	r.commit()
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "--detach", "left-main")
+	r.put("notes.md", "This commit touches no record.\n")
+	r.commit()
+	r.gate(0, "")
 }

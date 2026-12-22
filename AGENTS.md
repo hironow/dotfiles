@@ -125,4 +125,5 @@ file, or `.claude/settings.*.json`.
 - A new ADR also needs a row in `docs/adr/README.md` and one in
   `docs/decision-queue.md` (ADR-0051). While it is a proposal, the record and the
   queue row give a deadline, and the row links its PR. Commit it, then run
-  `just repo-lint --check-adr-parent`: CI runs that check, but `just ci` does not.
+  `just repo-lint --check-adr-since-main`: CI runs that check, but `just ci`
+  does not.

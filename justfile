@@ -1444,7 +1444,7 @@ mise-versions-check *args:
 [script]
 repo-lint *args:
     set -eu
-    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just repo-lint [--root DIR] [--list | --check-adr-parent] [--yq PATH] (read-only)'; exit 0 ;; esac
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just repo-lint [--root DIR] [--list | --check-adr-since-main] [--yq PATH] (read-only)'; exit 0 ;; esac
     export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
     mise exec -- go -C tools/repo-lint run -exec "bash ../../scripts/just_cli_cwd.sh" . --root {{ quote(justfile_directory()) }} "$@"
 
