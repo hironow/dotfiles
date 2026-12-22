@@ -2,10 +2,10 @@
 
 - **ID:** ADR-0105
 - **Title:** dotfiles の変更は、PR の merge ではなく commit queue で main に入れる
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Deadline:** 2027-01-15
-- **Decided-date:** —
+- **Decided-date:** 2026-12-22
 - **Decision-maker:** Hiroto N.
 - **Decision-maker-contact:** @hironow
 - **Author:** Claude Code (owner session)
@@ -13,7 +13,7 @@
 - **Supersedes:** [0103](0103-use-merge-commits-for-dotfiles-pull-requests.md)(全部)。次の記録の一部: [0051](0051-adopt-decision-queue-for-new-records.md)(4 項)、[0078](0078-frontend-ci-under-two-minutes.md)(D6)、[0079](0079-dotfiles-follows-the-frontend-ci-guide.md)(D9)、[0084](0084-git-hooks-only-check.md)(D1、D2)、[0085](0085-slim-prek-hooks-to-check-only-guards.md)(D1)、[0088](0088-ci-speed-standard-for-every-language.md)(規則 1、D5)、[0089](0089-dev-container-tests-off-pull-requests.md)(D1 と例外の節)、[0104](0104-agents-keep-to-the-task-and-run-the-full-gate-once.md)(D5)。どの部分をどう置き換えるかは「ほかの決定記録との照合」に書く
 - **Superseded-by:** none
 - **Related:** [0083](0083-git-hooks-run-no-whole-repository-check.md)、[0093](0093-tests-check-code-not-file-text.md)、[TBD の道具 `tbd`](https://github.com/hironow/skills/tree/main/trunk-based-development)
-- **Consultation-trace:** 所有者の指示(2026-12-22、Claude Code の session。「Context」に引用)。相談と裁定は [PR #796](https://github.com/hironow/dotfiles/pull/796) で行う
+- **Consultation-trace:** 所有者の指示(2026-12-22、Claude Code の session。「Context」に引用)。相談は [PR #796](https://github.com/hironow/dotfiles/pull/796)、[所有者の裁定](https://github.com/hironow/dotfiles/pull/796#issuecomment-7954165200)
 
 ## やさしい説明
 
@@ -42,7 +42,7 @@ TBD は trunk-based development(全員が 1 本の main に、小さな変更を
 
 ## Decision
 
-（Proposed。採択すると、次の項目が必須事項（MUST）になる。）
+次の項目は必須事項（MUST）とする。
 
 ### dotfiles について
 
@@ -72,10 +72,10 @@ TBD は trunk-based development(全員が 1 本の main に、小さな変更を
 | 案 | 利点 | コスト・危険 |
 | --- | --- | --- |
 | **A) commit queue にする(本案)** | 検査を通った commit だけが、その番号のまま main に入る。待ち行列を機械がさばくので、PR の作成、更新、merge の手間が無くなる | 道具はまだ試用版。検査の書き方が変わる。承認の手間が増える(下の「Consequences」) |
-| B) PR のまま、必須の検査を戻す | 変えるものが少ない。2026-11-23 の決定(0089)の形 | 変更が続くと、1 件ごとに branch を最新にして検査をやり直す。所有者は「戻すというよりかは」と、この案を選ばなかった |
-| C) `tbd` の既定の形をそのまま使い、PR 機能も止める | 手を加えずに済む | 過去の PR への link 69 本が切れ、裁定の根拠が読めなくなる。Dependabot の PR と security 更新も止まる |
-| D) GitHub の merge queue を使う | GitHub の機能だけで済む | 個人のアカウントでは使えない。organization への移行は、所有者が 2026-11-23 に却下している(0089) |
-| E) A と同じだが、dev container のテストも queue の中で走らせる | 全部の検査が main の前に終わる | 1 件に 30 分以上かかる。その間に main が進むと、検査をやり直す |
+| B) PR のまま、必須の検査を戻す | 変えるものが少ない。2026-11-23 の決定(0089)の形 | 変更が続くと、1 件ごとに branch を最新にして検査をやり直す。却下: 所有者は「戻すというよりかは」と、この案を選ばなかった |
+| C) `tbd` の既定の形をそのまま使い、PR 機能も止める | 手を加えずに済む | 却下: 過去の PR への link 69 本が切れ、裁定の根拠が読めなくなる。Dependabot の PR と security 更新も止まる |
+| D) GitHub の merge queue を使う | GitHub の機能だけで済む | 却下: 個人のアカウントでは使えない。organization への移行は、所有者が 2026-11-23 に却下している(0089) |
+| E) A と同じだが、dev container のテストも queue の中で走らせる | 全部の検査が main の前に終わる | 却下: 1 件に 30 分以上かかる。その間に main が進むと、検査をやり直す。このテストだけが見つけた不具合は無いので、その手間に見合わない |
 
 ## Consequences
 
@@ -141,11 +141,8 @@ GitHub の規則が思ったとおりに働くかは、説明だけでは分か�
 - 0083: hook は全体の検査、テスト、全体の型検査を走らせない。D6 はこれを守る。
 - 0093: workflow についての決まりは、テストではなく lint の規則にする。導入のときに足す決まりも、そうする。
 
-## 決定（記入待ち）
+## 決定（2026-12-22）
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept（修正点: ____） / [ ] Reject（理由: ____） / [ ] Deferred
-- 決定者・日付:
-- A 案で Accept のとき: 上の表の記録の状態の行を、導入の変更の中で直す。「導入の前に確かめること」がすべて成り立ったら、導入の PR を出す。
-- 修正のとき: 修正点をこの記録に反映し、もう一度見てもらう。
-- Reject のとき: いまの PR の流れを続ける。必須の検査が無いままでよいかを、別に決める。
-- Deferred のとき: 期限と、もう一度考える条件をここに書く。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-12-22 23:11 JST。Claude Code が採択を勧めて裁定を求め、所有者が「では accept で。」と答えた。この欄は、[裁定の記録](https://github.com/hironow/dotfiles/pull/796#issuecomment-7954165200)から Claude Code が代理で記入した。
+- 次にすること: 「導入の前に確かめること」がすべて成り立ったら、導入の PR を出す。その merge は、所有者が別に決める(D11)。上の表の記録の状態の行は、導入の変更の中で直す。
