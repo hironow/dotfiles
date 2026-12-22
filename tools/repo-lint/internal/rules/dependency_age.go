@@ -13,20 +13,20 @@ func dependencyAgePolicy() Rule {
 	cliAgeVersions := map[string]string{
 		"vp":                                  "latest",
 		"markdownlint-cli2":                   "latest",
-		"npm:portless":                        "0.17.0",
-		"npm:@informalsystems/quint":          "0.33.0",
+		"npm:portless":                        "0.19.0",
+		"npm:@informalsystems/quint":          "0.35.0",
 		"npm:@openai/codex":                   "latest",
 		"npm:@anthropic-ai/claude-code":       "latest",
 		"npm:@github/copilot":                 "latest",
 		"npm:@earendil-works/pi-coding-agent": "latest",
 		"npm:@playwright/cli":                 "latest",
-		"npm:cf":                              "1.0.0-beta.30",
+		"npm:cf":                              "latest",
 		"npm:resend-cli":                      "latest",
 		"npm:@stripe/cli":                     "latest",
 		"npm:@dataform/cli":                   "latest",
 		"pypi:podman-compose":                 "1.6.0",
-		"pypi:google-colab-cli":               "0.8.0",
-		"pypi:headroom-ai":                    "0.41.0",
+		"pypi:google-colab-cli":               "latest",
+		"pypi:headroom-ai":                    "0.46.0",
 	}
 	const id = "dependency-age-policy"
 	return Rule{

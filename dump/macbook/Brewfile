@@ -596,19 +596,18 @@ cask "gpg-suite"
 cask "keycastr"
 # Intercept, modify, replay, save HTTP/S traffic
 cask "mitmproxy"
+# Store SSH keys in the Secure Enclave
+cask "secretive"
 # Application for inspecting installer packages
 cask "suspicious-package"
 # Rust-based terminal
 cask "warp"
 mas "Bear", id: 1091189122
 mas "Bitwarden", id: 1352778147
-mas "Brother P-touch Editor", id: 1453365242
 mas "Developer", id: 640199958
-mas "GarageBand", id: 682658836
 mas "LINE", id: 539883307
 mas "Numbers", id: 409203825
 mas "Pages", id: 361309726
-mas "Prime Video", id: 545519333
 mas "Reeder", id: 6475002485
 mas "Tailscale", id: 1475387142
 mas "Telegram Lite", id: 946399090
