@@ -11,7 +11,7 @@ repos) are exempt.
 
 | path            | purpose                                                       |
 | --------------- | ------------------------------------------------------------- |
-| `docs/`         | current-implementation docs + ADRs                            |
+| `docs/`         | generated docs for humans, plus hand-written records such as ADRs in `docs/adr/` (docs/agents/docs-discipline.md) |
 | `experiments/`  | research, preliminary experiments, exploratory implementations|
 | `output/`       | generated artifacts and build outputs                         |
 | `examples/`     | usage examples and sample code                                |
@@ -68,16 +68,12 @@ rule below.
 - `compose.yaml` always stays at the root. It points to `docker/*.Dockerfile`
   with `build.dockerfile`.
 
-## docs/ subdirectories
-
-- `docs/adr/` — Architecture Decision Records (see docs/agents/docs-discipline.md).
-
 ## scripts/ rules
 
-- Keep `#!/usr/bin/env bash` as the shebang of Bash scripts, for portability.
-  Write a new executable tool in Go (Rust when Go does not fit), not in shell
-  (docs/agents/go-tooling.md).
+A new tool is written in Go, not in shell (AGENTS.md). For the Bash scripts a
+repo already has:
+
+- Keep `#!/usr/bin/env bash` as the shebang, for portability.
 - Make scripts idempotent: running a script twice has the same effect as
   running it once.
 - Process arguments early.
-- Prefer defining common tasks in the `justfile` over standalone scripts.

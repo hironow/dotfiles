@@ -8,8 +8,8 @@ you need the exact exit-code contract. AGENTS.md has the short version.
 Instructions in AGENTS.md and CLAUDE.md are advisory. Rules that must hold
 every time are enforced at three points:
 
-1. **Claude Code and Codex hooks** run before and after tool calls. The
-   dotfiles repo distributes them with `just sync-agents`, from one source
+1. **Claude Code and Codex hooks** run before tool calls. The dotfiles repo
+   distributes them with `just sync-agents`, from one source
    (`.claude/settings.hooks.json`); Codex's registration is rendered from it.
 2. **Git hooks** (hk or prek, installed per clone) only check, for
    humans and any tool that runs `git commit`: a hook never writes a file.
@@ -56,12 +56,8 @@ tail.
   normal permission flow; the Codex wrapper forwards it, because Codex reads it
   only as the carrier of the rewrite and grants no approval with it. Details:
   docs/agents/rtk.md.
-- The formatter (PostToolUse Write|Edit: `ruff format` + `ruff check --fix`
-  on the edited Python file, `gofmt -w` on the edited Go file) is not
-  registered: `"registered": false` in `tools/agent-hooks/manifest.json`
-  (dotfiles ADR-0095). Format with the project's own gate instead. To turn it
-  back on, set `registered` to true and restore its PostToolUse block in
-  `.claude/settings.hooks.json`.
+- No hook formats the file you edited (dotfiles ADR-0095 turned that one off and
+  says how to turn it on again). Format with the project's own recipe.
 
 ## Avoiding false positives in Bash commands
 

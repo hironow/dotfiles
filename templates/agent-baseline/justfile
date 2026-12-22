@@ -23,8 +23,9 @@ set script-interpreter := ["sh", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/bas
 help:
     @just --list
 
-# The full local gate. CI runs it; run it before you commit. It never writes:
-# `lint` checks formatting, and `just fmt` is what you run to fix it.
+# The full local gate. CI runs it; run it yourself once, before you push
+# finished work. It never writes: `lint` checks formatting, and `just fmt` is
+# what you run to fix it.
 # Keep this as the single source of truth for "is the tree green?".
 [doc('The full local gate: lint, Semgrep, and the tests; never writes')]
 [group('gate')]
@@ -37,7 +38,7 @@ test:
 
 # Lint + type-check (ruff + ty: the uv/ruff/ty trio, no mypy/pyright).
 # ruff only parses source, so it runs with the lint group alone; ty resolves
-# imports, so it also gets the default groups (python-tooling spoke).
+# imports, so it also gets the default groups (docs/agents/python-tooling.md).
 # ty runs once per OS the code runs on: it narrows sys.platform, so a branch
 # for another OS is checked only for that OS. Remove a line only for an OS the
 # code never runs on, never to hide a finding.

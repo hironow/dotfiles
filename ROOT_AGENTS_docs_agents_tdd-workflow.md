@@ -10,19 +10,17 @@ rule; this file has the full procedure.
    (`test_should_sum_two_positive_numbers`). Make the failure message clear.
 2. **Green** — Write the *minimum* code that passes. No more. Add type
    annotations.
-3. **Verify** — Run `just check` (the full gate). If you run the steps one by
-   one, format before you lint: `just fmt` → `just lint` → `just semgrep`
-   (when `.semgrep/` exists) → `just test`.
+3. **Verify** — Run the tests for what this step changed (for example
+   `go test ./<package>`, `uv run pytest <file>`, `bun test <file>`), then
+   format and lint the files you touched. The full gate, `just check`, runs once
+   at the end of the work, not in every cycle (AGENTS.md).
 4. **Refactor** — Only on green. Do one refactoring at a time and run the tests
    after each. Remove duplication and make the intent clear first. In a repo
    with a provable glossary, refactor toward the glossary
    (docs/agents/core-shell-ports.md).
 5. **Commit** — Commit structural and behavioral changes *separately*
    (Tidy First). See docs/agents/commit-discipline.md.
-6. Repeat for the next step.
-
-Always: write one test at a time → make it run → improve the structure. Run
-all tests (except long-running ones) each time.
+6. Repeat for the next step, one test at a time.
 
 ## Fixing a defect
 

@@ -84,7 +84,7 @@ nothing about the change. A reviewer may run the smallest test or check that
 covers a finding, such as one test file or a lint of one changed file. Say so
 in every prompt, as the commands above do. Write the command names in the
 prompt without backticks: inside the double quotes the shell would run them.
-You run the full gate yourself.
+You run the full gate yourself, once, at the end.
 
 ## Fallback: independent subagent (when Codex is unavailable)
 

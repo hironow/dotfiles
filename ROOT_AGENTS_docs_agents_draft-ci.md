@@ -4,8 +4,7 @@ Read this when you write or change a GitHub Actions workflow that can run on
 `pull_request`.
 
 A draft PR says the change is not ready to spend CI on. Skip every job until
-the author marks the PR ready. Open PRs as **ready**, not draft: a draft skips
-the gates that would have reviewed it.
+the author marks the PR ready (AGENTS.md says when).
 
 ## What every workflow must have
 

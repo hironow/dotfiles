@@ -1,41 +1,32 @@
 # Python tooling
 
-Read this when you write or change Python. Use `uv` for packages (AGENTS.md).
+Read this when you write or change Python. AGENTS.md says when code may be
+Python and which tools it uses; this file says how to set them up.
 
 ## Speed: move the slow part, do not tune Python
 
 Do not do systems-level speed work in Python (C extensions, Cython, shared
 memory, lock-free structures). When a Python tool is too slow, measure first
-(docs/agents/performance.md), then fix I/O, queries, the call pattern, and the algorithm in Python. Only if
-the computation itself still misses the requirement, move that part to Go
-(Rust only when Go does not fit; see docs/agents/rust-tooling.md). Existing
-Python tooling otherwise stays where it is.
+(docs/agents/performance.md), then fix I/O, queries, the call pattern, and the
+algorithm in Python. Only if the computation itself still misses the
+requirement, move that part to Go (docs/agents/rust-tooling.md says when Rust
+fits instead).
 
-GPU work that targets CUDA, through PyTorch or another CUDA library, is the one
-place where new code may be Python (AGENTS.md). There the speed comes from the library on the GPU, so
+In GPU work that targets CUDA, the speed comes from the library on the GPU:
 measure, then fix the data pipeline and how you call the library first.
 
-## Required tools: these three, no substitutes
+## Set up uv, ruff, and ty
 
-- **uv** — packages and runner (`uv sync`, `uv add`, `uv add --dev`, `uv run`, `uvx`)
-- **ruff** — linting and formatting (replaces flake8 / black / isort)
-- **ty** — static type checking (https://github.com/astral-sh/ty; replaces
-  mypy / pyright)
-
-Every Python project uses all three. Do not add another package manager,
-linter, formatter, or type checker.
-
-- Pin ruff and ty in a `lint` dependency group
-  (`uv add --group lint --bounds exact ruff ty`), and wire them into
-  `just fmt` / `just lint`.
-- Ruff and ty are Class 1 (docs/agents/dependency-policy.md). Pin them
-  **exactly** (one version, adopt new releases aggressively).
+- Every Python project uses all three, and no other package manager, linter,
+  formatter, or type checker.
+- Pin ruff and ty **exactly**, in a `lint` dependency group
+  (`uv add --group lint --bounds exact ruff ty`). They are Class 1
+  (docs/agents/dependency-policy.md), so adopt new releases quickly.
 - Pair the seven-day uv cooldown with
   `exclude-newer-package = { ruff = false, ty = false }` so the pin can move.
-- Do not copy a version number into this guide; it goes stale.
 
-Wire the gate with this justfile split. The split matters: ruff only parses
-source, but ty **resolves imports**:
+Wire them into the root `justfile` with this split. It matters: ruff only
+parses source, but ty **resolves imports**:
 
 ```just
 fmt:
@@ -123,18 +114,18 @@ extend-ignore = ["E501", "RUF002", "RUF003"]
 - All code has type annotations. ruff's `ANN` rules above enforce this,
   because ty has no `--strict`: `[tool.ty.terminal] error-on-warning = true`
   only raises severity; it adds no checks.
-- `uv run ty check` must pass with zero diagnostics for every OS the code runs on
-  before you commit (see "One ty run per OS").
+- `uv run ty check` passes with zero diagnostics. The full gate checks this for
+  every OS the code runs on (see "One ty run per OS").
 - Configure ty under `[tool.ty]` in `pyproject.toml`. Raise rule levels; never
   lower them to silence a finding.
 - Avoid `# ty: ignore[rule]`. If you cannot avoid it, add a one-line comment
   that explains why.
 
-## Refactoring rules (Python only)
+## Style that the ruff rules above do not check
 
 - Put imports at the top of the file, never inside a function or method body.
-- Iterate a dict as `for key in d`, not `for key in d.keys()`.
-- Combine several context managers with the parenthesized form from 3.10.
+- Iterate a dict as `for key in d`, and combine several context managers in one
+  parenthesized `with`.
 
 ## External data and encoding
 

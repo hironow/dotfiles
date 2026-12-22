@@ -41,7 +41,7 @@ them.
   implementation (no history, no TODOs, no roadmap), and fix in the same
   commit what a code change makes wrong. Do not add new ones or new sections.
 - Not documentation, and still written by hand:
-    - instruction files: `AGENTS.md`, `CLAUDE.md`, the spokes in
+    - instruction files: `AGENTS.md`, `CLAUDE.md`, the guides in
       `docs/agents/`, and skills;
     - working records: `docs/adr/`, `docs/intent.md`, `docs/handover.md`, the
       opt-in `docs/decision-queue.md`, `docs/pdr/`, `docs/plan/`,
@@ -96,68 +96,35 @@ to docs; they do not replace them.
 ## `docs/intent.md` — the human's intent for the current work unit
 
 **Before you create or update it, ask the human about anything unclear.
-Never guess, and never fill gaps with assumptions.** If any of these are
-unclear, STOP and ask: goal, success criteria, scope boundaries, non-goals,
-constraints, deadlines, affected components, rollback conditions.
+Never guess, and never fill a gap with an assumption.** Check each of these:
+goal, success criteria, scope boundaries, non-goals, constraints, deadlines,
+affected components, rollback conditions.
 
-```markdown
-# Intent
+Start it with the date, the requester, and the work unit (for example a Linear
+issue). Then, in this order:
 
-**Last updated:** YYYY-MM-DD
-**Requester:** {name}
-**Work unit:** {concise id, e.g. Linear issue}
-
-## Goal
-{One or two sentences. What outcome does the requester want?}
-
-## Success Criteria
-- {Observable, testable criterion}
-
-## Scope
-### In scope
-- {Item}
-### Out of scope (Non-goals)
-- {Item}
-
-## Constraints
-- {Technical, deadline, budget, compliance}
-
-## Open Questions
-- [ ] {Resolve before implementation}
-```
+- **Goal**: the outcome the requester wants, in one or two sentences.
+- **Success criteria**: observable and testable.
+- **Scope**: what is in scope, and what is not (non-goals).
+- **Constraints**: technical, deadline, budget, compliance.
+- **Open questions**: what must be settled before implementation.
 
 Update it when the requester's intent changes, not for every implementation
 detail. Old versions live in git history, not in the file.
 
 ## `docs/handover.md` — for the next actor
 
-Write it so a human or an agent can read it in under two minutes.
+Write it so a human or an agent can read it in under two minutes. Start it with
+the date and time (with the timezone) and who updated it: a name, or the AI
+session id. Then, in this order:
 
-```markdown
-# Handover
-
-**Last updated:** YYYY-MM-DD HH:MM (timezone)
-**Updated by:** {human name or AI session id}
-
-## Current State
-{What is done. One paragraph.}
-
-## In Progress
-{Active work. Branch, PR link, Linear issue.}
-
-## Next Actions
-1. {Concrete next step}
-
-## Known Risks / Blockers
-- {Item and mitigation}
-
-## Context the Next Actor Needs
-- {Non-obvious gotchas, env quirks, external deps}
-
-## Relevant Files and Commands
-- `path/to/file.py` — {why it matters}
-- `just {command}` — {what it does}
-```
+- **Current state**: what is done, in one paragraph.
+- **In progress**: the active work, with its branch, PR, and issue.
+- **Next actions**: concrete steps, numbered.
+- **Known risks and blockers**: each with its mitigation.
+- **Context the next actor needs**: gotchas, environment quirks, external
+  dependencies.
+- **Relevant files and commands**: each with why it matters.
 
 Update it at the end of every work session that changed code or plans (per
 session, not per commit). Do not copy `intent.md` into it; link to it.

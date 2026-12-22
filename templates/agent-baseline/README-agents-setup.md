@@ -35,9 +35,9 @@ The copy overwrites files with the same names in the target repo.
 Instructions are advice: an agent usually follows them, but it can decide a
 rule does not apply. These gates do not depend on that decision:
 
-1. **Claude Code hooks** run before and after tool calls. The dotfiles repo
-   writes them to `~/.claude/settings.json` and `~/.claude/hooks/`, so they
-   are not files in this repo. A hook blocks with `exit 2`; `exit 1` is a
+1. **Claude Code hooks** run before tool calls. The dotfiles repo writes them
+   to `~/.claude/settings.json` and `~/.claude/hooks/`, so they are not files
+   in this repo. A hook blocks with `exit 2`; `exit 1` is a
    non-blocking error, and the action goes ahead.
 2. **Git hooks** (hk, `hk.pkl`) check every commit, by a
    human or any tool: whitespace and final newlines, YAML/TOML/JSON syntax,
@@ -48,7 +48,8 @@ rule does not apply. These gates do not depend on that decision:
    pre-push (dotfiles ADR 0083, ADR 0084).
 3. **CI** (`quality-gate.yaml`) runs `just check` (ty per OS, Semgrep, all
    tests) on every pull request that is ready for review, and is the merge
-   gate once it is a required check. Run `just check` before you commit.
+   gate once it is a required check. Run `just check` yourself once, before
+   you push finished work or mark its PR ready.
 
 The instructions still matter: they give the reason for each rule, which is how
 an agent applies it to cases a hook does not match.

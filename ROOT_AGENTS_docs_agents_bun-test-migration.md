@@ -1,15 +1,12 @@
 # Converting a hand-rolled TypeScript test harness to bun:test
 
-Read this when you convert a hand-rolled TypeScript test harness to
-`bun:test`. docs/agents/testing.md has the general test rules.
+Read this when you convert a hand-rolled TypeScript test harness, such as
+`let pass = 0; const ok = (name, cond) => …`, to `bun:test`.
+docs/agents/testing.md has the general test rules. Do not convert web and
+mobile end-to-end suites: they use `e2e`.
 
-Write new TypeScript suites with `bun:test`: `describe` / `test` / `expect`.
-Web and mobile end-to-end suites are the exception: they use `e2e`
-(docs/agents/testing.md), so do not convert them to `bun:test`.
-Never write a hand-rolled harness such as `let pass = 0; const ok = (name, cond)
-=> …`. When you migrate an existing hand-rolled leaf, the conversion must
-**preserve behavior**: it exercises the same inputs and catches the same
-failures.
+The conversion of each hand-rolled test file (a leaf) must **preserve
+behavior**: it exercises the same inputs and catches the same failures.
 
 ## The naive transform is wrong
 

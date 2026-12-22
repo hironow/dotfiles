@@ -45,8 +45,7 @@ plus the `opentelemetry-instrumentation-*` package for each framework you use
 ## Local telemetry
 
 Both options below use Podman with the declared `podman-compose` provider.
-Apps set
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` and
+Apps set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` and
 `OTEL_SERVICE_NAME=<module>`.
 
 **First choice: the shared stack (run it from the dotfiles repo).** `just tel-up`
@@ -54,19 +53,17 @@ starts `grafana/otel-lgtm`: an OpenTelemetry Collector (OTLP `:4317` gRPC /
 `:4318` HTTP) that feeds Tempo, Prometheus, Loki, and Pyroscope, with Grafana at
 `http://localhost:3000` (`https://grafana.localhost` through portless).
 `just tel-down` stops it. A container on the `shared-otel-net` network sends to
-`http://lgtm:4317` instead of localhost.
+`http://lgtm:4317` instead of localhost. A repo then needs no telemetry services
+of its own.
 
-You need no telemetry services in each repo. Point apps at the shared
-collector.
-
-**Alternative: project-local Jaeger (from the agent-baseline `justfile`)**. `just trace-up` runs Jaeger all-in-one
-(`docker.io/jaegertracing/all-in-one`, `COLLECTOR_OTLP_ENABLED=true`; UI `:16686`,
-OTLP `:4317`/`:4318`) from the repo's `compose.yaml`. `just trace-down` stops
-it. `just trace-view` opens the UI.
+**Alternative: project-local Jaeger (from the agent-baseline `justfile`).**
+`just trace-up` runs Jaeger all-in-one (`docker.io/jaegertracing/all-in-one`,
+`COLLECTOR_OTLP_ENABLED=true`; UI `:16686`, OTLP `:4317`/`:4318`) from the
+repo's `compose.yaml`. `just trace-down` stops it. `just trace-view` opens the
+UI.
 
 Never run both at once. They bind the same OTLP host ports (`4317`/`4318`), and
-that kind of collision has crashed the local container VM before. Prefer the
-shared stack.
+that kind of collision has crashed the local container VM before.
 
 ## Production
 

@@ -14,8 +14,9 @@ Choose Rust only when Go does not fit:
 
 These are constraints. Wanting more speed is a different reason, and not one
 by itself: measure where the time goes first (docs/agents/performance.md, and
-"Measure before you optimise" in docs/agents/go-tooling.md for the Go tools). When most of the end-to-end time is the network,
-an exchange, a disk, or another service, a faster language changes little.
+"Measure before you optimise" in docs/agents/go-tooling.md for the Go tools).
+When most of the end-to-end time is the network, an exchange, a disk, or
+another service, a faster language changes little.
 
 When Go does not fit, use Rust, never C++ or Java. Ownership and the borrow
 checker turn use-after-free, data races, and many lifetime mistakes into
@@ -55,9 +56,9 @@ clippy checks one target, so code under `#[cfg(windows)]` or
 `#[cfg(target_os = "macos")]` is linted only when you check that target. List
 the targets once, in `rust_targets`, and use that list for the release builds
 too (see "Ship binaries"). The recipe adds each target to the toolchain
-itself: do not rely on `rust-toolchain.toml` to install them. Keep the
-shebang and `set -euo pipefail`: in just's default `sh -cu`, a loop returns
-only the last target's exit code.
+itself: do not rely on `rust-toolchain.toml` to install them. Keep `[script]`
+and `set -euo pipefail`: in just's default `sh -cu`, a loop returns only the
+last target's exit code.
 
 ```just
 rust_targets := "x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-pc-windows-msvc"

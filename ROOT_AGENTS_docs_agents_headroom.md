@@ -1,8 +1,11 @@
 # headroom — the context optimization layer
 
-headroom is mandatory base tooling, next to [rtk](./rtk.md). mise installs it
-(`pypi:headroom-ai`, extras `proxy,code`). rtk compresses what a *command*
-prints to your terminal; headroom compresses what reaches the *model*.
+Read this when you use headroom's MCP tools or its proxy, or are about to run
+`headroom` yourself.
+
+headroom is mandatory base tooling, next to rtk (docs/agents/rtk.md). mise
+installs it (`pypi:headroom-ai`, extras `proxy,code`). rtk compresses what a
+*command* prints to your terminal; headroom compresses what reaches the *model*.
 
 ## Two routes
 

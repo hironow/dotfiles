@@ -1,16 +1,23 @@
 # Semgrep rules (`.semgrep/`)
 
 Read this when you add or maintain a static-analysis rule for one project.
-Start with few rules when the project starts; add rules as patterns settle.
 
-## Why rules exist
+## When to add a rule
 
-- Rules turn the team's *unwritten* rules into checks: the things reviewers
-  catch again and again.
-- Write a rule the **second** time you catch the same issue in review. Once is
-  a coincidence; twice is a pattern.
-- The number of rules grows toward the middle of the project's life, once the
-  architecture settles.
+A rule turns what reviewers catch again and again into a check. Start with few
+rules, and add one when:
+
+- a reviewer makes the same comment for the **second** time (once is a
+  coincidence; twice is a pattern);
+- an ADR decision needs a mechanical check (for example "always Cloud SQL
+  PostgreSQL, never Spanner");
+- you can express the root cause of a production incident as a code pattern.
+
+Do not add one when:
+
+- a type checker would catch it: let ty do its job;
+- ruff already has a built-in rule for it;
+- it would often fire false positives: tune it or drop it.
 
 ## Directory structure
 
@@ -21,7 +28,6 @@ the ruleset overview and how to add a rule.
 ## Rule file convention
 
 - One rule per file; the filename matches the rule id.
-- Use the `.yaml` extension (never `.yml`).
 - Rule id: `{project-prefix}-{category}-{short-name}`
   (for example `paintress-concurrency-unguarded-goroutine`).
 - Every rule has a test file with at least one example that matches and one
@@ -53,16 +59,3 @@ rules:
 - Make semgrep a required CI check before merge (see
   `.github/workflows/quality-gate.yaml` from the agent baseline).
 - CI runs semgrep with the rest of `just check`; a commit hook does not.
-
-## When to add a rule
-
-- Reviewers made the same comment twice or more.
-- An ADR decision needs a mechanical check (for example "always Cloud SQL
-  PostgreSQL, never Spanner").
-- You can express the root cause of a production incident as a code pattern.
-
-## When *not* to add a rule
-
-- A type checker would catch it: let ty do its job.
-- ruff already has a built-in rule for it.
-- It would often fire false positives: tune it or drop it.

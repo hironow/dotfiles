@@ -1,12 +1,8 @@
 # Go tooling
 
 Read this when you write or change a **service**, a CLI, a tool, or any new Go
-code. AGENTS.md sets the language choice: new code is Go, and Rust only when Go
-does not fit (docs/agents/rust-tooling.md). Existing Python tooling and bun
-frontends stay where they already are. A prototype is new code too: write it in
-Go, not Python, so that it never has to be ported before it can be made fast.
-The one exception is GPU work that targets CUDA, through PyTorch or another
-CUDA library, which may be Python (AGENTS.md).
+code. AGENTS.md sets the language choice. A prototype is new code too: write it
+in Go, not Python, so that it never has to be ported before it can be made fast.
 
 ## Minimum version
 
@@ -93,7 +89,7 @@ Lint and format with **golangci-lint v2**: one tool, one config.
   "Ship binaries for every device"). golangci-lint builds for one GOOS, so a
   file behind a build tag, and code only that file calls, is checked only for
   its GOOS; on the others it shows as unused. `fmt --diff` does not depend on
-  the GOOS and runs once. Keep the shebang and `set -euo pipefail`: in just's
+  the GOOS and runs once. Keep `[script]` and `set -euo pipefail`: in just's
   default `sh -cu`, a loop returns only the last GOOS's exit code.
 
 ```just
@@ -120,9 +116,13 @@ go-lint:
 
 ## Ship binaries for every device
 
-Build one static binary per target, with no C toolchain, for example
-`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o
-dist/<name>-linux-arm64 ./cmd/<name>`. Cover linux/amd64, linux/arm64, darwin/arm64, and windows/amd64. Name each
+Build one static binary per target, with no C toolchain, for example:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/<name>-linux-arm64 ./cmd/<name>
+```
+
+Cover linux/amd64, linux/arm64, darwin/arm64, and windows/amd64. Name each
 output `dist/<name>-<os>-<arch>`, with `.exe` added for Windows.
 
 Put the target list in one `just` recipe. Keep `CGO_ENABLED=0`; a dependency
@@ -153,19 +153,20 @@ docs/agents/performance.md. The Go tools:
 
 ## Database selection
 
-Only when a database is needed, consider [cberner/redb](https://github.com/cberner/redb),
-including for in-memory database needs. Prefer redb only when matching evidence
-demonstrates an advantage for the required version, workload, API, storage backend,
-durability and concurrency. Otherwise compare SQLite case by case.
+When you need a database, an in-memory one included, compare
+[cberner/redb](https://github.com/cberner/redb) with SQLite for your case.
+Choose redb only when evidence for the same version, workload, API, storage
+backend, durability, and concurrency shows an advantage.
 
-Keep Go-first: do not introduce Rust or FFI solely to obtain redb. The plain
-in-memory data structures above, port fakes and real-database e2e rules still apply.
-Database selection is not a reason to replace them.
-
-The checked redb 4.5.0 `InMemoryBackend` is process-local, not shared memory across
-processes. Its file-backed multiprocess modes allow one write transaction at a time.
-A warm, file-backed or threaded benchmark does not establish general in-memory or
-multiprocess superiority. Check backend and locking support for the chosen version.
-
-Read the [2026-11 comparison and its applicability limits](https://github.com/hironow/dotfiles/blob/1213b9322642065faca918cbf403f0ad88ffc38a/docs/research/2026-11-redb-sqlite.md)
-before ranking redb against SQLite; published timings are workload-specific.
+- Do not add Rust or FFI only to get redb: the code stays Go. A database does
+  not replace the plain in-memory data structures above, the port fakes, or the
+  real databases in e2e tests.
+- In redb 4.5.0, the version we checked, `InMemoryBackend` belongs to one
+  process; it is not memory shared between processes. The file-backed
+  multiprocess modes allow one write transaction at a time. Check the backend
+  and locking support of the version you choose.
+- A published timing holds only for its workload. A warm, file-backed, or
+  threaded benchmark does not show that redb is faster in memory or across
+  processes. Read the
+  [2026-11 comparison and its limits](https://github.com/hironow/dotfiles/blob/1213b9322642065faca918cbf403f0ad88ffc38a/docs/research/2026-11-redb-sqlite.md)
+  before you rank the two.
