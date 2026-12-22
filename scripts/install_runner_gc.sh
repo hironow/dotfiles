@@ -53,6 +53,20 @@ _upsert_env() {
   mv "$_tmp" "$_file"
 }
 
+# Jobs' TMPDIR. Ubuntu mounts /tmp as tmpfs at half the RAM: 2.9 GB of a 6 GB
+# WSL. Job leftovers filled it, pushed the distro into swap, and new wsl.exe
+# sessions began to time out. One private directory per runner user on disk.
+_runner_tmpdir() {
+  printf '/var/tmp/actions-runner-%s' "$(stat -c '%U' "$1")"
+}
+
+# `D` with no age: nothing deletes under a running job. The contents go only
+# at boot, when systemd-tmpfiles-setup (`--remove`, Before=sysinit.target) runs
+# before the runner service (After=sysinit.target), like a tmpfs /tmp.
+_runner_tmpfiles_line() {
+  printf 'D %s 0700 %s %s -\n' "$(_runner_tmpdir "$1")" "$(stat -c '%U' "$1")" "$(stat -c '%G' "$1")"
+}
+
 # The unit tests source this file to call the functions above; stop here then.
 (return 0 2>/dev/null) && return 0
 
@@ -152,7 +166,15 @@ for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; 
   [ -f "${_dir}/config.sh" ] || continue
   _env="${_dir}/.env"
   _upsert_env "$_env" "$_hook_key" "$_dest"
+  # Create the directory before `.env` names it, so a failure leaves TMPDIR
+  # unset rather than pointing at nothing. `--create` alone keeps its contents.
+  _tmpdir="$(_runner_tmpdir "$_dir")"
+  _tmpconf="/etc/tmpfiles.d/actions-runner-tmp-$(stat -c '%U' "$_dir").conf"
+  _runner_tmpfiles_line "$_dir" >"$_tmpconf"
+  systemd-tmpfiles --create "$_tmpconf"
+  _upsert_env "$_env" TMPDIR "$_tmpdir"
   echo "[4/4] hook: ${_env} -> ${_hook_key}=${_dest}"
+  echo "[4/4] tmpdir: ${_env} -> TMPDIR=${_tmpdir} (${_tmpconf})"
   _installed_hook=1
 done
 [ "$_installed_hook" -eq 1 ] || echo "[4/4] hook: no runner install found; skipped"
@@ -163,5 +185,5 @@ systemctl enable --now runner-gc.timer
 systemctl restart systemd-journald || true
 
 echo "--- ✅ Installed. Next run: $(systemctl list-timers runner-gc.timer --no-pager --no-legend 2>/dev/null | awk '{print $1" "$2}') ---"
-echo "NOTE: restart the runner service to pick up the job hook:"
+echo "NOTE: restart the runner service, while no job runs, to pick up the job hook and TMPDIR:"
 echo "      systemctl restart actions.runner.*.service"

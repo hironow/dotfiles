@@ -164,6 +164,27 @@ def test_upsert_env_leaves_a_file_the_runner_can_read(tmp_path: Path) -> None:
     assert stat.S_IMODE(dotenv.stat().st_mode) == 0o644
 
 
+def test_job_tmpdir_is_private_on_disk_and_emptied_only_at_boot(tmp_path: Path) -> None:
+    # A branch, not a skipif mark: ty reads `sys.platform` per OS, and the
+    # installer's Linux leg uses GNU `stat -c`, which macOS lacks.
+    if sys.platform != "linux":
+        pytest.skip("the installer's Linux leg uses GNU `stat -c`")
+    import grp
+    import pwd
+
+    runner = tmp_path / "actions-runner-x"
+    runner.mkdir()
+    user = pwd.getpwuid(os.getuid()).pw_name
+    group = grp.getgrgid(os.getgid()).gr_name
+    assert (
+        _installer("_runner_tmpdir", str(runner)) == f"/var/tmp/actions-runner-{user}"
+    )
+    assert (
+        _installer("_runner_tmpfiles_line", str(runner))
+        == f"D /var/tmp/actions-runner-{user} 0700 {user} {group} -\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #
