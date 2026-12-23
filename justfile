@@ -222,16 +222,6 @@ small-checks:
     fi
     echo '✅ small checks passed'
 
-# Gate the always-loaded instruction budget. Counts Markdown list items
-# (code fences / HTML comments excluded) in the base + overlay as a proxy
-# for instruction count. Cap = 40: measured 31 at introduction (2026-06)
-# + ~30% headroom, so the gate only catches unnoticed growth — raising it
-# is a conscious, reviewable edit of this line.
-[doc('Check: the always-loaded instruction budget (cap 40 list items)')]
-[group('lint')]
-instruction-budget:
-    @{{ UV_RUN }} scripts/instruction_budget.py --max 40 ROOT_AGENTS.md ROOT_CLAUDE.md
-
 # Install: setup tools via mise
 [group('setup')]
 install:
@@ -364,12 +354,12 @@ ci-audit *args:
     for a in "${args[@]}"; do
       case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; --repo|--repo=*) explicit_repo=1 ;; esac
     done
-    # The unit extras job runs three recipe steps: running is their span.
+    # The unit extras job runs two recipe steps: running is their span.
     # In front: Go's flag package stops at the first workflow name.
     if [ "$steps" -eq 0 ]; then
       args=(
-        --recipe-step "unit extras (Python 3.14 corpora, real Go, instruction budget)=Command guard, payload, and tool-hooks corpora on Python 3.14"
-        --recipe-step "unit extras (Python 3.14 corpora, real Go, instruction budget)=Instruction budget"
+        --recipe-step "unit extras (Python 3.14 corpora, real Go)=Command guard, payload, and tool-hooks corpora on Python 3.14"
+        --recipe-step "unit extras (Python 3.14 corpora, real Go)=Agent-hook's real Go tests, with the module's Go"
         "${args[@]}"
       )
     fi
@@ -1072,12 +1062,10 @@ lint:
     just js-typecheck
     @echo '🔍 Pi extension (Bun build + tests; vp has no root JS workspace)...'
     just pi-jev-test
-    @echo '🔍 uv exclude-newer-package overrides (ADR 0028 quarantine)...'
-    @{{ UV_RUN }} scripts/check_uv_exclude_newer.py pyproject.toml emulator/pyproject.toml tools/rttm/pyproject.toml
-    @echo '🔍 MCP node runner (bun-only, ADR 0027)...'
-    @{{ UV_RUN }} scripts/check_mcp_node_runner.py
     @echo '🔍 Frozen image tool generation (one source, no drift; ADR 0060)...'
     @just mise-versions-check
+    @echo '🔍 Repository policies across files (tools/repo-lint, ADR-0093)...'
+    @just repo-lint
     @echo '✅ lint done.'
 
 # Formal GC safety: bounded seeded model traces plus real-script fake-I/O replay.
@@ -1138,10 +1126,6 @@ check-except-go:
     {{ SEMGREP }} --config .semgrep/rules/workflow/ --error .github/workflows/ justfile
     @echo '🔎 mise config policies (semgrep, ADR-0093)...'
     {{ SEMGREP }} --config .semgrep/rules/mise/ --error config/mise/config.toml
-    @echo '🔎 uv exclude-newer-package overrides (ADR 0028 quarantine)...'
-    @{{ UV_RUN }} scripts/check_uv_exclude_newer.py pyproject.toml emulator/pyproject.toml tools/rttm/pyproject.toml
-    @echo '🔎 MCP node runner (bun-only, ADR 0027)...'
-    @{{ UV_RUN }} scripts/check_mcp_node_runner.py
     @echo '🔎 Frozen image tool generation (one source, no drift; ADR 0060)...'
     @just mise-versions-check
     @echo '🔎 storage bounds (every tofu sink declares its cap)...'
@@ -1407,19 +1391,6 @@ go-fmt:
       (cd "$dir" && mise exec aqua:golangci/golangci-lint -- golangci-lint fmt --config "$config" ./...)
     done
 
-# Check the uv exclude-newer-package overrides (ADR 0028 quarantine)
-[group('lint')]
-check-uv-exclude-newer:
-    @{{ UV_RUN }} scripts/check_uv_exclude_newer.py pyproject.toml emulator/pyproject.toml tools/rttm/pyproject.toml
-
-# ADR 0027: assert no MCP client config launches Node tooling via a banned
-# runner (npm/npx/pnpm/yarn). MCP servers start outside the Bash tool, so the
-# command guard + Bash(npx:*) deny never see them -- this is the only wall.
-[doc('Check: no MCP client config launches Node via a banned runner')]
-[group('lint')]
-check-mcp-node-runner:
-    @{{ UV_RUN }} scripts/check_mcp_node_runner.py
-
 # The image's frozen tool generation has one source
 # (config/mise/image-tools.toml). This reports drift between it and the
 # generated regions in the two install.sh files (the /etc/mise heredoc, the
@@ -1549,7 +1520,7 @@ check-pr-body file:
 
 # Fast gate (no live container engine / no heavy uv): lint+format+semgrep, rule self-tests, IaC tests
 [group('gate')]
-ci: check lint-claude test-unit semgrep-test test-iac instruction-budget skills-lock-check emu-lint check-forbidden-tokens-branch check-forbidden-tokens-tree
+ci: check lint-claude test-unit semgrep-test test-iac skills-lock-check emu-lint check-forbidden-tokens-branch check-forbidden-tokens-tree
     @echo "✅ ci (fast gate) passed"
 
 # Full non-emulator matrix: fast gate + fresh Podman lifecycle + install verification

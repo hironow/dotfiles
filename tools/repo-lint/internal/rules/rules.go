@@ -111,7 +111,6 @@ func All(goos string, now time.Time) []Rule {
 		miseHostSettings(),
 		miseAgeExemptPins(),
 		dependencyAgePolicy(now),
-		justfileUVQuarantineCoverage(),
 		miseImageBakesGoLint(),
 		goModuleFloor(),
 		goFormatterConfig(),
