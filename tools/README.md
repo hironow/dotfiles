@@ -6,6 +6,7 @@ Helper tools for development and testing.
 - [brotli-doctor](../docs/runbook/brotli-doctor.md): Go tool that inspects installed CLI binaries without executing them and collects Brotli evidence (not a verdict)
 - bump-tool: Go tool that moves the ruff or ty pin in every file that declares it and locks the uv projects again (`just bump-tool`)
 - [ca-doctor](../docs/runbook/ca-doctor.md): Go tool that diagnoses CA config health and reviewed CA incidents
+- dns-records: Go tool that shows a domain's DNS records and checks propagation or a move to other nameservers, without `dig` (`just dns-lookup`, `dns-compare`, `dns-propagation`, `dns-migrate-check`)
 - forbidden-tokens: Go tool that keeps the tokens of a local list out of commits, commit messages, the tree and pull request bodies (`just check-forbidden-tokens`)
 - [kernel-doctor](../docs/runbook/kernel-doctor.md): Go tool that checks the running or reported Linux kernel version against a reviewed CVE fix floor (not a verdict)
 - [mise-versions](./mise-versions/README.md): Go tool that writes `config/mise/image-tools.toml` versions into both `install.sh` files and checks for drift

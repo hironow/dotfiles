@@ -25,6 +25,7 @@ class Target:
     decisions: str = "shell-decisions.txt"
     extra_sweeps: tuple[str, ...] = ()
     boundary_only: tuple[str, ...] = ()
+    pure_imports: tuple[str, ...] = ()
 
     @property
     def sweeps(self) -> tuple[str, ...]:
@@ -82,6 +83,12 @@ TARGETS = (
         ("latency",),
         ("./cmd/hooklatency",),
         "cmd/hooklatency/shell-decisions.txt",
+    ),
+    Target(
+        "tools/dns-records",
+        ("dnsreport", "wire"),
+        # Packs and parses bytes; it opens no connection.
+        pure_imports=("golang.org/x/net/dns/dnsmessage",),
     ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/mise-versions", ("generation",)),
@@ -166,6 +173,8 @@ def _check(
         args.extend(["-core", "./internal/" + core])
     for shell in target.shells:
         args.extend(["-shell", shell])
+    for path in target.pure_imports:
+        args.extend(["-allow-import", path])
     if target == REPO_LINT:
         if preflight is None:
             raise ValueError("repo-lint requires an import preflight")
