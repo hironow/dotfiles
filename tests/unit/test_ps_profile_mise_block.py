@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from _ps_profile import needs_bash, run_lib, write_profile
-from _pwsh import resolve_pwsh
+from _pwsh import NO_STARTUP_PROFILE, resolve_pwsh
 
 BEGIN = "# >>> dotfiles managed block: mise activate >>>\n"
 END = "# <<< end dotfiles managed block <<<\n"
@@ -182,7 +182,7 @@ def _run_block(tmp_path: Path, *, actions: str | None, with_mise: bool) -> str:
         block.stdout + 'Write-Output "mise=$env:DOTFILES_TEST_MISE"\n', encoding="utf-8"
     )
     path = [str(tools)]
-    env = {"PATH": "", "HOME": str(tmp_path)}
+    env = {"PATH": "", "HOME": str(tmp_path), **NO_STARTUP_PROFILE}
     if sys.platform == "win32":
         system_root = os.environ["SYSTEMROOT"]
         path.append(str(Path(system_root) / "System32"))
@@ -214,6 +214,7 @@ def _run_block(tmp_path: Path, *, actions: str | None, with_mise: bool) -> str:
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+    assert list(tmp_path.rglob("StartupProfileData*")) == []
     return done.stdout.strip().splitlines()[-1]
 
 

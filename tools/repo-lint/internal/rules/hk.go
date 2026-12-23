@@ -85,9 +85,9 @@ func hkGate(justfile string) (string, bool) {
 	return "--require-list --min-tokens " + gates[0][1], err == nil && n >= 11
 }
 
-// hkTokenScan runs the scan from source, so the hook never trusts a built file.
+// hkScanCommand runs the scan from source, so the hook never trusts a built file.
 // Paths in git's environment and in {{commit_msg_file}} are relative to $PWD.
-const hkTokenScan = `DOTFILES_CLI_CWD="$PWD" mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . `
+const hkScanCommand = `DOTFILES_CLI_CWD="$PWD" mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . `
 
 func hkStageGuard(gate string) string {
 	return `steps {
@@ -95,7 +95,7 @@ func hkStageGuard(gate string) string {
     allow_binary = true
     allow_symlinks = true
     shell = "sh -o errexit -c"
-    check = #"` + hkTokenScan + `staged ` + gate + `"#
+    check = #"` + hkScanCommand + `staged ` + gate + `"#
   }`
 }
 
@@ -105,7 +105,7 @@ func hkMessageGuard(gate string) string {
     steps {
       ["forbidden-tokens-commit-msg"] {
         shell = "sh -o errexit -c"
-        check = #"` + hkTokenScan + `commit-msg ` + gate + ` {{commit_msg_file}}"#
+        check = #"` + hkScanCommand + `commit-msg ` + gate + ` {{commit_msg_file}}"#
       }
     }
   }`
