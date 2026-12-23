@@ -70,7 +70,7 @@ func run(args []string, uv projectLocker, stdout, stderr io.Writer) int {
 	for _, step := range steps {
 		fmt.Fprintln(stdout, step.Line)
 		if step.Write != nil {
-			err = os.WriteFile(filepath.Join(*repo, step.Write.Path), []byte(step.Write.Text), 0o644)
+			err = os.WriteFile(filepath.Join(*repo, step.Write.Path), []byte(step.Write.Text), 0o600)
 		}
 		if step.Lock != nil {
 			err = uv.Lock(filepath.Join(*repo, step.Lock.Project), step.Lock.Args)
