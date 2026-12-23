@@ -280,7 +280,7 @@ The Jev port applies the same rule to its key file. Same wording there, **copied
 
 The `[windows]` recipe pastes its arguments into the line, so a path with a space or a quote splits. Make the `windows-shell` pass `"$@"`, as the `[unix]` recipe does, then delete the `[windows]` copy. That changes a contract `tests/unit/test_windows_shell_usr_bin_path.py` pins, so that test changes with it, and `tests/unit/test_agent_hooks_build_recipe.py` then runs on Windows too. Read `docs/runbook/windows-host.md` first.
 
-### B5b. The release binary's name: one name, `agent-hook`, everywhere
+### B5b. The release binary's name: `.exe` on Windows, spelled in one place
 
 `cmd/hookrelease/build.go`'s `binaryName` writes `agent-hook.exe` when the target OS is `windows`, while several other places require exactly `agent-hook`. **The suffix is not handled anywhere yet**; `switch.go:25` refuses to run on Windows at all, so nothing has ever reached the mismatch. W1 must settle it, or the whole wiring is dead on arrival.
 
@@ -300,9 +300,9 @@ Every place the name appears today, from reading the code:
 
 **Measured here first (2026-12-24, temp folder, probe binary, `winprobe/extname`)**: a PE file **without** the `.exe` suffix starts on all three routes — Go's `exec.Command` (`CreateProcess` with the exact path), `cmd /C` with a raw command line, and pwsh's `& 'path'`. Exit code 0, no output, with and without the suffix. So the suffix is not needed to run the binary, and the choice is free.
 
-- **Choose one name for every OS: `agent-hook`.** Make `binaryName` return it on Windows too. Then `isRelease` and `release_target` are already right, the ownership rule and the rendered launchers hold one spelling, and nothing has to learn a second one. What the suffix would buy (Explorer's association, `where`, a double click) is worth nothing for a file no person starts.
-- The residual risks of an extensionless PE are an antivirus or policy that keys on the suffix, and anything that resolves the name through `PATHEXT` rather than by its full path. The launchers always name the full path (measured in A2 and A3), so only the first remains; W1 states it and the Windows CI job would catch it.
-- **One source per side, and nothing else.** Go: `binaryName` stays the only producer, `check.go:67` loses its `.exe` branch and calls it, `switch.go:101` and `:157` call it, the test data follows. Python: one constant in `agent_hook_wiring.py` that `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all use. A test builds the name on both sides and compares, so the two cannot drift.
+- **Keep `.exe` on Windows.** The free choice is not a free change: the renderer refuses a Windows path without the suffix (`internal/registration/path.go:42`), the whole render corpus (`internal/rendercorpus/render.jsonl`, about 200 Windows cases) is written to it, and so is sync's ownership rule (`WINDOWS_STABLE`, `sync_agents.py:83`). One spelling everywhere would mean rewriting all three to gain nothing a person will ever see.
+    - I first wrote the opposite here and built it (`be727094`), then found those three places and reversed it (`2e9ff56b`). The measurement stands; the conclusion drawn from it did not.
+- **One source per side, and nothing else.** Go: `binaryName` is the only producer; `check.go` loses its own `.exe` branch and calls it, and so do the stable link's name and `isRelease`. Python: `agent_hook_wiring.RELEASE_BINARY`, which `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all read. Tests hold `isRelease` to the name the build produces, and the link's name to the binary's.
 - **Downstream still takes the name from the evidence where there is evidence**: the preview path in `agent_hook_sync.py:101` and the comparison harness of the sync port read the path `hookrelease build` prints on stdout, instead of assembling it. A later change of mind about the name then cannot split them.
 - **This changes no release ID.** `cmd/hookrelease` is not in `go list -deps ./cmd/agent-hook`, so the ID's inputs do not see it.
 
@@ -372,3 +372,20 @@ Round 1 of the part B design (2026-12-24, Codex through the lead). Seven finding
 | 7. A1's paste block could not show which shell Codex used, and it copied a credential | Replaced by a Go stand-in that reports its parent and grandparent image names, registered as render writes it. The owner signs in inside the throwaway home instead of copying `auth.json`, and the block ends by removing the home |
 
 Added in the same commit: PR 5's gate as a per-machine gate inside the sync (and the matching text in `agent-hooks-go.md` item 5), and what W1 does to the release ID.
+
+## W1, as it is being built
+
+Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for linux and darwin):
+
+| Piece | Commits | Note |
+| --- | --- | --- |
+| The lock helpers in one file, and one place per side for the binary's name | `a4c6053d`, `2e9ff56b` | structural, then the fix |
+| The release binary's name (B5b) | `be727094`, reversed by `2e9ff56b` | `.exe` stays on Windows; everything derives it |
+| The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
+| The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
+
+Still to do in W1: the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
+
+Found on the way, to be fixed inside W1:
+
+- `agent_hook_release.RELEASE_FILE` is `/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook` and doctor `fullmatch`es a resolved path against it. On Windows that path is `C:/Users/...`, so it can never match: doctor would report "no release" for a healthy release. The pattern needs the drive prefix and the OS's binary name, exactly as `WINDOWS_STABLE` already has them.
