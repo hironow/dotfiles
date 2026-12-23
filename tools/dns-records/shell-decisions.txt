@@ -1,0 +1,13 @@
+client.go	client.Ask	q.Server != ""	branch	The core names the server; "" stands for the resolvers that this machine is set up with.
+client.go	client.exchange	err == nil && truncated	branch	DNS over UDP: a reply that was cut off has to be asked for again over TCP.
+client.go	client.overUDP	wire.Answer(query, buffer[:n])	pingpong	A foreign packet is skipped until the deadline, so reading and judging must alternate.
+client.go	systemServers	!slices.Contains(servers, address)	branch	Collects each address once; the standard library may offer the same one again.
+client.go	systemServers	len(servers) == 0	branch	Without a resolver there is nothing to ask.
+main.go	main	err == nil && info.Mode()&os.ModeCharDevice != 0	branch	Only a terminal gets colors.
+main.go	main	info.Mode()&os.ModeCharDevice != 0	branch	Only a terminal gets colors.
+main.go	main	os.Getenv("NO_COLOR") == ""	branch	The NO_COLOR convention of command-line programs.
+main.go	main	terminal && os.Getenv("NO_COLOR") == ""	branch	The NO_COLOR convention of command-line programs.
+main.go	run	if refusal != ""	nesting	Exit status: the core refused the zone, so there is no report.
+main.go	run	refusal != ""	branch	Exit status: the core refused the zone, so there is no report.
+main.go	run	style.Migration(domain, hint, servers, askAll(dns, dnsreport.MigrationQuestions(domain, servers)))	pingpong	The zone's own nameservers come from the first answers, so the second round can only follow them.
+main.go	run	switch mode	switch	CLI routing: each mode pairs its questions with its report.
