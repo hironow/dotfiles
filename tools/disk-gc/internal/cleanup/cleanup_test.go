@@ -149,8 +149,6 @@ func TestOnlyTheFoldersOfTheGoBuildCacheAreCollected(t *testing.T) {
 	}
 }
 
-// wsl.exe starts a fresh environment, so the knob rides in the command line.
-// Without -u it runs as the distro's default user, whose caches these are.
 func TestALeftTrashIsReported(t *testing.T) {
 	for name, c := range map[string]struct {
 		found Folder
@@ -177,6 +175,8 @@ func TestEveryFolderThatCanHoldATrashIsNamedOnce(t *testing.T) {
 	}
 }
 
+// wsl.exe starts a fresh environment, so the knob rides in the command line.
+// Without -u it runs as the distro's default user, whose caches these are.
 func TestTheLinuxSideGetsTheKnobOfThisRun(t *testing.T) {
 	got := Host{HuggingFace: "1"}.WSLArgs("C:"+"\\"+"my repo"+"\\"+"disk-gc-linux", "clean")
 	want := []string{
