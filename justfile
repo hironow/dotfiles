@@ -2508,22 +2508,22 @@ debug-cdp:
 # DNS: lookup all records for a domain
 [group('dns')]
 dns-lookup domain:
-    @tools/dig-all.sh {{ domain }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/dns-records run -exec "bash ../../scripts/just_cli_cwd.sh" . lookup {{ quote(domain) }}
 
 # DNS: compare records across public DNS servers (Google, Cloudflare, Quad9)
 [group('dns')]
 dns-compare domain:
-    @tools/dig-all.sh --compare {{ domain }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/dns-records run -exec "bash ../../scripts/just_cli_cwd.sh" . compare {{ quote(domain) }}
 
 # DNS: check migration readiness (compare live vs target nameserver)
 [group('dns')]
 dns-migrate-check domain target_ns:
-    @tools/dns-migration-check.sh {{ domain }} {{ target_ns }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/dns-records run -exec "bash ../../scripts/just_cli_cwd.sh" . migration {{ quote(domain) }} {{ quote(target_ns) }}
 
 # DNS: check propagation status across global DNS servers
 [group('dns')]
 dns-propagation domain:
-    @tools/dns-migration-check.sh --propagation {{ domain }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/dns-records run -exec "bash ../../scripts/just_cli_cwd.sh" . propagation {{ quote(domain) }}
 
 # DNS: scan for subdomain takeover vulnerabilities
 [group('dns')]
