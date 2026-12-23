@@ -1,0 +1,221 @@
+package winhost_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/report"
+	"github.com/hironow/dotfiles/tools/doctor/internal/winhost"
+)
+
+func only(t *testing.T, findings []machine.Finding) report.Line {
+	t.Helper()
+	if len(findings) != 1 {
+		t.Fatalf("got %d findings, want exactly 1: %+v", len(findings), findings)
+	}
+	return findings[0].Line
+}
+
+func TestAMachinePathWithoutSystem32IsAnIncident(t *testing.T) {
+	t.Parallel()
+	ok := only(t, winhost.MachinePath(`C:\WINDOWS\system32;C:\WINDOWS`))
+	if ok.Level != report.OK {
+		t.Errorf("a Machine PATH with System32 = %+v, want OK", ok)
+	}
+	// The real case, seen on this host: the Machine PATH was empty, so every
+	// fresh shell was born without powershell.exe, where.exe or reg.exe.
+	for _, path := range []string{"", `C:\Users\x\scoop\shims`} {
+		broken := winhost.MachinePath(path)
+		line := only(t, broken)
+		if line.Level != report.Warn {
+			t.Errorf("Machine PATH %q = %+v, want WARN", path, line)
+		}
+		if len(broken[0].Notes) == 0 {
+			t.Errorf("Machine PATH %q carries no repair command", path)
+		}
+	}
+	mixedCase := only(t, winhost.MachinePath(`C:\Windows\System32`))
+	if mixedCase.Level != report.OK {
+		t.Errorf("Windows writes its own case; %+v", mixedCase)
+	}
+}
+
+func TestThePersistedPathDecidesWhatAFreshSessionCanRun(t *testing.T) {
+	t.Parallel()
+	persisted := `C:\Users\x\scoop\shims;C:\Program Files\Git\usr\bin;C:\Program Files\Git\cmd\`
+	cygpath := only(t, winhost.Cygpath(persisted, `C:\Program Files\Git\usr\bin`))
+	if cygpath.Level != report.OK {
+		t.Errorf("a persisted PATH that reaches usr\\bin = %+v, want OK", cygpath)
+	}
+	gitCmd := only(t, winhost.GitCmd(persisted, `C:\Program Files\Git\cmd`))
+	if gitCmd.Level != report.OK {
+		t.Errorf("a persisted PATH that reaches Git\\cmd = %+v, want OK", gitCmd)
+	}
+	withoutGit := winhost.GitCmd(`C:\WINDOWS\system32`, `C:\Program Files\Git\cmd`)
+	line := only(t, withoutGit)
+	if line.Level != report.Warn || len(withoutGit[0].Notes) == 0 {
+		t.Errorf("a persisted PATH without Git\\cmd = %+v, want a WARN with the fix", withoutGit)
+	}
+	missingCygpath := only(t, winhost.Cygpath(`C:\WINDOWS\system32`, `C:\Program Files\Git\usr\bin`))
+	if missingCygpath.Level != report.Warn {
+		t.Errorf("a persisted PATH without usr\\bin = %+v, want WARN", missingCygpath)
+	}
+}
+
+func TestABareBashMustResolveToGitBashNotToTheWslLauncher(t *testing.T) {
+	t.Parallel()
+	gitBin := `C:\Program Files\Git\bin`
+	cases := []struct {
+		name    string
+		entries []winhost.PathEntry
+		want    report.Level
+	}{
+		{
+			name: "Git\\bin ahead of System32",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+				{Raw: `C:\WINDOWS\system32`},
+			},
+			want: report.OK,
+		},
+		{
+			name: "System32 first",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\WINDOWS\system32`},
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+			},
+			want: report.Warn,
+		},
+		{
+			name:    "no Git\\bin at all",
+			entries: []winhost.PathEntry{{Raw: `C:\WINDOWS\system32`}},
+			want:    report.Warn,
+		},
+		{
+			name:    "no System32 either",
+			entries: []winhost.PathEntry{{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin}},
+			want:    report.OK,
+		},
+		{
+			name: "a scoop junction that resolves to the same directory",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\Users\x\scoop\apps\git\current\bin`, Resolved: gitBin},
+				{Raw: `C:\WINDOWS\System32\`},
+			},
+			want: report.OK,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			line := only(t, winhost.BashShadow(c.entries, gitBin))
+			if line.Level != c.want {
+				t.Errorf("bash shadow = %+v, want %s", line, c.want)
+			}
+		})
+	}
+}
+
+func TestABashShadowCheckWithoutAKnownGitBinSaysSoInsteadOfPassing(t *testing.T) {
+	t.Parallel()
+	line := only(t, winhost.BashShadow([]winhost.PathEntry{{Raw: `C:\WINDOWS\system32`}}, ""))
+	if line.Level != report.Warn {
+		t.Errorf("an unknown Git\\bin = %+v, want a WARN, never a pass", line)
+	}
+}
+
+func TestTheUvHardeningFileIsWhereWindowsUvActuallyLooks(t *testing.T) {
+	t.Parallel()
+	present := only(t, winhost.UvHardening(true))
+	if present.Level != report.OK {
+		t.Errorf("uv.toml present = %+v, want OK", present)
+	}
+	missing := only(t, winhost.UvHardening(false))
+	if missing.Level != report.Warn || !strings.Contains(missing.Detail, "harden-env") {
+		t.Errorf("uv.toml missing = %+v, want a WARN with the fix", missing)
+	}
+}
+
+func TestTheUnixCliesTheHooksShellOutToAreNamedWhenMissing(t *testing.T) {
+	t.Parallel()
+	both := only(t, winhost.UnixClis(true, true))
+	if both.Level != report.OK {
+		t.Errorf("jq and shellcheck present = %+v, want OK", both)
+	}
+	for _, c := range []struct{ jq, shellcheck bool }{{true, false}, {false, true}, {false, false}} {
+		line := only(t, winhost.UnixClis(c.jq, c.shellcheck))
+		if line.Level != report.Warn || !strings.Contains(line.Detail, "scoop install") {
+			t.Errorf("jq=%v shellcheck=%v = %+v, want a WARN with the fix", c.jq, c.shellcheck, line)
+		}
+	}
+}
+
+func TestOnlyAWinGetCopyOfSomethingMiseManagesIsAShadow(t *testing.T) {
+	t.Parallel()
+	clean := only(t, winhost.WinGetShadow(nil, nil))
+	if clean.Level != report.OK {
+		t.Errorf("no WinGet links = %+v, want OK", clean)
+	}
+	notManaged := only(t, winhost.WinGetShadow([]string{"gh"}, []string{"codex", "claude"}))
+	if notManaged.Level != report.OK {
+		t.Errorf("a WinGet copy of a tool mise does not manage = %+v, want OK", notManaged)
+	}
+	shadow := only(t, winhost.WinGetShadow([]string{"claude", "gh"}, []string{"codex", "claude"}))
+	if shadow.Level != report.Warn || !strings.Contains(shadow.Detail, "claude") {
+		t.Fatalf("a WinGet copy of a mise-managed CLI = %+v, want a WARN naming it", shadow)
+	}
+	if strings.Contains(shadow.Detail, "gh") {
+		t.Errorf("detail = %q, want only the shadowed CLI named", shadow.Detail)
+	}
+}
+
+func TestTheDeployedStateOfThisWindowsHostIsOneLine(t *testing.T) {
+	t.Parallel()
+	inSync := winhost.Deployed(winhost.ProfileState{
+		HasStarshipBlock: true, HasMiseBlock: true, HasCorepackBlock: true,
+		MiseConfigInSync: true,
+	})
+	if line := only(t, inSync); line.Level != report.OK {
+		t.Errorf("a deployed host = %+v, want OK", line)
+	}
+	drifted := only(t, winhost.Deployed(winhost.ProfileState{
+		HasStarshipBlock: true, HasMiseBlock: true,
+		StarshipBeforeMise: true, MiseBlockOutdated: true,
+	}))
+	if drifted.Level != report.Warn {
+		t.Fatalf("a drifted host = %+v, want WARN", drifted)
+	}
+	for _, want := range []string{"corepack", "starship-before-mise", "mise-activate-outdated", "mise-config", "just deploy"} {
+		if !strings.Contains(drifted.Detail, want) {
+			t.Errorf("detail = %q, want it to name %q", drifted.Detail, want)
+		}
+	}
+}
+
+func TestAnUnclosedMiseBlockIsItsOwnLineAndIsNeverRewritten(t *testing.T) {
+	t.Parallel()
+	if findings := winhost.ProfileMiseUnclosed(false, `C:\Users\x\profile.ps1`); len(findings) != 0 {
+		t.Error("a healthy profile got a line; this check speaks only when it must")
+	}
+	line := only(t, winhost.ProfileMiseUnclosed(true, `C:\Users\x\profile.ps1`))
+	if line.Level != report.Warn || !strings.Contains(line.Detail, `C:\Users\x\profile.ps1`) {
+		t.Errorf("an unclosed block = %+v, want a WARN naming the profile", line)
+	}
+}
+
+func TestLeftoverBlocksInAProfilePwshNeverLoadsAreNamed(t *testing.T) {
+	t.Parallel()
+	loaded := `C:\Users\x\OneDrive\Documents\PowerShell\Microsoft.PowerShell_profile.ps1`
+	legacy := `C:\Users\x\Documents\PowerShell\Microsoft.PowerShell_profile.ps1`
+	if findings := winhost.ProfileLegacy(loaded, loaded, true); len(findings) != 0 {
+		t.Error("the loaded profile was reported as a leftover")
+	}
+	if findings := winhost.ProfileLegacy(loaded, legacy, false); len(findings) != 0 {
+		t.Error("a legacy profile without managed blocks got a line")
+	}
+	line := only(t, winhost.ProfileLegacy(loaded, legacy, true))
+	if line.Level != report.Warn || !strings.Contains(line.Detail, legacy) {
+		t.Errorf("leftovers = %+v, want a WARN naming the legacy profile", line)
+	}
+}
