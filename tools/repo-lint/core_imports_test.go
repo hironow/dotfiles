@@ -12,6 +12,7 @@ import (
 func TestCoreAPICommand(t *testing.T) {
 	const rulesDir = "tools/repo-lint/internal/rules"
 	const jsoncDir = "tools/repo-lint/internal/jsonc"
+	const hclDir = "tools/repo-lint/internal/hclblocks"
 	for _, tc := range []struct {
 		name, dir, src, reason string
 		code                   int
@@ -21,6 +22,7 @@ func TestCoreAPICommand(t *testing.T) {
 		{"version alias", jsoncDir, `import v "go/version"; var x=v.IsValid("go1.27"); var y=v.Compare("go1.1","go1.2")`, "", 0, ""},
 		{"unstaged rules", rulesDir, `import "html"; var v=html.EscapeString("x")`, "html.EscapeString", 1, ""},
 		{"unstaged jsonc", jsoncDir, `import "html"; var v=html.EscapeString("x")`, "html.EscapeString", 1, ""},
+		{"unstaged hclblocks", hclDir, `import "html"; var v=html.EscapeString("x")`, "html.EscapeString", 1, ""},
 		{"escaped import", rulesDir, `import h "ht\x6dl"; var v=h.EscapeString("x")`, "html.EscapeString", 1, ""},
 		{"function argument", rulesDir, `import h "html"; func f(){consume(h.UnescapeString)}`, "direct call", 1, ""},
 		{"duplicate path", rulesDir, "import h \"html\"\nimport j `html`", "duplicate", 1, ""},
@@ -34,7 +36,7 @@ func TestCoreAPICommand(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			for _, dir := range []string{rulesDir, jsoncDir} {
+			for _, dir := range []string{rulesDir, jsoncDir, hclDir} {
 				src := ""
 				if dir == tc.dir {
 					src = tc.src

@@ -37,7 +37,7 @@ type (
 
 func CoreValueAPIs() Rule {
 	const id = "core-value-api-uses"
-	inputs := []Input{{Path: "tools/repo-lint/internal/rules", Format: GoCoreFiles}, {Path: "tools/repo-lint/internal/jsonc", Format: GoCoreFiles}}
+	inputs := []Input{{Path: "tools/repo-lint/internal/rules", Format: GoCoreFiles}, {Path: "tools/repo-lint/internal/jsonc", Format: GoCoreFiles}, {Path: "tools/repo-lint/internal/hclblocks", Format: GoCoreFiles}}
 	return Rule{ID: id, Why: "core import exceptions permit only the reviewed value transformations", Inputs: inputs, check: func(in Inputs) []Finding {
 		var findings []Finding
 		for _, input := range inputs {
