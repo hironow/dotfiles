@@ -72,7 +72,8 @@ func TestParseReadsTheRawExpressionOfAnAttribute(t *testing.T) {
 		{"heredoc at the end of the file", "a = <<EOT\n}\nEOT", "<<EOT\n}\nEOT"},
 		{"the first of two", "a = 1\na = 2", "1"},
 		{"a dashed name", "a-b = 2\na = 1", "1"},
-		{"every kind of character in a name", "AZ-_09az = 2\na = 1", "1"},
+		{"every kind of ASCII character in a name", "AZ-_09az = 2\na = 1", "1"},
+		{"a name in another script", "名前ⅳか\u3099٣‿ = 2\na = 1", "1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := parse(t, c.text+"\nz = 9").Attributes; got["a"] != c.want || got["z"] != "9" {
@@ -96,6 +97,8 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		{"no equals sign or brace", "a \"b\"\nc = 1", "line 1: expected { after the labels of a"},
 		{"no name", "a = 1\n= 2\n", "line 2: expected a name"},
 		{"a name that starts with a digit", "1a = 2", "line 1: expected a name"},
+		{"a name that starts with a combining mark", "\u3099a = 2", "line 1: expected a name"},
+		{"a name with a symbol", "a€ = 2", "line 1: expected { after the labels of a"},
 		{"label before an equals sign", "a \"b\" = 1", "line 1: expected { after the labels of a"},
 		{"two items on a line", "a { b = 1 } c = 2", "line 1: expected the end of the line after the block a"},
 		{"unclosed string", "x = 1\na = \"b\nc = 1\n", "line 2: the string is not closed"},

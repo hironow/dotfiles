@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Body is what stands between a block's braces, or a whole file.
@@ -151,21 +152,26 @@ func (p *parser) labels() ([]string, error) {
 
 // name reads an identifier, or "" when none starts here.
 func (p *parser) name() string {
-	start := p.pos
-	for !p.atEnd() && nameByte(p.text[p.pos], p.pos > start) {
-		p.pos++
+	rest := p.text[p.pos:]
+	inside := false
+	length := strings.IndexFunc(rest, func(r rune) bool {
+		ends := !nameRune(r, inside)
+		inside = true
+		return ends
+	})
+	if length < 0 {
+		length = len(rest)
 	}
-	return p.text[start:p.pos]
+	p.pos += length
+	return rest[:length]
 }
 
-func nameByte(c byte, inside bool) bool {
-	switch {
-	case c == '_', c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+// nameRune follows HCL, whose identifiers are Unicode's plus the dash.
+func nameRune(r rune, inside bool) bool {
+	if r == '_' || unicode.In(r, unicode.L, unicode.Nl) {
 		return true
-	case c == '-', c >= '0' && c <= '9':
-		return inside
 	}
-	return false
+	return inside && (r == '-' || unicode.In(r, unicode.Mn, unicode.Mc, unicode.Nd, unicode.Pc))
 }
 
 // skipBlank skips spaces, tabs, comments and the extra characters given.
