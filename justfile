@@ -2626,7 +2626,7 @@ tailnet-plan *args:
 [doc('Summarise the saved tailnet plan by address')]
 [group('tailnet')]
 tailnet-plan-summary *args:
-    @just _tailnet-tofu show -json tailnet.tfplan | (cd {{ _TAILNET_DIR }} && {{ UV_RUN }} ../../scripts/summarize_tofu_plan.py {{ args }})
+    @just _tailnet-tofu show -json tailnet.tfplan | DOTFILES_CLI_CWD={{ quote(justfile_directory() / _TAILNET_DIR) }} mise exec -- go -C tools/tofu-plan-summary run -exec "bash ../../scripts/just_cli_cwd.sh" . {{ args }}
 
 # OPERATOR ONLY. Applies the saved plan.
 [group('tailnet')]

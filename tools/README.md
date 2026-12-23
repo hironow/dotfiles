@@ -9,6 +9,7 @@ Helper tools for development and testing.
 - [run-hidden](../docs/runbook/windows-host.md): Windowless launcher started by Windows scheduled tasks; starts a console program without a window and returns its exit code (Go tool, ADR 0081)
 - [rttm](./rttm/README.md): Python tool that converts RTTM files to ELAN (EAF) format and visualizes them
 - [simple-server](./simple-server/README.md): Simple Go server for verifying localhost HTTPS
+- tofu-plan-summary: Go tool that shows a saved OpenTofu plan by action and address, never by value, and holds it to a reviewed list (`just tailnet-plan-summary`)
 - [tmux](./tmux/CHEATSHEET.md): tmux keybinding quick reference
 
 ## Select a repository and preview changes
