@@ -21,10 +21,9 @@ RETENTION="${RUNNER_GC_RETENTION:-2h}"
 JOURNAL_MAX="${RUNNER_GC_JOURNAL_MAX:-200M}"
 
 _here="$(cd "$(dirname "$0")" && pwd)"
-# On Windows, the build for the distro has a name of its own.
-_built="${_here}/../output/disk-gc"
-_src="${_built}/disk-gc-linux"
-if [ ! -f "$_src" ]; then _src="${_built}/disk-gc"; fi
+# Windows makes a build for the distro under another name, and names it below. In
+# a checkout that both use, it may be older than the build of the distro itself.
+_src="${_here}/../output/disk-gc/${RUNNER_GC_BUILD:-disk-gc}"
 _program="/usr/local/bin/disk-gc"
 # The extension is load-bearing, not cosmetic: the runner validates the hook
 # path and rejects anything that does not end in .sh/.ps1/.js with
@@ -111,6 +110,7 @@ case "$(uname -s)" in
     wsl.exe -d "$_distro" -u root -e env \
       "RUNNER_GC_RETENTION=${RETENTION}" \
       "RUNNER_GC_JOURNAL_MAX=${JOURNAL_MAX}" \
+      RUNNER_GC_BUILD=disk-gc-linux \
       bash "${_wsl_here}/install_runner_gc.sh" || _rc=$?
 
     echo "==> native Windows runner"
