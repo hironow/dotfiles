@@ -24,3 +24,7 @@ func lockFile(path string) (release func(), err error) {
 	}
 	return func() { _ = syscall.CloseHandle(file) }, nil
 }
+
+// Lock lets one sweep at a time work in the tree. Windows cannot lock a folder,
+// so a file in it stands for it.
+func (t *Tree) Lock() (release func(), err error) { return lockFile(t.join("_disk_gc.lock")) }

@@ -114,8 +114,8 @@ file, or `.claude/settings.*.json`.
   (ADR 0040). With `auto`, claude-code "installs" as a 500-byte stub.
 - Read `docs/runbook/windows-host.md` before you touch the justfile's shell
   settings, `scripts/*.sh`, the mise config, or Python that runs on Windows.
-- Read `docs/runbook/runner-disk-gc.md` before you touch `scripts/runner_gc*` or
-  the recipes `runner-gc*`, `disk-gc`, and `wsl-compact`.
+- Read `docs/runbook/runner-disk-gc.md` before you touch `tools/disk-gc`,
+  `scripts/runner_gc*`, or the recipes `runner-gc*`, `disk-gc`, and `wsl-compact`.
 - Use only Microsoft's official dev container features.
 - When you change an HTTP port of the local stack, or the service order of
   `just emu-api`, update `docs/portless-urls.md`.

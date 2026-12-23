@@ -1,0 +1,1 @@
+selection.go	SupersededVersions	compareVersions(v, current) > 0	> -> >=	compareVersions is 0 only for identical strings, because it ends with strings.Compare; the assignment then writes the same string again.

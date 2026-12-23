@@ -687,26 +687,26 @@ _disk-gc-build:
 
 # Disk: collect individually eligible Podman images/containers older than 2h,
 # plus apt/journal data. Build/mount-cache reclamation is intentionally omitted.
-# Skips itself while a job is executing.
-# On Windows this dispatches into the WSL distro; needs `runner-gc-install`.
+# Skips itself while a job is executing. On Windows it sweeps the runner in
+# the WSL distro as well, with the build of this checkout.
 [doc('Collect the self-hosted runner disks now (2h retention, job-safe)')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc:
-    bash scripts/runner_gc.sh
+runner-gc: _disk-gc-build
+    @output/disk-gc/disk-gc runner
 
 # Disk: install the runner GC mechanism inside WSL (hourly timer +
 # job-completed hook + journald cap) and, on Windows, the
 # 'dotfiles-wsl-autostart' logon task that restarts the distro's systemd
-# (runner + GC timer) after a reboot. Idempotent; re-run after editing
-# scripts/runner_gc.sh to re-copy the payload. Root-owned, so it runs via
+# (runner + GC timer) after a reboot. Idempotent; re-run after a change of
+# tools/disk-gc to copy the new build. Root-owned, so it runs via
 # `wsl -u root` on Windows.
 [doc('Install runner GC (timer + job hook) and the WSL logon autostart')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc-install: run-hidden-build
+runner-gc-install: run-hidden-build _disk-gc-build
     bash scripts/install_runner_gc.sh
 
 # Runner: build run-hidden, the launcher dotfiles' Windows scheduled tasks
@@ -936,7 +936,7 @@ test-unit *args:
     uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0 pytest -q -ra -n auto --dist loadgroup -p no:cacheprovider {{ args }} tests/unit/
     @echo '✅ Unit tests finished.'
 
-# Test (Windows PowerShell 5.1): the GC (runner_gc.sh calls powershell.exe)
+# Test (Windows PowerShell 5.1): the GC (disk-gc calls powershell.exe)
 # and bootstrap.ps1 on a new machine run on 5.1, which reads some input
 # differently from the pwsh 7 that test-unit uses. Run their tests on 5.1.
 [doc('Test: the GC and bootstrap scripts on Windows PowerShell 5.1')]

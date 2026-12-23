@@ -1,7 +1,7 @@
 name: Podman GC PowerShell compatibility
 
 # scripts/runner_gc_win.ps1 runs on Windows PowerShell 5.1 in production
-# (scripts/runner_gc.sh calls powershell.exe); the unit job replays it on the
+# (tools/disk-gc calls powershell.exe); the unit job replays it on the
 # runner's pwsh 7. windows-powershell-51 runs its JSON reader on the real 5.1.
 # linux-powershell-74 replays it on PowerShell 7.4, which the GC does not
 # support: its ConvertFrom-Json has no -DateKind, so a Created it reads as a

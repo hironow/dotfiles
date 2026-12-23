@@ -64,9 +64,19 @@ func wantTree(t *testing.T, dir string, want ...string) {
 	}
 }
 
+func treeAt(t *testing.T, path string) *Tree {
+	t.Helper()
+	opened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(opened.Close)
+	return opened
+}
+
 func retire(t *testing.T, parent string, names ...string) Retired {
 	t.Helper()
-	retired, err := Retire(parent, names)
+	retired, err := treeAt(t, parent).Retire(names)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +90,7 @@ func TestARetiredFolderLeavesItsPlaceWholeAndThenGoes(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(parent, "cache")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the folder is still in its place: %v", err)
 	}
-	if got := strings.Join(tree(t, filepath.Join(parent, Trash)), " "); !strings.HasSuffix(got, "/cache/a/b") && !strings.Contains(got, "/cache/a/b ") {
+	if got := strings.Join(tree(t, filepath.Join(parent, cleanup.Trash)), " "); !strings.HasSuffix(got, "/cache/a/b") && !strings.Contains(got, "/cache/a/b ") {
 		t.Errorf("the trash does not hold the whole folder: %s", got)
 	}
 	if err := retired.Delete(); err != nil {
@@ -114,7 +124,7 @@ func TestAFolderThatAJobMadeAgainIsNotOverwritten(t *testing.T) {
 			if got, want := tree(t, filepath.Join(parent, "cache")), strings.TrimSuffix(strings.TrimPrefix(again, "cache/"), "/"); strings.Join(got, " ") != want {
 				t.Errorf("the job's folder now holds %q", got)
 			}
-			if got := strings.Join(tree(t, filepath.Join(parent, Trash)), " "); !strings.HasSuffix(got, "/cache/old") {
+			if got := strings.Join(tree(t, filepath.Join(parent, cleanup.Trash)), " "); !strings.HasSuffix(got, "/cache/old") {
 				t.Errorf("the old content is not whole in the trash: %s", got)
 			}
 			if _, err := os.Stat(filepath.Join(parent, "other", "x")); err != nil {
@@ -128,15 +138,15 @@ func TestTheNextSweepClearsWhatAnInterruptedOneLeft(t *testing.T) {
 	parent := t.TempDir()
 	fill(t, parent, "cache/old")
 	retire(t, parent, "cache") // and then the sweep was killed
-	if !HasTrash(parent) {
+	if !treeAt(t, parent).HasTrash() {
 		t.Error("the leftover is not seen")
 	}
 	fill(t, parent, "cache/new")
-	if err := ClearTrash(parent); err != nil {
+	if err := treeAt(t, parent).ClearTrash(); err != nil {
 		t.Fatal(err)
 	}
 	wantTree(t, parent, "cache", "cache/new")
-	if HasTrash(parent) {
+	if treeAt(t, parent).HasTrash() {
 		t.Error("the cleared trash is still seen")
 	}
 }
@@ -152,8 +162,8 @@ func TestAMissingFolderIsNotAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTree(t, parent)
-	if got := retire(t, filepath.Join(parent, "no", "such"), "cache").Moved(); len(got) != 0 {
-		t.Errorf("moved %q out of a folder that does not exist", got)
+	if _, err := Open(filepath.Join(parent, "no", "such")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("opened a folder that does not exist: %v", err)
 	}
 }
 
@@ -163,7 +173,7 @@ func TestALinkedFolderStaysWithItsTarget(t *testing.T) {
 	parent, elsewhere := t.TempDir(), t.TempDir()
 	fill(t, elsewhere, "data")
 	link(t, elsewhere, filepath.Join(parent, "cache"))
-	retired, err := Retire(parent, []string{"cache"})
+	retired, err := treeAt(t, parent).Retire([]string{"cache"})
 	if !errors.Is(err, ErrLink) || len(retired.Moved()) != 0 {
 		t.Errorf("moved %q, error %v", retired.Moved(), err)
 	}
@@ -200,11 +210,11 @@ func TestATrashThatIsALinkIsRefused(t *testing.T) {
 	parent, elsewhere := t.TempDir(), t.TempDir()
 	fill(t, elsewhere, "precious")
 	fill(t, parent, "cache/x")
-	link(t, elsewhere, filepath.Join(parent, Trash))
-	if _, err := Retire(parent, []string{"cache"}); !errors.Is(err, ErrLink) {
+	link(t, elsewhere, filepath.Join(parent, cleanup.Trash))
+	if _, err := treeAt(t, parent).Retire([]string{"cache"}); !errors.Is(err, ErrLink) {
 		t.Errorf("moved into a linked trash: %v", err)
 	}
-	if err := ClearTrash(parent); !errors.Is(err, ErrLink) {
+	if err := treeAt(t, parent).ClearTrash(); !errors.Is(err, ErrLink) {
 		t.Errorf("cleared a linked trash: %v", err)
 	}
 	wantTree(t, elsewhere, "precious")
@@ -215,8 +225,8 @@ func TestATrashThatIsALinkIsRefused(t *testing.T) {
 
 func TestAFileInTheWayOfTheTrashIsNotCalledALink(t *testing.T) {
 	parent := t.TempDir()
-	fill(t, parent, "cache/x", Trash)
-	if retired, err := Retire(parent, []string{"cache"}); err == nil || errors.Is(err, ErrLink) || len(retired.Moved()) != 0 {
+	fill(t, parent, "cache/x", cleanup.Trash)
+	if retired, err := treeAt(t, parent).Retire([]string{"cache"}); err == nil || errors.Is(err, ErrLink) || len(retired.Moved()) != 0 {
 		t.Errorf("moved %q, error %v", retired.Moved(), err)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "cache", "x")); err != nil {
@@ -226,7 +236,7 @@ func TestAFileInTheWayOfTheTrashIsNotCalledALink(t *testing.T) {
 
 func TestRetiringNothingTouchesNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
-	fill(t, ".", Trash+"/")
+	fill(t, ".", cleanup.Trash+"/")
 	var nothing Retired
 	if left := nothing.PutBack(); len(left) != 0 {
 		t.Errorf("left %q", left)
@@ -234,7 +244,7 @@ func TestRetiringNothingTouchesNothing(t *testing.T) {
 	if err := nothing.Delete(); err != nil {
 		t.Error(err)
 	}
-	wantTree(t, ".", Trash)
+	wantTree(t, ".", cleanup.Trash)
 }
 
 // Go makes the folders of its module cache read-only, so that they can be
@@ -284,7 +294,7 @@ func TestAFolderInUseStaysWholeOnWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	retired, err := Retire(parent, []string{"00", "01"})
+	retired, err := treeAt(t, parent).Retire([]string{"00", "01"})
 	if err == nil || !slices.Equal(retired.Moved(), []string{"00"}) {
 		t.Errorf("moved %q, error %v", retired.Moved(), err)
 	}

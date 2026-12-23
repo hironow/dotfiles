@@ -68,13 +68,21 @@ func (c JobCheck) Stops() bool { return c != Idle }
 
 // Stop returns what a stopped sweep prints, and its exit code.
 func (c JobCheck) Stop(before string) (lines []string, code int) {
-	reason := "cannot tell whether a runner job is executing; nothing more deleted"
+	advice := "nothing more deleted"
 	code = 2
 	if c == Busy {
-		reason = "a runner job is executing (Runner.Worker alive); rerun when idle"
+		advice = "rerun when idle"
 		code = 0
 	}
-	return []string{"  SKIP: " + reason, "  (stopped before: " + before + ")"}, code
+	return []string{"  SKIP: " + c.Reason() + "; " + advice, "  (stopped before: " + before + ")"}, code
+}
+
+// Reason says why a sweep stops.
+func (c JobCheck) Reason() string {
+	if c == Busy {
+		return "a runner job is executing (Runner.Worker alive)"
+	}
+	return "cannot tell whether a runner job is executing"
 }
 
 // Host is a machine as a sweep of its dev caches sees it. Paths use "/". The
@@ -103,6 +111,10 @@ func ReadMode(args []string) (mode Mode, ok bool) {
 	}
 	return Mode{Word: args[1], Clean: args[1] == "clean"}, true
 }
+
+// Trash is the folder, inside the parent of what is deleted and so on the same
+// disk, that holds retired folders until they are gone.
+const Trash = "_disk_gc_trash"
 
 // Place tells what is at a path.
 type Place int
@@ -141,6 +153,15 @@ func CacheLine(path string, found Folder) []string {
 	}
 }
 
+// TrashLine reports what an interrupted clean left in a trash, if anything.
+func TrashLine(path string, found Folder) []string {
+	lines := CacheLine(path, found)
+	if found.Place == Present {
+		lines[0] += " (left by an interrupted clean; the next one deletes it)"
+	}
+	return lines
+}
+
 // Models is the cache of Hugging Face. One model is tens of GB.
 func (h Host) Models() string {
 	return path.Join(h.Home, ".cache/huggingface")
@@ -168,6 +189,25 @@ func (h Host) DevCaches() []string {
 		caches = append(caches, h.Models())
 	}
 	return caches
+}
+
+// Parents lists the folders that hold a cache, and so the trash of a clean. The
+// models count even when this run leaves them: an earlier one may have been
+// asked to delete them. A cache of Go that is not in use is "".
+func (h Host) Parents(modules, build string) []string {
+	var parents []string
+	if modules != "" {
+		parents = append(parents, path.Dir(modules))
+	}
+	if build != "" {
+		parents = append(parents, build)
+	}
+	for _, cache := range append(h.DevCaches(), h.Models()) {
+		if parent := path.Dir(cache); !slices.Contains(parents, parent) {
+			parents = append(parents, parent)
+		}
+	}
+	return parents
 }
 
 // HasLinuxSide says whether to do the same in the WSL distro, where most of
