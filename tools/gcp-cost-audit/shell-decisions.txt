@@ -1,0 +1,6 @@
+main.go	ask	request.Describe(repository.Name)	pingpong	A repository's cleanup policies come only from describe, whose arguments the core builds from the listed name.
+main.go	read	err != nil || len(out) == 0	branch	Command output: a failure passes on, and gcloud prints nothing at all for some empty lists.
+main.go	read	len(out) == 0	branch	Command output: gcloud prints nothing at all for some empty lists.
+main.go	run	err == nil && flags.NArg() > 0	branch	CLI usage: an argument that no flag takes is refused.
+main.go	run	flags.NArg() > 0	branch	CLI usage: an argument that no flag takes is refused.
+main.go	run	len(args) > 0	branch	CLI usage: without an argument the core refuses the empty project id.
