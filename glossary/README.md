@@ -35,6 +35,19 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc.sh` と `runner_gc_win.ps1` は、そう読んでいる。
 5. 同じ保存期間の値を、段によって違う長さに読む。`90s` は、Podman の段では 90 秒、Linux の workspace の段では 2 時間になる。
 
+## 2 つ目の用語集: Jev の起動と配備
+
+`Glossary/JevLaunch.lean` は、`j-cc` と `j-pi` が Claude Code と Pi を起こすときの言葉を集めたもの。
+`Spec/proxy_handover.qnt` が headroom の proxy の受け渡しを、`Spec/extension_placement.qnt` が
+Pi の home への拡張の置き方をモデルにする。分かったことは
+[docs/findings-jev.md](docs/findings-jev.md) にある。
+
+- 始点は、こちらも「コードはあるが、用語集が無い」(B)。`scripts/jev_*.py` と
+  `scripts/install_pi_extensions.py` を `main` の `eb723173` で読んだ。用語集を書いたときは、
+  既存のコードを変えていない。直した設計は、これから `tools/jev`(Go)に入れる。
+- 到達したのは段階 1。段階 2 と段階 3 は、していない。
+- **停止**(中断)は、この用語集の中でモデルにしている。
+
 ## 使い方
 
 repo の root で動かす。Lean 4(版は `lean-toolchain`)、Java、Quint(版は `quint-version`)、Apalache、ripgrep が要る。
@@ -51,9 +64,9 @@ just glossary anchor-check  # 用語が指すコードが、まだ在るかだ�
 
 | 種類 | 場所 | 書く人 |
 | --- | --- | --- |
-| 用語、主張、証明 | `Glossary/DiskCleanup.lean` | 人か agent |
-| モデル | `Spec/folder_removal.qnt`、`Spec/tests.txt` | 人か agent |
-| この文書と `docs/findings.md` | `README.md`、`docs/` | 人か agent |
+| 用語、主張、証明 | `Glossary/DiskCleanup.lean`、`Glossary/JevLaunch.lean` | 人か agent |
+| モデル | `Spec/*.qnt`、`Spec/tests.txt` | 人か agent |
+| この文書と `docs/findings*.md` | `README.md`、`docs/` | 人か agent |
 | 一覧の文書 | `docs/generated/` | `just glossary generate` だけ |
 | 共通の仕組み | 残りの `Glossary/*.lean`、`Main.lean`、`mod.just` | 変えない(skill の雛形と同じ) |
 

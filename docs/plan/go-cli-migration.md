@@ -415,7 +415,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 ### 途中で止まったとき
 
-- **launch。** 残るのは、起こした proxy と `headroom.json` だけ。鍵を取って「確かめる・起こす・記録する」をまとめ、さらに**起こす前に、使うつもりの port を記録に書く**。こうすると、記録を書いた後ならどこで落ちても、残った proxy は次の launch が `/health` で見つけて使い回す。記録は当たりでしかなく、毎回 `/health` の形で確かめ直すので、proxy が結局起きなかった port が記録に残っていても、次の launch は別の port で起こし直して記録を上書きするだけである。残る隙間は、落ちた後の proxy がまだ起動中で、次の launch の `/health` が間に合わない場合だけになる。これを用語集のモデルで確かめる(下の「用語集」)。
+- **launch。** 残るのは、起こした proxy と `headroom.json` だけ。鍵を取って「確かめる・起こす・記録する」をまとめ、さらに**起こす前に、使うつもりの port を記録に書く**。こうすると、記録を書いた後に落ちても、残った proxy が用意できてさえいれば、次の launch が `/health` で見つけて使い回す。記録は当たりでしかなく、毎回 `/health` の形で確かめ直すので、proxy が結局起きなかった port が記録に残っていても、次の launch は別の port で起こし直して記録を上書きするだけである。**隙間は残る。** モデルで確かめたところ(下の「用語集」)、落ちた後の proxy がまだ用意中だと、次の launch はそれを「いない」と読んで別の port で起こし、前の 1 本は誰にも見つけられないまま生き続ける。これを無くすには、記録に proxy の素性まで書く設計が要る。入れるかは所有者への問いとして残す(費用は、用意中に来た 1 本が proxy 無しで動くことと、素性が別の process に回ったときに誰も proxy を起こさなくなること)。
 - **hook と Codex の runner。** 残るのは `JEV_HOOK_LOG` の 1 行だけ。消しても困らない。
 - **`jev pi install`。** どこで止まってももう一度動かせば続きから終わる。各段は「今あるものを見てから決める」で、我々が置いたと分かるものしか置き換えない。順番は、`pi` の操作(`settings.json` は `pi` が書く)→ telemetry の 2 つの key → 拡張 → 退役 → agent → EGM の案内と `AGENTS.md` の印の段落、である(いまのコードもこの順。前にこの節が「telemetry は最後」と書いていたのは誤り)。
   いまの書き方には、再実行でも直せない止まり方が 2 つある。**どちらも、同じフォルダーの一時ファイルに書いてから rename する**ことで無くす。
@@ -429,7 +429,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 **作る。** このまとまりは状態を持つ(proxy の記録と、Pi の home に置くもの)ので、D5 のとおり、移す前に用語集を作る。既存の `glossary/` は 1 つの Lean の project に本を何冊でも持てる(`Glossary/Registry.lean` の `books` の一覧)。そこで `DiskCleanup.lean` の隣に 2 冊目を足す。小さく保つ。
 
 - 新しいファイルは `glossary/Glossary/JevLaunch.lean` と `glossary/Spec/proxy_handover.qnt`、`glossary/Spec/extension_placement.qnt` の 3 つ。
-- 共有のファイルに触るのは、`Glossary/Registry.lean` の `import` 1 行と `books` の 1 項目、`Spec/tests.txt` の行、`docs/generated/` の作り直し、`README.md` と `docs/findings.md` への短い追記だけにする。branch `feat/disk-gc-windows` が `DiskCleanup.lean` と `docs/findings.md` を直しているので、そちらには触らない。
+- 共有のファイルに触るのは、`Glossary/Registry.lean` の `import` 1 行と `books` の 1 項目、`Audit.lean` の 6 行、`Spec/tests.txt` の 6 行、`docs/generated/` の作り直し、`README.md` への 1 節だけにする。分かったことは `docs/findings-jev.md` に別立てで書く。branch `feat/disk-gc-windows` が `DiskCleanup.lean` と `docs/findings.md` を直しているので、そちらには触らない。
 - 始点は「コードはあるが、用語集が無い」(B)。到達するのは段階 1(Tier 1)。業界との突き合わせ(段階 2)と control(段階 3)はしない。`control` は `.skipped` のままにする。
 
 **言葉。** 文脈は `launch`(起動)、`proxy`、`piHome`(Pi の home)の 3 つ。
@@ -447,43 +447,59 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | proxy 無しの起動 | `.fallbackChannel` | proxy が使えないときの道。host は必ず起きる |
 | 見つけられない proxy | | 動いているのに、どの記録も指していない proxy |
 | 置き場所 | `.resource` | `~/.pi/agent/extensions/<名前>.ts` など、1 つのファイルが座る場所 |
-| 我々のファイル | | 我々の source への symlink か、1 行目が我々の印のコピー |
+| 我々のファイル | | この checkout の source への symlink か、source と 1 バイトも違わないコピー |
 | 人のファイル | | それ以外の、置き場所に在るもの |
 | 引き取り | | 上流の道具(`rtk init`)がそのまま書いたファイルを、我々のものにすること |
 | 退役 | | source の無くなった、我々のファイルを消すこと |
 | 鍵の受け渡し | | `JEV_KEY_HANDOFF` で、Pi に 1 回だけ鍵を渡すこと |
+| 鍵ファイル | | `~/.config/jev/env`(無ければ `~/.env`)。読み込むだけで、shell としては実行しない |
+| 権限の判定 | | その鍵ファイルを使ってよいかの判定(POSIX の mode、Windows の ACL) |
+| effort の決め方 | | Jev の答えから effort を決める規則 |
 
-**モデル 1: proxy の受け渡し(`Spec/proxy_handover.qnt`)。** 設計を 3 つ比べる。
+**モデル 1: proxy の受け渡し(`Spec/proxy_handover.qnt`)。** 設計を 4 つ比べる。
 
 1. `now`(いまのコード): 鍵無し。空き port を選ぶ → 起こす → 用意できるまで待つ → 記録する。
 2. `locked`: 鍵を取り、「確かめる・起こす・待つ・記録する」をまとめる。
 3. `recorded_first`: 鍵を取り、**起こす前に port を記録してから**起こす。
+4. `recorded_with_identity`: さらに**記録に proxy の素性も書き**、その素性が生きている間は別の port を選ばない。
 
-場面は 2 つ。(a) 起動が 2 本同時。(b) 起こした後、記録する前に起動が落ちる。
+場面は 2 つ。(a) 起動が 2 本同時。(b) 起こした後、記録する前に起動が落ちる。不変条件は 4 つ。
 
-不変条件は 4 つ。
-
-- `noLostProxy`: 動いている proxy は、どれも記録が指している(= 見つけられない proxy が残らない)。
+- `settledNoLostProxy`: 起動が全部終わったとき、動いている proxy はどれも記録が指している。
 - `atMostOneProxy`: 同時に動いている proxy は、多くても 1 つ。
-- `launchAlwaysStarts`: 鍵が取れなくても、記録が壊れていても、host は必ず起きる。
-- `recordIsOnlyAHint`: 記録の指す port に headroom でないものが居るとき、そこへは通信しない。
+- `noTwoInFlight`: 「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つ。
+- `usesOnlyReadyProxy`: 通信するのは、`/health` が headroom として答えた proxy だけ。
 
-見込み(モデルで確かめる。違ったらこの節を直す): `now` は (a)(b) の両方で `noLostProxy` と `atMostOneProxy` が破れる。`locked` は (a) で両方とも保たれ、(b) では `noLostProxy` が破れたままになる。`recorded_first` は (b) でも、落ちた後の proxy が用意できていれば次の起動が見つけるので保たれ、**残るのは「落ちた proxy がまだ用意中で、次の起動の `/health` が間に合わない」場面だけ**になる。モデルがそのとおりなら `recorded_first` を設計にし、残った場面は反例の主張と問い(記録に process の素性も書き、その process が生きている間は待つか)として残す。モデルが隙間を全部ふさぐと示したら、問いは要らない。
+**モデルで確かめた結果**(`just glossary-check` が TLC で全状態を調べたもの。見込みと違った点はこの節を直した)。
+
+| 設計 | `atMostOneProxy` | `noTwoInFlight` | `settledNoLostProxy` |
+| --- | --- | --- | --- |
+| `now` | 反例 | 反例 | 反例 |
+| `locked` | 反例 | 成り立つ | 反例 |
+| `recorded_first` | 反例 | 成り立つ | 反例 |
+| `recorded_with_identity` | 成り立つ | 成り立つ | 成り立つ |
+
+`usesOnlyReadyProxy` は、どの設計でも反例が出ない。
+
+**見込みとの違いは 1 つ。** 「起こす前に port を記録すれば `settledNoLostProxy` は保たれる」と書いていたが、**保たれない**。記録された port の proxy がまだ用意の途中だと、次の起動はそれを「いない」と読んで別の port を選び、前の 1 本が残る。閉じるには `recorded_with_identity` まで要る。
+
+**決め。** Go に入れるのは `recorded_first`(鍵 + 起こす前に記録)までにする。残る隙間は反例の主張として用語集に残し、素性まで書くかは所有者への問いにする。理由は、素性を見る設計は process の生死を見ることになり、素性が別の process に回ると誰も proxy を起こさなくなる(モデルの外の害)ことと、用意中に来た 1 本が proxy 無しで動く費用があることである。`now` から `recorded_first` への改善(同時に 2 本起こさない、途中にいる起動が 1 つ)は、これで手に入る。
 
 **モデル 2: 拡張の置き場所(`Spec/extension_placement.qnt`)。** 設計を 2 つ比べる。
 
-1. `exists_only`(いまの鍵の受け渡しの判定): 置き場所にファイルが有るかだけを見る。
-2. `owned`: 我々のものと認めたときだけ、置き換え、退役させ、鍵を渡す。
+1. `exists_only`(いまの鍵の受け渡しの判定): 置き場所にファイルが有るかだけを見る。設定は直に書く。
+2. `owned`: 中身が source と 1 バイトも違わないと認めたときだけ、置き換え、退役させ、鍵を渡す。書き込みは一時ファイル + rename。
 
-場面は、置き場所が 1 つずつ「無い・我々のもの・人のもの・上流がそのまま書いたもの」のいずれかで、配備が任意の段で中断し、もう一度動く。不変条件は 3 つ。
+場面は、置き場所が 2 つ(片方には source が無い)、配備が任意の段で中断し、人はいつでも自分のファイルを置ける。不変条件は 4 つ。
 
 - `userFileUntouched`: 人のファイルは、置き換えも退役もされない。
-- `keyOnlyToOwnExtension`: 鍵が渡るのは、我々の拡張が置けているときだけ。
-- `settlesAfterRerun`: どこで中断しても、もう一度動かし終えれば、どの置き場所も「我々の最新の中身」か「人のファイルのまま」のどちらかになる。
+- `keyOnlyToOwnExtension`: 鍵が渡るのは、置いてあるのが我々のファイルのときだけ。
+- `noTornWrite`: 書きかけのファイルや、壊れた設定が残らない。
+- `rerunRecovers`: どこで中断しても、もう一度動かせば直る。
 
-見込み: `exists_only` は `keyOnlyToOwnExtension` を破る(人のファイルに鍵が渡る)。`owned` は 3 つとも保つ。
+**結果:** `exists_only` は `keyOnlyToOwnExtension`、`noTornWrite`、`rerunRecovers` の 3 つを破る(`userFileUntouched` は、いまの設計でも保たれる)。`owned` は 4 つとも保つ。見込みどおりで、直すところは無かった。
 
-**Lean で書く主張。** モデルのほかに、値だけで決まるものを 4 つ置く。
+**Lean で書く主張。** モデルのほかに、値だけで決まるものを 4 つ置く。`tests/unit/jev_effort_cases.json` の場合を 4 つ `#guard` で止める。
 
 - 用語集の形が正しい(ID の重なり、無い語、循環が無い)。証明。
 - `strict_structure` の noul が 0.7 以上なら、difficulty が何であっても high になる。証明。**判定はこの条件を先に見る**(`jev_core.effort_from_answers`)。`jev_effort_cases.json` の `strict JSON despite an unsure difficulty` は、確信度 0.27 で noul 0.96、期待は high である。
@@ -505,7 +521,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 全部で 1 本の PR にする。1 件の移植を 1 本の変更で終える(D3)ためで、10 本がたがいに import しているので、途中で切ると main に同じ仕事が 2 つ並ぶ。commit は 5 つに分け、どれもその時点で branch が動く。
 
-1. **用語集**: `Glossary/JevLaunch.lean` と Quint のモデル 2 つ。`Registry.lean` と `Spec/tests.txt` に 1 行ずつ、生成文書の作り直し。コードは変えない。ここで `recorded_first` が設計として立つかを決める。
+1. **用語集**: `Glossary/JevLaunch.lean` と Quint のモデル 2 つ。`Registry.lean`、`Audit.lean`、`Spec/tests.txt` への追記、生成文書の作り直し。コードは変えない。ここで `recorded_first` が設計として立つかを決める(決めた。上の「モデル 1」を見よ)。
 2. **構造**: `tools/jev` の module と、上の 6 つの core を、元のテストの表を写した Go のテストと一緒に足す。呼び出し元は変えない。Python はまだ動いている。
 3. **振る舞い**: shell(`launch`、`hook`、`codex-exec`、`headroom`、`verify`、`facts`)を足し、`.zshrc`、`deploy.sh` の PowerShell の段落、Pi の agent の template、recipe 6 つ、`ai_tools_check.py` を切り替える。`jev_*.py` 8 本とそのテストを消す。
 4. **振る舞い**: `jev pi install`、`verify-egm`、`egm-release`、`egm-required-paths`、`refresh-rtk`。`deploy.sh` と recipe 2 つ、`claude_plugins.py`、`codex_agy_plugins.py`、`tools/agent-bump` の EGM の pin の置き場所を切り替え、`install_pi_extensions.py`、`rtk_pi_refresh.py` とそのテストを消す。`test_codex_agy_plugins.py` と `test_egm_integration.py` は Go の CLI を動かす形にする。
@@ -551,7 +567,12 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **鍵が渡るのは、置いてある拡張が source と 1 バイトも違わないときだけにする。** 人の書いた TypeScript に鍵が渡るほうが重い。書き換えてある機体では、鍵が渡らず、理由の 1 行が出る。戻し方は、書き換えが 1 行目の印を残しているなら `just pi-extensions-install` で上書きされる。印ごと変えてあると、installer は「人のファイル」として上書きを断るので、その人がファイルを別の場所へ移してから `just pi-extensions-install` を動かす。「手で書き換えてあっても `just pi-extensions-install` で戻る」と前に書いたのは、いつでもそうとは限らない。
 - **`jev pi install` は `tools/jev` に置く。** 鍵の渡し先の判定(我々のファイルかどうか)を `jev launch` と共有するからである。段階 3 の 5 つ目「agent home への同期」の CLI ができたときに、そちらへ移すかどうかを決め直す。この計画にそう書いておく。
 
-所有者に残すものは無い。
+- **proxy の受け渡しは `recorded_first` まで入れる。** 見つけられない proxy が残る隙間は、モデルで示したうえで残す(上の「モデル 1」)。
+
+所有者に残すのは 2 つ。どちらも、この PR を止めない。用語集では未決の主張にしてある。
+
+- **記録に proxy の素性まで書くか。** 書けば、中断で見つけられない proxy が残らなくなる(モデルで証明済み)。費用は、用意中に来た起動 1 本が proxy 無しで動くことと、素性が別の process に回ると誰も proxy を起こさなくなることである。
+- **鍵ファイルの権限を読めない機体で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか。** どちらでも起動は止まらない。うるささと、気づかなさのどちらを取るかの話である。
 
 ## レビューの記録
 

@@ -64,3 +64,59 @@
 | 未決定 | ある道具について、workflow が使う系列が 5 つを超えたら、消えた系列は job のたびに取り直しになる。残す数は、誰が、何を見て決めるか? | 系列, toolcache の版 | 業務側への質問。モデルで示せない理由: どの系列を使うかは各 repo の workflow に書いてあり、runner の中からは見えない |
 | 未決定 | job の検査が失敗し続けると、掃除は何も消さず、いつか disk が埋まる。何回続いたら、誰に知らせるか? | 分からない, job の検査, 掃除 | 業務側への質問。モデルで示せない理由: 知らせる相手と、待ってよい回数は、運用の決めごとである |
 
+## Jev の起動と配備
+
+### 用語
+
+| 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
+|---|---|---|---|---|---|
+| 起動 | `launch` | jev | `j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい |  |  |
+| 配備 | `deployment` | piHome | `just pi-extensions-install` の 1 回。Pi の package、拡張、agent、EGM の bundle を置く。段ごとに進み、どの段でも止まりうる |  |  |
+| 中断 | `interruption` | jev | 起動か配備が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と配備だけで、起こした proxy と、置いたファイルはその後も残る | 起動, 配備 |  |
+| proxy 無しの起動 | `directLaunch` | jev | proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない | 起動 |  |
+| proxy | `proxy` | proxy | headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の機体に 1 つで足りる |  |  |
+| 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。起動が落ちたら OS が外す。いまのコードには無い | 起動, proxy |  |
+| 記録 | `proxyRecord` | proxy | `~/.cache/jev/headroom.json` に書いた port。次の起動が proxy を見つける唯一の手がかりで、当たりでしかない。使う前に必ず確かめ直す | proxy |  |
+| `/health` の答え | `healthAnswer` | proxy | proxy が自分で用意できたという答え。起動の外で決まり、止められず、遅れて来る。決まった形(`service` が `headroom-proxy`、`ready` が真)でなければ、使わない | proxy |  |
+| 待ちの上限 | `readyDeadline` | proxy | 用意できるのを待つ上限。過ぎたら、起こした proxy を止めて proxy 無しで起動する | `/health` の答え, proxy 無しの起動 |  |
+| 見つけられない proxy | `lostProxy` | proxy | 動いているのに、どの記録も指していない proxy。誰も使わず、誰も止めず、port と memory を持ち続ける | proxy, 記録 |  |
+| 置き場所 | `destination` | piHome | `~/.pi/agent/extensions/<名前>.ts` のように、1 つのファイルが座る場所。中身は 1 つだけで、持ち主は我々か人のどちらかである | 配備 |  |
+| 我々のファイル | `ourFile` | piHome | この checkout の source への symlink か、source と 1 バイトも違わないコピー。1 行目の印だけでは、中身が source と同じとは言えない | 置き場所 |  |
+| 人のファイル | `userFile` | piHome | 置き場所に在る、我々のものでない中身。配備は決して置き換えず、理由を出して次の置き場所に進む | 置き場所, 我々のファイル |  |
+| 引き取り | `takeOver` | piHome | 上流の道具(`rtk init`)がそのまま書いたファイルを、我々のものに置き換えること。中身が上流の書いたものと同じときだけ認める | 置き場所, 我々のファイル |  |
+| 退役 | `retirement` | piHome | source の無くなった拡張を、置き場所から消すこと。我々が置いたと印で分かるものだけを消す | 置き場所, 我々のファイル |  |
+| 鍵ファイル | `keyFile` | jev | `~/.config/jev/env`(無ければ `~/.env`)。`TYPESAFE_API_KEY` の行を持つ。他人が読めるなら使わない。読み込むだけで、shell として実行はしない | 起動 |  |
+| 権限の判定 | `aclVerdict` | jev | 鍵ファイルを使ってよいかの判定。POSIX では、持ち主が自分で、group と other に権限が無いこと。Windows では、持ち主と Allow の ACE が全部、自分か SYSTEM か Administrators であること | 鍵ファイル |  |
+| 鍵の受け渡し | `keyHandoff` | piHome | Pi の拡張にだけ、環境変数で鍵を 1 回渡すこと。拡張は読み込みの直後に環境から消すので、bash の道具にも子の session にも見えない。渡してよいのは、置いてある拡張が我々のファイルのときだけである | 鍵ファイル, 我々のファイル |  |
+| effort の決め方 | `effortChoice` | jev | Jev の答えから effort を決める規則。構造の厳しさを先に見て、0.7 以上なら high。そうでなければ difficulty を見て、確信度が 0.5 未満なら medium、score が 1.5 以上なら high、ほかは medium | 起動 |  |
+
+### 主張
+
+| 判定 | 主張 | 用語 | 証拠 |
+|---|---|---|---|
+| 証明済み | 用語集に、ID の重なり、無い語への参照、循環する定義は無い | 起動, proxy, 置き場所 | Lean: `Glossary.JevLaunch.terms_wellFormed` |
+| 証明済み | 構造の厳しさが 0.7 以上なら、difficulty が何であっても high になる(コードから写した判定で確かめた) | effort の決め方 | Lean: `Glossary.JevLaunch.strict_structure_wins` |
+| 証明済み | 構造の厳しさがそれに満たないとき、difficulty が使えなければ medium になる(コードから写した判定で確かめた) | effort の決め方 | Lean: `Glossary.JevLaunch.unusable_difficulty_is_medium` |
+| 反例あり | いまの Windows の判定は、直した判定と同じ答えを出す(コードから写した判定で比べた) | 鍵ファイル, 権限の判定 | Lean (否定を証明): `Glossary.JevLaunch.verdicts_differ` |
+| 証明済み | 直した判定が「他人は読めない」と答えるのは、持ち主が自分か SYSTEM か Administrators のときだけである | 鍵ファイル, 権限の判定 | Lean: `Glossary.JevLaunch.repaired_needs_a_trusted_owner` |
+| 反例あり | いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである | proxy, 起動, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `now.atMostOneProxy` |
+| 反例あり | いまのコードでは、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである | proxy, 起動の鍵, 起動 | Quint 反例: `Spec/proxy_handover.qnt` `now.noTwoInFlight` |
+| 反例あり | いまのコードでは、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `now.settledNoLostProxy` |
+| 証明済み | 鍵で 1 つに限ると、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つになる | 起動の鍵, 起動, proxy | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `locked.noTwoInFlight` |
+| 反例あり | 鍵で 1 つに限っても、用意できてから記録する限り、中断した起動が残した proxy は見つけられないままになる | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.settledNoLostProxy` |
+| 反例あり | 鍵で 1 つに限れば、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.atMostOneProxy` |
+| 反例あり | 起こす前に port を記録すれば、中断した起動が残した proxy は、いつでも次の起動が見つける | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy` |
+| 反例あり | 起こす前に port を記録すれば、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
+| 証明済み | 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.settledNoLostProxy` |
+| 証明済み | 同じ設計で、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.atMostOneProxy` |
+| 証明済み | どの設計でも、通すのは `/health` が headroom として答えた proxy だけで、記録の指す port にほかの program がいても通さない | 記録, `/health` の答え, proxy 無しの起動 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.usesOnlyReadyProxy` |
+| 反例あり | 置き場所にファイルが在るかだけで渡しても、鍵が渡るのは我々のファイルのときだけである | 鍵の受け渡し, 我々のファイル, 置き場所 | Quint 反例: `Spec/extension_placement.qnt` `exists_only.keyOnlyToOwnExtension` |
+| 反例あり | 直接書き込む配備では、書きかけのものが残らない | 配備, 中断 | Quint 反例: `Spec/extension_placement.qnt` `exists_only.noTornWrite` |
+| 反例あり | 直接書き込む配備では、中断しても、もう一度動かせば直る | 配備, 中断, 人のファイル | Quint 反例: `Spec/extension_placement.qnt` `exists_only.rerunRecovers` |
+| 証明済み | source と 1 バイトも違わないときだけ渡せば、鍵が渡るのは我々のファイルのときだけになる | 鍵の受け渡し, 我々のファイル | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.keyOnlyToOwnExtension` |
+| 証明済み | 人がいつ置き場所にファイルを置いても、配備はそれを置き換えず、退役もさせない | 人のファイル, 置き場所, 配備 | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.userFileUntouched` |
+| 証明済み | 一時ファイルに書いてから rename すれば、書きかけのものは残らない | 配備, 中断 | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.noTornWrite` |
+| 証明済み | 一時ファイルに書いてから rename すれば、どこで中断しても、もう一度動かせば直る | 配備, 中断, 人のファイル | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.rerunRecovers` |
+| 未決定 | 起こす前に記録しても、落ちた proxy がまだ用意の途中なら、次の起動はそれを見つけられない。記録に process の素性も書いて、生きている間は待つか? 待つと、その 1 本は proxy 無しで動く。さらに、素性が別の process に回ると、どの起動も proxy を起こさなくなる | 記録, 見つけられない proxy, 中断, proxy 無しの起動 | 業務側への質問。空白を示す反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy`, `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
+| 未決定 | 鍵ファイルの権限を読めない機体で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか? | 鍵ファイル, 権限の判定 | 業務側への質問。モデルで示せない理由: どちらも起動は止めない。うるささと、気づかなさのどちらを取るかは、使う人が決める |
+

@@ -1,5 +1,6 @@
 import Glossary.Render
 import Glossary.DiskCleanup
+import Glossary.JevLaunch
 
 /-!
 # Registry
@@ -12,7 +13,8 @@ namespace Glossary
 
 def labels : Labels := Labels.ja
 
-def books : List BookView := [DiskCleanup.book.view labels]
+def books : List BookView :=
+  [DiskCleanup.book.view labels, JevLaunch.book.view labels]
 
 /-- 道具を使わないモデルとの比較(control)をしたか。 -/
 def control : Control :=

@@ -3,3 +3,9 @@ Spec/folder_removal.qnt in_place
 Spec/folder_removal.qnt retired
 Spec/folder_removal.qnt retired_at_job_end
 Spec/folder_removal.qnt retired_without_lock
+Spec/proxy_handover.qnt now
+Spec/proxy_handover.qnt locked
+Spec/proxy_handover.qnt recorded_first
+Spec/proxy_handover.qnt recorded_with_identity
+Spec/extension_placement.qnt exists_only
+Spec/extension_placement.qnt owned

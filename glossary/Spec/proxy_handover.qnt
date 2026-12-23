@@ -1,0 +1,271 @@
+// headroom の proxy を、起動どうしで受け渡すこと。
+//
+// 登場するもの: 起動 2 本(ほぼ同時に始まりうる)、port 2 つ、記録 1 つ
+// (`~/.cache/jev/headroom.json`)。proxy は起動より長く生き、次の起動が記録と
+// `/health` で見つけて使い回す。起動は、いつ落ちてもよい。proxy が用意できる時期は、
+// 起動の外で決まり、止められない。
+//
+// port 2 つで足りる。同時に在りうるのは、前の起動が残した proxy 1 つと、次の起動が
+// 選ぶ port 1 つである。
+module proxy_handover {
+  // true: 「確かめる・選ぶ・起こす・記録する」を鍵で 1 つに限る。鍵は、起動が落ちたら外れる。
+  const LOCK: bool
+  // true: 起こす前に、使うつもりの port を記録に書く。
+  // false: 用意できたのを見てから書く(いまのコード)。
+  const RECORD_FIRST: bool
+  // true: 記録は proxy の素性も持ち、記録された proxy が生きている間は、別の port を選ばない。
+  const RECORD_IDENTITY: bool
+
+  pure val LAUNCHES = Set("l1", "l2")
+  pure val PORTS = Set("p1", "p2")
+
+  // 起動の段: "idle" "locked"(始めた) "picked"(port を選んだ) "spawned"(起こした) "done"
+  var stage: str -> str
+  var picked: str -> str   // その起動が選んだ port。"none" なら未選択
+  var using: str -> str    // 終わった起動が通している port。"none" なら proxy 無し
+  var holder: str          // 鍵を持っている起動。"none" なら空き
+  var record: str          // 記録された port。"none" なら記録無し
+  // port の様子: "none"(空き) "starting"(起こした。まだ答えない) "up"(headroom として答える)
+  // "foreign"(ほかの program が持っている)
+  var port: str -> str
+
+  action init = all {
+    stage' = LAUNCHES.mapBy(_ => "idle"),
+    picked' = LAUNCHES.mapBy(_ => "none"),
+    using' = LAUNCHES.mapBy(_ => "none"),
+    holder' = "none",
+    record' = "none",
+    port' = PORTS.mapBy(_ => "none"),
+  }
+
+  val lockFree = holder == "none"
+  def live(p: str): bool = port.get(p) == "starting" or port.get(p) == "up"
+  // 記録された proxy は、まだ生きている。素性を書いてあるときだけ分かる。
+  val recordedAlive = record != "none" and live(record)
+  val recordAnswers = record != "none" and port.get(record) == "up"
+  val allDone = LAUNCHES.forall(l => stage.get(l) == "done")
+  def inFlight(l: str): bool =
+    stage.get(l) == "locked" or stage.get(l) == "picked" or stage.get(l) == "spawned"
+
+  // ---- 起動 ----
+
+  // 鍵を取って始める。
+  action begins(l: str): bool = all {
+    stage.get(l) == "idle",
+    LOCK implies lockFree,
+    stage' = stage.set(l, "locked"),
+    holder' = if (LOCK) l else holder,
+    picked' = picked, using' = using, record' = record, port' = port,
+  }
+
+  // 鍵が空かないので、待たずに proxy 無しで起動する。起動そのものは止めない。
+  action goesDirect(l: str): bool = all {
+    stage.get(l) == "idle", LOCK, not(lockFree),
+    stage' = stage.set(l, "done"), using' = using.set(l, "none"),
+    holder' = holder, picked' = picked, record' = record, port' = port,
+  }
+
+  // 記録された port が headroom として答えたので、使い回す。
+  action reuses(l: str): bool = all {
+    stage.get(l) == "locked", recordAnswers,
+    stage' = stage.set(l, "done"), using' = using.set(l, record),
+    holder' = if (holder == l) "none" else holder,
+    picked' = picked, record' = record, port' = port,
+  }
+
+  // 空いている port を選ぶ。記録に素性を書く設計では、記録された proxy が生きている間は選ばない。
+  action picks(l: str, p: str): bool = all {
+    stage.get(l) == "locked", not(recordAnswers),
+    RECORD_IDENTITY implies not(recordedAlive),
+    port.get(p) == "none",
+    LAUNCHES.forall(o => picked.get(o) != p),
+    stage' = stage.set(l, "picked"), picked' = picked.set(l, p),
+    record' = if (RECORD_FIRST) p else record,
+    holder' = holder, using' = using, port' = port,
+  }
+
+  action spawns(l: str): bool = all {
+    stage.get(l) == "picked", port.get(picked.get(l)) == "none",
+    stage' = stage.set(l, "spawned"), port' = port.set(picked.get(l), "starting"),
+    holder' = holder, picked' = picked, using' = using, record' = record,
+  }
+
+  // 選んでから起こすまでの間に、ほかの program がその port を取っていた。
+  action spawnFails(l: str): bool = all {
+    stage.get(l) == "picked", port.get(picked.get(l)) == "foreign",
+    stage' = stage.set(l, "done"), using' = using.set(l, "none"),
+    record' = if (RECORD_FIRST and record == picked.get(l)) "none" else record,
+    holder' = if (holder == l) "none" else holder,
+    picked' = picked, port' = port,
+  }
+
+  // proxy が自分で用意できる。起動の外で決まり、止められず、遅れて来る。
+  action becomesReady(p: str): bool = all {
+    port.get(p) == "starting",
+    port' = port.set(p, "up"),
+    stage' = stage, holder' = holder, picked' = picked, using' = using, record' = record,
+  }
+
+  // ほかの program が空き port を取る。
+  action foreignTakes(p: str): bool = all {
+    port.get(p) == "none",
+    LAUNCHES.forall(o => picked.get(o) != p or stage.get(o) != "spawned"),
+    port' = port.set(p, "foreign"),
+    stage' = stage, holder' = holder, picked' = picked, using' = using, record' = record,
+  }
+
+  // `/health` が答えたので、記録して通す。
+  action seesReady(l: str): bool = all {
+    stage.get(l) == "spawned", port.get(picked.get(l)) == "up",
+    stage' = stage.set(l, "done"), using' = using.set(l, picked.get(l)),
+    record' = picked.get(l),
+    holder' = if (holder == l) "none" else holder,
+    picked' = picked, port' = port,
+  }
+
+  // あきらめる: 待ちの上限を過ぎた、headroom が無い、空き port が無い。起こしてあれば止める。
+  action givesUp(l: str): bool = all {
+    stage.get(l) == "locked" or stage.get(l) == "spawned",
+    stage' = stage.set(l, "done"), using' = using.set(l, "none"),
+    port' = if (stage.get(l) == "spawned") port.set(picked.get(l), "none") else port,
+    record' =
+      if (stage.get(l) == "spawned" and record == picked.get(l)) "none" else record,
+    holder' = if (holder == l) "none" else holder,
+    picked' = picked,
+  }
+
+  // 起動が落ちる。起こした proxy は生き残り、鍵は OS が外す。
+  action launchDies(l: str): bool = all {
+    inFlight(l),
+    stage' = stage.set(l, "done"), using' = using.set(l, "none"),
+    holder' = if (holder == l) "none" else holder,
+    picked' = picked, record' = record, port' = port,
+  }
+
+  // 人がもう一度 j-cc を動かす。
+  action relaunches(l: str): bool = all {
+    stage.get(l) == "done",
+    stage' = stage.set(l, "idle"),
+    picked' = picked.set(l, "none"), using' = using.set(l, "none"),
+    holder' = holder, record' = record, port' = port,
+  }
+
+  action step = any {
+    nondet l = LAUNCHES.oneOf()
+    any {
+      begins(l), goesDirect(l), reuses(l), spawns(l), spawnFails(l),
+      seesReady(l), givesUp(l), launchDies(l), relaunches(l),
+    },
+    nondet l = LAUNCHES.oneOf()
+    nondet p = PORTS.oneOf()
+    picks(l, p),
+    nondet p = PORTS.oneOf()
+    any { becomesReady(p), foreignTakes(p) },
+  }
+
+  // ---- 性質 ----
+
+  // 動いている proxy は、多くても 1 つ。
+  val atMostOneProxy = PORTS.filter(p => live(p)).size() <= 1
+  // 全部の起動が終わったとき、動いている proxy はどれも記録が指している
+  // (= 誰も見つけられない proxy が残らない)。
+  val settledNoLostProxy = allDone implies PORTS.forall(p => live(p) implies record == p)
+  // 「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つ。
+  val noTwoInFlight = LAUNCHES.filter(l => inFlight(l)).size() <= 1
+  // 通すのは、headroom として答えた proxy だけ。記録は当たりでしかない。
+  val usesOnlyReadyProxy =
+    LAUNCHES.forall(l => using.get(l) == "none" or port.get(using.get(l)) == "up")
+}
+
+// いまのコード: 鍵が無く、用意できてから記録する。
+module now {
+  import proxy_handover(LOCK = false, RECORD_FIRST = false, RECORD_IDENTITY = false).*
+
+  // 2 本が同時に始まり、それぞれ自分の proxy を起こす。記録は後から来たほうだけを指す。
+  run twoLaunchesStartTwoProxiesTest =
+    init.then(begins("l1")).then(begins("l2"))
+      .then(picks("l1", "p1")).then(picks("l2", "p2"))
+      .then(spawns("l1")).then(spawns("l2"))
+      .then(becomesReady("p1")).then(becomesReady("p2"))
+      .then(seesReady("l1")).then(seesReady("l2"))
+      .expect(record == "p2" and live("p1") and live("p2"))
+
+  // 起こした後、記録する前に落ちる。誰も見つけられない proxy が残る。
+  run deathBeforeTheRecordLosesTheProxyTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1")).then(becomesReady("p1"))
+      .expect(record == "none" and port.get("p1") == "up")
+}
+
+// 鍵で 1 つに限る。記録は、用意できてから書く。
+module locked {
+  import proxy_handover(LOCK = true, RECORD_FIRST = false, RECORD_IDENTITY = false).*
+
+  // 手順が働くこと: 1 本目が起こし、2 本目は使い回す。
+  run theNextLaunchReusesTheProxyTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(becomesReady("p1")).then(seesReady("l1"))
+      .then(begins("l2")).then(reuses("l2"))
+      .expect(using.get("l2") == "p1" and atMostOneProxy)
+
+  // 鍵が空かない間、もう 1 本は始められない。
+  run theSecondLaunchCannotTakeTheLockTest =
+    init.then(begins("l1")).then(begins("l2").fail())
+
+  // 待たずに proxy 無しで起動する。起動そのものは止まらない。
+  run theSecondLaunchGoesDirectTest =
+    init.then(begins("l1")).then(goesDirect("l2"))
+      .expect(stage.get("l2") == "done" and using.get("l2") == "none")
+
+  // それでも、記録の前に落ちた proxy は見つけられないまま残る。
+  run deathBeforeTheRecordStillLosesTheProxyTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1")).then(becomesReady("p1"))
+      .then(begins("l2")).then(picks("l2", "p2")).then(spawns("l2"))
+      .expect(live("p1") and live("p2"))
+}
+
+// 鍵で 1 つに限り、起こす前に port を記録する。
+module recorded_first {
+  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false).*
+
+  // 落ちた後でも、その proxy が答えるようになっていれば、次の起動が見つけて使い回す。
+  run theLostProxyIsFoundAgainTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1")).then(becomesReady("p1"))
+      .then(begins("l2")).then(reuses("l2"))
+      .expect(using.get("l2") == "p1" and record == "p1" and atMostOneProxy)
+
+  // 残る隙間: まだ用意できていないうちに次の起動が確かめると、見つけられない。
+  run theStartupWindowStillLosesTheProxyTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1"))
+      .then(begins("l2")).then(picks("l2", "p2")).then(spawns("l2"))
+      .then(becomesReady("p1")).then(becomesReady("p2")).then(seesReady("l2"))
+      .expect(record == "p2" and live("p1") and live("p2"))
+}
+
+// 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばない。
+module recorded_with_identity {
+  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = true).*
+
+  // 用意の途中は、次の起動が別の port を選べない。
+  run theStartupWindowBlocksASecondProxyTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1"))
+      .then(begins("l2")).then(picks("l2", "p2").fail())
+
+  // だから 2 本目は proxy 無しで起動する。それがこの設計の代価である。
+  run theStartupWindowCostsOneDirectLaunchTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1"))
+      .then(begins("l2")).then(givesUp("l2"))
+      .expect(using.get("l2") == "none" and atMostOneProxy)
+
+  // 用意できた後は、その proxy を使い回す。
+  run theRecordedProxyIsReusedTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(launchDies("l1")).then(becomesReady("p1"))
+      .then(begins("l2")).then(reuses("l2"))
+      .expect(using.get("l2") == "p1" and atMostOneProxy)
+}
