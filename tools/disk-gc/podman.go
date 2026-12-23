@@ -20,13 +20,11 @@ func (s *runnerSweep) podman() {
 		s.say("podman: not installed")
 		return
 	}
-	version, _ := s.Output(podmanLimit, "podman", "--version")
-	if !podman.NewEnough(version) {
+	if !podman.NewEnough(s.askPodman("--version")) {
 		s.say("podman: version 5 or newer is needed; everything stays")
 		return
 	}
-	info, _ := s.Output(podmanLimit, "podman", "info", "--format", "json")
-	if err := podman.CheckEngine(info); err != nil {
+	if err := podman.CheckEngine(s.askPodman("info", "--format", "json")); err != nil {
 		s.say("podman: %v; everything stays", err)
 		return
 	}
@@ -48,6 +46,16 @@ func (s *runnerSweep) podman() {
 	}
 }
 
+// askPodman returns what Podman printed, or nothing if it failed: what it printed
+// before an error is no answer.
+func (s *runnerSweep) askPodman(args ...string) string {
+	out, code := s.Output(podmanLimit, "podman", args...)
+	if code != 0 {
+		return ""
+	}
+	return out
+}
+
 // containers reads every container. Without one of them nobody knows which
 // images are in use.
 func (s *runnerSweep) containers() (containers []podman.Container, err error) {
@@ -60,8 +68,7 @@ func (s *runnerSweep) containers() (containers []podman.Container, err error) {
 		return nil, err
 	}
 	for _, id := range ids {
-		inspected, _ := s.Output(podmanLimit, "podman", "container", "inspect", id)
-		container, err := podman.ReadContainer(id, inspected)
+		container, err := podman.ReadContainer(id, s.askPodman("container", "inspect", id))
 		if err != nil {
 			return nil, err
 		}
@@ -100,8 +107,7 @@ func (s *runnerSweep) podmanImage(rules podman.Rules, id string) error {
 }
 
 func (s *runnerSweep) mayRemoveImage(rules podman.Rules, id string) bool {
-	inspected, _ := s.Output(podmanLimit, "podman", "image", "inspect", id)
-	ok, keptBy := rules.MayRemoveImage(id, inspected)
+	ok, keptBy := rules.MayRemoveImage(id, s.askPodman("image", "inspect", id))
 	if keptBy != "" {
 		s.say("podman: image %s stays (%s)", id, keptBy)
 	}

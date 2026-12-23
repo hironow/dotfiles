@@ -177,6 +177,32 @@ func TestAnAnswerThatCannotBeTrustedKeepsEverything(t *testing.T) {
 	}
 }
 
+func TestAnAnswerCountsForNothingWhenPodmanFailed(t *testing.T) {
+	for _, command := range []string{
+		"--version", "info --format json", "ps --all --quiet --no-trunc", "images --quiet --no-trunc",
+		"container inspect " + fake.ID("c"), "image inspect " + fake.ID("a"),
+	} {
+		h := engineHost(t, []fake.Container{container("c", "c", "exited", aged)}, []fake.Image{image("a", aged)})
+		if command == "image inspect "+fake.ID("a") {
+			h.fakes.Podman.Containers = nil
+		}
+		before := h.left()
+		answer, _ := h.fakes.Output(0, "podman", strings.Fields(command)...)
+		if answer == "" {
+			t.Fatalf("%s: the fake says nothing", command)
+		}
+		h.fakes.Answers["podman "+command] = fake.Answer{Out: answer, Code: 125}
+		out, code := h.run(t)
+		// The containers are read before the images are listed.
+		if command == "images --quiet --no-trunc" {
+			before = "image a"
+		}
+		if code != 0 || h.left() != before {
+			t.Errorf("%s: exit %d, left %s\n%s", command, code, h.left(), out)
+		}
+	}
+}
+
 // An engine that breaks in the middle leaves the other images alone.
 func TestAnEngineThatBreaksStopsTheSweepOfPodman(t *testing.T) {
 	h := engineHost(t, nil, []fake.Image{image("a", aged), image("b", aged)})

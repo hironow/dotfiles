@@ -49,6 +49,26 @@ func TestTheTrashOfRootBelongsToTheOwnerOfTheTree(t *testing.T) {
 	}
 }
 
+// The owner of the tree can swap what root just made for something else, before
+// root gives it away.
+func TestOnlyANewFolderIsGivenAway(t *testing.T) {
+	parent := t.TempDir()
+	fill(t, parent, "new/", "file", "full/x")
+	for name, target := range map[string]string{"to-file": "file", "to-full": "full"} {
+		link(t, target, filepath.Join(parent, name))
+	}
+	opened := treeAt(t, parent)
+	for name, want := range map[string]bool{"new": true, "file": false, "full": false, "to-file": false, "to-full": false, "gone": false} {
+		dir, err := opened.openNew(name)
+		if err == nil {
+			_ = dir.Close()
+		}
+		if got := err == nil; got != want {
+			t.Errorf("%s: given away %v, error %v", name, got, err)
+		}
+	}
+}
+
 func TestALinkToAFolderOfAnotherUserIsNotFollowed(t *testing.T) {
 	twoUsers(t)
 	parent, ofRoot := t.TempDir(), t.TempDir()

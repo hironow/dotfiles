@@ -187,6 +187,68 @@ def test_the_hook_goes_on_without_its_program(tmp_path: Path) -> None:
     assert b"failed with 127" in proc.stdout
 
 
+def _checkout_with_both_builds(tmp_path: Path) -> Path:
+    """A checkout that Windows and a distro share: each made its own build."""
+    installer = tmp_path / "scripts" / INSTALL.name
+    built = tmp_path / "output" / "disk-gc"
+    for folder in (installer.parent, built):
+        folder.mkdir(parents=True)
+    shutil.copy(INSTALL, installer)
+    for name in ("disk-gc", "disk-gc-linux"):
+        (built / name).write_text(name, encoding="utf-8")
+    return installer
+
+
+def _build_to_install(installer: Path, env: dict[str, str]) -> str:
+    proc = subprocess.run(
+        [BASH, "-c", '. "$0" && cat "$_src"', str(installer)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, **env},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+@bashonly
+def test_a_distro_installs_its_own_build(tmp_path: Path) -> None:
+    """The build that Windows left there may be an old one."""
+    assert _build_to_install(_checkout_with_both_builds(tmp_path), {}) == "disk-gc"
+
+
+@bashonly
+def test_windows_installs_the_build_that_it_made_for_the_distro(tmp_path: Path) -> None:
+    installer = _checkout_with_both_builds(tmp_path)
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, does in {
+        "uname": "echo MINGW64_NT-10.0",
+        "cygpath": 'echo "$2"',
+        "powershell.exe": "exit 0",
+        # `wsl.exe -d <distro> -u root -e env NAME=value... bash <installer>`
+        "wsl.exe": f"shift 6; printf '%s\\n' \"$@\" >'{tmp_path}/env'",
+    }.items():
+        stub = stubs / name
+        stub.write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    proc = subprocess.run(
+        [BASH, str(installer)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = (tmp_path / "env").read_text(encoding="utf-8").splitlines()
+    passed = dict(line.split("=", 1) for line in lines[: lines.index("bash")])
+    assert _build_to_install(installer, passed) == "disk-gc-linux"
+
+
 @bashonly
 def test_a_program_is_replaced_in_one_step(tmp_path: Path) -> None:
     """The timer or a job may be running the old one."""

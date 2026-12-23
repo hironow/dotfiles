@@ -86,7 +86,7 @@ Add protection tags with `podman tag <image> keep/<name>`. There is no atomic gu
 
 ### Scoped runs and verification
 
-`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. `just runner-gc` passes both on to the Windows script, which itself takes `-PodmanOnly`, `-SkipPodman`, `-DryRun`, and `-PodmanTimeoutSec` (default 300s). Every call of Podman ends after 5 minutes; on Windows a watchdog then terminates the process tree.
+`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. It does not name an image whose only containers would be deleted in the same run, because they are still there. `just runner-gc` passes both on to the Windows script, which itself takes `-PodmanOnly`, `-SkipPodman`, `-DryRun`, and `-PodmanTimeoutSec` (default 300s). Every call of Podman ends after 5 minutes; on Windows a watchdog then terminates the process tree.
 
 Legacy names `RUNNER_GC_DOCKER_ONLY=1`, `-SkipDocker`, and `-DockerTimeoutSec` remain as compatible options that do not widen deletion scope; they do not select Docker. If either the old or new `ONLY` variable is `1`, the Podman-only limit stays active.
 
@@ -109,7 +109,7 @@ GC keeps the latest patch per `major.minor` series and caps the number of series
 Age is judged by the `.runner-gc-last-used` stamp updated by GC itself.
 Directory mtime is not used because it misses nested rebuilds (Linux tracks only direct children, and Windows does not update parent `LastWriteTime` on nested file writes).
 
-- On Linux, a link in `_work` stays, and so does what it points to.
+- On Linux, a link in `_work` stays, and so does what it points to. The same holds for `_diag`.
 - Runner-owned directories are excluded by explicit name list (matching a leading `_` would permanently keep a real repo named `_foo`).
 - Checkouts pointed to by `RUNNER_WORKSPACE` and `GITHUB_WORKSPACE` are always kept (so a hook running between steps never deletes the active job's checkout).
 - `RUNNER_GC_ROOT` targets a single install (so destructive paths can be tested against a synthetic root since busy runners rarely sit idle).

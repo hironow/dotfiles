@@ -13,6 +13,7 @@ internal/folders/folders.go	Tree.Holding	if name != ""	nesting	Climbs from a pat
 internal/folders/folders.go	Tree.Holding	name != ""	branch	Climbs from a path of the system to the folder of the tree that holds it, up to the root.
 internal/folders/folders.go	Tree.LinkedTo	err != nil || place != cleanup.Linked	branch	Anything but a link leads nowhere; the core decides what a missing link means.
 internal/folders/folders.go	Tree.LinkedTo	place != cleanup.Linked	branch	Anything but a link leads nowhere; the core decides what a missing link means.
+internal/folders/folders.go	Tree.List	place == cleanup.Linked	branch	A link is refused: what it leads to is not named by this path, and is not the sweep's.
 internal/folders/folders.go	Tree.RemoveFiles	err == nil && info.IsDir()	branch	Remove would also take an empty folder, which is no file.
 internal/folders/folders.go	Tree.RemoveFiles	if err == nil && info.IsDir()	nesting	Remove would also take an empty folder, which is no file.
 internal/folders/folders.go	Tree.Retire	place == cleanup.Linked	branch	Which kind of link or folder a path is, as the file system says; the core decided what may move.
@@ -32,8 +33,8 @@ internal/folders/folders.go	kindOf	isLink(info)	branch	Translates what the file 
 internal/folders/folders.go	open	!t.owner.same(by)	branch	Guards the opened folder itself: only the open handle tells whose it is, and no value could be checked earlier.
 internal/folders/folders.go	placeOf	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/folders/folders.go	placeOf	isLink(info)	branch	Translates what the file system says into the core's words.
+internal/folders/owner_unix.go	Tree.handOver	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
 internal/folders/owner_unix.go	owner.same	o.user == other.user	branch	Compares the user IDs of the file system; a group does not own a folder.
-internal/folders/owner_unix.go	owner.take	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
 internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
 internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
 internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
@@ -73,12 +74,13 @@ main.go	sweep.report	s.host.Models()	pingpong	Each line is printed as soon as it
 main.go	sweep.report	s.host.Parents(modules, build)	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.reportModels	cleanup.ModelCacheLine(cache, folders.Measure(cache))	pingpong	The core picks the model folders, then sorts what was measured in them.
 main.go	sweep.reportModels	cleanup.ModelLines(models)	pingpong	The core picks the model folders, then sorts what was measured in them.
+podman.go	runnerSweep.askPodman	code != 0	branch	The exit code of Podman: what it printed before an error is no answer, and the core keeps what has none.
 podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error: an empty list would mean that no container uses an image.
-podman.go	runnerSweep.containers	podman.ReadContainer(id, inspected)	pingpong	Podman can be asked about a container only after its ID was read.
+podman.go	runnerSweep.containers	podman.ReadContainer(id, s.askPodman("container", "inspect", id))	pingpong	Podman can be asked about a container only after its ID was read.
 podman.go	runnerSweep.mayRemoveImage	keptBy != ""	branch	Prints what the core found; the answer itself is the core's.
 podman.go	runnerSweep.podman	!s.Has("podman")	branch	A machine without Podman has nothing for this stage.
 podman.go	runnerSweep.podman	code != 0	branch	The exit code of Podman: without the list nothing is deleted.
-podman.go	runnerSweep.podman	podman.CheckEngine(info)	pingpong	The next thing to read depends on what the core made of the last answer.
+podman.go	runnerSweep.podman	podman.CheckEngine(s.askPodman("info", "--format", "json"))	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podmanContainers	if s.podmanMayGoOn()	nesting	A last look for a job right before each removal; the core gives the answer.
 podman.go	runnerSweep.podmanContainers	s.podmanMayGoOn()	branch	A last look for a job right before each removal; the core gives the answer.
