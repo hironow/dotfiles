@@ -1,14 +1,21 @@
-"""Session guard: a unit-test run must not leave files in the checkout."""
+"""Session setup: no shared PowerShell startup profile, and a guard that a
+unit-test run leaves no files in the checkout."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from _checkout_guard import checkout_changes
+from _pwsh import NO_STARTUP_PROFILE
 
 ROOT = Path(__file__).resolve().parents[2]
 _BEFORE = pytest.StashKey[frozenset[str] | None]()
+
+
+def pytest_configure() -> None:
+    os.environ.update(NO_STARTUP_PROFILE)
 
 
 def _xdist_worker(session: pytest.Session) -> bool:
