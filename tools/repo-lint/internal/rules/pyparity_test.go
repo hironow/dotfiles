@@ -22,9 +22,6 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		want   string
 	}{
 		{"gciAssignment", reOf(newGciAssignment()), "group1", "$x\u00e9 = Get-ChildItem x", "x\u00e9"},
-		{"underscoreAdd", pyOf(newUnderscoreAdd()), "found", "_add\u00e9 x", "false"},
-		{"perOSBlock", reOf(newPerOSBlock()), "group1", "if [ \"$_win\" -eq 1 ]; then a\u00a0else b fi ", " a"},
-		{"tasklistCall", pyOf(newTasklistCall()), "found", "\u00e9tasklist /fi x", "false"},
 		{"watchdogPair", reOf(newWatchdogPair()), "group1", "Unregister-ScheduledTask -TaskName $watchTask\u00a0Register-ScheduledTask -TaskName $watchTask", ""},
 		{"nothingToDo", reOf(newNothingToDo()), "group1", "if (a) {\u00a0\n Write-Host 'Machine PATH already complete", "a"},
 		{"fsckContinuation", reOf(newFsckContinuation()), "sub= ", "a \\\n\u00a0b", "a  b"},

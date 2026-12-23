@@ -158,16 +158,28 @@ Besides containers, development caches grow large (`~/.cache/uv` alone reaches t
 `just disk-gc` also cleans the WSL runner user's HOME (skip with `DISK_GC_NO_WSL=1`).
 Because this area is shared with interactive work, it is not on the hourly timer.
 
-These caches are also used by runner jobs on the same leg.
-So `clean` checks each leg for running jobs right before every deletion stage (`mise prune`, `go clean`, and each individual cache removal):
+The tool is `tools/disk-gc` (Go). On Windows the recipes also build its Linux binary, and the WSL leg runs that one from the checkout.
 
-- The WSL leg checks `pgrep -x Runner.Worker` inside the distro; the Windows leg checks `tasklist /FI "IMAGENAME eq Runner.Worker.exe" /FO CSV /NH` (with Git Bash path conversion disabled).
+These caches are also used by runner jobs on the same leg.
+So `clean` takes these steps for each cache folder. The glossary (`glossary/`) proves why the order matters:
+
+1. Take the sweep lock (`~/.cache/dotfiles-disk-gc.lock`) once per leg. If another clean holds it, print a `SKIP:` line and exit 0.
+2. Check for a running job: `pgrep -ax Runner.Worker` on Linux and macOS (without `-a`, macOS leaves out the job that started the clean), `tasklist` for `Runner.Worker.exe` on Windows.
+3. Rename the folder into `_disk_gc_trash` next to it.
+4. Check again. If a job started in between, move the folder back whole.
+5. Delete the trash. What an interrupted run left there goes with the next one.
+
+What you see:
+
 - If a job is running, it prints `SKIP: a runner job is executing` and exits 0 without deleting the rest.
 - If detection fails, it prints `SKIP: cannot tell` and exits 2.
 - One leg stopping does not stop the other leg.
 - `just disk-report` displays `runner job: busy|idle|unknown` for each leg, letting you verify live detection without deleting anything.
-- Detection is a point-in-time check, not a lock; it cannot prevent a job starting between detection and deletion.
-- To force deletion despite a running job, set `DISK_GC_ALLOW_BUSY=1` (also passed to the WSL leg). Any job using the deleted cache will fail.
+- There is no switch that deletes despite a running job. Wait for the job, or stop the runner.
+- A cache that is a symlink or a junction stays, and the report says `link`. The one exception is `GOCACHE`: if it is a link, the folders `00` to `ff` in its target go, as with `go clean -cache`.
+- On Linux and macOS the sizes are what `du` counts. On Windows they are the sizes of the files: a file with two names counts twice.
+- `mise prune` deletes by itself, so it gets the check but not the trash. A job that starts while it runs can still lose a file.
+
 `~/.cache/huggingface` is excluded by default (include with `DISK_GC_HUGGINGFACE=1`; a single model is tens of GB and much heavier to re-download than wheels).
 
 ## Passing commands from Windows to WSL

@@ -84,6 +84,7 @@ TARGETS = (
         ("./cmd/hooklatency",),
         "cmd/hooklatency/shell-decisions.txt",
     ),
+    Target("tools/disk-gc", ("cleanup",), (".", "./internal/folders")),
     Target(
         "tools/dns-records",
         ("dnsreport", "wire"),

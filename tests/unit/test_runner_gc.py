@@ -86,7 +86,7 @@ MARKER = ".runner-gc-last-used"
 )
 def test_scripts_parse() -> None:
     """`bash -n` every script so a syntax error cannot ship."""
-    for script in (GC, INSTALL, COMPACT, SCRIPTS / "disk_gc.sh"):
+    for script in (GC, INSTALL, COMPACT):
         proc = subprocess.run(
             [BASH, "-n", str(script)],
             capture_output=True,

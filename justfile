@@ -666,16 +666,24 @@ status:
 # Disk: report host cache sizes + free space. Measures only, never deletes.
 [doc('Report host cache sizes + free space (measures only, never deletes)')]
 [group('runner')]
-disk-report:
-    bash scripts/disk_gc.sh report
+disk-report: _disk-gc-build
+    @output/disk-gc/disk-gc caches report
 
 # Disk: reclaim regenerable host caches (mise stale versions, bun/uv/cargo,
 # npm). Toolchains and project data are out of scope. Each leg stops before
 # any deletion while its runner has a job (the caches are shared with CI).
 [doc('Reclaim regenerable host caches (mise/bun/uv/cargo/npm) — skips while a runner job is executing')]
 [group('runner')]
-disk-gc:
-    bash scripts/disk_gc.sh clean
+disk-gc: _disk-gc-build
+    @output/disk-gc/disk-gc caches clean
+
+# Build the disk GC, and on Windows also the Linux binary that its WSL leg
+# runs. Not `go run`: that starts the program from the Go build cache, which
+# disk-gc deletes, and turns every exit code into 1.
+[private]
+_disk-gc-build:
+    @cd tools/disk-gc && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/disk-gc/ .
+    @if [ "{{ os() }}" = windows ]; then cd tools/disk-gc && CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=linux mise exec -- go build -trimpath -o ../../output/disk-gc/disk-gc-linux . ; fi
 
 # Disk: collect individually eligible Podman images/containers older than 2h,
 # plus apt/journal data. Build/mount-cache reclamation is intentionally omitted.

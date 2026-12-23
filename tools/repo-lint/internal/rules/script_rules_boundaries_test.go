@@ -88,7 +88,6 @@ func TestMsysPathConversionNeedsBothSettings(t *testing.T) {
 		check               factCheck
 	}{
 		{"dispatcher", gcSh, "wsl.exe", dispatchersDisableMsys},
-		{"task list", diskGcSh, "tasklist /?", tasklistGuarded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.check(map[string]string{tc.path: "MSYS_NO_PATHCONV=1 " + tc.command})

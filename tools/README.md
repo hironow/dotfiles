@@ -6,6 +6,7 @@ Helper tools for development and testing.
 - [brotli-doctor](../docs/runbook/brotli-doctor.md): Go tool that inspects installed CLI binaries without executing them and collects Brotli evidence (not a verdict)
 - bump-tool: Go tool that moves the ruff or ty pin in every file that declares it and locks the uv projects again (`just bump-tool`)
 - [ca-doctor](../docs/runbook/ca-doctor.md): Go tool that diagnoses CA config health and reviewed CA incidents
+- [disk-gc](../docs/runbook/runner-disk-gc.md): Go tool that reports the dev caches of this machine and of its WSL distro, and deletes them while no runner job is running (`just disk-report`, `just disk-gc`)
 - dns-records: Go tool that shows a domain's DNS records and checks propagation or a move to other nameservers, without `dig` (`just dns-lookup`, `dns-compare`, `dns-propagation`, `dns-migrate-check`)
 - forbidden-tokens: Go tool that keeps the tokens of a local list out of commits, commit messages, the tree and pull request bodies (`just check-forbidden-tokens`)
 - gcloud-auth-check: Go tool that says whether gcloud's two logins work and what to run if not (`just emu-gcloud-auth-check`)
