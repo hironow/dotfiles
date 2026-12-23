@@ -162,6 +162,20 @@ func TestBranch(t *testing.T) {
 	expect(t, 0, "branch scan skipped", "branch")
 }
 
+// A git that does not work must not read as a branch without a base.
+func TestBranchNeedsAWorkingGit(t *testing.T) {
+	repository(t)
+	declare(t, secret)
+	t.Run("no repository", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "absent"))
+		expect(t, 2, "git rev-parse", "branch")
+	})
+	t.Run("no git", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		expect(t, 2, "git rev-parse", "branch")
+	})
+}
+
 func TestTree(t *testing.T) {
 	repository(t)
 	declare(t, secret)
