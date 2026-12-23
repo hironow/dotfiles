@@ -33,12 +33,6 @@ internal/folders/folders.go	kindOf	isLink(info)	branch	Translates what the file 
 internal/folders/folders.go	open	!t.owner.same(by)	branch	Guards the opened folder itself: only the open handle tells whose it is, and no value could be checked earlier.
 internal/folders/folders.go	placeOf	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/folders/folders.go	placeOf	isLink(info)	branch	Translates what the file system says into the core's words.
-internal/folders/owner_unix.go	Tree.handOver	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
-internal/folders/owner_unix.go	owner.same	o.user == other.user	branch	Compares the user IDs of the file system; a group does not own a folder.
-internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
-internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
-internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
-internal/folders/usage_unix.go	usage.of	u[id]	branch	A file with two names takes its space once, as du counts it.
 main.go	exitCode	ok	branch	Tells a program that failed from one that did not run.
 main.go	run	args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
@@ -94,29 +88,33 @@ podman.go	runnerSweep.podmanOfOwners	runner.PodmanArgsFor(name, owner, home, s.s
 podman.go	runnerSweep.podmanRemove	code != 0	branch	Podman refuses what a job took meanwhile; that is reported and stops nothing.
 podman.go	runnerSweep.podmanRemove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
 runner.go	runRunner	!s.settings.PodmanOnly	branch	The core read the setting; the other stages are left out as asked.
-runner.go	runRunner	mistake == nil && s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
 runner.go	runRunner	range installs	nesting	Every runner of the machine is swept in turn.
-runner.go	runRunner	s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
 runner.go	runRunner	s.settings.ExitCodeOfAMistake()	pingpong	The hook stamps its workspace even when a setting is wrong, and then nothing is deleted.
 runner.go	runRunner	s.settings.Skips(check)	pingpong	The processes are read only after the hook stamped its workspace.
-runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
-runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
-runner.go	runnerSweep.bothSides	runner.WindowsArgs(s.windowsRunner, env)	pingpong	The two sides run one after the other, so that their lines do not mix.
+runner.go	runnerSweep.bunLitter	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
+runner.go	runnerSweep.bunLitter	len(stale) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.bunLitter	len(stale) > 0 && (s.settings.DryRun || s.mayGoOn("bun"))	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.bunLitter	s.settings.DryRun || s.mayGoOn("bun")	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.clearTrash	!s.settings.DryRun	branch	A dry run says what is left and deletes nothing.
 runner.go	runnerSweep.clearTrash	tree.HasTrash()	branch	A dry run says what is left and deletes nothing.
 runner.go	runnerSweep.coldWorkspaces	!install.HasFile(".runner")	branch	Without the file .runner the folder is no install, and its work folder is somebody's own.
 runner.go	runnerSweep.coldWorkspaces	entry.Kind != runner.Folder	branch	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
 runner.go	runnerSweep.coldWorkspaces	if entry.Kind != runner.Folder	nesting	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
+runner.go	runnerSweep.distroSide	failed != 0	branch	A side that fails is reported and does not stop the other one.
 runner.go	runnerSweep.installs	range found	nesting	Looks for installs in the usual places when none was named.
 runner.go	runnerSweep.installs	range s.installsAt	nesting	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.installs	runner.InstallMark(s.goos)	pingpong	The system is asked for the installs only after the core named the file that marks one.
 runner.go	runnerSweep.installs	runner.MaySweep(s.user, install.Owner())	pingpong	The owner is known only once the folder is open.
 runner.go	runnerSweep.installs	s.settings.Install == ""	branch	Looks for installs in the usual places when none was named.
-runner.go	runnerSweep.mayGoOn	check.Stops()	pingpong	The processes are read again before each stage; the core gives the answer.
 runner.go	runnerSweep.remove	cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)	pingpong	The size is measured before the folder goes, and written as du does.
 runner.go	runnerSweep.remove	range names	nesting	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.remove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.removeFiles	len(names) == 0	branch	Without a file there is nothing to say.
 runner.go	runnerSweep.removeFiles	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.scratch	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
+runner.go	runnerSweep.scratch	len(oldFiles) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.scratch	len(oldFiles) > 0 && (s.settings.DryRun || s.mayGoOn("scratch"))	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.scratch	s.settings.DryRun || s.mayGoOn("scratch")	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.stamp	!work.Any([]string{s.settings.Finished})	branch	A repository that was never checked out has no folder to stamp.
 runner.go	runnerSweep.stamp	s.settings.Finished == ""	branch	The core named no workspace that ended.
 runner.go	runnerSweep.supersededTools	range runner.SupersededVersions(runner.Folders(s.list(work, at)), s.settings.KeepSeries)	nesting	Each folder can be listed only after the one above it.

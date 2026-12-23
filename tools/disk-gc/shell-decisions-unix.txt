@@ -1,0 +1,6 @@
+internal/folders/owner_unix.go	Tree.handOver	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
+internal/folders/owner_unix.go	owner.same	o.user == other.user	branch	Compares the user IDs of the file system; a group does not own a folder.
+internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
+internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
+internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
+internal/folders/usage_unix.go	usage.of	u[id]	branch	A file with two names takes its space once, as du counts it.

@@ -26,6 +26,9 @@ class Target:
     extra_sweeps: tuple[str, ...] = ()
     boundary_only: tuple[str, ...] = ()
     pure_imports: tuple[str, ...] = ()
+    # every_platform: the module has code for each system, so the gate runs
+    # once per platform and reads the decisions of that family as well.
+    every_platform: bool = False
 
     @property
     def sweeps(self) -> tuple[str, ...]:
@@ -54,8 +57,9 @@ HOOKS = Target(
     ("./internal/launch", "./internal/rtkjson", "./internal/manifestjson"),
     # Output only strips NULs and trailing newlines; no supported mutation sites.
     boundary_only=("bashsubst",),
+    every_platform=True,
 )
-HOOK_PLATFORMS = (
+EVERY_PLATFORM = (
     ("linux", "amd64"),
     ("linux", "arm64"),
     ("darwin", "amd64"),
@@ -90,6 +94,7 @@ TARGETS = (
         (".", "./internal/folders"),
         # Turns bytes into values and back; it reads nothing itself.
         pure_imports=("github.com/goccy/go-json",),
+        every_platform=True,
     ),
     Target(
         "tools/dns-records",
@@ -249,7 +254,7 @@ def check_repo_lint(
 def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
     module = ROOT / target.module
     packages = [*target.shells, *("./internal/" + core for core in target.cores)]
-    platforms = HOOK_PLATFORMS if target == HOOKS else (("linux", "amd64"),)
+    platforms = EVERY_PLATFORM if target.every_platform else (("linux", "amd64"),)
     with tempfile.TemporaryDirectory(prefix="cli-decisions-") as tmp:
         for system, arch in platforms:
             print(f"{target.module} {system}/{arch}", flush=True)
@@ -262,7 +267,7 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
                 check=True,
             )
             decisions = module / target.decisions
-            if target == HOOKS:
+            if target.every_platform:
                 family = "windows" if system == "windows" else "unix"
                 extra = module / f"shell-decisions-{family}.txt"
                 combined = Path(tmp) / "shell-decisions.txt"
