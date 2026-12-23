@@ -1,7 +1,7 @@
 # 独自ツールを Go の CLI へ移す
 
 - **起票:** 2026-12-23
-- **状態:** 段階 1 は移植が済み、段階 2 を進行中
+- **状態:** 段階 1 と 2 は移植が済み(`ollama_host.py` だけ、いちばん最後に回す)。次は段階 3
 - **決定記録:** [ADR-0106](../adr/0106-move-the-repository-tools-to-go.md)
 
 ## 依頼
@@ -62,7 +62,7 @@
 | `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
 | `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
 | `scripts/skills_lock.py` | 899 | 段階 3 の doctor と一緒に移す(下の「段階 2 で決めたこと」) |
-| `scripts/ollama_host.py` | 1,669 | 新しい CLI `tools/ollama-host`。常駐するので最後に回す(下の「段階 2 で決めたこと」) |
+| `scripts/ollama_host.py` | 1,669 | 新しい CLI `tools/ollama-host`。段階 3 の後、いちばん最後に移す(下の「段階 2 で決めたこと」) |
 
 上から順に進める。ほかから import されず、状態を持たないものを先にした。
 
@@ -77,15 +77,16 @@
 | Jev の起動と検証 | `jev_*.py`、`install_pi_extensions.py`、`rtk_pi_refresh.py` | 約 3,000 |
 | runner と disk の掃除 | `runner_gc*`、`install_runner_gc*`、`gc_*.sh`、`disk_gc.sh`、`wsl_*.sh`、`runner_*_win.ps1` ほか | 約 3,900 |
 
-### 段階 3 の順番(案)
+### 段階 3 の順番
 
-ほかと切れているものから進める。
+ほかと切れているものから進める。`ollama_host.py` は、所有者の決定(2026-12-23)で最後にする。
 
 1. `headroom_compress_measure.py`: 状態を持たず、ほかから使われないので、先に移した。
 2. runner と disk の掃除: ほかの Python から使われない。消す道具なので、先に用語集とモデルを作る。
 3. Jev の起動と検証。
 4. doctor と `skills_lock.py`。`ai_tools_check.py` が Jev を import するので、3 の後にする。
-5. agent home への同期と hook の登録。いちばん大きく、全部の機体の設定を書くので最後にする。
+5. agent home への同期と hook の登録。いちばん大きく、全部の機体の設定を書くので、段階 3 の最後にする。
+6. `ollama_host.py`: 中継を残すかどうかも、このときに決める(下の「段階 2 で決めたこと」)。
 
 区切りは、それぞれを始めるときに、この計画を直して決める。
 
@@ -170,9 +171,9 @@
 - `place` は agent home に symlink とコピーを作り、状態を持つ。段階 3 の「agent home への同期」と同じ用語集で扱う。
 - `tools/skills-doctor` は、公開された攻撃の記録と store を照合する読み取り専用の道具で、書き込む仕事は入れない。
 
-### `ollama_host.py`(段階 2 の最後)
+### `ollama_host.py`(いちばん最後)
 
-新しい CLI `tools/ollama-host` にする。始める前に、人が 1 つ決める。
+段階 3 の後に、新しい CLI `tools/ollama-host` にする。始める前に、人が 1 つ決める。
 
 **決めること: NAT の WSL 用のブリッジを残すか。** `.wslconfig` が `networkingMode=mirrored` の機体では使わない。NAT の機体が無ければ要らない。元のコードの約 3 割(約 460 行: 常駐、1 接続ごとの中継、systemd の unit、Windows の Python の検査)がこのためにある。
 
@@ -196,7 +197,12 @@
 
 **移すまでの間。** 新しい `check` は、Python の `setup` がまだ受け持つ機体では、古い配備を正しいものとして認める(mirrored は PR 1 の間、NAT は PR 1 と 2 の間)。Go の `setup` が受け持った後は、古い配備を ERR にして `setup` を案内する。自動では直さない。
 
-PR は 3 つに分ける。
+**PR の分け方は、始める前に決め直す。** 下の 3 つに分ける案は、ADR-0106 の D3(同じ仕事をする実装を main に 2 つ置かない)と合わない。2 の後に、`setup` が Go(mirrored)と Python(NAT)に並ぶからである。直し方は、中継の答えで変わる。
+
+- 残さない: 1 つ目で `check`、2 つ目で `setup` と shim を移す。それぞれの PR で、置き換えた Python とそのテストも消す。
+- 残す: 2 つ目に NAT の分も入れるか、この移植だけの例外を ADR に書く。
+
+いまの案:
 
 1. core と `check`。doctor を切り替える。`setup` と shim は Python のまま。
 2. `setup` と shim(`cli`)。mirrored の機体だけを切り替え、古い配備を引き継ぐ。NAT の機体の `setup` は、まだ Python のまま動かす。
