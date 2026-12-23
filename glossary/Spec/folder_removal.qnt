@@ -11,13 +11,13 @@
 //
 // 前提: job の worker は、フォルダーに触る前から process として見え、触り終えるまで見える。
 module folder_removal {
-  // false: その場で消す(いまのコード)。true: ごみ置き場へ移し、調べ直してから消す。
+  // false: その場で消す(いまの runner の掃除)。true: ごみ置き場へ移し、調べ直してから消す(disk-gc caches)。
   const RETIRE: bool
   // true: 調べられないとき、job は無いとみなす(いまの runner_gc.sh と runner_gc_win.ps1)。
   const UNKNOWN_IS_IDLE: bool
   // true: 同じごみ置き場を使う掃除は、同時に 1 つだけ動く。鍵は、掃除が終わるか止まると外れる。
   const LOCK: bool
-  // true: 掃除を起こした job 自身を数えない(runner_gc)。false: 数える(disk_gc)。
+  // true: 掃除を起こした job 自身を数えない(runner_gc)。false: 数える(disk-gc caches)。
   const CALLER_IGNORED: bool
   // job が掃除を起こす時期。true: すべての step が終わった後の hook。false: 途中の step。
   const AT_JOB_END: bool
@@ -199,7 +199,7 @@ module folder_removal {
   val pathBackAfterSweep = allRest implies pathKept
 }
 
-// いまのコード: 一度調べてから、その場で消す。消す直前に調べても、調べた後に始まる job は見えない。
+// いまの runner の掃除: 一度調べてから、その場で消す。消す直前に調べても、調べた後に始まる job は見えない。
 module in_place {
   import folder_removal(RETIRE = false, UNKNOWN_IS_IDLE = false, LOCK = false, CALLER_IGNORED = false, AT_JOB_END = false).*
 

@@ -4,8 +4,9 @@ import Glossary.Claim
 # runner と disk の掃除
 
 self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を
-消す仕事の言葉。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh` を
-読んで書いた。「コードには無い」と書いた語は、直した設計のための提案である。
+消す仕事の言葉。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`tools/disk-gc`(もとは
+`scripts/disk_gc.sh`)を読んで書いた。直した設計は、開発用の cache の掃除(`tools/disk-gc`)に
+入っている。runner の掃除には、まだ無い。
 -/
 
 namespace Glossary.DiskCleanup
@@ -37,21 +38,21 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [runnerInstall],
     anchors := ["scripts/runner_gc.sh#pgrep -x Runner.Worker",
                 "scripts/runner_gc_win.ps1#Get-Process -Name 'Runner.Worker'",
-                "scripts/disk_gc.sh#IMAGENAME eq Runner.Worker.exe"] },
+                "tools/disk-gc/internal/cleanup/cleanup.go#IMAGENAME eq Runner.Worker.exe"] },
   { id := foreignJob, label := "ほかの job", context := .runner,
     gloss := "掃除を起こした job ではない、動いている job。掃除の process の先祖に、その `Runner.Worker` がいない",
     defDeps := [job],
     anchors := ["scripts/runner_gc.sh#_foreign_worker()",
                 "scripts/runner_gc_win.ps1#function Test-ForeignWorker"] },
   { id := jobCheck, label := "job の検査", context := .runner,
-    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。いまの `runner_gc` は、誰が起こしても、ほかの job だけを数える。`disk_gc` は、掃除を起こした job も数える。提案では、数えずに済ませてよいのは、job の終わりの掃除が、自分を起こした job を除くときだけである",
+    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。いまの `runner_gc` は、誰が起こしても、ほかの job だけを数える。`disk-gc caches` は、掃除を起こした job も数える。直した設計では、数えずに済ませてよいのは、job の終わりの掃除が、自分を起こした job を除くときだけである",
     defDeps := [job, foreignJob],
-    anchors := ["scripts/disk_gc.sh#_runner_job_state()",
-                "scripts/disk_gc.sh#_guard()"] },
+    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#type JobCheck int",
+                "tools/disk-gc/main.go#func (s *sweep) mayGoOn(before string) bool {"] },
   { id := unknownAnswer, label := "分からない", context := .runner,
-    gloss := "process の一覧が取れず、job がいるとも、いないとも言えない答え。`disk_gc.sh` は区別して止まる。`runner_gc.sh` と `runner_gc_win.ps1` は、失敗を捨てて「いない」と読む",
+    gloss := "process の一覧が取れず、job がいるとも、いないとも言えない答え。`disk-gc caches` は区別して止まる。`runner_gc.sh` と `runner_gc_win.ps1` は、失敗を捨てて「いない」と読む",
     defDeps := [jobCheck],
-    anchors := ["scripts/disk_gc.sh#SKIP: cannot tell whether a runner job is executing",
+    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#cannot tell whether a runner job is executing",
                 "scripts/runner_gc.sh#pgrep -x Runner.Worker 2>/dev/null",
                 "scripts/runner_gc_win.ps1#Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue"] },
 
@@ -81,8 +82,8 @@ def terms : List (Entry Term Ctx) := [
   { id := devCache, label := "開発用の cache", context := .cleanup,
     gloss := "uv、bun、cargo、Go などが、もう一度取りに行けるものを置く場所。人の作業と job が同じものを使う。人が `just disk-gc` を動かしたときだけ消す",
     defDeps := [target],
-    anchors := ["scripts/disk_gc.sh#$HOME/.cargo/registry/src",
-                "scripts/disk_gc.sh#go clean -modcache"] },
+    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#func (h Host) DevCaches() []string {",
+                "tools/disk-gc/internal/cleanup/cleanup.go#func GoCaches(out string)"] },
   { id := diagLog, label := "診断の記録", context := .cleanup,
     gloss := "runner が `_diag` に書く記録。job の失敗を後から調べる、ただ 1 つの手がかりなので、7 日は残す",
     defDeps := [runnerInstall, target],
@@ -128,7 +129,7 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [target, jobCheck],
     anchors := ["scripts/runner_gc.sh#SKIP: another runner job is executing",
                 "scripts/runner_gc_win.ps1#SKIP: another runner job is executing",
-                "scripts/disk_gc.sh#SKIP: a runner job is executing"] },
+                "tools/disk-gc/internal/cleanup/cleanup.go#a runner job is executing"] },
   { id := jobEndSweep, label := "job の終わりの掃除", context := .cleanup,
     gloss := "job が終わるたびに、runner の hook が起こす掃除。`Runner.Worker` の中から呼ばれるので、その job を数えない。0 以外で終わると、job の失敗になる",
     defDeps := [sweep, job, foreignJob],
@@ -145,9 +146,9 @@ def terms : List (Entry Term Ctx) := [
     anchors := ["scripts/runner_gc.sh#[ \"$DRY_RUN\" != \"1\" ] || PODMAN_ONLY=1",
                 "scripts/runner_gc_win.ps1#[switch]$DryRun"] },
   { id := force, label := "強制", context := .cleanup,
-    gloss := "job がいても掃除を進める指定。Linux の workspace と toolcache には効かない。Windows では、workspace の前の検査も飛ばす。`disk_gc.sh` では `DISK_GC_ALLOW_BUSY=1` で、全部の段の検査を飛ばす。提案では、フォルダーを消す段から無くす",
+    gloss := "job がいても掃除を進める指定。Linux の workspace と toolcache には効かない。Windows では、workspace の前の検査も飛ばす。直した設計には無く、`disk-gc caches` も持たない",
     defDeps := [sweep, jobCheck],
-    anchors := ["scripts/disk_gc.sh#DISK_GC_ALLOW_BUSY",
+    anchors := ["!tools/disk-gc/main.go#ALLOW_BUSY",
                 "scripts/runner_gc.sh#FORCE=\"${RUNNER_GC_FORCE:-0}\"",
                 "scripts/runner_gc_win.ps1#if (-not $Force -and (Test-ForeignWorker)) {"] },
   { id := sweepInterruption, label := "掃除の中断", role := some .stop, context := .cleanup,
@@ -158,18 +159,22 @@ def terms : List (Entry Term Ctx) := [
     gloss := "中身の一部だけが消えたフォルダー。toolcache の版では、中身が欠けたまま `<arch>.complete` だけが残りうる。コードには、これを見分ける仕組みが無い",
     defDeps := [target, sweep] },
 
-  -- 提案
+  -- 直した設計
   { id := trash, label := "ごみ置き場", context := .cleanup,
-    gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。提案であり、いまのコードには無い",
+    gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。`disk-gc caches` が使う。runner の掃除には、まだ無い",
     defDeps := [target, sweep],
-    anchors := ["!scripts/runner_gc.sh#_disk_gc_trash", "!scripts/runner_gc_win.ps1#_disk_gc_trash"] },
+    anchors := ["tools/disk-gc/internal/folders/folders.go#const Trash = \"_disk_gc_trash\"",
+                "!scripts/runner_gc.sh#_disk_gc_trash", "!scripts/runner_gc_win.ps1#_disk_gc_trash"] },
   { id := sweepLock, label := "掃除の鍵", context := .cleanup,
-    gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、何も消さずに終わる。提案であり、いまのコードには無い",
+    gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、何も消さずに終わる。`disk-gc caches` が使う。runner の掃除には、まだ無い",
     defDeps := [sweep, trash],
-    anchors := ["!scripts/runner_gc.sh#flock", "!scripts/runner_gc_win.ps1#Mutex", "!scripts/disk_gc.sh#flock"] },
+    anchors := ["tools/disk-gc/internal/folders/lock.go#func Lock(path string)",
+                "!scripts/runner_gc.sh#flock", "!scripts/runner_gc_win.ps1#Mutex"] },
   { id := retirement, label := "ごみ置き場への移動", context := .cleanup,
-    gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。提案であり、いまのコードには無い",
-    defDeps := [trash, jobCheck, unknownAnswer, folderUse] }
+    gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。`disk-gc caches` が使う。ただし、`mise prune` は自分で消すので、通らない。runner の掃除には、まだ無い",
+    defDeps := [trash, jobCheck, unknownAnswer, folderUse],
+    anchors := ["tools/disk-gc/internal/folders/folders.go#func Retire(parent string, names []string)",
+                "tools/disk-gc/internal/folders/folders.go#func (r Retired) PutBack()"] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
@@ -254,60 +259,60 @@ def claims : List (Claim Term) := [
     evidence := .lean "Glossary.DiskCleanup.readings_agree"
       (∀ n u, u ≠ TimeUnit.s → SameReading ⟨n, some u⟩) readings_agree },
 
-  -- いまのコード: その場で消す
+  -- いまの runner の掃除: その場で消す
   { about := [sweep, jobCheck, folderUse],
-    statement := "いまのコード(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない",
+    statement := "いまの runner の掃除(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "contentKept") },
   { about := [sweep, tornFolder, folderUse],
-    statement := "いまのコードでは、job は、消しかけのフォルダーを開かない",
+    statement := "いまの runner の掃除では、job は、消しかけのフォルダーを開かない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "neverOpensTorn") },
   { about := [sweepInterruption, tornFolder],
-    statement := "いまのコードでは、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
+    statement := "いまの runner の掃除では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "restIsWhole") },
 
-  -- 提案: 同時に動く掃除を 1 つに限り、ごみ置き場へ移してから消す
+  -- 直した設計: 同時に動く掃除を 1 つに限り、ごみ置き場へ移してから消す
   { about := [retirement, sweepLock, trash, jobCheck, folderUse, sweepInterruption],
-    statement := "提案の設計(同時に動く掃除を 1 つに限り、ごみ置き場へ移し、調べ直してから消す)では、掃除がいつ中断しても、job が使っているフォルダーの中身は消されない",
+    statement := "直した設計(同時に動く掃除を 1 つに限り、ごみ置き場へ移し、調べ直してから消す)では、掃除がいつ中断しても、job が使っているフォルダーの中身は消されない",
     verdict := .proved, evidence := .holds (removal "retired" "contentKept") },
   { about := [retirement, trash, tornFolder, folderUse],
-    statement := "提案の設計では、job は、消しかけのフォルダーを開かない",
+    statement := "直した設計では、job は、消しかけのフォルダーを開かない",
     verdict := .proved, evidence := .holds (removal "retired" "neverOpensTorn") },
   { about := [retirement, trash, tornFolder, sweepInterruption],
-    statement := "提案の設計では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
+    statement := "直した設計では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
     verdict := .proved, evidence := .holds (removal "retired" "restIsWhole") },
   { about := [retirement, jobEndSweep, foreignJob, folderUse],
-    statement := "提案の設計では、job の終わりの掃除が、すべての step を終えたその job を数えなくても、ほかの job が使っているフォルダーの中身は消されない",
+    statement := "直した設計では、job の終わりの掃除が、すべての step を終えたその job を数えなくても、ほかの job が使っているフォルダーの中身は消されない",
     verdict := .proved, evidence := .holds (removal "retired_at_job_end" "contentKept") },
   { about := [retirement, jobEndSweep, tornFolder, sweepInterruption],
-    statement := "提案の設計では、job の終わりの掃除が中断しても、job は、消しかけのフォルダーを開かない",
+    statement := "直した設計では、job の終わりの掃除が中断しても、job は、消しかけのフォルダーを開かない",
     verdict := .proved, evidence := .holds (removal "retired_at_job_end" "neverOpensTorn") },
   { about := [retirement, jobEndSweep, tornFolder, sweepInterruption],
-    statement := "提案の設計では、job の終わりの掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
+    statement := "直した設計では、job の終わりの掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
     verdict := .proved, evidence := .holds (removal "retired_at_job_end" "restIsWhole") },
 
-  -- 提案から、条件を 1 つずつ外す
+  -- 直した設計から、条件を 1 つずつ外す
   { about := [retirement, sweepLock, folderUse],
-    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job が使っているフォルダーの中身は消されない",
+    statement := "直した設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "contentKept") },
   { about := [retirement, sweepLock, tornFolder, folderUse],
-    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job は、消しかけのフォルダーを開かない",
+    statement := "直した設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job は、消しかけのフォルダーを開かない",
     verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "neverOpensTorn") },
   { about := [retirement, sweepLock, tornFolder],
-    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、元の場所に消しかけのフォルダーは残らない",
+    statement := "直した設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、元の場所に消しかけのフォルダーは残らない",
     verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "restIsWhole") },
   { about := [retirement, unknownAnswer],
-    statement := "提案の設計で、「分からない」を「いない」と読んでも、job が使っているフォルダーの中身は消されない",
+    statement := "直した設計で、「分からない」を「いない」と読んでも、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "retired_unknown_is_idle" "contentKept") },
   { about := [retirement, foreignJob, devCache],
-    statement := "提案の設計で、job の途中の step が起こした掃除がその job を数えなくても、job が使っているフォルダーの中身は消されない",
+    statement := "直した設計で、job の途中の step が起こした掃除がその job を数えなくても、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "retired_caller_ignored" "contentKept") },
 
-  -- 提案にも残る隙間
+  -- 直した設計にも残る隙間
   { about := [retirement, folderUse],
-    statement := "提案の設計では、job が使っているフォルダーは、いつも元の場所に在る",
+    statement := "直した設計では、job が使っているフォルダーは、いつも元の場所に在る",
     verdict := .counterexample, evidence := .violated (removal "retired" "pathKept") },
   { about := [retirement, folderUse, sweepInterruption],
-    statement := "提案の設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る",
+    statement := "直した設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る",
     verdict := .counterexample, evidence := .violated (removal "retired" "pathBackAfterSweep") },
 
   -- 問い

@@ -72,19 +72,6 @@ Start-Process powershell.exe -Verb RunAs -ArgumentList @('-Retention', $Retentio
 Start-Transcript -Path x
 `
 
-const diskShFixture = `export PATH="$HOME/.local/share/mise/shims:$PATH"
-if [ "$_win" -eq 1 ]; then
-  _add "$HOME/AppData/Local/x"
-else
-  _add "$HOME/.cache/uv"
-fi
-if [ "${DISK_GC_HUGGINGFACE:-0}" = 1 ]; then _add "$HOME/.cache/huggingface"; fi
-go clean -modcache
-[ "${DISK_GC_NO_WSL:-0}" = 1 ] || MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' wsl.exe -d "$_distro" -e bash -lc "DISK_GC_HUGGINGFACE=${DISK_GC_HUGGINGFACE:-0} DISK_GC_ALLOW_BUSY=${DISK_GC_ALLOW_BUSY:-0} bash /x"
-MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' tasklist \
-  /FI "IMAGENAME eq Runner.Worker.exe"
-`
-
 const statusShFixture = `[ -n "$hook" ] || { echo "hook: not set in $env"; continue; }
 grep -lF "${_h} is not a valid path to a script" x
 Select-String -SimpleMatch -Pattern ($h + ' is not a valid path to a script')
@@ -99,7 +86,6 @@ func gcBase() Inputs {
 		gcWin:          gcWinFixture,
 		gcInstallSh:    installShFixture,
 		gcInstallWin:   installWinFixture,
-		diskGcSh:       diskShFixture,
 		compactSh:      "# never runs wsl --shutdown itself\necho 'run: wsl --shutdown'\ndu -B1 \"$vhdx\"\nvhdx=\"$(wsl_vhdx_path \"$distro\")\"\n",
 		vhdxLib:        "reg.exe query 'HKCU\\...\\Lxss' /s | grep DistributionName\n",
 		fsckSh:         "wsl_vhdx_locate_hint \"$distro\"\n",
@@ -110,7 +96,7 @@ func gcBase() Inputs {
 }
 
 func TestRunnerGcFacts(t *testing.T) {
-	g, w, is, iw, d := gcSh, gcWin, gcInstallSh, gcInstallWin, diskGcSh
+	g, w, is, iw := gcSh, gcWin, gcInstallSh, gcInstallWin
 	runCases(t, runnerGcFacts(), gcBase, []ruleCase{
 		{"pgrep -x is gone", edit(g, "pgrep -x Runner.Worker", "pgrep Runner.Worker"), "test_job_detection_uses_exact_name_match"},
 		{"pgrep -f runs", edit(g, "for _w", "pgrep -f Runner.Worker >/dev/null\nfor _w"), "test_job_detection_uses_exact_name_match"},
@@ -145,13 +131,6 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"no fstrim", edit(g, "if fstrim / >/dev/null 2>&1; then :; fi\n", ""), "test_gc_discards_freed_blocks_back_to_the_host"},
 		{"an unguarded fstrim", edit(g, "if fstrim / >/dev/null 2>&1; then :; fi", "fstrim /"), "test_gc_discards_freed_blocks_back_to_the_host"},
 		{"the payload is assumed", edit(g, "if [ -x /usr/local/bin/runner-gc.sh ]; then :; fi\n", ""), "test_windows_dispatch_falls_back_to_the_checkout"},
-		{"disk-gc runs WSL as root", edit(d, `wsl.exe -d "$_distro" -e bash`, `wsl.exe -u root -d "$_distro" -e bash`), "test_disk_gc_reaches_the_wsl_runner_user"},
-		{"disk-gc cannot skip WSL", edit(d, `[ "${DISK_GC_NO_WSL:-0}" = 1 ] || `, ""), "test_disk_gc_reaches_the_wsl_runner_user"},
-		{"disk-gc deletes the module cache", edit(d, "go clean -modcache", "rm -rf ~/go/pkg/mod"), "test_disk_gc_uses_go_clean_for_the_module_cache"},
-		{"disk-gc misses the shims", edit(d, `export PATH="$HOME/.local/share/mise/shims:$PATH"`, ":"), "test_disk_gc_finds_mise_managed_tools"},
-		{"huggingface collected by default", edit(d, "go clean", "_add \"$HOME/.cache/huggingface\"\ngo clean"), "test_disk_gc_keeps_huggingface_opt_in"},
-		{"huggingface only on one leg", edit(d, "  _add \"$HOME/.cache/uv\"\n", "  _add \"$HOME/.cache/uv\"\n  [ \"${DISK_GC_HUGGINGFACE:-0}\" = 1 ] && :\n"), "test_disk_gc_huggingface_optin_reaches_both_legs"},
-		{"the WSL leg misses the opt-in", edit(d, `-lc "DISK_GC_HUGGINGFACE=${DISK_GC_HUGGINGFACE:-0} `, `-lc "`), "test_disk_gc_huggingface_optin_reaches_both_legs"},
 		{"compaction measures the logical size", edit(compactSh, `du -B1 "$vhdx"`, `stat -c %s "$vhdx"`), "test_compaction_measures_allocated_not_logical_size"},
 		{"compaction takes the first vhdx", edit(compactSh, "du -B1", "find / -name ext4.vhdx | head -1\ndu -B1"), "test_compaction_resolves_vhdx_for_the_target_distro"},
 		{"the resolver ignores the distro", edit(vhdxLib, "grep DistributionName", "grep BasePath"), "test_compaction_resolves_vhdx_for_the_target_distro"},
@@ -175,8 +154,6 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"a second ConvertFrom-Json", edit(w, "$items.Count", "$items.Count; $x = $y | ConvertFrom-Json"), "test_get_podman_json_asks_the_real_cmdlet_for_date_kind"},
 		{"a phrase search without the hook", edit(gcStatusScript, `grep -lF "${_h} is not a valid path to a script" x`, `grep -lF "is not a valid path to a script" x`), "test_rejection_scan_is_anchored_to_the_hook_path"},
 		{"a regex phrase search", edit(gcStatusScript, `grep -lF "${_h} is`, `grep -l "${_h} is`), "test_rejection_scan_matches_literally"},
-		{"tasklist without MSYS guards", edit(d, "MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' tasklist", "tasklist"), "test_tasklist_runs_without_msys_path_conversion"},
-		{"the WSL leg misses the busy knob", edit(d, " DISK_GC_ALLOW_BUSY=${DISK_GC_ALLOW_BUSY:-0}", ""), "test_wsl_leg_receives_the_allow_busy_knob"},
 		{"fsck uses --get-location", edit(fsckSh, "wsl_vhdx_locate_hint", "wsl.exe --get-location"), "test_fsck_shares_the_locate_hint"},
 		{"status skips the GitHub section", edit(gcStatusScript, `bash "$dir/gc_github_status.sh"`, ":"), "test_status_feeds_the_github_section"},
 		{"a leading-slash endpoint", edit(githubStatusSh, `gh api "orgs/`, `gh api "/orgs/`), "test_github_section_builds_slashless_endpoints_for_both_scopes"},

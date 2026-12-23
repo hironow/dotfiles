@@ -12,7 +12,6 @@ const (
 	gcWin          = "scripts/runner_gc_win.ps1"
 	gcInstallSh    = "scripts/install_runner_gc.sh"
 	gcInstallWin   = "scripts/install_runner_gc_win.ps1"
-	diskGcSh       = "scripts/disk_gc.sh"
 	compactSh      = "scripts/wsl_compact.sh"
 	vhdxLib        = "scripts/wsl_vhdx_lib.sh"
 	fsckSh         = "scripts/wsl_fsck.sh"
@@ -20,7 +19,7 @@ const (
 	gcModel        = "scripts/spec/podman_image_gc.qnt"
 )
 
-// runnerGcFacts: the runner GC, disk GC, compaction and status scripts keep
+// runnerGcFacts: the runner GC, compaction and status scripts keep
 // what the tests that read them held. Findings name the removed test of
 // tests/unit/test_runner_gc.py and its neighbours.
 func runnerGcFacts() Rule {
@@ -80,13 +79,6 @@ func runnerGcFacts() Rule {
 			matches(gcSh, `(?m)^\s*(?:[^#]*[^#\w])?fstrim\b`, `if\s+fstrim(?:\W|\Z)|fstrim[^\n]*\|\|`)),
 		fact("test_windows_dispatch_falls_back_to_the_checkout",
 			matches(gcSh, `if \[ -x /usr/local/bin/runner-gc\.sh \]`)),
-		fact("test_disk_gc_reaches_the_wsl_runner_user",
-			has(diskGcSh, "wsl.exe", "DISK_GC_NO_WSL"),
-			noMatch(diskGcSh, `wsl\.exe[^\n]*-u root`)),
-		fact("test_disk_gc_uses_go_clean_for_the_module_cache", has(diskGcSh, "go clean -modcache")),
-		fact("test_disk_gc_finds_mise_managed_tools", has(diskGcSh, "mise/shims")),
-		fact("test_disk_gc_keeps_huggingface_opt_in", has(diskGcSh, "DISK_GC_HUGGINGFACE"), huggingfaceNotUnconditional),
-		fact("test_disk_gc_huggingface_optin_reaches_both_legs", huggingfaceOnBothLegs),
 		fact("test_compaction_measures_allocated_not_logical_size", has(compactSh, "du -B1")),
 		fact("test_compaction_resolves_vhdx_for_the_target_distro",
 			lacks(compactSh, "head -1"),
@@ -130,8 +122,6 @@ func runnerGcFacts() Rule {
 		fact("test_get_podman_json_asks_the_real_cmdlet_for_date_kind", podmanJSONDateKind),
 		fact("test_rejection_scan_is_anchored_to_the_hook_path", rejectionAnchored),
 		fact("test_rejection_scan_matches_literally", rejectionLiteral),
-		fact("test_tasklist_runs_without_msys_path_conversion", tasklistGuarded),
-		fact("test_wsl_leg_receives_the_allow_busy_knob", wslDispatchHolds("DISK_GC_ALLOW_BUSY=")),
 		fact("test_fsck_shares_the_locate_hint",
 			lacks(fsckSh, "--get-location"),
 			has(fsckSh, "wsl_vhdx_locate_hint")),
@@ -146,7 +136,7 @@ func runnerGcFacts() Rule {
 	return factRule(
 		"runner-gc-facts",
 		"the runner GC scripts keep their guards: job detection, no unfiltered prune, advisory compaction, the hook's shape, the workspace sweep's proofs",
-		[]string{gcSh, gcWin, gcInstallSh, gcInstallWin, diskGcSh, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh, gcModel},
+		[]string{gcSh, gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh, gcModel},
 		runnerGcFactList,
 	)
 }
@@ -155,7 +145,7 @@ func runnerGcFacts() Rule {
 // receives it, so every dispatcher that calls wsl.exe disables it.
 func dispatchersDisableMsys(files map[string]string) []string {
 	var out []string
-	for _, path := range []string{gcSh, gcInstallSh, compactSh, diskGcSh} {
+	for _, path := range []string{gcSh, gcInstallSh, compactSh} {
 		text := files[path]
 		if strings.Contains(text, "wsl.exe") && (!strings.Contains(text, "MSYS_NO_PATHCONV=1") || !strings.Contains(text, "MSYS2_ARG_CONV_EXCL")) {
 			out = append(out, path+" calls wsl.exe without MSYS_NO_PATHCONV=1 and MSYS2_ARG_CONV_EXCL")
@@ -208,66 +198,9 @@ func windowsGcStart(files map[string]string) []string {
 	return nil
 }
 
-func newUnderscoreAdd() pyPattern { return pyCompile(`^\s*_add\b`) }
-
-// huggingfaceNotUnconditional: models are opt-in; reporting them is fine,
-// collecting them is gated.
-func huggingfaceNotUnconditional(files map[string]string) []string {
-	underscoreAdd := newUnderscoreAdd()
-
-	var out []string
-	for line := range strings.SplitSeq(files[diskGcSh], "\n") {
-		if strings.Contains(line, "huggingface") && underscoreAdd.Search(line) && !strings.Contains(line, "DISK_GC_HUGGINGFACE") {
-			out = append(out, diskGcSh+" collects huggingface unconditionally: "+strings.TrimSpace(line))
-		}
-	}
-	return out
-}
-
-func newPerOSBlock() *regexp.Regexp {
-	return pyRegexp(`(?s)if \[ "\$_win" -eq 1 \]; then(.*?)\selse\s(.*?)\sfi\s`)
-}
-
 const unsetHook = "hook: not set in"
 
 const rejection = "is not a valid path to a script"
-
-func newTasklistCall() pyPattern { return pyCompile(`\btasklist\s+/`) }
-
-// huggingfaceOnBothLegs: the opt-in is evaluated on every leg, and the WSL
-// dispatch carries it, since wsl.exe -e inherits no environment.
-func huggingfaceOnBothLegs(files map[string]string) []string {
-	optInAfter := regexp.MustCompile(`DISK_GC_HUGGINGFACE.*_add "\$HOME/\.cache/huggingface"`)
-
-	perOSBlock := newPerOSBlock()
-
-	text := files[diskGcSh]
-	loc := perOSBlock.FindStringSubmatchIndex(text)
-	if loc == nil {
-		return []string{diskGcSh + " must keep the per-OS cache list if/else"}
-	}
-	var out []string
-	if strings.Contains(text[loc[2]:loc[3]], "DISK_GC_HUGGINGFACE") || strings.Contains(text[loc[4]:loc[5]], "DISK_GC_HUGGINGFACE") {
-		out = append(out, "the huggingface opt-in must not be confined to one OS branch")
-	}
-	if !optInAfter.MatchString(text[loc[1]:]) {
-		out = append(out, "the huggingface opt-in must be evaluated after the per-OS block")
-	}
-	return append(out, wslDispatchHolds("DISK_GC_HUGGINGFACE")(files)...)
-}
-
-// wslDispatchHolds: the WSL leg's bash -lc command carries the knob inline.
-func wslDispatchHolds(knob string) factCheck {
-	wslDispatch := regexp.MustCompile(`wsl\.exe -d "\$_distro" -e bash -lc "([^"]*)"`)
-
-	return func(files map[string]string) []string {
-		m := wslDispatch.FindStringSubmatch(files[diskGcSh])
-		if m == nil || !strings.Contains(m[1], knob) {
-			return []string{diskGcSh + "'s WSL dispatch must carry " + knob + " inside bash -lc"}
-		}
-		return nil
-	}
-}
 
 // unsetHookStops: a branch that reports an unset hook does not fall through
 // to the accept/reject verdict.
@@ -294,7 +227,7 @@ func unsetHookStops(files map[string]string) []string {
 func noAndOrChains(files map[string]string) []string {
 	chain := regexp.MustCompile(`&&.*\|\|`)
 	var out []string
-	for _, path := range []string{gcSh, gcInstallSh, compactSh, diskGcSh, gcStatusScript} {
+	for _, path := range []string{gcSh, gcInstallSh, compactSh, gcStatusScript} {
 		for line := range strings.SplitSeq(files[path], "\n") {
 			stripped := strings.TrimSpace(line)
 			if !strings.HasPrefix(stripped, "#") && chain.MatchString(stripped) {
@@ -401,29 +334,6 @@ func rejectionLiteral(files map[string]string) []string {
 	}
 	if used == 0 {
 		out = append(out, "status must still detect the runner's rejection message")
-	}
-	return out
-}
-
-// tasklistGuarded: Git Bash rewrites /FI into a path; every tasklist call
-// disables the conversion.
-func tasklistGuarded(files map[string]string) []string {
-	tasklistCall := newTasklistCall()
-
-	var calls []string
-	for line := range strings.SplitSeq(strings.ReplaceAll(files[diskGcSh], "\\\n", " "), "\n") {
-		if tasklistCall.Search(line) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
-			calls = append(calls, line)
-		}
-	}
-	if len(calls) == 0 {
-		return []string{diskGcSh + " must detect the Windows runner job with tasklist"}
-	}
-	var out []string
-	for _, line := range calls {
-		if !strings.Contains(line, "MSYS_NO_PATHCONV=1") || !strings.Contains(line, "MSYS2_ARG_CONV_EXCL") {
-			out = append(out, "tasklist without MSYS guards: "+strings.TrimSpace(line))
-		}
 	}
 	return out
 }
