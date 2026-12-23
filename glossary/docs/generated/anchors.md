@@ -58,12 +58,12 @@
 | 強制 | `force` | `scripts/runner_gc.sh` | `FORCE="${RUNNER_GC_FORCE:-0}"` |
 | 強制 | `force` | `scripts/runner_gc_win.ps1` | `if (-not $Force -and (Test-ForeignWorker)) {` |
 | 掃除の中断 | `sweepInterruption` | `scripts/install_runner_gc_win.ps1` | `-ExecutionTimeLimit (New-TimeSpan -Minutes 30)` |
-| ごみ置き場 | `trash` | `tools/disk-gc/internal/folders/folders.go` | `const Trash = "_disk_gc_trash"` |
+| ごみ置き場 | `trash` | `tools/disk-gc/internal/cleanup/cleanup.go` | `const Trash = "_disk_gc_trash"` |
 | ごみ置き場 | `trash` | `scripts/runner_gc.sh` | あってはならない: `_disk_gc_trash` |
 | ごみ置き場 | `trash` | `scripts/runner_gc_win.ps1` | あってはならない: `_disk_gc_trash` |
 | 掃除の鍵 | `sweepLock` | `tools/disk-gc/internal/folders/lock.go` | `func Lock(path string)` |
 | 掃除の鍵 | `sweepLock` | `scripts/runner_gc.sh` | あってはならない: `flock` |
 | 掃除の鍵 | `sweepLock` | `scripts/runner_gc_win.ps1` | あってはならない: `Mutex` |
-| ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func Retire(parent string, names []string)` |
+| ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func (t *Tree) Retire(names []string)` |
 | ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func (r Retired) PutBack()` |
 

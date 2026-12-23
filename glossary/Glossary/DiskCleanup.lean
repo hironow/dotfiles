@@ -163,7 +163,7 @@ def terms : List (Entry Term Ctx) := [
   { id := trash, label := "ごみ置き場", context := .cleanup,
     gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。`disk-gc caches` が使う。runner の掃除には、まだ無い",
     defDeps := [target, sweep],
-    anchors := ["tools/disk-gc/internal/folders/folders.go#const Trash = \"_disk_gc_trash\"",
+    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#const Trash = \"_disk_gc_trash\"",
                 "!scripts/runner_gc.sh#_disk_gc_trash", "!scripts/runner_gc_win.ps1#_disk_gc_trash"] },
   { id := sweepLock, label := "掃除の鍵", context := .cleanup,
     gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、何も消さずに終わる。`disk-gc caches` が使う。runner の掃除には、まだ無い",
@@ -173,7 +173,7 @@ def terms : List (Entry Term Ctx) := [
   { id := retirement, label := "ごみ置き場への移動", context := .cleanup,
     gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。`disk-gc caches` が使う。ただし、`mise prune` は自分で消すので、通らない。runner の掃除には、まだ無い",
     defDeps := [trash, jobCheck, unknownAnswer, folderUse],
-    anchors := ["tools/disk-gc/internal/folders/folders.go#func Retire(parent string, names []string)",
+    anchors := ["tools/disk-gc/internal/folders/folders.go#func (t *Tree) Retire(names []string)",
                 "tools/disk-gc/internal/folders/folders.go#func (r Retired) PutBack()"] }
 ]
 

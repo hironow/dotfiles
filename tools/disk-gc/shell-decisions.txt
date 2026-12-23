@@ -1,26 +1,50 @@
-internal/folders/folders.go	Any	err != nil || place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
-internal/folders/folders.go	Any	place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
-internal/folders/folders.go	ClearTrash	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
 internal/folders/folders.go	Measure	info.ModTime().After(found.Newest)	branch	Keeps the newest time while walking the folder.
 internal/folders/folders.go	Measure	info.Mode().IsRegular() && info.ModTime().After(found.Newest)	branch	Keeps the newest time of the files; a folder's own time is not when something was fetched.
-internal/folders/folders.go	Retire	if place == cleanup.Linked	nesting	Which kind of link or folder a path is, as the file system says; the core decided what may move.
-internal/folders/folders.go	Retire	len(present) == 0	branch	Without a folder to move, no trash is made.
-internal/folders/folders.go	Retire	len(retired.moved) == 0	branch	When nothing could be moved, the empty trash goes again.
-internal/folders/folders.go	Retire	place == cleanup.Linked	branch	Which kind of link or folder a path is, as the file system says; the core decided what may move.
-internal/folders/folders.go	Retire	place.MayRetire()	pingpong	Each folder is looked at in turn before any is moved.
-internal/folders/folders.go	Retired.Delete	r.place == ""	branch	The zero value holds no trash; an empty path would mean the current folder.
-internal/folders/folders.go	Retired.dropEmptyTrash	r.place == ""	branch	The zero value holds no trash; an empty path would mean the current folder.
-internal/folders/folders.go	look	info.IsDir()	branch	Translates the mode of the file system into the core's words.
-internal/folders/folders.go	look	info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0	branch	Translates the mode of the file system into the core's words; Go calls a junction irregular.
-internal/folders/folders.go	makeWritable	err != nil || !entry.IsDir()	branch	Deleting an entry needs the write permission of its folder, not its own.
-internal/folders/folders.go	newPlace	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
+internal/folders/folders.go	Retired.dropEmptyTrash	len(r.moved) > 0	branch	The zero value belongs to no tree, and moved nothing.
+internal/folders/folders.go	Tree.Any	err != nil || place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
+internal/folders/folders.go	Tree.Any	place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
+internal/folders/folders.go	Tree.ClearTrash	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
+internal/folders/folders.go	Tree.Files	switch e.Kind	nesting	Walks into folders and never through a link; the core picks among the files.
+internal/folders/folders.go	Tree.Files	switch e.Kind	switch	Walks into folders and never through a link; the core picks among the files.
+internal/folders/folders.go	Tree.HasFile	err == nil && info.Mode().IsRegular()	branch	What a regular file is on this system; a folder of that name is none.
+internal/folders/folders.go	Tree.Holding	above == path	branch	Climbs from a path of the system to the folder of the tree that holds it, up to the root.
+internal/folders/folders.go	Tree.Holding	if above == path	nesting	Climbs from a path of the system to the folder of the tree that holds it, up to the root.
+internal/folders/folders.go	Tree.Holding	if name != ""	nesting	Climbs from a path of the system to the folder of the tree that holds it, up to the root.
+internal/folders/folders.go	Tree.Holding	name != ""	branch	Climbs from a path of the system to the folder of the tree that holds it, up to the root.
+internal/folders/folders.go	Tree.LinkedTo	err != nil || place != cleanup.Linked	branch	Anything but a link leads nowhere; the core decides what a missing link means.
+internal/folders/folders.go	Tree.LinkedTo	place != cleanup.Linked	branch	Anything but a link leads nowhere; the core decides what a missing link means.
+internal/folders/folders.go	Tree.RemoveFiles	err == nil && info.IsDir()	branch	Remove would also take an empty folder, which is no file.
+internal/folders/folders.go	Tree.RemoveFiles	if err == nil && info.IsDir()	nesting	Remove would also take an empty folder, which is no file.
+internal/folders/folders.go	Tree.Retire	place == cleanup.Linked	branch	Which kind of link or folder a path is, as the file system says; the core decided what may move.
+internal/folders/folders.go	Tree.Retire	place.MayRetire()	pingpong	Each folder is looked at in turn before any is moved.
+internal/folders/folders.go	Tree.Retire	switch	nesting	Each folder is looked at in turn before any is moved.
+internal/folders/folders.go	Tree.Stamp	if place == cleanup.Linked	nesting	A link leads to what the job did not name, so its stamp would be wrong.
+internal/folders/folders.go	Tree.Stamp	place == cleanup.Linked	branch	A link leads to a folder that the job did not name, so its stamp would be wrong.
+internal/folders/folders.go	Tree.folderAt	e.Kind != runner.Folder	branch	Asks the file system which folder a path leads to; the core compares the names.
+internal/folders/folders.go	Tree.folderAt	err == nil && os.SameFile(info, target)	branch	Asks the file system which folder a path leads to; the core compares the names.
+internal/folders/folders.go	Tree.folderAt	if e.Kind != runner.Folder	nesting	Asks the file system which folder a path leads to; the core compares the names.
+internal/folders/folders.go	Tree.folderAt	if err == nil && os.SameFile(info, target)	nesting	Asks the file system which folder a path leads to; the core compares the names.
+internal/folders/folders.go	Tree.makeWritable	err != nil || !entry.IsDir()	branch	Deleting an entry needs the write permission of its folder, not its own.
+internal/folders/folders.go	Tree.newPlace	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
+internal/folders/folders.go	isLink	info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0	branch	Translates what the file system says into the core's words; Go calls a junction irregular.
+internal/folders/folders.go	kindOf	info.IsDir()	branch	Translates what the file system says into the core's words.
+internal/folders/folders.go	kindOf	isLink(info)	branch	Translates what the file system says into the core's words.
+internal/folders/folders.go	open	!t.owner.same(by)	branch	Guards the opened folder itself: only the open handle tells whose it is, and no value could be checked earlier.
+internal/folders/folders.go	placeOf	info.IsDir()	branch	Translates what the file system says into the core's words.
+internal/folders/folders.go	placeOf	isLink(info)	branch	Translates what the file system says into the core's words.
+internal/folders/owner_unix.go	owner.same	o.user == other.user	branch	Compares the user IDs of the file system; a group does not own a folder.
+internal/folders/owner_unix.go	owner.take	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
 internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
 internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
 internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
 internal/folders/usage_unix.go	usage.of	u[id]	branch	A file with two names takes its space once, as du counts it.
 main.go	exitCode	ok	branch	Tells a program that failed from one that did not run.
+main.go	run	args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0 && args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	m.home == ""	branch	Without a home folder every cache path would start at the root.
 main.go	run	s.clean()	branch	Only a sweep that nothing stopped says that it is done.
+main.go	searchPath	home == ""	branch	Without a home folder there are no shims to look for.
 main.go	sweep.clean	!s.collect(path, filepath.Dir(path), filepath.Base(path))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
 main.go	sweep.clean	!s.mayGoOn("mise prune")	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
 main.go	sweep.clean	code == 0	branch	The exit code of mise; a failure is reported and stops nothing.
@@ -29,23 +53,85 @@ main.go	sweep.clean	if !s.mayGoOn("mise prune")	nesting	The sweep ends here: the
 main.go	sweep.clean	if code == 0	nesting	The exit code of mise; a failure is reported and stops nothing.
 main.go	sweep.clean	s.Has("go") && !s.cleanGo()	branch	A tool that is not installed has no cache; a stop is passed on.
 main.go	sweep.clean	s.Has("mise")	branch	A tool that is not installed has nothing to prune.
-main.go	sweep.cleanGo	!filepath.IsAbs(build)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
-main.go	sweep.cleanGo	!filepath.IsAbs(modules)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.clean	s.host.Models()	pingpong	The trash of the models goes last, after every cache that this run deletes.
 main.go	sweep.cleanGo	!s.collect("go module cache", filepath.Dir(modules), filepath.Base(modules))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
-main.go	sweep.cleanGo	cleanup.GoBuildFolders(names)	pingpong	The folders can be listed only after Go said where they are.
-main.go	sweep.collect	!folders.Any(parent, names)	branch	A cache that is not there needs no job check.
-main.go	sweep.collect	!s.mayGoOn(filepath.Join(parent, folders.Trash))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
-main.go	sweep.collect	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
-main.go	sweep.collect	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
-main.go	sweep.collect	folders.HasTrash(parent)	branch	What an interrupted sweep left goes first.
-main.go	sweep.collect	if !s.mayGoOn(filepath.Join(parent, folders.Trash))	nesting	The sweep ends here: the core answered the job check, and the answer is passed on.
-main.go	sweep.collect	len(retired.Moved()) == 0	branch	Nothing left its place, so there is nothing to check again.
-main.go	sweep.collect	range retired.PutBack()	nesting	Names each folder that a job made again meanwhile.
+main.go	sweep.cleanGo	build == ""	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.cleanGo	modules == ""	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.collect	!guarded.clearTrash(tree)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.collect	len(gone) > 0	branch	Only a cache that is gone is reported as removed.
+main.go	sweep.goCaches	!filepath.IsAbs(build)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.goCaches	!filepath.IsAbs(modules)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.goCaches	!s.Has("go")	branch	A tool that is not installed has no cache.
 main.go	sweep.linuxSide	!s.host.HasLinuxSide() || !s.Has("wsl.exe")	branch	The core wants the Linux side; without WSL there is none.
 main.go	sweep.linuxSide	s.Show(s.out, "wsl.exe", s.host.WSLArgs(s.linux, mode)...) != 0	branch	A Linux side that fails is reported and does not stop this side.
 main.go	sweep.report	cleanup.CacheLine(path, folders.Measure(path))	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.report	cleanup.Size(int64(free))	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	cleanup.TrashLine(trash, folders.Measure(trash))	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.report	range cleanup.CacheLine(path, folders.Measure(path))	nesting	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	range cleanup.TrashLine(trash, folders.Measure(trash))	nesting	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.report	s.host.Models()	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	s.host.Parents(modules, build)	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.reportModels	cleanup.ModelCacheLine(cache, folders.Measure(cache))	pingpong	The core picks the model folders, then sorts what was measured in them.
 main.go	sweep.reportModels	cleanup.ModelLines(models)	pingpong	The core picks the model folders, then sorts what was measured in them.
+podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error: an empty list would mean that no container uses an image.
+podman.go	runnerSweep.containers	podman.ReadContainer(id, inspected)	pingpong	Podman can be asked about a container only after its ID was read.
+podman.go	runnerSweep.mayRemoveImage	keptBy != ""	branch	Prints what the core found; the answer itself is the core's.
+podman.go	runnerSweep.podman	!s.Has("podman")	branch	A machine without Podman has nothing for this stage.
+podman.go	runnerSweep.podman	code != 0	branch	The exit code of Podman: without the list nothing is deleted.
+podman.go	runnerSweep.podman	podman.CheckEngine(info)	pingpong	The next thing to read depends on what the core made of the last answer.
+podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
+podman.go	runnerSweep.podmanContainers	if s.podmanMayGoOn()	nesting	A last look for a job right before each removal; the core gives the answer.
+podman.go	runnerSweep.podmanContainers	s.podmanMayGoOn()	branch	A last look for a job right before each removal; the core gives the answer.
+podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn()	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
+podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn() && s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
+podman.go	runnerSweep.podmanImage	!s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
+podman.go	runnerSweep.podmanMayGoOn	s.settings.PodmanIgnoresJobs() || s.mayGoOn("podman")	branch	The core says when a job does not matter; otherwise the processes are read.
+podman.go	runnerSweep.podmanOfOwners	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
+podman.go	runnerSweep.podmanOfOwners	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
+podman.go	runnerSweep.podmanOfOwners	runner.PodmanArgsFor(name, owner, home, s.self)	pingpong	The system names the user only after the core picked whom to ask for.
+podman.go	runnerSweep.podmanRemove	code != 0	branch	Podman refuses what a job took meanwhile; that is reported and stops nothing.
+podman.go	runnerSweep.podmanRemove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+runner.go	runRunner	!s.settings.PodmanOnly	branch	The core read the setting; the other stages are left out as asked.
+runner.go	runRunner	mistake == nil && s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
+runner.go	runRunner	range installs	nesting	Every runner of the machine is swept in turn.
+runner.go	runRunner	s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
+runner.go	runRunner	s.settings.ExitCodeOfAMistake()	pingpong	The hook stamps its workspace even when a setting is wrong, and then nothing is deleted.
+runner.go	runRunner	s.settings.Skips(check)	pingpong	The processes are read only after the hook stamped its workspace.
+runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
+runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
+runner.go	runnerSweep.bothSides	runner.WindowsArgs(s.windowsRunner, env)	pingpong	The two sides run one after the other, so that their lines do not mix.
+runner.go	runnerSweep.clearTrash	!s.settings.DryRun	branch	A dry run says what is left and deletes nothing.
+runner.go	runnerSweep.clearTrash	tree.HasTrash()	branch	A dry run says what is left and deletes nothing.
+runner.go	runnerSweep.coldWorkspaces	!install.HasFile(".runner")	branch	Without the file .runner the folder is no install, and its work folder is somebody's own.
+runner.go	runnerSweep.coldWorkspaces	entry.Kind != runner.Folder	branch	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
+runner.go	runnerSweep.coldWorkspaces	if entry.Kind != runner.Folder	nesting	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
+runner.go	runnerSweep.installs	range found	nesting	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.installs	range s.installsAt	nesting	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.installs	runner.MaySweep(s.user, install.Owner())	pingpong	The owner is known only once the folder is open.
+runner.go	runnerSweep.installs	s.settings.Install == ""	branch	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.mayGoOn	check.Stops()	pingpong	The processes are read again before each stage; the core gives the answer.
+runner.go	runnerSweep.remove	cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)	pingpong	The size is measured before the folder goes, and written as du does.
+runner.go	runnerSweep.remove	range names	nesting	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.remove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.removeFiles	len(names) == 0	branch	Without a file there is nothing to say.
+runner.go	runnerSweep.removeFiles	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.stamp	!work.Any([]string{s.settings.Finished})	branch	A repository that was never checked out has no folder to stamp.
+runner.go	runnerSweep.stamp	s.settings.Finished == ""	branch	The core named no workspace that ended.
+runner.go	runnerSweep.supersededTools	range runner.SupersededVersions(runner.Folders(s.list(work, at)), s.settings.KeepSeries)	nesting	Each folder can be listed only after the one above it.
+runner.go	runnerSweep.supersededTools	runner.Folders(s.list(work, at))	pingpong	Each folder can be listed only after the one above it.
+runner.go	runnerSweep.sweep	!s.settings.DryRun	branch	A dry run changes nothing, so it needs no lock, and must not wait for one.
+runner.go	runnerSweep.sweep	runner.StagedUpdate(s.list(work, "."), current, s.now)	pingpong	The stages run in turn, and each lists what the last one left.
+runner.go	runnerSweep.sweep	s.settings.AllowBusy	branch	The core allows this only for one named install; its workspaces then need no look for a job.
+runner.go	runnerSweep.system	!s.Has(command[0])	branch	A tool that is not installed has nothing to free.
+runner.go	runnerSweep.system	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
+runner.go	runnerSweep.system	if !s.Has(command[0])	nesting	A tool that is not installed has nothing to free.
+runner.go	runnerSweep.system	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
+runner.go	runnerSweep.system	if s.settings.DryRun	nesting	A dry run says what it would run.
+runner.go	runnerSweep.system	s.settings.DryRun	branch	A dry run says what it would run.
+steps.go	steps.clearTrash	!s.mayGoOn(filepath.Join(tree.Path(), cleanup.Trash))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+steps.go	steps.clearTrash	!tree.HasTrash()	branch	Without a trash no job check is needed.
+steps.go	steps.remove	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+steps.go	steps.remove	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+steps.go	steps.remove	!tree.Any(names)	branch	A folder that is not there needs no job check.
+steps.go	steps.remove	len(retired.Moved()) == 0	branch	Nothing left its place, so there is nothing to check again.
+steps.go	steps.remove	range retired.PutBack()	nesting	Names each folder that a job made again meanwhile.

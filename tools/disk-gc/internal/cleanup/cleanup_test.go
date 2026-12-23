@@ -67,6 +67,9 @@ func TestAStopSaysWhyAndOnlyADoubtIsAnError(t *testing.T) {
 	}; !slices.Equal(why, want) || code != 2 {
 		t.Errorf("unknown: %q, exit %d", why, code)
 	}
+	if got := Busy.Reason() + "; " + Unknown.Reason(); got != "a runner job is executing (Runner.Worker alive); cannot tell whether a runner job is executing" {
+		t.Error(got)
+	}
 	if got := Idle.String() + " " + Busy.String() + " " + Unknown.String(); got != "idle busy unknown" {
 		t.Error(got)
 	}
@@ -148,6 +151,32 @@ func TestOnlyTheFoldersOfTheGoBuildCacheAreCollected(t *testing.T) {
 
 // wsl.exe starts a fresh environment, so the knob rides in the command line.
 // Without -u it runs as the distro's default user, whose caches these are.
+func TestALeftTrashIsReported(t *testing.T) {
+	for name, c := range map[string]struct {
+		found Folder
+		want  []string
+	}{
+		"nothing left": {Folder{}, nil},
+		"left":         {Folder{Place: Present, Bytes: 3 << 30}, []string{"  3.0G     /h/_disk_gc_trash (left by an interrupted clean; the next one deletes it)"}},
+		"a link":       {Folder{Place: Linked}, []string{"  link     /h/_disk_gc_trash (clean leaves a link alone)"}},
+	} {
+		if got := TrashLine("/h/_disk_gc_trash", c.found); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestEveryFolderThatCanHoldATrashIsNamedOnce(t *testing.T) {
+	h := Host{GOOS: "windows", Home: "C:/h", LocalAppData: "C:/l"}
+	want := []string{"C:/h/go/pkg", "C:/h/build", "C:/h/.bun/install", "C:/h/.cargo/registry", "C:/l/uv", "C:/l", "C:/h/.cache"}
+	if got := h.Parents("C:/h/go/pkg/mod", "C:/h/build"); !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	if got := h.Parents("", ""); !slices.Equal(got, want[2:]) {
+		t.Errorf("without Go: %q", got)
+	}
+}
+
 func TestTheLinuxSideGetsTheKnobOfThisRun(t *testing.T) {
 	got := Host{HuggingFace: "1"}.WSLArgs("C:"+"\\"+"my repo"+"\\"+"disk-gc-linux", "clean")
 	want := []string{

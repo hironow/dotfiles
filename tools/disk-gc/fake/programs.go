@@ -22,12 +22,17 @@ type Programs struct {
 	JobQuestion string
 	Jobs        func(check int) Answer
 	Checks      int
+	// Podman answers the commands of podman that Answers does not hold.
+	Podman *Podman
 	// Ran holds every other command line, in order.
 	Ran []string
 }
 
 // Has says whether the program is installed.
 func (p *Programs) Has(name string) bool {
+	if name == "podman" && p.Podman != nil {
+		return true
+	}
 	for line := range p.Answers {
 		if line == name || strings.HasPrefix(line, name+" ") {
 			return true
@@ -45,11 +50,14 @@ func (p *Programs) Output(_ time.Duration, name string, args ...string) (out str
 		return answer.Out, answer.Code
 	}
 	p.Ran = append(p.Ran, line)
-	answer, known := p.Answers[line]
-	if !known {
-		return "", -1
+	if answer, known := p.Answers[line]; known {
+		return answer.Out, answer.Code
 	}
-	return answer.Out, answer.Code
+	if name == "podman" && p.Podman != nil {
+		answer := p.Podman.answer(args)
+		return answer.Out, answer.Code
+	}
+	return "", -1
 }
 
 // Show answers in the same way, and prints to w.

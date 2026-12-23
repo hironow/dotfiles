@@ -1,0 +1,322 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"time"
+
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/folders"
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/runner"
+)
+
+// stamp is the file in a workspace that says when a job last used it. The time
+// of the folder itself does not change when a build writes further below.
+const stamp = ".runner-gc-last-used"
+
+// systemLimit is the time that a program of the system gets.
+const systemLimit = 10 * time.Minute
+
+// runnerSweep is one sweep of the runners of this machine.
+type runnerSweep struct {
+	machine
+	settings runner.Settings
+	out      io.Writer
+	now      time.Time
+}
+
+func (s *runnerSweep) say(format string, args ...any) {
+	fmt.Fprintf(s.out, "[runner-gc] %s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
+}
+
+func runRunner(args []string, m machine, out io.Writer) int {
+	env := map[string]string{}
+	for _, name := range runner.Variables() {
+		env[name] = m.env(name)
+	}
+	s := runnerSweep{machine: m, out: out, now: time.Now()}
+	var mistake error
+	if s.settings, mistake = runner.ReadSettings(args, env, s.now); mistake == nil && s.goos == "windows" {
+		return s.bothSides(env)
+	}
+	installs := s.installs()
+	defer func() {
+		for _, install := range installs {
+			install.Close()
+		}
+	}()
+	// The end of a job is a use, whatever stops this sweep.
+	for _, install := range installs {
+		s.stamp(install)
+	}
+	if mistake != nil {
+		s.say("nothing deleted: %v", mistake)
+		return s.settings.ExitCodeOfAMistake()
+	}
+	if check := s.jobCheck(); s.settings.Skips(check) {
+		s.say("SKIP: %s", check.Reason())
+		return 0
+	}
+	s.say("start (retention=%s) — / : %s", s.settings.Retention, s.disk())
+	s.podman()
+	if !s.settings.PodmanOnly {
+		s.podmanOfOwners(installs)
+		for _, install := range installs {
+			s.sweep(install)
+		}
+		s.system()
+	}
+	s.say("done — / : %s", s.disk())
+	return 0
+}
+
+// bothSides sweeps the runner in the WSL distro, and then that of Windows.
+func (s *runnerSweep) bothSides(env map[string]string) (code int) {
+	distro := cleanup.Host{WSLDistro: s.env("RUNNER_GC_WSL_DISTRO")}.Distro()
+	s.say("WSL distro '%s'", distro)
+	if failed := s.Show(s.out, "wsl.exe", runner.LinuxArgs(distro, s.linux, env)...); failed != 0 {
+		s.say("the sweep of the WSL distro failed (exit %d); going on with Windows", failed)
+		code = 1
+	}
+	s.say("the runner of Windows")
+	if failed := s.Show(s.out, "powershell.exe", runner.WindowsArgs(s.windowsRunner, env)...); failed != 0 {
+		s.say("the sweep of Windows failed (exit %d)", failed)
+		code = 1
+	}
+	return code
+}
+
+// installs opens the folders of the runners that this user may sweep.
+func (s *runnerSweep) installs() (installs []*folders.Tree) {
+	paths := []string{s.settings.Install}
+	if s.settings.Install == "" {
+		paths = nil
+		for _, pattern := range s.installsAt {
+			found, _ := filepath.Glob(filepath.Join(pattern, "config.sh"))
+			for _, file := range found {
+				paths = append(paths, filepath.Dir(file))
+			}
+		}
+	}
+	for _, at := range paths {
+		install, err := folders.Open(at)
+		if err != nil {
+			s.say("%s: left alone: %v", at, err)
+			continue
+		}
+		if !runner.MaySweep(s.user, install.Owner()) {
+			install.Close()
+			continue
+		}
+		installs = append(installs, install)
+	}
+	return installs
+}
+
+// stamp dates the workspace of the job that ended.
+func (s *runnerSweep) stamp(install *folders.Tree) {
+	if s.settings.Finished == "" {
+		return
+	}
+	work, err := install.Sub("_work")
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		s.say("workspaces: %s is not stamped: %v", s.settings.Finished, err)
+		return
+	}
+	defer work.Close()
+	if !work.Any([]string{s.settings.Finished}) {
+		return
+	}
+	if err := work.Stamp(s.settings.Finished, stamp, s.now); err != nil {
+		s.say("workspaces: %s is not stamped: %v", s.settings.Finished, err)
+	}
+}
+
+func (s *runnerSweep) jobCheck() cleanup.JobCheck {
+	question := runner.JobQuestion()
+	out, code := s.Output(30*time.Second, question[0], question[1:]...)
+	return runner.Check(out, code, s.pid, s.settings.JobEnd)
+}
+
+// mayGoOn checks for a job. If the stage has to stop, it says so.
+func (s *runnerSweep) mayGoOn(stage string) bool {
+	check := s.jobCheck()
+	if check.Stops() {
+		s.say("%s: SKIP (%s)", stage, check.Reason())
+	}
+	return !check.Stops()
+}
+
+func (s *runnerSweep) disk() string {
+	free, total, err := s.free("/")
+	if err != nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%s free of %s", cleanup.Size(int64(free)), cleanup.Size(int64(total))) //nolint:gosec // G115: no disk holds 8 EiB
+}
+
+// sweep deletes what one runner no longer needs.
+func (s *runnerSweep) sweep(install *folders.Tree) {
+	if !s.settings.DryRun {
+		release, err := install.Lock()
+		if errors.Is(err, folders.ErrLocked) {
+			s.say("%s: SKIP (another sweep is running)", install.Path())
+			return
+		}
+		if err != nil {
+			s.say("%s: left alone, cannot take the lock: %v", install.Path(), err)
+			return
+		}
+		defer release()
+	}
+	s.say("%s", install.Path())
+	guarded := steps{say: s.say, mayGoOn: s.mayGoOn}
+	s.clearTrash(guarded, install)
+	s.logs(install)
+	current := []string{install.LinkedTo("bin"), install.LinkedTo("externals")}
+	superseded, archives := runner.SupersededRunner(s.list(install, "."), current, s.now)
+	s.remove(guarded, install, "runner", superseded)
+	s.removeFiles(install, "runner", archives)
+
+	work, err := install.Sub("_work")
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		s.say("_work: left alone: %v", err)
+		return
+	}
+	defer work.Close()
+	s.clearTrash(guarded, work)
+	s.remove(guarded, work, "toolcache", s.supersededTools(work))
+	s.remove(guarded, work, "runner", runner.StagedUpdate(s.list(work, "."), current, s.now))
+	if s.settings.AllowBusy {
+		guarded.mayGoOn = func(string) bool { return true }
+	}
+	s.remove(guarded, work, "workspaces", s.coldWorkspaces(install, work))
+}
+
+func (s *runnerSweep) clearTrash(steps steps, tree *folders.Tree) {
+	if !s.settings.DryRun {
+		steps.clearTrash(tree)
+		return
+	}
+	if tree.HasTrash() {
+		trash := filepath.Join(tree.Path(), cleanup.Trash)
+		s.say("DRY-RUN: would clear %s (%s)", trash, cleanup.Size(folders.Measure(trash).Bytes))
+	}
+}
+
+// remove deletes folders of one stage, or says what it would delete.
+func (s *runnerSweep) remove(steps steps, tree *folders.Tree, stage string, names []string) {
+	sizes := map[string]string{}
+	for _, name := range names {
+		sizes[name] = cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)
+	}
+	if s.settings.DryRun {
+		for _, name := range names {
+			s.say("DRY-RUN: %s: would remove %s (%s)", stage, name, sizes[name])
+		}
+		return
+	}
+	gone, _ := steps.remove(tree, stage, names)
+	for _, name := range gone {
+		s.say("%s: removed %s (%s)", stage, name, sizes[name])
+	}
+}
+
+// removeFiles deletes files that no job opens.
+func (s *runnerSweep) removeFiles(tree *folders.Tree, stage string, names []string) {
+	if len(names) == 0 {
+		return
+	}
+	if s.settings.DryRun {
+		s.say("DRY-RUN: %s: would remove %d file(s), such as %s", stage, len(names), names[0])
+		return
+	}
+	removed, err := tree.RemoveFiles(names)
+	if err != nil {
+		s.say("%s: not all removed: %v", stage, err)
+	}
+	s.say("%s: removed %d file(s), such as %s", stage, len(removed), names[0])
+}
+
+func (s *runnerSweep) list(tree *folders.Tree, dir string) []runner.Entry {
+	entries, err := tree.List(dir)
+	if err != nil {
+		s.say("%s: cannot be read: %v", filepath.Join(tree.Path(), dir), err)
+	}
+	return entries
+}
+
+// logs deletes the old logs of the runner, which never does so itself.
+func (s *runnerSweep) logs(install *folders.Tree) {
+	logs, err := install.Files("_diag")
+	if err != nil {
+		s.say("_diag: cannot be read: %v", err)
+	}
+	s.removeFiles(install, "_diag", runner.OldLogs(logs, s.now, s.settings.LogAge))
+}
+
+// supersededTools looks into _tool/<tool>/<version>. The marker <arch>.complete
+// is in the folder of the version, so only the whole of it may go.
+func (s *runnerSweep) supersededTools(work *folders.Tree) (names []string) {
+	for _, tool := range runner.Folders(s.list(work, "_tool")) {
+		at := path.Join("_tool", tool)
+		for _, version := range runner.SupersededVersions(runner.Folders(s.list(work, at)), s.settings.KeepSeries) {
+			names = append(names, path.Join(at, version))
+		}
+	}
+	return names
+}
+
+func (s *runnerSweep) coldWorkspaces(install, work *folders.Tree) []string {
+	if !install.HasFile(".runner") {
+		s.say("workspaces: %s has no .runner; left alone", install.Path())
+		return nil
+	}
+	found := s.list(work, ".")
+	for i, entry := range found {
+		if entry.Kind != runner.Folder {
+			continue
+		}
+		used, err := work.Changed(path.Join(entry.Name, stamp))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			s.say("workspaces: the last use of %s is unknown: %v", entry.Name, err)
+		}
+		found[i].Changed = used
+	}
+	inUse := []string{s.settings.Finished}
+	for _, live := range s.settings.Live {
+		inUse = append(inUse, work.Holding(live))
+	}
+	return runner.ColdWorkspaces(found, inUse, s.now, s.settings.Retention)
+}
+
+// system frees what belongs to no runner.
+func (s *runnerSweep) system() {
+	for _, command := range s.settings.SystemCommands(s.user) {
+		if !s.Has(command[0]) {
+			continue
+		}
+		if s.settings.DryRun {
+			s.say("DRY-RUN: would run %q", command)
+			continue
+		}
+		result := "done"
+		if _, code := s.Output(systemLimit, command[0], command[1:]...); code != 0 {
+			result = fmt.Sprintf("failed with %d (non-fatal)", code)
+		}
+		s.say("%s: %s", command[0], result)
+	}
+}
