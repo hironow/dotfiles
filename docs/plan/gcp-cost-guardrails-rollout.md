@@ -72,8 +72,8 @@ Then write the bounds, using the shapes the spoke gives:
   `CLOUD_LOGGING_ONLY`;
 - `soft_delete_policy` set deliberately rather than left at its 7-day default.
 
-`just check` runs `scripts/check_storage_bounds.py` over every stack in this
-repo, so a sink added here without a bound fails the gate rather than the bill.
+`just check` runs the `storage-bounds` rule of `just repo-lint` over every stack
+in this repo, so a sink added here without a bound fails the gate rather than the bill.
 
 ### 4. Brakes before the next expensive thing
 
