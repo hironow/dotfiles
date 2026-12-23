@@ -35,7 +35,9 @@ func TestTheJobCheckReadsEachSystemsProcessList(t *testing.T) {
 
 func TestTheJobCheckAsksForTheExactProcessName(t *testing.T) {
 	// `pgrep -f` would match this program's own command line.
-	if got := strings.Join(Host{GOOS: "linux"}.JobQuestion(), "|"); got != "pgrep|-x|Runner.Worker" {
+	// Without -a, pgrep of macOS leaves out its own ancestors, and so the job
+	// that this program was started from.
+	if got := strings.Join(Host{GOOS: "linux"}.JobQuestion(), "|"); got != "pgrep|-ax|Runner.Worker" {
 		t.Error(got)
 	}
 	if got := strings.Join(Host{GOOS: "windows"}.JobQuestion(), "|"); got != "tasklist|/FI|IMAGENAME eq Runner.Worker.exe|/FO|CSV|/NH" {
@@ -149,14 +151,14 @@ func TestOnlyTheFoldersOfTheGoBuildCacheAreCollected(t *testing.T) {
 func TestTheLinuxSideGetsTheKnobOfThisRun(t *testing.T) {
 	got := Host{HuggingFace: "1"}.WSLArgs("C:"+"\\"+"my repo"+"\\"+"disk-gc-linux", "clean")
 	want := []string{
-		"-d", "Ubuntu", "-e", "env", "DISK_GC_HUGGINGFACE=1",
-		"bash", "-lc", `exec "$(wslpath -u "$0")" caches "$1"`, "C:/my repo/disk-gc-linux", "clean",
+		"-d", "Ubuntu", "-e",
+		"bash", "-lc", `export DISK_GC_HUGGINGFACE="$2"; exec "$(wslpath -u "$0")" caches "$1"`, "C:/my repo/disk-gc-linux", "clean", "1",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	got = Host{WSLDistro: "other"}.WSLArgs("x", "report")
-	if got[1] != "other" || got[4] != "DISK_GC_HUGGINGFACE=0" || got[9] != "report" {
+	if got[1] != "other" || !slices.Equal(got[6:], []string{"x", "report", "0"}) {
 		t.Errorf("%q", got)
 	}
 }

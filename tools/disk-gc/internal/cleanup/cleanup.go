@@ -34,12 +34,13 @@ func (c JobCheck) String() string {
 	}
 }
 
-// JobQuestion is the command that lists the job's process on this system.
+// JobQuestion is the command that lists the job's process on this system. On
+// macOS, only -a lets pgrep name a process that this program was started from.
 func (h Host) JobQuestion() []string {
 	if h.GOOS == "windows" {
 		return []string{"tasklist", "/FI", "IMAGENAME eq Runner.Worker.exe", "/FO", "CSV", "/NH"}
 	}
-	return []string{"pgrep", "-x", "Runner.Worker"}
+	return []string{"pgrep", "-ax", "Runner.Worker"}
 }
 
 // ReadJobCheck reads what that command answered. tasklist says "no such task"
@@ -181,11 +182,13 @@ func (h Host) Distro() string {
 }
 
 // WSLArgs are the arguments of wsl.exe that run the Linux build of this
-// program in the distro, as its default user. A login shell finds mise.
+// program in the distro, as its default user. A login shell finds mise. The
+// knob is set after the shell read its profile, so the profile cannot turn it on.
 func (h Host) WSLArgs(binary, mode string) []string {
 	return []string{
-		"-d", h.Distro(), "-e", "env", "DISK_GC_HUGGINGFACE=" + cmp.Or(h.HuggingFace, "0"),
-		"bash", "-lc", `exec "$(wslpath -u "$0")" caches "$1"`, strings.ReplaceAll(binary, "\\", "/"), mode,
+		"-d", h.Distro(), "-e",
+		"bash", "-lc", `export DISK_GC_HUGGINGFACE="$2"; exec "$(wslpath -u "$0")" caches "$1"`,
+		strings.ReplaceAll(binary, "\\", "/"), mode, cmp.Or(h.HuggingFace, "0"),
 	}
 }
 

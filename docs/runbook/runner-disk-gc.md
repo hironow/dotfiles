@@ -164,7 +164,7 @@ These caches are also used by runner jobs on the same leg.
 So `clean` takes these steps for each cache folder. The glossary (`glossary/`) proves why the order matters:
 
 1. Take the sweep lock (`~/.cache/dotfiles-disk-gc.lock`) once per leg. If another clean holds it, print a `SKIP:` line and exit 0.
-2. Check for a running job: `pgrep -x Runner.Worker` in the distro, `tasklist` for `Runner.Worker.exe` on Windows.
+2. Check for a running job: `pgrep -ax Runner.Worker` on Linux and macOS (without `-a`, macOS leaves out the job that started the clean), `tasklist` for `Runner.Worker.exe` on Windows.
 3. Rename the folder into `_disk_gc_trash` next to it.
 4. Check again. If a job started in between, move the folder back whole.
 5. Delete the trash. What an interrupted run left there goes with the next one.
@@ -176,7 +176,7 @@ What you see:
 - One leg stopping does not stop the other leg.
 - `just disk-report` displays `runner job: busy|idle|unknown` for each leg, letting you verify live detection without deleting anything.
 - There is no switch that deletes despite a running job. Wait for the job, or stop the runner.
-- A cache that is a symlink or a junction stays, and the report says `link`.
+- A cache that is a symlink or a junction stays, and the report says `link`. The one exception is `GOCACHE`: if it is a link, the folders `00` to `ff` in its target go, as with `go clean -cache`.
 - On Linux and macOS the sizes are what `du` counts. On Windows they are the sizes of the files: a file with two names counts twice.
 - `mise prune` deletes by itself, so it gets the check but not the trash. A job that starts while it runs can still lose a file.
 

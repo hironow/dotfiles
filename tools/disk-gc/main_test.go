@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -390,8 +392,8 @@ func TestAProgramThatIsMissingOrFailsStopsNothing(t *testing.T) {
 func TestTheLinuxSideOfWindowsRunsFirstAsTheRunnersUser(t *testing.T) {
 	// Without -u, wsl.exe runs as the distro's default user, whose caches these are.
 	line := func(distro, models, mode string) string {
-		return "wsl.exe -d " + distro + " -e env DISK_GC_HUGGINGFACE=" + models +
-			` bash -lc exec "$(wslpath -u "$0")" caches "$1" C:/repo/output/disk-gc/disk-gc-linux ` + mode
+		return "wsl.exe -d " + distro +
+			` -e bash -lc export DISK_GC_HUGGINGFACE="$2"; exec "$(wslpath -u "$0")" caches "$1" C:/repo/output/disk-gc/disk-gc-linux ` + mode + " " + models
 	}
 	for name, c := range map[string]struct {
 		env  map[string]string
@@ -416,7 +418,7 @@ func TestTheLinuxSideOfWindowsRunsFirstAsTheRunnersUser(t *testing.T) {
 	for name, change := range map[string]func(*box){
 		"turned off":   func(b *box) { b.env["DISK_GC_NO_WSL"] = "1" },
 		"no wsl.exe":   func(b *box) { delete(b.fakes.Answers, "wsl.exe") },
-		"not on Linux": func(b *box) { b.goos, b.fakes.JobQuestion = "linux", "pgrep -x Runner.Worker" },
+		"not on Linux": func(b *box) { b.goos, b.fakes.JobQuestion = "linux", "pgrep -ax Runner.Worker" },
 	} {
 		b := newBox(t, "windows")
 		b.env = map[string]string{}
@@ -424,6 +426,32 @@ func TestTheLinuxSideOfWindowsRunsFirstAsTheRunnersUser(t *testing.T) {
 		change(b)
 		if out, code := b.run(t, "caches", "clean"); code != 0 || strings.Contains(out, "WSL") {
 			t.Errorf("%s: exit %d\n%s", name, code, out)
+		}
+	}
+}
+
+// A login shell reads the profile of the distro after it started. A model that
+// nobody asked to delete takes hours to fetch again.
+func TestAProfileOfTheDistroDoesNotAskForTheModels(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs the bash of a Linux or macOS")
+	}
+	home := t.TempDir()
+	profile := "export DISK_GC_HUGGINGFACE=1\nwslpath() { printf '%s' \"$2\"; }\n"
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(home, "disk-gc-linux")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\necho \"$DISK_GC_HUGGINGFACE $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for asked, want := range map[string]string{"": "0 caches clean\n", "1": "1 caches clean\n"} {
+		args := cleanup.Host{HuggingFace: asked}.WSLArgs(program, "clean")
+		inDistro := args[slices.Index(args, "-e")+1:]
+		cmd := exec.Command(inDistro[0], inDistro[1:]...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		if out, err := cmd.Output(); err != nil || string(out) != want {
+			t.Errorf("asked %q: the distro ran with %q, error %v", asked, out, err)
 		}
 	}
 }
