@@ -56,7 +56,7 @@ class Roots:
         return cls(root("XDG_DATA_HOME", "share"), root("XDG_STATE_HOME", "state"))
 
     def link(self, key: str) -> Path:
-        return self.data / "current" / _home_key(key) / "agent-hook"
+        return self.data / "current" / _home_key(key) / RELEASE_BINARY
 
     def mark(self, key: str) -> Path:
         return self.state / "uninstalled" / _home_key(key)
@@ -209,6 +209,11 @@ def write_whole(disk: Disk, path: Path, data: bytes) -> None:
 STATE_MODE = 0o700
 LINK_MODE = 0o755
 
+# The release binary's file name, and the stable link's. Go's binaryName
+# returns the same on every target, Windows included; everything on this
+# side reads it from here, so the two cannot drift apart.
+RELEASE_BINARY = "agent-hook"
+
 
 def ensure_directories(disk: Disk, path: Path, *, mode: int) -> None:
     """Create each missing directory, with mode (less the umask), and durably
@@ -230,7 +235,7 @@ def release_target(data_root: Path, target: Path, *, disk: Disk | None = None) -
     """Go's isRelease rule, compared against the resolved data root."""
     disk = RealDisk() if disk is None else disk
     resolved = disk.resolve(target.absolute())
-    if resolved.name != "agent-hook" or not disk.is_file(resolved):
+    if resolved.name != RELEASE_BINARY or not disk.is_file(resolved):
         raise ValueError(f"not a release binary: {resolved}")
     if not re.fullmatch(r"[0-9a-f]{16}", resolved.parent.name):
         raise ValueError(f"not in a release directory: {resolved}")
@@ -262,7 +267,7 @@ def _replace_link(disk: Disk, path: Path, target: str) -> None:
 
 
 def switch_link(disk: Disk, data_root: Path, key: str, target: Path) -> str | None:
-    path = data_root / "current" / _home_key(key) / "agent-hook"
+    path = data_root / "current" / _home_key(key) / RELEASE_BINARY
     resolved = release_target(data_root, target, disk=disk)
     previous = _read_link(disk, path)
     _replace_link(disk, path, str(resolved))
@@ -481,7 +486,7 @@ def _parse_journal(value: object) -> Journal:
                     f"release.{name}: expected {width} lowercase hex digits"
                 )
         if (
-            release_path.name != "agent-hook"
+            release_path.name != RELEASE_BINARY
             or release_path.parent.name != record["id"]
         ):
             raise JournalUnreadable("release.path does not match release.id")

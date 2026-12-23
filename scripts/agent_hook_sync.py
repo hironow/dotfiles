@@ -98,7 +98,7 @@ class GoReleaseSource:
                         f"hookrelease id: {identified.reason or 'invalid release ID'}",
                     )
                 path = (
-                    roots.data / "releases" / release_id / "agent-hook"
+                    roots.data / "releases" / release_id / wiring.RELEASE_BINARY
                     if preview
                     else published_path
                 )
@@ -779,7 +779,7 @@ def release_references(
             re.fullmatch(r"[0-9a-f]{16}", entry.name)
             and entry.name.encode("ascii") in mentions
         ):
-            references.add(releases / entry.name / "agent-hook")
+            references.add(releases / entry.name / wiring.RELEASE_BINARY)
 
     def add_path(path: Path) -> None:
         try:
@@ -790,7 +790,7 @@ def release_references(
             except FileNotFoundError:
                 return
         if (
-            resolved.name == "agent-hook"
+            resolved.name == wiring.RELEASE_BINARY
             and re.fullmatch(r"[0-9a-f]{16}", resolved.parent.name)
             and resolved.parent.parent == resolved_root / "releases"
         ):
@@ -799,7 +799,7 @@ def release_references(
     for directory in disk.entries(roots.data / "current"):
         if not disk.is_directory(directory):
             continue
-        link = directory / "agent-hook"
+        link = directory / wiring.RELEASE_BINARY
         target = _read_target(disk, link)
         if target is not None:
             add_path(link.parent / target)
@@ -836,7 +836,7 @@ def collect_releases(
                     raise
             else:
                 continue  # Never remove a symlink as though it were a release directory.
-            binary = disk.resolve(path) / "agent-hook"
+            binary = disk.resolve(path) / wiring.RELEASE_BINARY
             if binary in references:
                 continue
             print(f"agent-hook gc: unreferenced {path}")
