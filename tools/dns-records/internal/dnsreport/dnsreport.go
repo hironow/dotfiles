@@ -24,6 +24,10 @@ type Answer struct {
 	Failure string
 }
 
+// Refused is the Failure of a server that answers, but not for this name. A
+// nameserver says so about a zone that it does not hold.
+const Refused = "Refused"
+
 func (a Answer) values() []string {
 	var out []string
 	for _, r := range a.Records {
@@ -333,8 +337,11 @@ func (s Style) Propagation(domain string, answers []Answer) string {
 // migration cannot be checked.
 func (s Style) Nameservers(domain, hint string, answers []Answer) (servers []string, refusal string) {
 	address, zone := answers[0], answers[1]
-	if len(address.Records) == 0 {
-		return nil, s.paint(red, "エラー: ネームサーバー "+hint+" が見つかりません") + reason(address) + "\n" +
+	switch {
+	case address.Failure != "":
+		return nil, s.unsettled("ネームサーバー "+hint+" を確かめられません", address.Failure)
+	case len(address.Records) == 0:
+		return nil, s.paint(red, "エラー: ネームサーバー "+hint+" が見つかりません") + "\n\n" +
 			s.heading("📋 確認してください") + `  1. ネームサーバー名が正しいか確認（タイプミス、または架空のサーバー名の可能性）
   2. 移行先のDNSプロバイダの管理画面で、正しいNS名を確認
 
@@ -343,9 +350,11 @@ func (s Style) Nameservers(domain, hint string, answers []Answer) (servers []str
     - AWS Route53: ns-XXX.awsdns-XX.org
     - Cloudflare: XXX.ns.cloudflare.com
 `
-	}
-	if len(zone.Records) == 0 {
-		return nil, s.paint(red, "エラー: "+hint+" に "+domain+" のゾーンが見つかりません") + reason(zone) + `
+	case zone.Failure != "" && zone.Failure != Refused:
+		return nil, s.unsettled(hint+" に "+domain+" のゾーンがあるか確かめられません", zone.Failure)
+	case len(zone.Records) == 0:
+		return nil, s.paint(red, "エラー: "+hint+" に "+domain+" のゾーンが見つかりません") + `
+
   ネームサーバー自体は存在しますが、
   このドメインのDNSゾーンがまだ作成されていません。
 
@@ -359,11 +368,14 @@ func (s Style) Nameservers(domain, hint string, answers []Answer) (servers []str
 	return zone.values(), ""
 }
 
-func reason(a Answer) string {
-	if a.Failure == "" {
-		return "\n"
-	}
-	return "\n  " + silence(a.Failure) + "\n"
+// unsettled refuses because a question got no answer, which says nothing about
+// what the answer would be.
+func (s Style) unsettled(problem, why string) string {
+	return s.paint(red, "エラー: "+problem) + "\n  " + silence(why) + "\n\n" +
+		s.heading("📋 確認してください") + `  1. ネットワークが DNS（port 53）への通信を止めていないか確認
+  2. 指定した名前が、DNS のネームサーバーか確認
+  3. 再度このコマンドを実行
+`
 }
 
 // migration grows with what it says about the whole move.

@@ -148,20 +148,23 @@ func TestNameservers(t *testing.T) {
 	if refusal != "" || !slices.Equal(servers, []string{"a.example.net.", "b.example.net."}) {
 		t.Errorf("servers %q, refusal %q", servers, refusal)
 	}
+	const missing, noZone, open = "見つかりません", "ゾーンがまだ作成されていません", "確かめられません"
 	for name, tc := range map[string]struct {
 		address, zone Answer
-		want          []string
+		want, not     []string
 	}{
-		"an unknown server":    {Answer{}, Answer{}, []string{"ネームサーバー ns1.example.net が見つかりません", "タイプミス"}},
-		"no way to look it up": {Answer{Failure: "timeout"}, Answer{}, []string{"ネームサーバー ns1.example.net が見つかりません", "応答なし: timeout"}},
-		"no zone":              {records(a("192.0.2.53")), Answer{}, []string{"ns1.example.net に example.com のゾーンが見つかりません", "just dns-lookup example.com"}},
-		"a refused zone":       {records(a("192.0.2.53")), Answer{Failure: "refused"}, []string{"example.com のゾーンが見つかりません", "応答なし: refused"}},
+		"an unknown server":    {Answer{}, Answer{}, []string{"ネームサーバー ns1.example.net が" + missing, "タイプミス"}, []string{noZone, open}},
+		"no way to look it up": {Answer{Failure: "timeout"}, Answer{}, []string{"ネームサーバー ns1.example.net を" + open, "応答なし: timeout"}, []string{missing, noZone}},
+		"no zone":              {records(a("192.0.2.53")), Answer{}, []string{"ns1.example.net に example.com のゾーンが" + missing, noZone, "just dns-lookup example.com"}, []string{open}},
+		"a refused zone":       {records(a("192.0.2.53")), Answer{Failure: Refused}, []string{"example.com のゾーンが" + missing, noZone}, []string{open, "応答なし"}},
+		"a silent server":      {records(a("192.0.2.53")), Answer{Failure: "timeout"}, []string{"ns1.example.net に example.com のゾーンがあるか" + open, "応答なし: timeout"}, []string{missing, noZone}},
 	} {
 		servers, refusal := Style{}.Nameservers("example.com", "ns1.example.net", []Answer{tc.address, tc.zone})
 		if len(servers) != 0 {
 			t.Errorf("%s: servers %q", name, servers)
 		}
 		has(t, refusal, tc.want...)
+		hasNot(t, refusal, tc.not...)
 	}
 }
 

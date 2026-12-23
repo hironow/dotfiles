@@ -121,7 +121,7 @@ func TestAnswerCodes(t *testing.T) {
 		dnsmessage.RCodeSuccess:       "",
 		dnsmessage.RCodeNameError:     "",
 		dnsmessage.RCodeServerFailure: "ServerFailure",
-		dnsmessage.RCodeRefused:       "Refused",
+		dnsmessage.RCodeRefused:       dnsreport.Refused,
 	} {
 		q := query(t, "A")
 		got, truncated, err := Answer(q, reply(t, q, func(m *dnsmessage.Message) { m.RCode = code }))
