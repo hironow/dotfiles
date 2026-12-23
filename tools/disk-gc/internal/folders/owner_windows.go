@@ -1,9 +1,6 @@
 package folders
 
-import (
-	"io/fs"
-	"os"
-)
+import "io/fs"
 
 // owner is nothing on Windows: a sweep there runs as the user whose folders it
 // deletes, and a new folder takes the access rights of the one that it is in.
@@ -17,4 +14,4 @@ func (owner) same(owner) bool { return true }
 // for it.
 func (*Tree) Owner() int { return -1 }
 
-func (owner) take(*os.File) error { return nil }
+func (*Tree) handOver(string) error { return nil }

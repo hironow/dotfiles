@@ -117,9 +117,14 @@ func Measure(path string) cleanup.Folder {
 	return found
 }
 
-// List names what is in a folder of the tree. A folder that is not there holds
-// nothing.
+// List names what is in a folder of the tree, and refuses a link. A folder that
+// is not there holds nothing.
 func (t *Tree) List(name string) ([]runner.Entry, error) {
+	if place, err := t.look(name); err != nil {
+		return nil, err
+	} else if place == cleanup.Linked {
+		return nil, fmt.Errorf("%s %w", t.join(name), ErrLink)
+	}
 	dir, err := t.root.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -355,12 +360,7 @@ func (t *Tree) mkdir(name string) error {
 	if err := t.root.Mkdir(name, 0o700); err != nil {
 		return err
 	}
-	dir, err := t.root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer dir.Close() //nolint:errcheck // nothing was written through it
-	return t.owner.take(dir)
+	return t.handOver(name)
 }
 
 // PutBack returns the folders to their place. One that was made again
