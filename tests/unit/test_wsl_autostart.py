@@ -42,7 +42,7 @@ comes back:
 - **pgrep self-match.** The keepalive-presence probe greps the marker out of
   process command lines; an unbracketed pattern matches the probe's own
   command line and reports "already attached" forever (same trap as
-  `pgrep -f Runner.Worker` in runner_gc.sh).
+  `pgrep -f Runner.Worker`).
 
 The checks of what the scripts say (the task's trigger, IgnoreNew, no time
 limit, run-hidden, the bracketed probe, the status lines) are the

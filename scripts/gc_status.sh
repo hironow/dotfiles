@@ -111,11 +111,13 @@ else
   _warn "timer runs in 24h: 0 collected, ${_skip:-0} skipped — jobs may be running back-to-back"
 fi
 
-if [ -x /usr/local/bin/runner-gc.sh ]; then
-  _ok "payload: /usr/local/bin/runner-gc.sh"
-else
-  _bad "payload: /usr/local/bin/runner-gc.sh missing (run: just runner-gc-install)"
-fi
+for _p in /usr/local/bin/disk-gc /usr/local/bin/runner-gc.sh; do
+  if [ -x "$_p" ]; then
+    _ok "payload: $_p"
+  else
+    _bad "payload: $_p missing (run: just runner-gc-install)"
+  fi
+done
 [ -e /usr/local/bin/runner-gc ] && _warn "legacy extensionless payload still present: /usr/local/bin/runner-gc"
 
 for _d in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; do

@@ -4,14 +4,15 @@
 # Install the runner disk GC mechanism inside a WSL/Linux runner host (ADR 0035)
 # ------------------------------------------------------------------------------
 # Idempotent. Must run as root (sudo) — it writes to /usr/local/bin and
-# /etc/systemd. Installs three independent brakes:
+# /etc/systemd. `just runner-gc-install` first builds what it installs. Three
+# independent brakes:
 #
 #   1. runner-gc.timer   — hourly floor so idle drift still gets collected
 #   2. job-completed hook — GC immediately after every job (the ideal moment)
 #   3. journald SystemMaxUse cap — stops the journal growing without bound
 #
-# Re-running after editing scripts/runner_gc.sh re-copies the payload, so the
-# repo stays the single source of truth.
+# Run it again after a change of tools/disk-gc: the hook and the timer use the
+# installed copy.
 # ==============================================================================
 
 set -eu
@@ -20,7 +21,11 @@ RETENTION="${RUNNER_GC_RETENTION:-2h}"
 JOURNAL_MAX="${RUNNER_GC_JOURNAL_MAX:-200M}"
 
 _here="$(cd "$(dirname "$0")" && pwd)"
-_src="${_here}/runner_gc.sh"
+# On Windows, the build for the distro has a name of its own.
+_built="${_here}/../output/disk-gc"
+_src="${_built}/disk-gc-linux"
+if [ ! -f "$_src" ]; then _src="${_built}/disk-gc"; fi
+_program="/usr/local/bin/disk-gc"
 # The extension is load-bearing, not cosmetic: the runner validates the hook
 # path and rejects anything that does not end in .sh/.ps1/.js with
 #   ArgumentException: <path> is not a valid path to a script.
@@ -28,6 +33,23 @@ _src="${_here}/runner_gc.sh"
 # looking perfectly installed in `.env`.
 _dest="/usr/local/bin/runner-gc.sh"
 _legacy_dest="/usr/local/bin/runner-gc"
+
+# Put a file in its place in one step. The timer and the hook may start it at
+# any moment, and the runner fails a job whose hook it cannot run.
+_put() { # <mode> <source> <destination>
+  install -m "$1" "$2" "$3.new"
+  mv -f "$3.new" "$3"
+}
+
+# The hook. The runner fails the job when its hook fails, so a sweep that cannot
+# run is only reported.
+_hook_script() { # <program>
+  cat <<EOF
+#!/bin/sh
+# Installed by dotfiles scripts/install_runner_gc.sh (ADR 0035).
+$1 runner --job-end || echo "[runner-gc] failed with \$?; the job goes on"
+EOF
+}
 
 # The runner reads `.env` from its own install dir at service start. Upsert the
 # key (portable, no `sed -i`) so re-running never duplicates the line. The
@@ -108,16 +130,21 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "ERROR: must run as root — try: sudo bash $0" >&2
   exit 1
 fi
-[ -f "$_src" ] || { echo "ERROR: $_src not found" >&2; exit 1; }
+[ -f "$_src" ] || { echo "ERROR: $_src not found; run: just runner-gc-install" >&2; exit 1; }
 
 echo "--- 🧹 Installing runner disk GC (retention=${RETENTION}) ---"
 
 # 1. payload -----------------------------------------------------------------
-install -m 0755 "$_src" "$_dest"
+# The program first: the hook that is there goes on working until it is replaced.
+_put 0755 "$_src" "$_program"
+_script="$(mktemp)"
+_hook_script "$_program" >"$_script"
+_put 0755 "$_script" "$_dest"
+rm -f "$_script"
 # Drop the extensionless payload earlier versions installed, so nothing keeps
 # pointing at a path the runner refuses to execute.
 [ -e "$_legacy_dest" ] && rm -f "$_legacy_dest"
-echo "[1/4] script: $_dest"
+echo "[1/4] program: $_program, hook: $_dest"
 
 # 2. systemd timer -----------------------------------------------------------
 cat >/etc/systemd/system/runner-gc.service <<EOF
@@ -129,7 +156,7 @@ Documentation=https://github.com/hironow/dotfiles
 Type=oneshot
 Environment=RUNNER_GC_RETENTION=${RETENTION}
 Environment=RUNNER_GC_JOURNAL_MAX=${JOURNAL_MAX}
-ExecStart=${_dest}
+ExecStart=${_program} runner
 Nice=10
 IOSchedulingClass=idle
 EOF

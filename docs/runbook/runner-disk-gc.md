@@ -1,7 +1,10 @@
 # Self-hosted runner disk GC
 
 This runbook covers disk reclamation for machines hosting self-hosted runners (native Windows and WSL) and pitfalls to avoid when modifying it (ADR 0035).
-Read it before changing `scripts/runner_gc*`, `just runner-gc*`, `just status`, `just disk-gc`, or `just wsl-compact`.
+Read it before changing `tools/disk-gc`, `scripts/runner_gc*`, `just runner-gc*`, `just status`, `just disk-gc`, or `just wsl-compact`.
+
+Two programs do the work. `disk-gc runner` (`tools/disk-gc`, Go) sweeps the runner of Linux and WSL.
+`scripts/runner_gc_win.ps1` sweeps the runner of native Windows, until it moves to Go as well.
 
 ## Why reclamation is needed
 
@@ -17,6 +20,11 @@ You cannot recover from that state on your own because WSL will not start to fre
 - **job `TMPDIR` on disk**: `/var/tmp/actions-runner-<user>` instead of the tmpfs `/tmp` (see "Job temporary files")
 - **`dotfiles-wsl-autostart`** (Windows logon task): restarts the distro's systemd (runner and GC timers) after reboot; logs to `%TEMP%\wsl-autostart.log`
 
+In the distro, the installer puts two files into `/usr/local/bin`: the program `disk-gc`, and the hook `runner-gc.sh`.
+The timer runs `disk-gc runner`. The hook runs `disk-gc runner --job-end` and exits 0 whatever happens, because a hook that fails also fails the job.
+Both use this installed copy, so run `just runner-gc-install` again after a change of `tools/disk-gc`.
+`just runner-gc` runs the build of the checkout.
+
 The two Windows tasks launch through `run-hidden.exe` so no window appears on the owner's desktop (see "Scheduled tasks running in interactive sessions" in [Windows hosts](windows-host.md), ADR 0081).
 
 Check status with `just status`.
@@ -30,30 +38,42 @@ Rejections appear only in the job's own Worker log—not in journal or task hist
 
 ## Detecting running jobs
 
-Job detection uses `pgrep -x Runner.Worker`.
-`pgrep -f` matches GC's own command line, causing it to think a job is always running and silently skip GC forever.
+`disk-gc runner` reads one list of all processes (`ps -e -o pid=,ppid=,comm=`) and looks for the name `Runner.Worker`.
+It never looks at command lines: GC would find its own, think that a job is always running, and silently skip forever.
+If the list fails, or lacks PID 1 or GC itself, it cannot tell, and it deletes nothing.
 
-Because the hook is invoked from inside `Runner.Worker`, naive detection would always skip due to the job that launched it.
-It checks process ancestors and backs off only when a non-ancestor worker (another concurrent job) exists.
+The hook is invoked from inside `Runner.Worker`, so it would always find the job that launched it.
+With `--job-end`, which only the hook passes, GC therefore leaves out the workers among its own ancestors: the steps of that job are over.
+Every other sweep counts all workers. So `just runner-gc` from a step of a job never deletes what that job uses.
+
+`runner_gc_win.ps1` always leaves out its ancestors, and reads a check that failed as "no job".
 
 Every step deleting paths shared with runner jobs checks for running jobs right before deleting.
 "Can be regenerated" does not mean "safe to delete while in use".
 Because cargo compiles registry crates with rustc using their extracted directory as cwd, deleting `~/.cargo/registry/src` breaks an in-flight rustc build.
-If detection cannot tell, it treats a job as running so a broken check never silently starts deleting.
+If detection cannot tell, `disk-gc` treats a job as running so a broken check never silently starts deleting.
+
+A job can also start between the check and the end of the deletion.
+So `disk-gc runner` deletes folders with the steps under "Development caches": lock, check, rename into `_disk_gc_trash`, check again, delete.
+The lock is on the folder of the runner. There is one trash in that folder and one in `_work`; what an interrupted sweep left there goes with the next one.
+The sweep of Windows still checks and then deletes in place.
 
 ## Podman reclamation
 
-GC checks both the Podman CLI and target runtime separately and requires both to be version 5 or newer. Unix also requires `jq`. If unavailable or version/info is unknown, it keeps Podman inventory and logs a diagnostic. It never falls back to Docker, guesses sockets, or initializes, starts, or updates machines. `version.Version` in `podman info --format json` is the target runtime version, not the CLI version. Local execution (`host.serviceIsRemote=false`) is also valid.
+GC checks both the Podman CLI and target runtime separately and requires both to be version 5 or newer. If unavailable or version/info is unknown, it keeps Podman inventory and logs a diagnostic. It never falls back to Docker, guesses sockets, or initializes, starts, or updates machines. `version.Version` in `podman info --format json` is the target runtime version, not the CLI version. Local execution (`host.serviceIsRemote=false`) is also valid.
 
 Rootful and rootless inventories differ by owner. The root timer runs root reclamation and then re-runs reclamation as the runner directory owner (`runuser`, `HOME`, `XDG_RUNTIME_DIR`). It clears inherited `CONTAINER_HOST` and `CONTAINER_CONNECTION` so that user's connection config applies. The rootless pass covers only Podman and does not repeat workspace or apt cleanup.
 
 ### Deletion criteria
 
-Retention accepts a non-negative decimal integer with `s`, `m`, `h`, or `d` (default seconds). Leading zeros are not treated as octal, so `08h` is valid. Explicit `0` still specifies zero retention. If clock lookup fails, is invalid, is outside signed Unix integer range, or retention would reach before the Unix epoch, both containers and images are kept and a diagnostic is printed. If Unix prints `invalid or excessive retention`, `invalid clock`, `clock query failed`, or `clock outside signed range`, check config and system clock. Bounds are checked before multiplication so overflow never shortens retention. This validation applies to the Podman phase; existing policies for workspaces and other targets remain unchanged.
+Retention accepts a non-negative decimal integer with `s`, `m`, `h`, or `d` (default seconds). Leading zeros are not treated as octal, so `08h` is valid. Explicit `0` still specifies zero retention. Bounds are checked before multiplication so overflow never shortens retention.
+
+- `disk-gc runner` reads the value once, for every stage. If it cannot read it, or if it reaches back before 1970, the sweep deletes nothing, prints `nothing deleted:` with the reason, and exits 2 (0 from the hook).
+- `runner_gc_win.ps1` checks it this way in the Podman stage only. Its workspace stage takes a number without a unit, or a value that it cannot read, for 2 hours.
 
 Image IDs accept only a full 64-character lowercase hex string or the same prefixed with `sha256:`. Listing results, image inspections, and container image references are normalized to that form for comparison. Short IDs and unknown formats are never used for deletion. Container IDs are matched separately.
 
-- Containers and images are listed separately. If listing fails, that cleanup phase aborts. If container reference info is incomplete, images are kept.
+- Containers and images are listed separately. If listing fails, that cleanup phase aborts. If container reference info is incomplete, images are kept. On Linux, one container that cannot be read keeps every container and every image.
 - Only stopped containers created earlier than the retention window are removed without force via `podman rm <ID>`. If a container starts after the check, the runtime refuses removal. Volumes are never deleted.
 - Images are checked for creation time, all `RepoTags`, and container references. Images whose info fails to fetch or parse are kept. Image info is re-read right before deletion.
 - Creation time `Created` is read as the raw string written by Podman; non-string values are kept as unknown age. Windows GC runs on Windows PowerShell 5.1, which leaves JSON dates as strings; PowerShell 7.5+ also reads them as strings via `ConvertFrom-Json -DateKind String` (7.0-7.4 are unsupported). If a `Created` value parses as a `DateTime`, that item is kept (failing safe); unparseable formats such as nanosecond timestamps pass normal inspection as strings.
@@ -66,7 +86,7 @@ Add protection tags with `podman tag <image> keep/<name>`. There is no atomic gu
 
 ### Scoped runs and verification
 
-On Unix, `RUNNER_GC_PODMAN_ONLY=1` runs only the Podman phase, and `RUNNER_GC_DRY_RUN=1` enables that limit and prints candidates without deleting (it is not a dry-run for other janitors). Windows uses `-PodmanOnly`, `-SkipPodman`, `-DryRun`, and `-PodmanTimeoutSec` (default 300s). Every CLI call has a watchdog that terminates the process tree on timeout.
+`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. `just runner-gc` passes both on to the Windows script, which itself takes `-PodmanOnly`, `-SkipPodman`, `-DryRun`, and `-PodmanTimeoutSec` (default 300s). Every call of Podman ends after 5 minutes; on Windows a watchdog then terminates the process tree.
 
 Legacy names `RUNNER_GC_DOCKER_ONLY=1`, `-SkipDocker`, and `-DockerTimeoutSec` remain as compatible options that do not widen deletion scope; they do not select Docker. If either the old or new `ONLY` variable is `1`, the Podman-only limit stays active.
 
@@ -78,7 +98,7 @@ Workflows pin series like `go-version: 1.25.x`, `node-version: 22.x`, and `pytho
 So keeping the newest N versions overall would delete patches needed by a matrix (one runner may keep three active Python series).
 GC keeps the latest patch per `major.minor` series and caps the number of series with `RUNNER_GC_TOOLCACHE_KEEP` (default 5).
 
-- Sort with `sort -V`; lexicographic sorting puts `1.25.8` after `1.25.11` and deletes the newest version.
+- Versions are ordered as `sort -V` orders them; lexicographic sorting puts `1.25.8` after `1.25.11` and deletes the newest version.
 - Delete whole `<version>/` directories. Because `<version>/<arch>.complete` sits inside, partial deletion leaves a "cached yet missing its files" state.
 - Because last-used time is unavailable, judge by series rather than timestamp (under `relatime`, traversing `_tool` updates atime and mtime is only install time).
 - This step never runs while a job is executing, even with `RUNNER_GC_FORCE=1` (deleting an active toolcache breaks the job immediately).
@@ -89,6 +109,7 @@ GC keeps the latest patch per `major.minor` series and caps the number of series
 Age is judged by the `.runner-gc-last-used` stamp updated by GC itself.
 Directory mtime is not used because it misses nested rebuilds (Linux tracks only direct children, and Windows does not update parent `LastWriteTime` on nested file writes).
 
+- On Linux, a link in `_work` stays, and so does what it points to.
 - Runner-owned directories are excluded by explicit name list (matching a leading `_` would permanently keep a real repo named `_foo`).
 - Checkouts pointed to by `RUNNER_WORKSPACE` and `GITHUB_WORKSPACE` are always kept (so a hook running between steps never deletes the active job's checkout).
 - `RUNNER_GC_ROOT` targets a single install (so destructive paths can be tested against a synthetic root since busy runners rarely sit idle).
@@ -175,6 +196,7 @@ What you see:
 - If detection fails, it prints `SKIP: cannot tell` and exits 2.
 - One leg stopping does not stop the other leg.
 - `just disk-report` displays `runner job: busy|idle|unknown` for each leg, letting you verify live detection without deleting anything.
+- It also lists each `_disk_gc_trash` that an interrupted clean left, with its size. The next clean deletes it and prints `cleared:`.
 - There is no switch that deletes despite a running job. Wait for the job, or stop the runner.
 - A cache that is a symlink or a junction stays, and the report says `link`. The one exception is `GOCACHE`: if it is a link, the folders `00` to `ff` in its target go, as with `go clean -cache`.
 - On Linux and macOS the sizes are what `du` counts. On Windows they are the sizes of the files: a file with two names counts twice.
@@ -184,5 +206,6 @@ What you see:
 
 ## Passing commands from Windows to WSL
 
-When invoking WSL GC from Windows, set `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'` (target distro is `RUNNER_GC_WSL_DISTRO`, default `Ubuntu`).
+The target distro is `RUNNER_GC_WSL_DISTRO`, default `Ubuntu`. `disk-gc` starts `wsl.exe` by itself and needs nothing else.
+A shell script that calls `wsl.exe` from Git Bash sets `MSYS_NO_PATHCONV=1` and `MSYS2_ARG_CONV_EXCL='*'`.
 Without them, Git Bash rewrites `/usr/local/bin/...`, `/mnt/c/...`, and even bare `/` into Windows paths before passing them to `wsl.exe`.

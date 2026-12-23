@@ -1,4 +1,5 @@
-"""Public GC scripts with process/clock/engine I/O fakes, never copied selectors.
+"""The Windows GC script with process/clock/engine I/O fakes, never copied
+selectors. The Go tests of tools/disk-gc hold the Linux side.
 
 Every engine boundary checks actual deletion witnesses with an independent
 arbitrary-precision oracle. Failed assertions include the scenario and full trace.
@@ -10,20 +11,14 @@ import functools
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from _bash_fakes import require_bash_fakes as require_shared_bash_fakes
-from _bash_hook import bash_path, resolve_bash, run_bash
 from _pwsh import NO_STARTUP_PROFILE, powershell_identity, resolve_pwsh
 
 ROOT = Path(__file__).resolve().parents[2]
-JQ = shutil.which("jq")
-
-
 PWSH = resolve_pwsh(os.environ)
 IMAGE = "a" * 64
 PARENT = "b" * 64
@@ -91,9 +86,6 @@ def done(value='', rc=0):
     p.write_text(json.dumps(s), encoding='utf-8')
     print(value)
     sys.exit(rc)
-if a[:1] == ['owner-reentry']:
-    s['owner_reentry'] = a[1:]
-    done()
 if a[:1] == ['--version']: done('podman version ' + s.get('client', '6.1.4'))
 if a[:1] == ['info']:
     done(json.dumps(s.get('info', {'version': {'Version': s.get('server', '5.6.2'), 'APIVersion': '5.6.2'},
@@ -184,130 +176,6 @@ def container(*, reference="sha256:" + IMAGE, created=OLD, status="running"):
     }
 
 
-# Every command io.sh fakes for the shell replay, and the two host launchers
-# runner_gc.sh's Windows branch starts. pwsh is not one of them, and GitHub's
-# Ubuntu runners ship /usr/bin/pwsh next to bash.
-BASH_FAKES = (
-    "podman", "docker", "jq", "uname", "id", "stat", "getent", "df", "pgrep",
-    "ps", "date", "rm", "runuser", "apt-get", "journalctl", "fstrim",
-)  # fmt: skip
-HOST_LAUNCHERS = ("wsl.exe", "powershell.exe")
-
-
-def require_bash_fakes(cwd, env):
-    """Stop before the public script runs unless the fakes are in force.
-
-    The real uname would report MINGW on Windows, and runner_gc.sh would start
-    the real WSL and PowerShell GC.
-    """
-    require_shared_bash_fakes(cwd, env, BASH_FAKES, HOST_LAUNCHERS)
-
-
-def replay(
-    tmp_path,
-    state,
-    *,
-    legacy=False,
-    dry=False,
-    busy=False,
-    prefix="keep/",
-    owner=False,
-    jq_fail=False,
-    retention="2h",
-):
-    assert JQ is not None, "required jq missing; cannot verify GC simulation"
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    state_path = tmp_path / "state.json"
-    state["foreign_job"] = bool(busy and busy != "own")
-    state_path.write_text(json.dumps(state), encoding="utf-8")
-    fake = tmp_path / "engine.py"
-    fake.write_text(FAKE, encoding="utf-8")
-    env_file = tmp_path / "io.sh"
-    env_file.write_text(
-        # The engine path is an argument to python, which needs the native
-        # form: the replay turns MSYS argument conversion off.
-        f'''podman() {{ "{bash_path(Path(sys.executable))}" "{fake}" "$@"; }}
-docker() {{ echo FORBIDDEN-docker >&2; exit 91; }}
-jq() {{
-  if [ "${{JQ_FAIL:-0}}" = "1" ] && [ "$*" = '-r .RepoTags[]' ]; then return 1; fi
-  "{bash_path(Path(JQ))}" "$@"
-}}
-uname() {{ echo Linux; }}
-id() {{ echo {0 if owner else 1000}; }}
-stat() {{ case "$*" in *%U*) echo runner ;; *%u*) echo 1234 ;; *) exit 91 ;; esac; }}
-getent() {{ echo 'runner:x:1234:1234:runner:/disposable/runner:/bin/bash'; }}
-df() {{ printf 'header\\nfake fake fake fake fake\\n'; }}
-pgrep() {{ {"echo $$" if busy == "own" else "echo 999999" if busy else "return 1"}; }}
-ps() {{ echo 1; }}
-date() {{
-  case "$*" in
-    +%s) printf '%s\\n' '{state.get("clock", "1893456000")}'; return {1 if state.get("clock_error") else 0} ;;
-    *-d*) case "$*" in
-      *2020-01-01T00:00:00*) echo 1577836800 ;;
-      *2030-01-01T00:00:00*) echo 1893456000 ;;
-      *2029-12-31T21:59:59*) echo 1893448799 ;;
-      *2029-12-31T22:00:00*) echo 1893448800 ;;
-      *2029-12-31T22:00:01*) echo 1893448801 ;;
-      *) return 1 ;;
-    esac ;;
-    *) echo simulated ;;
-  esac
-}}
-rm() {{ echo FORBIDDEN-rm >&2; exit 91; }}
-runuser() {{ {'podman owner-reentry "$@"' if owner else "exit 91"}; }}
-apt-get() {{ {"return 0" if owner else "exit 91"}; }}
-journalctl() {{ {"return 0" if owner else "exit 91"}; }}
-fstrim() {{ {"return 1" if owner else "exit 91"}; }}
-''',
-        encoding="utf-8",
-    )
-    home = tmp_path / "home"
-    home.mkdir(exist_ok=True)
-    bash_dir = Path(resolve_bash()).parent
-    safe_path = ":".join(
-        bash_path(p)
-        for p in (bash_dir, bash_dir.parent / "usr/bin", Path("/usr/bin"), Path("/bin"))
-    )
-    env = {
-        "PATH": safe_path,
-        "HOME": str(home),
-        "BASH_ENV": bash_path(env_file),
-        "GC_STATE": str(state_path),
-        "RUNNER_GC_KEEP_TAG_PREFIX": prefix,
-        "RUNNER_GC_DRY_RUN": "1" if dry else "0",
-        "JQ_FAIL": "1" if jq_fail else "0",
-        "RUNNER_GC_RETENTION": retention,
-        # Git Bash rewrites arguments that look like POSIX paths
-        # (HOME=/disposable/runner) before the fake engine sees them.
-        "MSYS_NO_PATHCONV": "1",
-        "MSYS2_ARG_CONV_EXCL": "*",
-        "RUNNER_GC_DOCKER_ONLY" if legacy else "RUNNER_GC_PODMAN_ONLY": "1",
-    }
-    if legacy:
-        env["RUNNER_GC_PODMAN_ONLY"] = "0"
-    if owner:
-        env.pop("RUNNER_GC_PODMAN_ONLY", None)
-        runner = tmp_path / "synthetic-runner"
-        runner.mkdir()
-        env["RUNNER_GC_ROOT"] = str(runner)
-    require_bash_fakes(tmp_path, env)
-    proc = run_bash(
-        ROOT / "scripts/runner_gc.sh",
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=15,
-    )
-    final = json.loads(state_path.read_text(encoding="utf-8"))
-    assert proc.returncode == 0, (proc.stdout, proc.stderr, final)
-    assert final["violations"] == [], final
-    assert final["unsafe"] == [], final
-    return final
-
-
 def replay_powershell(
     tmp_path,
     state,
@@ -393,7 +261,7 @@ function Start-Process {{
     if cache:
         env["PSModuleAnalysisCachePath"] = cache
     proc = subprocess.run(
-        # As runner_gc.sh starts it: a machine policy (AllSigned) must not
+        # As disk-gc starts it: a machine policy (AllSigned) must not
         # decide whether the replay runs.
         [
             PWSH,
@@ -435,13 +303,11 @@ def report_powershell_runtime(request):
 
 
 def run_platform(platform, tmp_path, state, **kwargs):
-    if platform == "powershell":
-        if PWSH is None:
-            pytest.skip(
-                "PowerShell runtime absent; public-script replay unverified here"
-            )
-        return replay_powershell(tmp_path, state, **kwargs)
-    return replay(tmp_path, state, **kwargs)
+    # The row name selects these tests: `-k powershell`.
+    assert platform == "powershell"
+    if PWSH is None:
+        pytest.skip("PowerShell runtime absent; public-script replay unverified here")
+    return replay_powershell(tmp_path, state, **kwargs)
 
 
 @functools.cache
@@ -456,14 +322,10 @@ def ages(platform, created=OLD):
     PowerShell 7.0 to 7.4, which the GC does not support, turns a date into a
     DateTime, and the GC keeps that item. Nanoseconds stay a string there.
     """
-    return platform == "shell" or "." in created or not powershell_reads_dates()
+    return "." in created or not powershell_reads_dates()
 
 
-def test_public_gc_uses_nonforced_no_parent_prune(tmp_path):
-    assert replay(tmp_path, inventory(), legacy=True)["removed"] == [IMAGE]
-
-
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize(
     "enum_prefix,inspect_prefix",
     [(True, False), (False, True), (True, True), (False, False)],
@@ -478,7 +340,7 @@ def test_native_full_image_identity_collects(
     assert final["removed"] == ([IMAGE] if ages(platform) else []), final
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("reference", [IMAGE, "sha256:" + IMAGE])
 def test_mixed_native_reference_protection(tmp_path, platform, reference):
     state = inventory(
@@ -491,7 +353,7 @@ def test_mixed_native_reference_protection(tmp_path, platform, reference):
     assert not any(cmd[0] == "rmi" for cmd in final["trace"]), final
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -517,7 +379,7 @@ def test_malformed_or_different_full_image_identity_retained(
     assert final["removed"] == final["removed_containers"] == [], final
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize(
     "retention",
     [
@@ -538,7 +400,7 @@ def test_invalid_or_excessive_retention_retains_both_inventories(
     assert not any(cmd[0] in {"rm", "rmi"} for cmd in final["trace"]), final
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("retention", ["08h", "000120m", "0001d", "0", "000s", "7200"])
 def test_decimal_leading_zeros_and_explicit_zero_collect(tmp_path, platform, retention):
     state = inventory(containers={"def": container(status="exited")})
@@ -547,24 +409,7 @@ def test_decimal_leading_zeros_and_explicit_zero_collect(tmp_path, platform, ret
     assert final["removed_containers"] == (["def"] if ages(platform) else []), final
 
 
-@pytest.mark.parametrize(
-    "clock,error",
-    [
-        ("-1", False),
-        ("9223372036854775808", False),
-        ("9" * 100, False),
-        ("1893456000", True),
-    ],
-)
-def test_invalid_clock_retains_both_inventories(tmp_path, clock, error):
-    state = inventory(
-        clock=clock, clock_error=error, containers={"def": container(status="exited")}
-    )
-    final = replay(tmp_path, state)
-    assert final["removed"] == final["removed_containers"] == [], final
-
-
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("retention", ["1893456000s", "31557600m", "525960h", "21915d"])
 def test_retention_reaching_unix_epoch_retains_old_resources(
     tmp_path, platform, retention
@@ -574,173 +419,7 @@ def test_retention_reaching_unix_epoch_retains_old_resources(
     assert final["removed"] == final["removed_containers"] == [], final
 
 
-@pytest.mark.parametrize("clock", ["0001893456000", "9223372036854775807", "0"])
-def test_valid_decimal_clock_bounds(tmp_path, clock):
-    final = replay(tmp_path, inventory(clock=clock), retention="0")
-    assert final["removed"] == ([IMAGE] if int(clock) > 1577836800 else []), final
-
-
-@pytest.mark.parametrize(
-    "tags,prefix",
-    [
-        (["ordinary:latest", "localhost/keep/model:latest"], "keep/"),
-        (["keep/model:latest"], "localhost/keep/"),
-        (["registry.example/archive/model:latest"], "registry.example/archive/"),
-    ],
-)
-def test_observed_keep_alias_protects_whole_image(tmp_path, tags, prefix):
-    state = inventory()
-    state["images"][IMAGE]["RepoTags"] = tags
-    assert replay(tmp_path, state, prefix=prefix)["removed"] == []
-
-
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("Created", "invalid"),
-        ("Created", None),
-        ("Created", NOW),
-        ("RepoTags", None),
-        ("RepoTags", [None]),
-        ("RepoTags", ["ordinary:latest", 3]),
-    ],
-)
-def test_invalid_image_metadata_retained(tmp_path, field, value):
-    state = inventory()
-    state["images"][IMAGE][field] = value
-    assert replay(tmp_path, state)["removed"] == []
-
-
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "container_enumeration_error",
-        "image_enumeration_error",
-        "inspect_error",
-        "reference_error",
-        "new_reference",
-        "late_keep",
-        "late_invalid",
-        "object_inspect",
-    ],
-)
-def test_reference_and_metadata_failures_retain_images(tmp_path, fault):
-    state = inventory(**{fault: True})
-    if fault == "reference_error":
-        state["containers"]["def"] = container()
-    final = replay(tmp_path, state)
-    assert final["removed"] == [], final
-    if fault == "new_reference":
-        assert final["refused"] == [IMAGE] and "cafe" in final["containers"], final
-
-
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("Id", "wrong"),
-        ("Image", None),
-        ("Created", None),
-        ("State", {}),
-    ],
-)
-def test_invalid_reference_metadata_retains_images(tmp_path, field, value):
-    item = container()
-    item[field] = value
-    final = replay(tmp_path, inventory(containers={"def": item}))
-    assert final["removed"] == final["removed_containers"] == [], final
-
-
-def test_multitag_refusal_does_not_escalate(tmp_path):
-    state = inventory()
-    state["images"][IMAGE]["RepoTags"] = ["one:latest", "two:latest"]
-    assert replay(tmp_path, state)["refused"] == [IMAGE]
-
-
-@pytest.mark.parametrize("dry,busy", [(True, False), (False, True)])
-def test_dry_run_and_foreign_job_do_not_delete(tmp_path, dry, busy):
-    final = replay(tmp_path, inventory(), dry=dry, busy=busy)
-    assert final["removed"] == final["removed_containers"] == [], final
-    if busy:
-        assert final["trace"] == [], final
-
-
-@pytest.mark.parametrize(
-    "client,server",
-    [("4.9.0", "5.6.2"), ("6.1.4", "4.9.0"), ("bad", "5.6.2"), ("6.1.4", "bad")],
-)
-def test_cli_and_server_versions_checked_separately(tmp_path, client, server):
-    assert replay(tmp_path, inventory(client=client, server=server))["removed"] == []
-
-
-@pytest.mark.parametrize(
-    "status,created,removed",
-    [
-        ("exited", OLD, True),
-        ("running", OLD, False),
-        ("exited", NOW, False),
-        ("exited", "invalid", False),
-    ],
-)
-def test_stopped_container_retention_and_independent_inventory(
-    tmp_path, status, created, removed
-):
-    final = replay(
-        tmp_path,
-        inventory(containers={"def": container(created=created, status=status)}),
-    )
-    assert final["removed_containers"] == (["def"] if removed else []), final
-    assert final["removed"] == ([IMAGE] if removed else []), final
-
-
-@pytest.mark.parametrize(
-    "info",
-    [
-        {},
-        {"version": {"Version": "5.6.2"}},
-        {
-            "version": {"Version": "5.6.2", "APIVersion": "5.6.2"},
-            "host": {"serviceIsRemote": "false"},
-        },
-    ],
-)
-def test_invalid_engine_identity_fails_closed(tmp_path, info):
-    final = replay(tmp_path, inventory(info=info))
-    assert final["removed"] == [], final
-    assert not any(cmd[0] in {"ps", "images"} for cmd in final["trace"]), final
-
-
-@pytest.mark.parametrize("racing", [False, True])
-def test_successful_child_removal_preserves_fresh_dangling_parent(tmp_path, racing):
-    state = inventory(new_reference=racing, protected_parent=PARENT)
-    state["images"][PARENT] = {"Id": PARENT, "Created": NOW, "RepoTags": []}
-    state["enumeration_ids"].append("sha256:" + PARENT)
-    final = replay(tmp_path, state)
-    assert final["removed"] == ([] if racing else [IMAGE]), final
-    assert PARENT in final["images"] and final["removed_containers"] == [], final
-
-
-@pytest.mark.parametrize("retention", ["2h", "5124095576030431h"])
-def test_owner_reentry_preserves_context_and_scope(tmp_path, retention):
-    final = replay(tmp_path, inventory(), owner=True, retention=retention)
-    if retention != "2h":
-        assert final["removed"] == final["removed_containers"] == [], final
-    args = final["owner_reentry"]
-    assert args[:3] == ["-u", "runner", "--"]
-    for token in [
-        "env",
-        "-u",
-        "CONTAINER_HOST",
-        "CONTAINER_CONNECTION",
-        "HOME=/disposable/runner",
-        "XDG_RUNTIME_DIR=/run/user/1234",
-        "RUNNER_GC_PODMAN_ONLY=1",
-        f"RUNNER_GC_RETENTION={retention}",
-        "RUNNER_GC_KEEP_TAG_PREFIX=keep/",
-    ]:
-        assert token in args
-
-
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("field", ["inspect", "reference"])
 @pytest.mark.parametrize("suffix", ["\n", "\x00"])
 def test_image_metadata_identity_rejects_control_suffix(
@@ -754,7 +433,7 @@ def test_image_metadata_identity_rejects_control_suffix(
     assert run_platform(platform, tmp_path, state)["removed"] == []
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("field", ["enumeration", "inspect"])
 def test_different_full_image_identity_fails_closed(tmp_path, platform, field):
     state = inventory()
@@ -765,7 +444,7 @@ def test_different_full_image_identity_fails_closed(tmp_path, platform, field):
     assert run_platform(platform, tmp_path, state)["removed"] == []
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("reference", [PARENT, "sha256:" + PARENT])
 def test_other_native_reference_allows_positive_collection(
     tmp_path, platform, reference
@@ -861,7 +540,7 @@ def test_powershell_public_gc_replay(tmp_path, scenario):
         ("2029-12-31T22:00:01Z", False),
     ],
 )
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 def test_real_script_two_hour_boundary(tmp_path, created, deleted, platform):
     state = inventory(containers={"def": container(created=created, status="exited")})
     state["images"][IMAGE]["Created"] = created
@@ -869,16 +548,6 @@ def test_real_script_two_hour_boundary(tmp_path, created, deleted, platform):
     deleted = deleted and ages(platform, created)
     assert final["removed"] == ([IMAGE] if deleted else []), final
     assert final["removed_containers"] == (["def"] if deleted else []), final
-
-
-def test_tag_decoder_failure_after_schema_validation_retains_image(tmp_path):
-    state = inventory()
-    state["images"][IMAGE]["RepoTags"] = ["localhost/keep/model:latest"]
-    assert replay(tmp_path, state, jq_fail=True)["removed"] == []
-
-
-def test_own_worker_ancestor_is_not_a_foreign_job(tmp_path):
-    assert replay(tmp_path, inventory(), busy="own")["removed"] == [IMAGE]
 
 
 FAULTS = (
@@ -925,7 +594,7 @@ def _replay_scenarios():
     ]
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize(
     ("fault", "keep", "fresh", "enum_prefixed", "id_prefixed"), _replay_scenarios()
 )
@@ -953,8 +622,7 @@ def test_real_script_replay_scenarios(
 
 
 def test_fake_engine_writes_lf_like_podman(tmp_path):
-    # Podman writes LF. Python on Windows would write CRLF, and bash keeps the
-    # CR on every line but the last, so a second listed image ID is rejected.
+    # Podman writes LF. Python on Windows would write CRLF.
     state_path = tmp_path / "state.json"
     state_path.write_text(json.dumps(inventory()), encoding="utf-8")
     engine = tmp_path / "engine.py"
@@ -968,78 +636,6 @@ def test_fake_engine_writes_lf_like_podman(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == f"sha256:{IMAGE}\n".encode()
-
-
-def _preflight_env(tmp_path, fake_layer):
-    return {
-        "PATH": bash_path(Path(resolve_bash()).parent),
-        "BASH_ENV": bash_path(fake_layer),
-    }
-
-
-def test_bash_preflight_refuses_an_unloaded_fake_layer(tmp_path):
-    # BASH_ENV names a file that does not exist, as when bash cannot read it.
-    env = _preflight_env(tmp_path, tmp_path / "missing-io.sh")
-    with pytest.raises(RuntimeError, match="fake layer"):
-        require_bash_fakes(tmp_path, env)
-
-
-def test_bash_preflight_accepts_a_loaded_fake_layer(tmp_path):
-    fake_layer = tmp_path / "io.sh"
-    fake_layer.write_text(
-        "".join(f"{name}() {{ return 91; }}\n" for name in BASH_FAKES),
-        encoding="utf-8",
-    )
-    require_bash_fakes(tmp_path, _preflight_env(tmp_path, fake_layer))
-
-
-def test_bash_preflight_refuses_a_path_that_reaches_a_host_launcher(tmp_path):
-    fake_layer = tmp_path / "io.sh"
-    fake_layer.write_text(
-        "".join(f"{name}() {{ return 91; }}\n" for name in BASH_FAKES),
-        encoding="utf-8",
-    )
-    launcher = tmp_path / "launchers"
-    launcher.mkdir()
-    (launcher / "wsl.exe").write_text("#!/bin/sh\nexit 91\n", encoding="utf-8")
-    (launcher / "wsl.exe").chmod(0o755)
-    env = _preflight_env(tmp_path, fake_layer)
-    env["PATH"] = bash_path(launcher) + ":" + env["PATH"]
-    with pytest.raises(RuntimeError, match="host launcher"):
-        require_bash_fakes(tmp_path, env)
-
-
-def test_bash_preflight_allows_a_pwsh_that_runner_gc_never_calls(tmp_path):
-    # GitHub's Ubuntu runners ship /usr/bin/pwsh next to bash. runner_gc.sh
-    # starts only wsl.exe and powershell.exe, so pwsh must not stop the replay.
-    fake_layer = tmp_path / "io.sh"
-    fake_layer.write_text(
-        "".join(f"{name}() {{ return 91; }}\n" for name in BASH_FAKES),
-        encoding="utf-8",
-    )
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    (tools / "pwsh").write_text("#!/bin/sh\nexit 91\n", encoding="utf-8")
-    (tools / "pwsh").chmod(0o755)
-    env = _preflight_env(tmp_path, fake_layer)
-    env["PATH"] = bash_path(tools) + ":" + env["PATH"]
-    require_bash_fakes(tmp_path, env)
-
-
-def test_replay_checks_its_fakes_before_starting_the_public_script(
-    tmp_path, monkeypatch
-):
-    started = []
-
-    def refuse(cwd, env):
-        raise RuntimeError("fake layer not loaded")
-
-    module = sys.modules[__name__]
-    monkeypatch.setattr(module, "require_bash_fakes", refuse)
-    monkeypatch.setattr(module, "run_bash", lambda *a, **k: started.append(a))
-    with pytest.raises(RuntimeError, match="fake layer not loaded"):
-        replay(tmp_path, inventory())
-    assert started == []
 
 
 def test_powershell_replay_runs_inside_its_temp_dir_like_production(
@@ -1066,7 +662,7 @@ def test_powershell_replay_runs_inside_its_temp_dir_like_production(
     # cache. Without it, Windows PowerShell 5.1 analyses every installed
     # module (Az among them) at each start: 18-32 s instead of 0.3 s.
     assert env["PSModuleAnalysisCachePath"] == r"C:\cache\ModuleAnalysisCache"
-    # runner_gc.sh starts the GC with -ExecutionPolicy Bypass; a machine
+    # disk-gc starts the GC with -ExecutionPolicy Bypass; a machine
     # policy such as AllSigned must not decide the replay either.
     assert command[command.index("-ExecutionPolicy") + 1] == "Bypass"
     # Windows writes caches under %SystemDrive% and %LOCALAPPDATA%; without
@@ -1109,7 +705,7 @@ def test_powershell_ages_created_as_the_wire_string(tmp_path, created, deleted):
     assert final["removed_containers"] == (["def"] if deleted else []), final
 
 
-@pytest.mark.parametrize("platform", ["shell", "powershell"])
+@pytest.mark.parametrize("platform", ["powershell"])
 @pytest.mark.parametrize("created", [1577836800, None])
 def test_non_string_created_is_kept(tmp_path, platform, created):
     state = inventory()

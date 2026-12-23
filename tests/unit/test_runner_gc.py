@@ -9,9 +9,6 @@ Every failure mode below is *silent* — the scripts still exit 0, they just sto
 reclaiming, and the disk resumes its one-way growth until WSL can no longer
 start:
 
-- **Job detection.** `pgrep -f Runner.Worker` matches the GC script's own
-  command line, so it reports "a job is running" 100% of the time and the GC
-  skips forever. Only `pgrep -x` (exact executable name) is correct.
 - **MSYS path mangling.** Git Bash rewrites unix-looking arguments
   (`/usr/local/bin/runner-gc`, `/mnt/c/...`, a bare `/`) into Windows paths
   before `wsl.exe` sees them, so every Windows->WSL dispatch must disable the
@@ -24,21 +21,14 @@ start:
 - **Wrong owner.** The hourly timer runs as root. Rootful and rootless Podman
   have different inventories. A successful query in root's context does not
   prove that the runner owner's inventory was reached.
-- **Unbounded `_diag`.** The runner never rotates its own diagnostic logs, so
-  they accumulate for the life of the box.
-- **Toolcache generations.** `actions/setup-*` stacks a new
-  `_tool/<tool>/<version>/` per release and never drops the old one. Reaping it
-  by *lexical* order silently deletes the newest (`1.25.8` sorts above
-  `1.25.11`), and deleting anything narrower than the whole `<version>/`
-  directory leaves the `<version>/<arch>.complete` marker claiming a tool that
-  is no longer there.
 - **Stale directory timestamps.** Windows does not bump a directory's
   `LastWriteTime` when a nested file changes, so a workspace rebuilt minutes ago
   can still carry a two-month-old stamp. Ageing `_work/<repo>` on the directory
   mtime would therefore delete hot checkouts and spare cold ones — the marker
   file is what makes the 2 h budget mean anything there.
 
-Mostly static checks (part of `tests/unit/`): the scripts drive a live runner,
+The Go tests of tools/disk-gc hold the sweep of the Linux side. These are
+mostly static checks (part of `tests/unit/`): the scripts drive a live runner,
 systemd and the Windows task scheduler, none of which is reproducible
 host-side. The workspace sweep is the exception — it deletes multi-GB trees, so
 it is additionally exercised end-to-end against a synthetic runner root
@@ -60,13 +50,12 @@ from _pwsh import resolve_pwsh
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
-GC = SCRIPTS / "runner_gc.sh"
 INSTALL = SCRIPTS / "install_runner_gc.sh"
 COMPACT = SCRIPTS / "wsl_compact.sh"
 GC_WIN = SCRIPTS / "runner_gc_win.ps1"
 BASH = shutil.which("bash") or "/bin/bash"
 PWSH = resolve_pwsh(os.environ)
-# How runner_gc.sh starts runner_gc_win.ps1. Without -ExecutionPolicy Bypass,
+# How disk-gc starts runner_gc_win.ps1. Without -ExecutionPolicy Bypass,
 # Windows PowerShell 5.1 refuses a script under its default policy.
 GC_START = ("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File")
 
@@ -86,7 +75,7 @@ MARKER = ".runner-gc-last-used"
 )
 def test_scripts_parse() -> None:
     """`bash -n` every script so a syntax error cannot ship."""
-    for script in (GC, INSTALL, COMPACT):
+    for script in (INSTALL, COMPACT):
         proc = subprocess.run(
             [BASH, "-n", str(script)],
             capture_output=True,
@@ -162,6 +151,54 @@ def test_upsert_env_leaves_a_file_the_runner_can_read(tmp_path: Path) -> None:
     dotenv = tmp_path / ".env"
     _installer("_upsert_env", str(dotenv), "LANG", "C.UTF-8")
     assert stat.S_IMODE(dotenv.stat().st_mode) == 0o644
+
+
+@bashonly
+@pytest.mark.parametrize("code", [0, 2])
+def test_the_hook_sweeps_after_the_job_and_never_fails_it(
+    tmp_path: Path, code: int
+) -> None:
+    program = tmp_path / "disk-gc"
+    program.write_text(f'#!/bin/sh\necho "ran $*"\nexit {code}\n', encoding="utf-8")
+    program.chmod(0o755)
+    hook = tmp_path / "runner-gc.sh"
+    hook.write_text(_installer("_hook_script", str(program)), encoding="utf-8")
+    proc = subprocess.run(
+        [BASH, "-e", str(hook)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ran runner --job-end\n" in proc.stdout
+    assert ("failed with 2" in proc.stdout) == (code == 2)
+
+
+@bashonly
+def test_the_hook_goes_on_without_its_program(tmp_path: Path) -> None:
+    hook = tmp_path / "runner-gc.sh"
+    hook.write_text(
+        _installer("_hook_script", str(tmp_path / "missing")), encoding="utf-8"
+    )
+    proc = subprocess.run([BASH, "-e", str(hook)], capture_output=True, check=False)
+    assert proc.returncode == 0
+    assert b"failed with 127" in proc.stdout
+
+
+@bashonly
+def test_a_program_is_replaced_in_one_step(tmp_path: Path) -> None:
+    """The timer or a job may be running the old one."""
+    new, installed = tmp_path / "new", tmp_path / "disk-gc"
+    new.write_text("new\n", encoding="utf-8")
+    installed.write_text("old\n", encoding="utf-8")
+    with installed.open(encoding="utf-8") as running:
+        _installer("_put", "0755", str(new), str(installed))
+        assert running.read() == "old\n"
+    assert installed.read_text(encoding="utf-8") == "new\n"
+    assert stat.S_IMODE(installed.stat().st_mode) == 0o755
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["disk-gc", "new"]
 
 
 def test_job_tmpdir_is_private_on_disk_and_emptied_only_at_boot(tmp_path: Path) -> None:
