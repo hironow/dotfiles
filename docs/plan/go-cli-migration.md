@@ -210,6 +210,57 @@
 
 確かめ方: 元のテスト(2,119 行)の場合を Go の表に移す。serve の設定を乱数で作り、元の PowerShell の関数と Go の判定を Windows で比べる。mirrored の機体で、`setup`、`check`、shim を実際に動かす。
 
+## 段階 3 の 1 つ目: runner と disk の掃除
+
+消すものを間違えると、動いている job か、取り直しの効かないものを壊す。だから ADR-0106 の D5 のとおり、先に provable glossary を作り、壊れ方をモデルで確かめてから移す。
+
+新しい CLI は 1 つ、`tools/disk-gc` にする。どの元も「job が動いているか」を同じ方法で調べ、同じ機体の disk を扱うからである。recipe の名前は変えない。
+
+| PR | 内容 | 消える元 |
+| --- | --- | --- |
+| 1 | `glossary/`(用語集、モデル、CI の job)。コードは変えない | なし |
+| 2 | `disk-gc caches report` と `clean`(`just disk-report`、`just disk-gc`) | `disk_gc.sh` |
+| 3 | `disk-gc runner` の Linux 側と、Windows から WSL を呼ぶ部分 | `runner_gc.sh` |
+| 4 | `disk-gc runner` の Windows 側 | `runner_gc_win.ps1` の中身 |
+| 5 | `disk-gc status`(`just status` の runner の部分) | `gc_status.sh`、`gc_github_status.sh` |
+| 6 | 導入と、task・service・WSL の道具(`install_runner_gc*`、`runner_*_win.ps1`、`wsl_*`) | 始めるときに分け方を決める |
+
+3 と 4 は OS ごとに別の実装を 1 つずつ置き換える。いまも OS ごとに 1 つずつあるので、同じ OS の掃除が main に 2 つ並ぶことは無い(ADR-0106 の D3)。
+
+### 元の動きで、写さずに直すもの
+
+コードを読んで見つけた。どれも、用語集の主張(反例と、直した設計の証明)にしてから Go に書く。
+
+| 元の動き | 起きること | Go |
+| --- | --- | --- |
+| Windows の掃除は、job が動いているかを始めに 1 回だけ見る。その後の Podman の段は、1 回の呼び出しに最長 300 秒待つ。それから workspace を消す | その間に始まった job の checkout が消える。印(最後に使った時刻)は job の終わりにしか付かないので、使用中でも古く見える。runbook は「消す直前に毎回調べる」と書いている | 1 件を消す直前に、毎回調べる |
+| Linux の掃除は、workspace と toolcache の段の始めに 1 回だけ見て、まとめて消す | 同じことが、短い間に起きうる | 同じ |
+| toolcache の版のフォルダーを直接消す | 途中で止まると、中身が欠けたまま `<arch>.complete` だけが残りうる。runner は「有る」と読む | 先に、runner が見ない名前へ rename し、それから消す。残った名前は次の回に消す |
+| 保存期間の読み方が 3 つある。workspace の段は、読めない値を 2 時間とみなす。Linux は `90s` も 2 時間とみなし、`08h` ではスクリプトが止まる | 書き間違えた値で消える | 読み方を 1 つにする。読めない値では何も消さず、理由を出す(いまの Podman の段と同じ) |
+| Windows の `-Force` は、始めの 1 回の検査を飛ばす。検査はそこにしか無いので、workspace も job の最中に消える。Linux では、workspace と toolcache には効かない | 人が Podman の段だけのつもりで付けても、job の checkout が消える | どちらの OS でも、`--force` は Podman の段だけに効かせる |
+| Unix の dry run は Podman の段だけ | 残りの段を、消さずに確かめる方法が無い | 全部の段を対象にする |
+
+### 守ること
+
+- **hook の path を残す。** runner は、`.sh`、`.ps1`、`.js` で終わる path しか hook と認めない。だから exe は直接登録できず、短い `.sh` と `.ps1` から呼ぶ。Windows の runner の `.env` と task は、いまも checkout の中の `scripts/runner_gc_win.ps1` を指している。このファイルを消すと、`git pull` をした機体で、job の終わりが毎回失敗する。PR 4 では、同じ path に、exe を呼ぶだけの短い `.ps1` を残す。exe がまだ無い機体では、何も消さずに理由を出して 0 で終わる。
+- **hook の終了コード。** 0 以外は job の失敗になる。「残した」「飛ばした」「調べられない」は、理由を出して 0 で終える。0 以外にするのは、使い方の誤りと、人が手で動かしたときの失敗だけにする。
+- **job の検査。** 自分を呼んだ `Runner.Worker` は数えない。先祖でない `Runner.Worker` があれば、消さない。調べられないときも消さない。`--force` は Podman の段だけに効く。Linux の `RUNNER_GC_ROOT` と `RUNNER_GC_ALLOW_BUSY=1` の組は、試験用の例外として残す。
+- **消し方。** Podman は、いまの条件をそのまま移す([podman-gc.md](podman-gc.md))。強制の削除、親 image の削除、prune、build の cache の削除はしない。フォルダーは Go の `os.RemoveAll` で消す。junction の先に入らないこと、読み取り専用のファイル、260 字を超える path を、本物の Windows のテストで確かめる。
+- **試し方。** テストは、作り物の runner のフォルダーと、fake の Podman・プロセス一覧・時計だけを使う。本物の runner がある機体では、確かめるのは dry run までにする。`just runner-gc-install` で本物の runner に入れるのは、所有者に確かめてからにする。
+
+### 用語集(PR 1)
+
+- 場所は `glossary/`。root の `justfile` に `mod glossary` を足す(ADR-0092 の D8)。始点は「コードはあるが、用語集が無い」(B)。
+- 題材は、掃除の対象、job の使用、保存期間、残す印、途中で止まった掃除。「止まる場面」は、掃除が途中で止まること(task の 30 分の上限、再起動、`wsl --shutdown`)と、そのとき使用中だった job である。
+- いまのコードのとおりの設計は反例を、直した設計は全状態の検査を付ける。業務で決まっていない点は、推測で埋めずに問いとして残す。
+- 既存の `scripts/spec/podman_image_gc.qnt` は、PR 3 で用語集へ移す。それまでは `just spec-check` が今までどおり動かす。
+- `just check` と CI で `just glossary check` を動かす。Lean、Java、Quint、Apalache は、版と SHA-256 を固定して入れる。Quint の版は、repo の今の版(0.35.0)にそろえる。
+
+### 確かめ方
+
+- PR 2 から 4 は、乱数で作った状態(フォルダー、時刻、image、container、動いている job、読めない答え)を元の実装と Go の両方に通し、消すものの一覧を比べる。上の表の違いのほかに、違いが無いことを見る。
+- core `internal/cleanup` は、一覧と時刻と job の有無を受け取り、消すものと残す理由を返す。I/O は shell に置く。core-shell-gate と mutation-sweep を通す。
+
 ## レビューの記録
 
 1 回目(2026-12-23、Codex)。指摘は 3 件で、全部採った。
