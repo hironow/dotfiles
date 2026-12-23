@@ -1,0 +1,14 @@
+main.go	branchBase	named != ""	branch	A base named with --base has to be looked up in git; without one the usual refs are tried in order.
+main.go	loadList	if warning != ""	nesting	Prints the core's warning about the list it just read, before the next step.
+main.go	loadList	tokenscan.ParseTokens(string(text))	pingpong	The list is read once and parsed once; ListPaths had to say first which paths to try.
+main.go	loadList	tokenscan.PermissionWarning(runtime.GOOS, list, uint32(info.Mode().Perm()))	pingpong	The file mode is known only after the list that ListPaths named is found.
+main.go	loadList	warning != ""	branch	Prints the core's warning when there is one.
+main.go	run	len(args) > 0	branch	CLI usage: without an operand the mode is empty, and the core's Accepts refuses it.
+main.go	run	len(tokens) == 0	branch	Only words the message: a clean scan without a list says that it was skipped.
+main.go	run	refusal != ""	branch	Exit status: the core decided whether the gate refuses; the shell turns a refusal into 1.
+main.go	run	report != ""	branch	Exit status: the core decided the findings; the shell turns a report into 1.
+main.go	run	result.Report(list, tokens)	pingpong	The report needs the scan's result, and the scan needs the tokens that were read first.
+main.go	scan	switch mode	switch	CLI routing: each mode reads other inputs; the core's Accepts already refused an unknown mode.
+main.go	scanFiles	tokens.File(name, string(text))	pingpong	One file is read and scanned at a time, so a large argument list never sits in memory at once.
+main.go	scanStaged	os.Getenv("DOTFILES_ALLOW_BINARY") == "1"	branch	Reads the documented override from the environment; the core decides what it allows.
+main.go	scanTree	tokens.Tree(blobs, batch)	pingpong	The object ids to read come from the core's Blobs, so Tree can only follow that read.
