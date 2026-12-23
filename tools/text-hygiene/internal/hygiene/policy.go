@@ -10,7 +10,7 @@ import (
 
 // Excluded uses Git-style slash-separated paths. changelogs.md is intentionally a prefix.
 func Excluded(path string) bool {
-	for _, prefix := range [...]string{"emulator/", "gcloud/", "protocols/", "skills/", "/private/", "output/", "node_modules/", ".venv/", "tools/rttm/.venv/", "docs/changelogs.md", "site/vendor/"} {
+	for _, prefix := range [...]string{"emulator/", "gcloud/", "protocols/", "skills/", "/private/", "output/", "node_modules/", ".venv/", "tools/rttm/.venv/", "docs/changelogs.md", "glossary/docs/generated/", "site/vendor/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}

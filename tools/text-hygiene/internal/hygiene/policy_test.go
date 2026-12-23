@@ -55,7 +55,7 @@ func TestScanScope(t *testing.T) {
 	for _, tc := range []struct {
 		path     string
 		excluded bool
-	}{{"site/vendor/app.js", true}, {"site/source.js", false}, {"docs/changelogs.md.backup", true}, {"/private/f", true}, {"private/f", false}, {"x/site/vendor/a", false}} {
+	}{{"site/vendor/app.js", true}, {"site/source.js", false}, {"docs/changelogs.md.backup", true}, {"/private/f", true}, {"private/f", false}, {"x/site/vendor/a", false}, {"glossary/docs/generated/roles.md", true}, {"glossary/docs/findings.md", false}} {
 		if Excluded(tc.path) != tc.excluded {
 			t.Errorf("wrong scope for %q", tc.path)
 		}

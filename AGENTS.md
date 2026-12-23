@@ -62,6 +62,8 @@ file, or `.claude/settings.*.json`.
   `just test`. It needs Podman (the operator starts the machine) and builds from
   the files Git tracks, so `git add` new files first. Its container holds the
   engine socket, so it is not a sandbox that protects the host.
+- **After you change `glossary/`, or code that a term anchors** (`glossary/docs/generated/anchors.md`),
+  also run `just glossary-check`. It needs Lean and Java, so no other gate runs it, but CI always does.
 - Put a new Python test in `tests/unit/`. The files directly in `tests/` are
   container tests that recipes list by name, so no gate picks up a new one. They
   must not depend on the host.

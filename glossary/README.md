@@ -1,0 +1,66 @@
+# 用語集: runner と disk の掃除
+
+self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を消す仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。
+
+約束(主張)には、判定が 3 つある。
+
+- **証明済み:** Lean の証明か、モデルの全状態の検査がある。
+- **反例あり:** その約束が破れる例を、機械が示した。
+- **未決:** 決める人への問い。
+
+数と一覧は [docs/generated/summary.md](docs/generated/summary.md) にある。
+
+## どこまでやったか
+
+- 始点は「コードはあるが、用語集が無い」(B)。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh`、それらの installer、`docs/runbook/runner-disk-gc.md` を、`main` の `56eb66b7` で読んだ。既存のコードは変えていない。
+- 到達したのは段階 1。段階 2(問いを業界の慣行と比べる)と段階 3(道具を使わないモデルとの比較、方針の案)は、していない。
+- skill の `scan_terms.py` は、`.sh` と `.ps1` を読まない。言葉は、手で読んで拾った。だから、拾い漏れを機械は見つけない。
+
+## 役割の対応
+
+表は [docs/generated/roles.md](docs/generated/roles.md) にある。表だけでは分からないことを書く。
+
+- **資源:** 掃除の対象。job が使っている間に、掃除が消してはいけない。
+- **仮押さえ:** job の使用。期限は無く、job が終わると終わる。どの対象を使っているかは、どこにも書き残されない。
+- **停止:** 掃除の中断。止まるのは掃除だけで、job はその後も始まる。
+- **外からの確定、権利、締め切り、代わりの窓口など:** この仕事には無い。保存期間は「過ぎたら消してよい」時間で、「過ぎたら価値が無くなる」締め切りではない。
+
+## 分かったこと
+
+くわしくは [docs/findings.md](docs/findings.md) にある。
+
+1. いまのコードは、「調べてから、その場で消す」。調べた後に始まった job が使うフォルダーを、消しうる。消している途中で止まると、欠けたフォルダーが元の場所に残る。
+2. ごみ置き場へ移し、調べ直してから消せば、どちらも起きない。掃除がいつ止まってもよい。ただし、同じごみ置き場を使う掃除は、同時に 1 つに限る。2 つ重なると、中身を失う。
+3. それでも、移した後に戻すまでの間、使い始めた job は場所を失う。無くすには待ち合わせが要る。入れるかは未決。
+4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc.sh` と `runner_gc_win.ps1` は、そう読んでいる。
+5. 同じ保存期間の値を、段によって違う長さに読む。`90s` は、Podman の段では 90 秒、Linux の workspace の段では 2 時間になる。
+
+## 使い方
+
+repo の root で動かす。Lean 4(版は `lean-toolchain`)、Java、Quint(版は `quint-version`)、Apalache、ripgrep が要る。
+
+```shell
+just glossary-check       # 全部の検査。CI の glossary.yaml と同じ
+just glossary generate    # docs/generated/ を作り直す
+just glossary anchor-check  # 用語が指すコードが、まだ在るかだけを見る
+```
+
+用語が指すコード(anchor)を動かしたら、同じ変更の中で用語集も直す。直さないと CI が止まる。
+
+## 手で書くものと、作られるもの
+
+| 種類 | 場所 | 書く人 |
+| --- | --- | --- |
+| 用語、主張、証明 | `Glossary/DiskCleanup.lean` | 人か agent |
+| モデル | `Spec/folder_removal.qnt`、`Spec/tests.txt` | 人か agent |
+| この文書と `docs/findings.md` | `README.md`、`docs/` | 人か agent |
+| 一覧の文書 | `docs/generated/` | `just glossary generate` だけ |
+| 共通の仕組み | 残りの `Glossary/*.lean`、`Main.lean`、`mod.just` | 変えない(skill の雛形と同じ) |
+
+`docs/generated/` は 3 つの仕組みで守る。`just glossary-check` が作り直して比べ、Claude Code の hook が手での編集を断り、hk の pre-commit が `glossary/` を変えた commit で比べる。
+
+## 限界
+
+- 確かめたのは、[docs/findings.md](docs/findings.md) に書いた性質と、モデルの中だけである。「掃除が安全だ」とは言っていない。
+- 反例は、モデルの中の動きである。いまのスクリプトで実際に起こして確かめたのは、`pgrep` の失敗を「job は無い」と読むことと、保存期間の読み違いだけである。
+- 道具を使わないモデルとの比較はしていない。だから「モデルが見つけた」とは言わない。多くは、コードを読んで気づいたことを、モデルで確かめたものである。

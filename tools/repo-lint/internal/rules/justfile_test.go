@@ -245,6 +245,14 @@ helper:
 _hidden:
     echo hidden
 
+# a block
+# of comments
+import? 'local.just'
+
+# a block
+# of comments
+mod? glossary
+
 X := "a"
 `
 

@@ -160,7 +160,11 @@ func hkChecks(template bool) []hkStep {
 		{"detect-private-key", "", `"hk util detect-private-key -- {{files}}"`},
 	}
 	if !template {
-		return append(steps, hkStep{"mise-versions-check", `glob = Regex(#"` + hkVersionFiles + `"#)`, `"just mise-versions-check"`})
+		return append(
+			steps,
+			hkStep{"glossary-generated", `glob = "glossary/**"`, `"just glossary generated-check"`},
+			hkStep{"mise-versions-check", `glob = Regex(#"` + hkVersionFiles + `"#)`, `"just mise-versions-check"`},
+		)
 	}
 	return slices.Concat(
 		[]hkStep{
@@ -182,7 +186,7 @@ func (s hkStep) declaration(template bool) string {
 		switch s.name {
 		case "check-json":
 			b.WriteString(`    exclude = Regex(#"` + hkJSONExcluded + "\"#)\n")
-		case "mise-versions-check":
+		case "glossary-generated", "mise-versions-check":
 		default:
 			b.WriteString("    exclude = excluded\n")
 		}
@@ -282,7 +286,7 @@ func hkExclusions(src string, check func(where, pattern string)) {
 func hkCheckOnlyHooks() Rule {
 	const id = "hk-check-only-hooks"
 	return Rule{
-		ID: id, Why: "the git hooks only check staged files, and the fast version check runs for its inputs alone",
+		ID: id, Why: "the git hooks only check staged files, and the version and glossary checks run for their inputs alone",
 		Inputs: []Input{{Path: precommitPath, Format: Text}, {Path: justfilePath, Format: Text}, {Path: siteFiles, Format: Text, Glob: true}},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: precommitPath}

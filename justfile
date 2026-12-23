@@ -2866,3 +2866,15 @@ tel-check:
 tel-logs svc='':
     @if [ -n "${DOTFILES_PODMAN_RUN_MANIFEST:-}" ] || [ "${DOTFILES_E2E_REQUIRED:-}" = 1 ]; then echo 'Use tests.utils.isolation for isolated telemetry; refusing shared resources' >&2; exit 2; fi
     cd telemetry && if [ -n {{ quote(svc) }} ]; then {{ PODMAN_COMPOSE }} logs -f {{ quote(svc) }}; else {{ PODMAN_COMPOSE }} logs -f; fi
+
+# Provable glossary: `just glossary-check`, `just glossary generate`. Optional
+# (`?`), so that a copy of this file alone still loads, as many tests need it.
+# If the module goes missing, `just glossary-check` fails in glossary.yaml.
+mod? glossary
+
+# The glossary's gate with the pinned Quint. `just check` leaves it out: it also
+# runs in the dev container, which has no Lean. CI runs it in glossary.yaml.
+[doc('Check the provable glossary: Lean proofs, TLC, code anchors, generated documents (needs Lean and Java)')]
+[group('gate')]
+glossary-check:
+    QUINT={{ quote(QUINT) }} just glossary check

@@ -36,6 +36,8 @@ helper:
 
 _hidden:
     echo hidden
+
+mod? glossary
 `
 }
 
