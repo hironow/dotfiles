@@ -325,6 +325,8 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 合わせて約 5,900 行(テストを除く)。
 
+仕事は全部 Go へ移るが、**ファイルが 2 つだけ残る**。`claude_homes.py` と `doctor_lines.py` は、同期側の `agent_hook_doctor.py` と `codex_hooks_trust.py` がまだ import している。最後の import 元を消すのは agent home の移植なので、そのときに消える(下の「commit の順番」)。
+
 ### 移さないもの、ほかのまとまりのもの
 
 - `scripts/ps_profile_lib.sh`(159 行): `deploy.sh` と `clean` が書き込みに使う。下の「隣との境」を見る。
@@ -535,8 +537,26 @@ skill の仕組みは 3 つの場所からなる。
 
 **途中で止まったとき**に何が残るかを、はっきりさせる。
 
-- 1 件の置き換えの途中で止まると、`<home>/skills/.<name>.skills-lock-tmp` か `.<name>.skills-lock-old` が残る。本名は、古いものか新しいもののどちらかで、欠けた状態にはならない。次の回は、この 2 つを先に消す。
-- **元の誤り**: 記録(`.skills-lock-state.json`)は、全部の home を回り終えてから 1 回だけ書く。途中で止まると、置いた複製が記録に残らない。次の回は、その複製を「人が置いたもの」として扱う。中身が store と同じなら更新するが、同じでなければ `kept` にして止まる。Go は、home ごとに置き換えが終わった直後に記録を書く。
+- **元の誤り(中身が消える)**: `_swap_in`(`scripts/skills_lock.py:433`)は、古いものを `.<name>.skills-lock-old` へ rename してから、新しいものを本名へ rename する。**この 2 つの rename の間で止まると、本名が無い**。そして次の回は、置き換えを始める前に `tmp` と `backup` を**両方とも消す**(`scripts/skills_lock.py:428`)。人が直した複製がそこにあったなら、その直しは誰にも戻せない。store から作り直せるのは、store と同じ中身のときだけである。
+- 宣言から外れた skill は、次の回のどの繰り返しにも入らないので、本名が無いまま `.<name>.skills-lock-old` だけが残り続ける。その home は、その skill を黙って失う。
+- **Go の直し方(復旧の手順)**。home ごとの鍵を取った直後、どの配置よりも先に、`<home>/skills/` の**フォルダー全体**を見る。宣言の 1 件ずつではなく、残っている名前から見る。宣言から外れた skill も拾うためである。
+
+| 見つけたもの | 本名 | すること |
+| --- | --- | --- |
+| `.<name>.skills-lock-old` | 無い | backup を本名へ戻す。止まったのは 2 つの rename の間だった |
+| `.<name>.skills-lock-old` | 有る | 置き換えは終わっていたので、backup を消す |
+| `.<name>.skills-lock-tmp` | どちらでも | 消す。本名に入る前のものなので、失うものは無い |
+
+戻した件は `recovered` として報告する。復旧が終わってから、いつもの配置に進む。
+
+- **元の誤り(印が合わなくなる)**: 記録(`.skills-lock-state.json`)は、全部の home を回り終えてから 1 回だけ書く(`scripts/skills_lock.py:526`)。複製を置いた直後に止まると、記録には**前の fingerprint** が残る。home ごとに書いても、複製と記録の間に隙間がある限り同じことが起きる。その後に store が変われば、次の回は「記録とも store とも違う」として、自分で置いた複製を人のものと見なし、以後ずっと `kept` にして触らない。
+- **Go の直し方(先に書く)**。置き換えの前に、いまの fingerprint と、これから置く fingerprint の両方を記録する。置き換えの後に、新しいほうだけを残す。複製が「自分のもの」かどうかは、**どちらかに一致するか**で決める。
+
+```json
+{"<name>": {"mode": "copy", "fingerprint": "<いまの>", "next": "<これから置く>"}}
+```
+
+記録そのものは、一時ファイルに書いてから rename で置き換える(途中で止まっても、古い記録か新しい記録のどちらかが残る)。止まった後に人が直した複製は、どちらの fingerprint とも違うので `kept` のままになる。これをモデルで見る。
 - **元の誤り**: `machine_hash()` と `_load_machine_sources()` は、machine lock の JSON に `skills` が無いと例外で落ちる。Go は「machine lock が読めない」と出して、その回の復元だけをやめる。
 - `restore` が途中で止まっても、store に入った分はそのまま残る。もう一度動かせば続きから終わる。宣言は書き換えない。
 - `update --only <name>` は、CLI が成功して新しい hash が読めたときだけ宣言を書き換える。配置に失敗しても hash は戻さない(ADR-0074 の D5)。これも変えない。
@@ -547,9 +567,9 @@ skill の仕組みは 3 つの場所からなる。
 
 | 共有しているもの | いまの場所 | doctor 側の使い方 | 同期側の使い方 | 持ち主の案 |
 | --- | --- | --- | --- | --- |
-| 行の書式 `LEVEL name - detail` と水準 | `doctor_lines.py` | 書く・読む・数える | `agent_hook_doctor`、`codex_hooks_trust` が書く | **doctor が持つ**。`internal/report` に、書式・水準・集計・終了コードの決まりを置く。同期側の module は書式の 10 行だけ自分で持つ(module をまたいだ import ができないため)。読み取りと集計は doctor にしか無い |
+| 行の書式 `LEVEL name - detail` と水準 | `doctor_lines.py` | 書く・読む・数える | `agent_hook_doctor`、`codex_hooks_trust` が書く | **doctor が持つ**。`internal/report` に、書式・水準・集計・終了コードの決まりを置く。同期側の module は書式の 10 行だけ自分で持つ(module をまたいだ import ができないため)。読み取りと集計は doctor にしか無い。**`scripts/doctor_lines.py` はこの PR では消えない**(同期側の 2 本がまだ import する)。消すのは agent home の移植。`cli_boundary.PYTHON_TESTS` の行もそのときまで残る |
 | agent home の一覧 | `claude_homes.NAMES` と `sync_agents.AGENTS` と `skills_lock.CONSUMER_HOMES` の 3 か所 | 存在する home を回る | home を作り、設定を書く | **data file 1 つにする**(D-C)。下の「agent home の宣言」 |
-| home ごとの CLI の呼び方(`CLAUDE_CONFIG_DIR`、cwd、締め切り) | `claude_homes.runner` | plugin と MCP の読み書き | 使わない | **doctor が持つ** |
+| home ごとの CLI の呼び方(`CLAUDE_CONFIG_DIR`、cwd、締め切り) | `claude_homes.runner` | plugin と MCP の読み書き | 使わない | **doctor が持つ**。ただし `scripts/claude_homes.py` はこの PR では消えない(`agent_hook_doctor` がまだ import する)。消すのは agent home の移植 |
 | PowerShell profile の管理ブロックの本文と、その状態の判定 | `ps_profile_lib.sh` | `win-deploy` が「古い/閉じていない」を見る | `deploy` と `clean` が書く | **ブロックの本文を data にする**(`config/powershell/*.ps1`)。同期側が書き、doctor はその data と profile を比べるだけにする。こうすれば判定の知識が 2 か所に増えない。決めごとは無いが、両方の PR で同じファイルを触るので順番を決める |
 | `config/mise/config.toml` と生きている config の比較 | doctor.sh の `win-deploy` と `ai_tools_check` の `mise-config` の 2 か所 | 両方 | `deploy` が書く | **doctor が持つ**。2 つの検査を 1 つにする |
 | `<home>/settings.json` の形(`env` の telemetry、`hooks` の rtk) | 同期が書き、doctor が読む | `telemetry`、`claude-rtk-hook`、`headroom-routing` | 書く | **同期が書式を持つ**。doctor は読むだけ |
@@ -614,6 +634,8 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 
 先に動かせるものと、待つものを分ける。
 
+commit でいうと、1 から 5 と 7、8、11 は Jev を待たない。6 は EGM の版の取り方だけを待つ。9 と 10 だけが `jev facts --json` を要る。
+
 | 待たないもの | 理由 |
 | --- | --- |
 | doctor.sh の全部の検査(道具、PATH、Windows、WSL、brew、npm-rogue、python-retired、dump-host) | Python を 1 つも import しない |
@@ -631,13 +653,19 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 
 ### 用語集(ADR-0106 の D5)
 
-**作る。ただし 1 つの題材だけにする。** doctor の検査は状態を持たず、読むだけなので、D5 の「状態を持つまとまり」に当たらない。当たるのは、書き込む 3 つである。
+**作る。題材は 2 つ。** doctor の検査は状態を持たず、読むだけなので、D5 の「状態を持つまとまり」に当たらない。当たるのは、書き込む 3 つである。D5 は MUST なので、状態を持つものを外さない。
 
-- `skills-lock place`: consumer home のファイルを置き換える。途中で止まりうる。
-- `agent-plugins` の reconcile: home ごとの `claude-plugins.sync-state.json` に、済んだ移行と schema の cache を記録する。
-- MCP の registry: 書くのは agent の CLI なので、こちらは手順(remove してから add)だけを持つ。
+| 書き込むもの | 状態 | 止まったら | 用語集 |
+| --- | --- | --- | --- |
+| `skills-lock place` | consumer のファイルと `.skills-lock-state.json` | 人が直さないと戻らない | **作る**(下の「本 1」) |
+| `agent-plugins` の移行の記録 | home ごとの `claude-plugins.sync-state.json` | 人が直さないと戻らない | **作る**(下の「本 2」) |
+| MCP の registry | agent の CLI が持つファイル | 次の回が直す | 作らない(下の 1 文) |
 
-このうち、途中で止まったときに**人が直さないと戻らない**のは `place` だけである。だから、用語集の題材は `place` に絞る。場所は既存の `glossary/`(runner と disk の掃除と同じ module)に、`Glossary/SkillPlacement.lean` と `Spec/skill_placement.qnt` を足す。
+場所は既存の `glossary/`(runner と disk の掃除と同じ module)。名前を `Glossary/AgentHomeWrites.lean` と `Spec/agent_home_writes.qnt` にして、2 つの本をそこに入れる。
+
+**MCP の remove してから add。** 2 つの間で止まると server は消えるが、次の回は registry を読み、`drift()` が「無い」と見て `plan()` が add だけを返すので、自分で直る(`scripts/agent_mcp.py:195,215`)。だから用語集は作らず、Go のテスト 1 件で押さえる: `TestReconcileAddsBackAfterAnInterruptedReplace`(remove まで実行した registry を fake に入れ、次の reconcile が add を 1 回だけ出し、読み直して問題なしになること)。
+
+#### 本 1: skill の配置
 
 | 言葉 | 意味 |
 | --- | --- |
@@ -653,36 +681,78 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 
 | 主張 | 期待 |
 | --- | --- |
-| どこで止まっても、consumer は古いものか新しいもののどちらかであり、欠けた中身にはならない | 証明 |
+| 「本名が無く、退避がある」状態から、復旧の手順は必ず元の中身に戻す | 直した設計の証明。**いまの設計(次の回が退避を消す)は反例**: 人が直した複製が消える |
+| 宣言から外れた skill の退避も、フォルダー全体を見るので戻る | 直した設計の証明。宣言ごとに回るいまの設計は反例 |
+| どこで止まっても、復旧の手順を通った後の consumer は、古いものか新しいもののどちらかである | 証明 |
 | 人が直した複製は、`--force` が無ければ、どの経路でも置き換えられない | 証明 |
-| 印が中身と合っている複製だけを更新する | 証明 |
-| 印を home ごとに書けば、止まった後の回も複製を自分のものと認める | 直した設計の証明。いまの設計(最後に 1 回書く)は反例 |
+| 先に両方の印を書けば、複製を置いた直後に止まっても、次の回は自分の複製と認める | 直した設計の証明。**いまの設計(後から 1 回書く)は反例**。home ごとに書くだけでは直らない |
+| その停止の後に人が直した複製は、どちらの印とも違うので `kept` になる | 証明 |
 | store そのものを link 越しに見ている consumer は、決して触らない | 証明 |
-| 鍵が無いと、上の 1 つ目・2 つ目・4 つ目が破れる | `place` を 2 つにしたモデルで反例 |
-| 鍵があると、上の 5 つが成り立つ | 全状態の検査 |
+| 鍵が無いと、上の 1・3・5 が破れる | `place` を 2 つにしたモデルで反例 |
+| 鍵があると、上の全部が成り立つ | 全状態の検査 |
+
+#### 本 2: plugin の移行の記録
+
+`visit_home`(`scripts/claude_plugins.py:468`)は、「移行の plugin を全部止めた」と確かめた後に、`claude-plugins.sync-state.json` を `write_text` で直接書く。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 移行 | `retired` の 1 件。plugin をひとそろい止める |
+| 確認 | その plugin が user の scope で全部 off だと、一覧を読み直して確かめること |
+| 記録 | `claude-plugins.sync-state.json` の `retired` の 1 件。この home ではもう済んだという印 |
+| 選択 | 人が、止めた plugin をもう一度 on にすること |
+| 停止 | 確認の前、確認と記録の間、記録の書き込みの最中 |
+
+| 主張 | 期待 |
+| --- | --- |
+| 記録の書き込みの最中に止まっても、記録は前のものか新しいもののどちらかである | 直した設計(一時ファイル + rename)の証明。**いまの設計(`write_text` で直書き)は反例**: 壊れた記録は `read_state` が None にし、以後その home では移行を 1 つも走らせず、直しもしない(`scripts/claude_plugins.py:411,446`)。人が消すまで戻らない |
+| 一度記録された移行は、人の選択を上書きしない | 証明 |
+| 確認と記録の間で止まると、次の回が同じ移行をやり直す | **いまの設計の反例**。その間に人が on にした plugin は、黙ってまた off になる。docstring の「a plugin the user enables later stays on」が破れる |
+| 確認と記録の順を入れ替えても、隙間は消えない | 証明(先に記録すると、止まったときに「止めていないのに済み」になる) |
+| 隙間を無くす順番 | **未決**。1 回の書き込みで「確認した」と「止めた」を同時に残せないため。問いとして残す。当面の案は、記録に確認した時刻と plugin の一覧を入れ、次の回が「記録より後に on になったもの」を見分けられるようにすること |
 
 ほかの検査には作らない。理由をここに書いておく: 値を受け取って行を返すだけで、途中で止まっても何も残らないからである。
 
 ### commit の順番
 
-**1 本の PR にする。Jev が入った後に始める。** `ai_tools_check` が `jev facts --json` を使うので、Jev より先には終われない。
+**1 本の PR にする。** 1 から 4 と用語集(5)は Jev に依らないので、先に進められる。`ai_tools_check` を置き換える 10 だけが `jev facts --json` を待つ。
 
-| # | 種類 | 内容 | 消える元 |
+**Python の module を消す commit の決まり**: 共有している module は、**最後の import 元を消す commit で**消す。消す順を間違えると、まだ残っている Python が import で落ちる。`scripts/` を調べた結果(2026-12-24)は次のとおり。
+
+| module | import している側 | 最後の import 元 | 消える commit |
 | --- | --- | --- | --- |
-| 1 | 構造 | `dump/harness/agent-homes.json` を作り、`claude_homes.NAMES`、`skills_lock.CONSUMER_HOMES`、`sync_agents.AGENTS` の 3 つをそこから作る。振る舞いは変えない | 3 つの一覧 |
-| 2 | 足場 | module `tools/doctor`、`internal/report`、port と fake、`just doctor-build`。`bootstrap.ps1`、`self-check`、container の 4 件、`post-create.sh`、`install.sh`、`deploy.sh`、`.cursor/install.sh` に build を足す | なし |
-| 3 | 移植 | `internal/machine` と `internal/winhost`。元のテストの表を Go のテストにする | なし |
-| 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`rogue_npm_globals.sh`、`retired_python_tools.sh`、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) |
-| 5 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`。recipe と `deploy.sh` を切り替える | `claude_homes.py`、`claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト |
-| 6 | 用語集 | `place` の本(`Glossary/SkillPlacement.lean`、`Spec/skill_placement.qnt`)。コードは変えない | なし |
-| 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵を含む)。6 つの recipe と `.cursor/install.sh` を切り替える | `skills_lock.py` とそのテスト |
-| 8 | 移植+切り替え | `codex-sandbox` と `codex-plugin-hooks` を doctor の中に入れる | `codex_sandbox_tools.py`、`codex_plugin_hooks.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト |
-| 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移し、`repo-lint` に `rtk-run-verbs` を足す。`just status` を切り替える。`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_lines.py`、`doctor_output.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` |
-| 10 | 後始末 | `cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | なし |
+| `claude_homes` | `agent_hook_doctor`、`agent_mcp`、`ai_tools_check`、`claude_plugins`、`headroom_mcp` | `agent_hook_doctor`(同期側。この PR では消えない) | **この PR では消さない**。agent home の移植が消す |
+| `doctor_lines` | `agent_hook_doctor`、`agent_mcp`、`ai_tools_check`、`claude_homes`、`claude_plugins`、`codex_hooks_trust`、`codex_plugin_hooks`、`doctor_output` | `agent_hook_doctor` と `codex_hooks_trust`(同期側) | **この PR では消さない**。同上 |
+| `doctor_output` | `ai_tools_check` | `ai_tools_check` | 10(`cli_boundary.PYTHON_ADAPTERS` の行も一緒に) |
+| `skills_lock` | `ai_tools_check` | `ai_tools_check` | 10 |
+| `windows_env` | `ai_tools_check`、`claude_git_bash` | `ai_tools_check` | 10 |
+| `claude_git_bash` | `ai_tools_check` | `ai_tools_check` | 10 |
 
-構造の変更(1)と振る舞いの変更は commit を分ける(Tidy First)。
+| # | 種類 | 内容 | 消える元 | Jev |
+| --- | --- | --- | --- | --- |
+| 1 | 構造 | `dump/harness/agent-homes.json` を作り、`claude_homes.NAMES`、`skills_lock.CONSUMER_HOMES`、`sync_agents.AGENTS` の 3 つをそこから作る。振る舞いは変えない | 3 つの一覧 | 不要 |
+| 2 | 足場 | module `tools/doctor`、`internal/report`、port と fake、`just doctor-build`。`bootstrap.ps1`、`self-check`、container の 4 件、`post-create.sh`、`install.sh`、`deploy.sh`、`.cursor/install.sh` に build を足す | なし | 不要 |
+| 3 | 移植 | `internal/machine` と `internal/winhost`。元のテストの表を Go のテストにする | なし | 不要 |
+| 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`rogue_npm_globals.sh`、`retired_python_tools.sh`、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
+| 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
+| 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe と `deploy.sh` を切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の版だけ待つ |
+| 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える。`skills_lock.py` は `ai_tools_check` がまだ import するので残す | なし | 不要 |
+| 8 | 移植+切り替え | `codex-sandbox` と `codex-plugin-hooks` を doctor の中に入れる。`claude_git_bash.py` と `windows_env.py` は `ai_tools_check` がまだ import するので残す | `codex_sandbox_tools.py`、`codex_plugin_hooks.py` とそのテスト | 不要 |
+| 9 | 移植 | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移し、`repo-lint` に `rtk-run-verbs` を足す | Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
+| 10 | 切り替え | `just status` と doctor を `internal/aitools` に切り替える。`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト | **要る** |
+| 11 | 後始末 | `cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | なし | 不要 |
 
-どの commit で止めても main は動く。1 は一覧の置き場所を変えるだけ。4 の後は doctor が Go で、子の Python はそのまま。5、7、8、9 はそれぞれ別の道具なので、途中で止めても残りは Python のまま動く。
+構造の変更(1)と振る舞いの変更は commit を分ける(Tidy First)。用語集(5)は、本 1 を使う 7 と本 2 を使う 6 より先に置く。
+
+**「どの commit で止めても main は動く」を、述べるだけにしない。** commit ごとに次を動かし、通ってから次へ進む。
+
+```
+for f in scripts/*.py; do uv run --frozen python -c "import importlib.util,sys;
+  spec=importlib.util.spec_from_file_location('m','$f'); m=importlib.util.module_from_spec(spec);
+  spec.loader.exec_module(m)" || echo "BROKEN $f"; done
+```
+
+import で副作用のあるものは `--help` で起動する(`sync_agents.py`、`agent_hook_doctor.py`、`codex_hooks_trust.py`、`skills_lock.py`、`check_effective_settings.py`)。`just test-unit -k <消した module の名前>` も、その commit で動かす。この手順を recipe にはしない(1 回限りの確認なので)。
 
 ### 元との比べ方と、確かめ方
 
@@ -693,6 +763,8 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 - **乱数で作った機体。** 次を乱数で作り、500 件ほど両方に通す: `settings.json` の形(壊れた JSON、`env` が配列、`hooks` が空)、PATH 上の複製の並び、`.claude.json` の MCP の登録、`skill-lock.json` と machine lock の食い違い、`icacls` の出力、`wsl -l --running` の答え、`findmnt` の答え、永続 PATH の文字列(cp932 の byte を含むもの)。違いは、上の「元の誤り」の表にあるものだけであることを見る。
 - **doctor.sh との突き合わせ。** 4 の commit では、この PC で `bash scripts/doctor.sh`(移す前の版)と `doctor` を両方動かし、行を比べる。どちらも読むだけなので安全である。`--fix` は動かさない。
 - **build が無いときの道。** `output/doctor/` を空にした作り物の checkout で起動側を動かし、`ERR doctor-build` と exit 1 を見る。`just self-check` と container の 4 件は、build を足した後に 0 で終わることを見る。
+- **止めてみる。** `place` を、2 つの rename の間、複製を置いた直後、記録を書いている最中の 3 か所で止め(テストから port に失敗を注入する)、もう一度動かして、人が直した複製が戻ること、自分の複製が `kept` にならないことを見る。宣言から外した skill の退避が戻ることも、同じやり方で見る。plugin の移行の記録も、確認の後・記録の前で止めて、同じように見る。
+- **commit ごとに、残っている Python が起動することを見る**(上の「commit の順番」の手順)。
 - **Windows の本物での確認。** registry の読み取り、`icacls`、`wsl.exe -l --running`、`WinGet/Links` の有無は、読むだけの呼び出しなので、この PC で確かめる。書き込む検査(`codex-sandbox --fix`)は、作り物のフォルダーでだけ動かす。
 - **root が要るもの。** 無い。WSL の中で動かす検査も、`findmnt` を読むだけである。
 - core-shell-gate と mutation-sweep を `internal/*` の全部に通す。`shell-decisions.txt` には、shell が分岐してよい理由を 1 行ずつ書く。
