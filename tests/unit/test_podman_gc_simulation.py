@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from _bash_fakes import require_bash_fakes as require_shared_bash_fakes
 from _bash_hook import bash_path, resolve_bash, run_bash
-from _pwsh import powershell_identity, resolve_pwsh
+from _pwsh import NO_STARTUP_PROFILE, powershell_identity, resolve_pwsh
 
 ROOT = Path(__file__).resolve().parents[2]
 JQ = shutil.which("jq")
@@ -384,6 +384,7 @@ function Start-Process {{
         "APPDATA": str(scratch),
         "RUNNER_GC_KEEP_TAG_PREFIX": prefix,
         "RUNNER_GC_RETENTION": retention,
+        **NO_STARTUP_PROFILE,
     }
     # Where a machine keeps a prebuilt module analysis cache (the
     # windows-latest runner does), use it: without it Windows PowerShell 5.1
@@ -1074,6 +1075,7 @@ def test_powershell_replay_runs_inside_its_temp_dir_like_production(
     assert env["SystemDrive"] == os.environ.get("SystemDrive", "")
     for name in ("TEMP", "TMP", "LOCALAPPDATA", "APPDATA"):
         assert Path(env[name]).is_relative_to(tmp_path), name
+    assert env.items() >= NO_STARTUP_PROFILE.items()
 
 
 def test_powershell_override_must_name_an_executable(tmp_path):
