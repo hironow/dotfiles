@@ -4,6 +4,7 @@ Helper tools for development and testing.
 
 - agent-home-refs: Go tool that finds dead file references in deployed agent instructions (`just check-agent-refs`)
 - [brotli-doctor](../docs/runbook/brotli-doctor.md): Go tool that inspects installed CLI binaries without executing them and collects Brotli evidence (not a verdict)
+- bump-tool: Go tool that moves the ruff or ty pin in every file that declares it and locks the uv projects again (`just bump-tool`)
 - [ca-doctor](../docs/runbook/ca-doctor.md): Go tool that diagnoses CA config health and reviewed CA incidents
 - forbidden-tokens: Go tool that keeps the tokens of a local list out of commits, commit messages, the tree and pull request bodies (`just check-forbidden-tokens`)
 - [kernel-doctor](../docs/runbook/kernel-doctor.md): Go tool that checks the running or reported Linux kernel version against a reviewed CVE fix floor (not a verdict)

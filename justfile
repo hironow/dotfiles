@@ -2200,7 +2200,7 @@ prune-retired-python-tools:
 [doc('Move the ruff or ty pin everywhere and re-lock the uv projects')]
 [group('setup')]
 bump-tool tool version:
-    @{{ UV_RUN }} scripts/bump_tool.py {{ tool }} {{ version }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/bump-tool run -exec "bash ../../scripts/just_cli_cwd.sh" . {{ quote(tool) }} {{ quote(version) }}
 
 # ------------------------------
 # Connect sets
