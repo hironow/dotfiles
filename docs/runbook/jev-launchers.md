@@ -272,24 +272,26 @@ taskkill /T /F /PID <ProcessId of headroom.exe>
 
 ### What headroom compresses (measured)
 
-Measured by calling `headroom_compress` directly on headroom 0.40.0 with the `proxy,code` extras.
+Measured by calling `headroom_compress` directly on headroom 0.46.0 with the `proxy,code` extras.
 Re-run the same measurement with `just headroom-compress-measure`.
 
 | payload | ratio |
 |---|---|
 | 700 log lines | **0.001** |
 | 700-object JSON array | **0.334** |
-| 700-line `ls -la` listing | **0.890** |
-| repetitive prose | 1.000 — unchanged |
+| 700-line `ls -la` listing | 1.000 — unchanged |
+| repetitive prose | **0.012** |
 
-Structured output shrinks heavily, aligned listings shrink slightly, and prose returns unchanged.
-Even if the canary result is flat, a 1.000 ratio for prose is the expected result, not a proxy failure.
+Logs and JSON shrink heavily, and an aligned listing returns unchanged.
+The repetitive prose is one line repeated 100 times: headroom keeps one copy and writes the count.
+Prose without repeated lines returns unchanged, as four Markdown documents of this repository showed.
+Even if the canary result is flat, a 1.000 ratio for such prose is the expected result, not a proxy failure.
 
 The 4 inputs used for measurement are identical byte sequences every time (the tests of `tools/headroom-compress-measure` pin each sha256).
 So if the numbers move after a version bump, the compressor changed.
 Re-measure after bumping, and update this table if the numbers change.
 
-We do not speculate here on why prose does not shrink.
+We do not speculate here on why such prose does not shrink.
 Because the pinned extras include the full ONNX stack (`onnxruntime`, `transformers`, `tokenizers`), "the ML path requires `headroom-ai[ml]`" is not the reason.
 Nothing else was measured.
 
