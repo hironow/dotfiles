@@ -8,6 +8,7 @@ Helper tools for development and testing.
 - [ca-doctor](../docs/runbook/ca-doctor.md): Go tool that diagnoses CA config health and reviewed CA incidents
 - dns-records: Go tool that shows a domain's DNS records and checks propagation or a move to other nameservers, without `dig` (`just dns-lookup`, `dns-compare`, `dns-propagation`, `dns-migrate-check`)
 - forbidden-tokens: Go tool that keeps the tokens of a local list out of commits, commit messages, the tree and pull request bodies (`just check-forbidden-tokens`)
+- gcloud-auth-check: Go tool that says whether gcloud's two logins work and what to run if not (`just emu-gcloud-auth-check`)
 - gcp-cost-audit: Go tool that reads a GCP project through `gcloud` and names what has no bound; read-only (`just gcp-cost-audit`)
 - [kernel-doctor](../docs/runbook/kernel-doctor.md): Go tool that checks the running or reported Linux kernel version against a reviewed CVE fix floor (not a verdict)
 - [mise-versions](./mise-versions/README.md): Go tool that writes `config/mise/image-tools.toml` versions into both `install.sh` files and checks for drift

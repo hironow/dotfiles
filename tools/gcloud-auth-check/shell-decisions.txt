@@ -1,0 +1,7 @@
+main.go	credentials	err == nil && runtime.GOOS != "windows"	branch	Windows has no permission bits, so the mode that Go returns there says nothing.
+main.go	credentials	runtime.GOOS != "windows"	branch	Windows has no permission bits, so the mode that Go returns there says nothing.
+main.go	look	authcheck.DefaultTokenArgs()	pingpong	The active account comes from the first answers; the token question can only follow them.
+main.go	look	authcheck.PolicyArgs(project)	pingpong	Each project that the core chose is asked for its policy in turn.
+main.go	look	named != ""	branch	The environment names the file, or gcloud's own one is used.
+main.go	look	state.Projects()	pingpong	The projects come from the settings and the file that were read before.
+main.go	run	len(args) > 0	branch	CLI usage: the check takes no argument.

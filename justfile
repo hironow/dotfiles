@@ -2745,10 +2745,10 @@ emu-port-check:
 emu-pg-verify:
     cd emulator && bash scripts/verify-postgres.sh
 
-# Check gcloud auth (detailed + strict) for emulator usage
+# Check gcloud auth (the CLI login and ADC) for emulator usage; changes nothing
 [group('emulator')]
 emu-gcloud-auth-check:
-    cd emulator && bash scripts/check-gcloud-auth.sh --details --strict --verbose
+    @DOTFILES_CLI_CWD={{ quote(invocation_directory()) }} mise exec -- go -C tools/gcloud-auth-check run -exec "bash ../../scripts/just_cli_cwd.sh" .
 
 # Update emulator deps (uv lock --upgrade + sync)
 [group('emulator')]
