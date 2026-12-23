@@ -4,5 +4,5 @@ go 1.27.4
 
 require (
 	github.com/goccy/go-json v0.12.0
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 )
