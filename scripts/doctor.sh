@@ -389,8 +389,11 @@ EOF_MP
       while IFS= read -r _wd; do
         [ -n "$_wd" ] || continue
         [[ "$_wd" == docker-desktop* ]] && continue
+        # A failed probe is unreadable, so skip it. `set -e` would otherwise
+        # end the whole doctor here: wsl.exe exits 127 when it cannot open a
+        # session (WSAETIMEDOUT under memory pressure).
         _wroot="$(MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
-          wsl.exe -d "$_wd" -e findmnt -no FSTYPE,OPTIONS / 2>/dev/null | tr -d '\0\r')"
+          wsl.exe -d "$_wd" -e findmnt -no FSTYPE,OPTIONS / 2>/dev/null | tr -d '\0\r')" || continue
         # judge fstype + FIRST option only: healthy roots carry
         # `errors=remount-ro` later in the option string
         # shellcheck disable=SC2086
