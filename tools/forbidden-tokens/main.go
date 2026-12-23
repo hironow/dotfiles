@@ -104,14 +104,14 @@ func loadList(stderr io.Writer) (string, tokenscan.Tokens, error) {
 		return "", nil, err
 	}
 	for _, list := range tokenscan.ListPaths(os.Getenv("DOTFILES_FORBIDDEN_TOKENS"), os.Getenv("XDG_CONFIG_HOME"), home) {
-		text, err := os.ReadFile(list)
+		text, err := os.ReadFile(list) //nolint:gosec // G703: the operator names their own list; only its tokens are read.
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return "", nil, err
 		}
-		info, err := os.Stat(list)
+		info, err := os.Stat(list) //nolint:gosec // G703: the same list, for its mode.
 		if err != nil {
 			return "", nil, err
 		}
@@ -228,7 +228,7 @@ func addedLines(args ...string) (string, error) {
 }
 
 func git(stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false"}, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	if err != nil {
