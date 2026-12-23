@@ -1,0 +1,4 @@
+# One scripted test per line: <file> <module>
+Spec/folder_removal.qnt in_place
+Spec/folder_removal.qnt retired
+Spec/folder_removal.qnt retired_at_job_end

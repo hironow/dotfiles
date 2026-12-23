@@ -57,6 +57,11 @@ steps {
     exclude = excluded
     check = "hk util detect-private-key -- {{files}}"
   }
+  ["glossary-generated"] {
+    depends = "forbidden-tokens-staged"
+    glob = "glossary/**"
+    check = "just glossary generated-check"
+  }
   ["mise-versions-check"] {
     depends = "forbidden-tokens-staged"
     glob = Regex(#"^(config/mise/(image-tools|config)\.toml|\.devcontainer/features/dotfiles-tools/install\.sh|install\.sh|tools/mise-versions/.*)$"#)
@@ -197,6 +202,8 @@ func TestHKRejectsUnsupportedSyntax(t *testing.T) {
 			{"detect-private-key", "check-json"},
 			{"detect-private-key", "trailing-whitespace"},
 			{"just mise-versions-check", "just check"},
+			{"glossary/**", "**"},
+			{"just glossary generated-check", "just glossary generate"},
 			{"just mise-versions-check", "just mise-versions-check {{files}}"},
 			{"image-tools", "other"},
 			{"^(", "."},

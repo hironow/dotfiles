@@ -413,7 +413,7 @@ func justfileNoDeprecated() Rule {
 // an attribute, a setting, an alias, an export, an import, a module, a body
 // line, a closing brace, a blank line, or a variable or function definition.
 func newNotRecipeHeader() *regexp.Regexp {
-	return pyRegexp(`^(#|\[|set |alias |export |import |mod |\s|\}|$)` +
+	return pyRegexp(`^(#|\[|set |alias |export |(?:import|mod)\?? |\s|\}|$)` +
 		`|^[A-Za-z_][\w-]*\s*:=` +
 		`|^[A-Za-z_][\w-]*\([^)]*\)\s*:=`)
 }

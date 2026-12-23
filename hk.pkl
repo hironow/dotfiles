@@ -48,6 +48,11 @@ steps {
     exclude = excluded
     check = "hk util detect-private-key -- {{files}}"
   }
+  ["glossary-generated"] {
+    depends = "forbidden-tokens-staged"
+    glob = "glossary/**"
+    check = "just glossary generated-check"
+  }
   ["mise-versions-check"] {
     depends = "forbidden-tokens-staged"
     glob = Regex(#"^(config/mise/(image-tools|config)\.toml|\.devcontainer/features/dotfiles-tools/install\.sh|install\.sh|tools/mise-versions/.*)$"#)
