@@ -2248,7 +2248,7 @@ gcloud-list:
 [doc('Audit a GCP project for unbounded cost; read-only, project is an argument')]
 [group('cloud')]
 gcp-cost-audit project *args:
-    @{{ UV_RUN }} scripts/gcp_cost_audit.py {{ project }} {{ args }}
+    @DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/gcp-cost-audit run -exec "bash ../../scripts/just_cli_cwd.sh" . {{ quote(project) }} {{ args }}
 
 # List: Azure accounts
 [group('cloud')]
