@@ -194,11 +194,11 @@ func (p *parser) skipComment() (bool, error) {
 		p.pos += len(untilLineEnd(p.text[p.pos:]))
 		return true, nil
 	case p.at("/*"):
-		length := strings.Index(p.text[p.pos:], "*/")
-		if length < 0 {
+		body, _, closed := strings.Cut(p.text[p.pos+len("/*"):], "*/")
+		if !closed {
 			return false, failure(p.line(), "the comment is not closed")
 		}
-		p.pos += length + len("*/")
+		p.pos += len("/*") + len(body) + len("*/")
 		return true, nil
 	}
 	return false, nil

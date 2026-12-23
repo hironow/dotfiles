@@ -72,6 +72,7 @@ func TestParseReadsTheRawExpressionOfAnAttribute(t *testing.T) {
 		{"heredoc at the end of the file", "a = <<EOT\n}\nEOT", "<<EOT\n}\nEOT"},
 		{"the first of two", "a = 1\na = 2", "1"},
 		{"a dashed name", "a-b = 2\na = 1", "1"},
+		{"every kind of character in a name", "AZ-_09az = 2\na = 1", "1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := parse(t, c.text+"\nz = 9").Attributes; got["a"] != c.want || got["z"] != "9" {
@@ -94,14 +95,17 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		{"stray close", "a = 1\n}\n", "line 2: unexpected }"},
 		{"no equals sign or brace", "a \"b\"\nc = 1", "line 1: expected { after the labels of a"},
 		{"no name", "a = 1\n= 2\n", "line 2: expected a name"},
+		{"a name that starts with a digit", "1a = 2", "line 1: expected a name"},
 		{"label before an equals sign", "a \"b\" = 1", "line 1: expected { after the labels of a"},
 		{"two items on a line", "a { b = 1 } c = 2", "line 1: expected the end of the line after the block a"},
 		{"unclosed string", "x = 1\na = \"b\nc = 1\n", "line 2: the string is not closed"},
 		{"string cut at the end", `a = "b`, "line 1: the string is not closed"},
 		{"string ends in a backslash", `a = "b\`, "line 1: the string is not closed"},
 		{"unclosed interpolation", `a = "${b"`, "line 1: the string is not closed"},
+		{"interpolation cut at the end", `a = "${b`, "line 1: the string is not closed"},
 		{"unclosed label", "a \"b {\n}", "line 1: the string is not closed"},
 		{"unclosed comment", "a = 1\n/* b", "line 2: the comment is not closed"},
+		{"comment opened by /*/ is not closed by it", "a = 1\n/*/ b", "line 2: the comment is not closed"},
 		{"unclosed comment in an expression", "a = 1 /* b", "line 1: the comment is not closed"},
 		{"unclosed heredoc", "a = <<EOT\nb\n", "line 1: the heredoc is not closed"},
 		{"heredoc without a body", "a = <<EOT", "line 1: the heredoc is not closed"},
