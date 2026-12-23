@@ -58,7 +58,6 @@ func gcBase() Inputs {
 		fsckSh:         "wsl_vhdx_locate_hint \"$distro\"\n",
 		gcStatusScript: statusShFixture,
 		githubStatusSh: "gh api \"orgs/$o/actions/runners\" --paginate --jq '.runners[]'\ngh api \"repos/$r/actions/runners\" --paginate --jq '.runners[]'\necho 'wait 5 min for the self-heal'\n",
-		gcModel:        "val RETENTION_SECONDS = 7200\nageSeconds > RETENTION_SECONDS\nval ParentProtection = parentExists\nval ReferenceProtection = referenced implies imageExists\nval ConfigurationProtection = not(configurationOk) implies not(removed)\n",
 	}
 }
 
@@ -98,7 +97,7 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"no UAC relaunch", edit(iw, "-Verb RunAs ", ""), "test_gc_installer_offers_uac_elevation_for_s4u"},
 		{"the hook path keeps backslashes", edit(iw, "$hookCmd = $payload -replace '\\\\', '/'", "$hookCmd = $payload"), "test_windows_hook_path_is_dotenv_parseable"},
 		{"bun litter has no floor", edit(w, "(Get-Date).AddHours(-24)", "(Get-Date)"), "test_win_gc_sweeps_bun_stale_renames_with_a_day_floor"},
-		{"the model retention moves", edit(gcModel, "RETENTION_SECONDS = 7200", "RETENTION_SECONDS = 3600"), "test_model_and_real_retention_and_guards_lockstep"},
+		{"the default retention moves", edit(w, "else { '2h' }", "else { '1h' }"), "test_model_and_real_retention_and_guards_lockstep"},
 		{"DateKind is set unconditionally", edit(w, "$convert = @{ InputObject = $text }", "$convert = @{ InputObject = $text; DateKind = 'String' }"), "test_get_podman_json_asks_the_real_cmdlet_for_date_kind"},
 		{"a second ConvertFrom-Json", edit(w, "$items.Count", "$items.Count; $x = $y | ConvertFrom-Json"), "test_get_podman_json_asks_the_real_cmdlet_for_date_kind"},
 		{"a phrase search without the hook", edit(gcStatusScript, `grep -lF "${_h} is not a valid path to a script" x`, `grep -lF "is not a valid path to a script" x`), "test_rejection_scan_is_anchored_to_the_hook_path"},

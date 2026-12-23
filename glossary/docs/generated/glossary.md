@@ -60,6 +60,18 @@
 | 反例あり | 直した設計で、job の途中の step が起こした掃除がその job を数えなくても、job が使っているフォルダーの中身は消されない | ごみ置き場への移動, ほかの job, 開発用の cache | Quint 反例: `Spec/folder_removal.qnt` `retired_caller_ignored.contentKept` |
 | 反例あり | 直した設計では、job が使っているフォルダーは、いつも元の場所に在る | ごみ置き場への移動, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathKept` |
 | 反例あり | 直した設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る | ごみ置き場への移動, job の使用, 掃除の中断 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathBackAfterSweep` |
+| 証明済み | いまの手順(image を見る、container を全部見る、job を調べる、image をもう一度見る、強制せずに消す)では、container が使っている image は消えない | image, container | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.usedStays` |
+| 証明済み | いまの手順では、保存期間より新しい image も、ちょうど保存期間の image も消えない | image, 保存期間 | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.youngStays` |
+| 証明済み | いまの手順では、最後に見たときに情報を読めなかった image は消えない | image | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.unreadStays` |
+| 証明済み | いまの手順では、最後に見たときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.seenProtectedStays` |
+| 証明済み | いまの手順では、job を調べたときに job が動いていれば、image は消えない(強制を除く) | image, job の検査, job | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.busyStays` |
+| 証明済み | いまの手順では、tag の無い親の image は、一緒には消えない | image | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.parentStays` |
+| 反例あり | Podman に強制して消させても、container が使っている image は消えない | image, container | Quint 反例: `Spec/podman_image.qnt` `one_image_forced.usedStays` |
+| 反例あり | `--no-prune` を付けずに消しても、tag の無い親の image は、一緒には消えない | image | Quint 反例: `Spec/podman_image.qnt` `one_image_pruning.parentStays` |
+| 反例あり | 消す直前にもう一度見なくても、job を調べたときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image_looked_at_once.earlierProtectedStays` |
+| 反例あり | いまの手順では、消す瞬間に保護の tag が付いている image は消えない | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image.protectedStays` |
+| 反例あり | いまの手順では、job が取り、これから使う image は消えない | image, job | Quint 反例: `Spec/podman_image.qnt` `one_image.neededStays` |
+| 未決定 | job の検査と削除の間(ごく短い)に始まった job が、古い image を使おうとして、container を作る前に失うことがある。job は取り直すか、失敗する。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか? | image, job, job の検査 | 業務側への質問。空白を示す反例: `Spec/podman_image.qnt` `one_image.neededStays` |
 | 未決定 | 検査と移動の間(ごく短い)に始まった job は、使い始めたフォルダーの場所を失って、失敗しうる。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか? | ごみ置き場への移動, job, job の使用 | 業務側への質問。空白を示す反例: `Spec/folder_removal.qnt` `retired.pathKept`, `Spec/folder_removal.qnt` `retired.pathBackAfterSweep` |
 | 未決定 | ある道具について、workflow が使う系列が 5 つを超えたら、消えた系列は job のたびに取り直しになる。残す数は、誰が、何を見て決めるか? | 系列, toolcache の版 | 業務側への質問。モデルで示せない理由: どの系列を使うかは各 repo の workflow に書いてあり、runner の中からは見えない |
 | 未決定 | job の検査が失敗し続けると、掃除は何も消さず、いつか disk が埋まる。何回続いたら、誰に知らせるか? | 分からない, job の検査, 掃除 | 業務側への質問。モデルで示せない理由: 知らせる相手と、待ってよい回数は、運用の決めごとである |

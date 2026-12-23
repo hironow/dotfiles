@@ -1076,20 +1076,6 @@ lint:
     @just repo-lint
     @echo '✅ lint done.'
 
-# Formal GC safety: bounded seeded model traces plus real-script fake-I/O replay.
-[group('lint')]
-[script]
-spec-check:
-    set -euo pipefail
-    for spec in scripts/spec/*.qnt; do
-      [ -f "$spec" ] || { echo 'No safety models found in scripts/spec' >&2; exit 1; }
-      {{ QUINT }} typecheck "$spec"
-      {{ QUINT }} test "$spec" --backend typescript --max-samples 100
-      {{ QUINT }} run "$spec" --backend typescript --invariant Safety --max-samples 1000 --max-steps 12 --seed 565 --verbosity 1
-    done
-    # One worker per core, as `just test-unit` runs the same file.
-    {{ UV_RUN }} --group dev --with pytest-xdist==3.8.0 pytest -n auto -q tests/unit/test_podman_gc_simulation.py
-
 # check: strict gate, never writes. `just ci`, `just check-all`, and CI's
 # check.yaml run it; CI runs its three parts (check-except-go, go-lint,
 # go-test) as parallel jobs (ADR-0089). The Go legs run last: golangci for three
@@ -1114,7 +1100,6 @@ check-except-go:
     @echo '🔎 Python (ty check per platform, ADR 0044)...'
     @just check-ty
     @just rttm-check
-    @just spec-check
     @echo '🔎 Shell (shellcheck)...'
     git ls-files -z '*.sh' ':!emulator' | xargs -0 -r mise x -- shellcheck
     @echo '🔎 Markdown (markdownlint-cli2)...'

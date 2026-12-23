@@ -233,6 +233,9 @@ theorem readings_agree (n : Nat) (u : TimeUnit) : SameReading ⟨n, some u⟩ :=
 def removal (main invariant : String) : QuintRef :=
   { file := "Spec/folder_removal.qnt", main, invariant }
 
+def imageRemoval (main invariant : String) : QuintRef :=
+  { file := "Spec/podman_image.qnt", main, invariant }
+
 def claims : List (Claim Term) := [
   { about := [sweep, target, job],
     statement := "用語集に、ID の重なり、無い語への参照、循環する定義は無い",
@@ -306,7 +309,50 @@ def claims : List (Claim Term) := [
     statement := "直した設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る",
     verdict := .counterexample, evidence := .violated (removal "retired" "pathBackAfterSweep") },
 
+  -- Podman の image を 1 つ消す手順。Linux と Windows で同じ順に進む
+  { about := [image, container],
+    statement := "いまの手順(image を見る、container を全部見る、job を調べる、image をもう一度見る、強制せずに消す)では、container が使っている image は消えない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "usedStays") },
+  { about := [image, retention],
+    statement := "いまの手順では、保存期間より新しい image も、ちょうど保存期間の image も消えない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "youngStays") },
+  { about := [image],
+    statement := "いまの手順では、最後に見たときに情報を読めなかった image は消えない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "unreadStays") },
+  { about := [image, keepTag],
+    statement := "いまの手順では、最後に見たときに保護の tag が付いていた image は消えない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "seenProtectedStays") },
+  { about := [image, jobCheck, job],
+    statement := "いまの手順では、job を調べたときに job が動いていれば、image は消えない(強制を除く)",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "busyStays") },
+  { about := [image],
+    statement := "いまの手順では、tag の無い親の image は、一緒には消えない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "parentStays") },
+
+  -- その手順から、条件を 1 つずつ外す
+  { about := [image, container],
+    statement := "Podman に強制して消させても、container が使っている image は消えない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image_forced" "usedStays") },
+  { about := [image],
+    statement := "`--no-prune` を付けずに消しても、tag の無い親の image は、一緒には消えない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image_pruning" "parentStays") },
+  { about := [image, keepTag],
+    statement := "消す直前にもう一度見なくても、job を調べたときに保護の tag が付いていた image は消えない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image_looked_at_once" "earlierProtectedStays") },
+
+  -- その手順にも残る隙間
+  { about := [image, keepTag],
+    statement := "いまの手順では、消す瞬間に保護の tag が付いている image は消えない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image" "protectedStays") },
+  { about := [image, job],
+    statement := "いまの手順では、job が取り、これから使う image は消えない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image" "neededStays") },
+
   -- 問い
+  { about := [image, job, jobCheck],
+    statement := "job の検査と削除の間(ごく短い)に始まった job が、古い image を使おうとして、container を作る前に失うことがある。job は取り直すか、失敗する。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか?",
+    verdict := .undecided,
+    evidence := .question [imageRemoval "one_image" "neededStays"] },
   { about := [retirement, job, folderUse],
     statement := "検査と移動の間(ごく短い)に始まった job は、使い始めたフォルダーの場所を失って、失敗しうる。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか?",
     verdict := .undecided,

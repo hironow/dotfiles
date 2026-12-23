@@ -22,33 +22,30 @@ receipts below were made with the Bash script that it replaced. The Windows side
 
 ## Model and implementation boundaries
 
-`scripts/spec/podman_image_gc.qnt` models one candidate and its parent. Its
-`Safety` contains only required properties. The initial observation and final
-observation are separate actions. A keep alias, metadata failure or foreign job
-may appear before final inspection. A container reference may appear after final
-inspection; nonforced engine removal refuses it. Equality at the retention
-threshold retains the image: deletion requires age **greater than** 7200 seconds.
+`glossary/Spec/podman_image.qnt` models one image and its parent, and
+`just glossary-check` checks every reachable state. The first look at the image, the look at the
+containers, the check for a job, the second look, and the removal are separate steps. A protection
+tag, a container, a job, or a failed read may come between any two of them. An image exactly as old
+as the retention stays. The claims, and the gaps that remain, are in
+[the generated glossary](../../glossary/docs/generated/glossary.md) and in
+[the findings](../../glossary/docs/findings.md).
 
 | Model property/action | Go guard (`tools/disk-gc`) | PowerShell guard / I/O boundary | PowerShell tests in `test_podman_gc_simulation.py` |
 | --- | --- | --- | --- |
-| `ForeignJobProtection` | `runner.Check`; `podmanMayGoOn` before every removal | `Test-ForeignWorker`, ancestry exclusion, recheck | `test_real_script_replay_scenarios`, `test_powershell_public_gc_replay` |
-| `ConfigurationProtection` | `readRetention`: digits only, bound before multiplication; a mistake stops every stage | `Get-PodmanCutoff`: decimal digit bound before integral conversion, clock exception/range checks | `test_invalid_or_excessive_retention_retains_both_inventories`, `test_decimal_leading_zeros_and_explicit_zero_collect` |
-| `AgeProtection` | `Rules.old`: parsed Created `< Cutoff` | `Test-PodmanImageEligible`: parsed Created `< Cutoff` | `test_real_script_two_hour_boundary`, `test_non_string_created_is_kept` |
-| `MetadataProtection` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image | guarded CLI result, strict JSON/property checks, exceptions retain remaining inventory | `test_malformed_or_different_full_image_identity_retained`, `test_different_full_image_identity_fails_closed` |
-| `ObservedKeepProtection`, `observe` | `localName` applied to each RepoTag; second image inspect | ordinal prefix comparison on every normalized RepoTag; second inspect | `late_keep` replay |
-| `ReferenceProtection`, `acquireReference` | `containers` read again, `InUse`; nonforced `podman rmi` | `Get-PodmanContainers`; nonforced guarded rmi | `test_mixed_native_reference_protection` |
-| `ParentProtection` | explicit `rmi --no-prune` | guarded `@('rmi', '--no-prune', ...)` | `test_powershell_public_gc_replay` |
-| `DeletePrecondition`, `remove` | `podmanImage`: all guards before individual rmi | all guards before individual guarded rmi | `test_real_script_replay_scenarios` |
+| `busyStays` | `runner.Check`; `podmanMayGoOn` before every removal | `Test-ForeignWorker`, ancestry exclusion, recheck | `test_real_script_replay_scenarios`, `test_powershell_public_gc_replay` |
+| (outside the model: the sweep stops before these steps) | `readRetention`: digits only, bound before multiplication; a mistake stops every stage | `Get-PodmanCutoff`: decimal digit bound before integral conversion, clock exception/range checks | `test_invalid_or_excessive_retention_retains_both_inventories`, `test_decimal_leading_zeros_and_explicit_zero_collect` |
+| `youngStays` | `Rules.old`: parsed Created `< Cutoff` | `Test-PodmanImageEligible`: parsed Created `< Cutoff` | `test_real_script_two_hour_boundary`, `test_non_string_created_is_kept` |
+| `unreadStays` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image | guarded CLI result, strict JSON/property checks, exceptions retain remaining inventory | `test_malformed_or_different_full_image_identity_retained`, `test_different_full_image_identity_fails_closed` |
+| `seenProtectedStays`, `lookAgain` | `localName` applied to each RepoTag; second image inspect | ordinal prefix comparison on every normalized RepoTag; second inspect | `late_keep` replay |
+| `usedStays` | `containers` read again, `InUse`; nonforced `podman rmi` | `Get-PodmanContainers`; nonforced guarded rmi | `test_mixed_native_reference_protection` |
+| `parentStays` | explicit `rmi --no-prune` | guarded `@('rmi', '--no-prune', ...)` | `test_powershell_public_gc_replay` |
+| `remove` | `podmanImage`: all guards before individual rmi | all guards before individual guarded rmi | `test_real_script_replay_scenarios` |
 
 The Go guards have their tests in `tools/disk-gc/internal/podman/podman_test.go` (the rules) and
 `tools/disk-gc/podman_test.go` (whole sweeps against the fake Podman in `tools/disk-gc/fake`).
 
-The scripted `*Test` runs include the old forced-removal/parent-pruning
-counterexample (`forceParentCounterexampleTest`). That test explicitly asserts
-**not** Safety after an unsafe command; the unsafe action is never in normal
-`step`. It is not an exception added to Safety. The normal simulation checks
-Safety after every step. Quint sampling is bounded bug finding, not exhaustive
-verification or proof of arbitrary real-engine behavior.
+The model also shows what each guard is for. Forced removal, removal without `--no-prune`, and a
+sweep without the second look each have a counterexample.
 
 ## Seed replay of actual code
 
@@ -121,37 +118,10 @@ PowerShell 7.4.22, which is not supported. Its `ConvertFrom-Json` has no
 expect the GC to keep that item. A form it does not read as a date, such as
 nanoseconds, stays a string and passes the usual checks.
 
-## Parent integration contract
+## Compatible names
 
-The parent reports this formal recipe is already wired in its separate worktree;
-this lane does not edit the shared justfile or require a new interface snippet.
-The integration contract remains **one** pinned variable
-(the existing canonical host/image pin remains unchanged):
-
-```just
-QUINT := "mise x npm:@informalsystems/quint@0.33.0 -- quint"
-```
-
-Keep the following required recipe, and `just spec-check` before the final success
-line of `check`. No checker absence or failed loop iteration is a success.
-The TypeScript evaluator is explicitly selected; it needs no downloaded Rust
-backend or optional Apalache/JVM verifier.
-
-```just
-[group('Lint')]
-spec-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for spec in scripts/spec/*.qnt; do
-        {{QUINT}} typecheck "$spec"
-        {{QUINT}} test "$spec" --backend typescript --max-samples 100
-        {{QUINT}} run "$spec" --backend typescript --invariant Safety --max-samples 1000 --max-steps 12 --seed 565 --verbosity 1
-    done
-    {{UV_RUN}} --group dev pytest -q tests/unit/test_podman_gc_simulation.py
-```
-
-Caller names: `RUNNER_GC_DOCKER_ONLY=1` → `RUNNER_GC_PODMAN_ONLY=1`,
-`-SkipDocker` → `-SkipPodman`, `-DockerTimeoutSec N` → `-PodmanTimeoutSec N`.
+`RUNNER_GC_DOCKER_ONLY=1` means `RUNNER_GC_PODMAN_ONLY=1`, `-SkipDocker` means `-SkipPodman`, and
+`-DockerTimeoutSec N` means `-PodmanTimeoutSec N`.
 Deprecated aliases remain restrictive and still use only Podman. The root justfile describes cleanup of stopped Podman containers and
 individually selected aged images, explicitly excluding build/mount cache.
 
@@ -181,13 +151,11 @@ required on this host; that failure is not PowerShell acceptance.
 
 ## Exclusions and remaining acceptance
 
-- Quint's `configurationOk` abstracts fail-closed configuration/clock validation;
-  mathematical integers do not model machine overflow. Concrete full-ID
-  representations/JSON/date parsing are also omitted from the abstraction.
-  The Go tests and the fake-I/O regressions, not Quint, check those details.
+- The model leaves out how the retention, the image IDs, JSON, and dates are read. The Go tests and
+  the fake-I/O regressions check those.
 - Arbitrary third-party retag **after** final inspection is not atomically fenced.
 - Foreign-job checks are point-in-time observations, not a global lock. The
-  existing explicit FORCE override is outside `ForeignJobProtection` in the model.
+  existing explicit FORCE override is outside the model.
 - Unchanged workspace, toolcache, apt/journal, WSL compaction and disk-cache
   policies are outside the new image-GC model. The dry run of both sides covers
   every stage.

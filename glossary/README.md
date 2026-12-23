@@ -34,6 +34,7 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 3. それでも、移した後に戻すまでの間、使い始めた job は場所を失う。無くすには待ち合わせが要る。入れるかは未決。
 4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc_win.ps1` は、そう読んでいる。
 5. 単位の無い保存期間の値を、段によって違う長さに読む。`90` は、Windows の workspace の段では 2 時間、残りの段では 90 秒になる。Linux の掃除は、Go に移して 1 つの読み方にした。
+6. Podman の image を消す手順は、使用中のもの、新しいもの、保護したものを守る。ただし、検査の後に始まった job は、使おうとした古い image を失うことがある。受け入れるかは未決。
 
 ## 使い方
 
@@ -52,7 +53,7 @@ just glossary anchor-check  # 用語が指すコードが、まだ在るかだ�
 | 種類 | 場所 | 書く人 |
 | --- | --- | --- |
 | 用語、主張、証明 | `Glossary/DiskCleanup.lean` | 人か agent |
-| モデル | `Spec/folder_removal.qnt`、`Spec/tests.txt` | 人か agent |
+| モデル | `Spec/folder_removal.qnt`、`Spec/podman_image.qnt`、`Spec/tests.txt` | 人か agent |
 | この文書と `docs/findings.md` | `README.md`、`docs/` | 人か agent |
 | 一覧の文書 | `docs/generated/` | `just glossary generate` だけ |
 | 共通の仕組み | 残りの `Glossary/*.lean`、`Main.lean`、`mod.just` | 変えない(skill の雛形と同じ) |

@@ -15,7 +15,6 @@ const (
 	vhdxLib        = "scripts/wsl_vhdx_lib.sh"
 	fsckSh         = "scripts/wsl_fsck.sh"
 	githubStatusSh = "scripts/gc_github_status.sh"
-	gcModel        = "scripts/spec/podman_image_gc.qnt"
 )
 
 // runnerGcFacts: the runner GC, compaction and status scripts keep
@@ -77,10 +76,7 @@ func runnerGcFacts() Rule {
 			has(gcWin, "stale-"),
 			matches(gcWin, `AddHours\(-24\)|AddDays\(-1\)`)),
 		fact("test_model_and_real_retention_and_guards_lockstep",
-			has(gcWin, "else { '2h' }", "$created -ge $Cutoff", "@('rmi', '--no-prune', $imageId)"),
-			has(gcModel, "RETENTION_SECONDS = 7200", "ageSeconds > RETENTION_SECONDS",
-				"ParentProtection = parentExists", "ReferenceProtection = referenced implies imageExists",
-				"ConfigurationProtection = not(configurationOk) implies not(removed)")),
+			has(gcWin, "else { '2h' }", "$created -ge $Cutoff", "@('rmi', '--no-prune', $imageId)")),
 		fact("test_get_podman_json_asks_the_real_cmdlet_for_date_kind", podmanJSONDateKind),
 		fact("test_rejection_scan_is_anchored_to_the_hook_path", rejectionAnchored),
 		fact("test_rejection_scan_matches_literally", rejectionLiteral),
@@ -98,7 +94,7 @@ func runnerGcFacts() Rule {
 	return factRule(
 		"runner-gc-facts",
 		"the runner GC scripts keep their guards: job detection, no unfiltered prune, advisory compaction, the hook's shape, the workspace sweep's proofs",
-		[]string{gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh, gcModel},
+		[]string{gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh},
 		runnerGcFactList,
 	)
 }
