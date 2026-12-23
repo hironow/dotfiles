@@ -13,7 +13,7 @@
 - **Supersedes:** [0052](0052-renew-global-agent-instructions.md) の一部(D1 のうち、このリポジトリの中だけで使うツールの配り方。D2 のうち、このリポジトリの独自ツールを Python のまま残すこと)
 - **Superseded-by:** none
 - **Related:** [0061](0061-version-generator-in-go.md)、[0083](0083-git-hooks-run-no-whole-repository-check.md)、[0085](0085-slim-prek-hooks-to-check-only-guards.md)、[0092](0092-generated-docs-code-as-spec-provable-glossary.md)、[0093](0093-tests-check-code-not-file-text.md)、[0105](0105-dotfiles-lands-changes-through-a-commit-queue.md)、[計画](../plan/go-cli-migration.md)
-- **Consultation-trace:** 所有者の指示(2026-12-23、Claude Code の session。「Context」に引用)。相談と裁定は PR で行う
+- **Consultation-trace:** 所有者の指示(2026-12-23、Claude Code の session。「Context」に引用)。相談と裁定は [PR #804](https://github.com/hironow/dotfiles/pull/804) で行う
 
 ## やさしい説明
 
