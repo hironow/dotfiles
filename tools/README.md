@@ -2,6 +2,7 @@
 
 Helper tools for development and testing.
 
+- agent-home-refs: Go tool that finds dead file references in deployed agent instructions (`just check-agent-refs`)
 - [brotli-doctor](../docs/runbook/brotli-doctor.md): Go tool that inspects installed CLI binaries without executing them and collects Brotli evidence (not a verdict)
 - [ca-doctor](../docs/runbook/ca-doctor.md): Go tool that diagnoses CA config health and reviewed CA incidents
 - [kernel-doctor](../docs/runbook/kernel-doctor.md): Go tool that checks the running or reported Linux kernel version against a reviewed CVE fix floor (not a verdict)
