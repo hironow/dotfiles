@@ -99,6 +99,9 @@ func justfileGateLegs() Rule {
 		{recipe: "check-except-go", has: "just js-typecheck"},
 		{recipe: "check-except-go", has: "just pi-jev-test"},
 		{recipe: "check-except-go", has: "vp -C site fmt --check"},
+		// repo-lint holds the file policies, so both gates run it (ADR-0093)
+		{recipe: "lint", has: "@just repo-lint"},
+		{recipe: "check-except-go", has: "@just repo-lint"},
 		// text hygiene is a read-only leg of the full check (ADR-0085)
 		{recipe: "check-except-go", has: "@mise exec -- go run tools/text-hygiene/main.go"},
 		{recipe: "check-except-go", noCode: "--fix"},

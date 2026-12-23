@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/repo-lint/fake"
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/rules"
@@ -13,7 +14,7 @@ import (
 
 func importRule(t *testing.T) rules.Rule {
 	t.Helper()
-	for _, r := range rules.All("linux") {
+	for _, r := range rules.All("linux", time.Time{}) {
 		if r.ID == "repo-claude-md-imports-agents" {
 			return r
 		}
@@ -52,7 +53,7 @@ func TestRunStopsWhenAnInputCannotBeRead(t *testing.T) {
 func TestOxlintCommandDistinguishesMissingAndMalformed(t *testing.T) {
 	root := t.TempDir()
 	var selected []rules.Rule
-	for _, r := range rules.All("linux") {
+	for _, r := range rules.All("linux", time.Time{}) {
 		if r.ID == "oxlint-strict" {
 			selected = append(selected, r)
 		}
@@ -77,7 +78,7 @@ func TestOxlintCommandDistinguishesMissingAndMalformed(t *testing.T) {
 func TestCorpusCommandSeparatesFindingsFromReadFailures(t *testing.T) {
 	root := t.TempDir()
 	var selected []rules.Rule
-	for _, r := range rules.All("linux") {
+	for _, r := range rules.All("linux", time.Time{}) {
 		if r.ID == "corpus-difference-facts" {
 			selected = append(selected, r)
 		}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/load"
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/rules"
@@ -24,7 +25,7 @@ type rawCorpus map[string]string
 func projectCorpus(t *testing.T, raw rawCorpus) (rules.Rule, rules.Inputs) {
 	t.Helper()
 	root := t.TempDir()
-	for _, rule := range rules.All("linux") {
+	for _, rule := range rules.All("linux", time.Time{}) {
 		if rule.ID != "corpus-difference-facts" {
 			continue
 		}
@@ -298,7 +299,7 @@ func withDefaults(in rules.Inputs) rules.Inputs {
 
 func corpusRule(t *testing.T) rules.Rule {
 	t.Helper()
-	for _, r := range rules.All("linux") {
+	for _, r := range rules.All("linux", time.Time{}) {
 		if r.ID == "corpus-difference-facts" {
 			return r
 		}

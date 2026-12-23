@@ -47,12 +47,14 @@ check-except-go:
     just pi-jev-test
     git -C site --work-tree=.. ls-files -z x | xargs -0 -r mise x -- vp -C site fmt --check
     @mise exec -- go run tools/text-hygiene/main.go
+    @just repo-lint
 
 lint:
     @just rttm-lint rttm-typecheck
     just js-lint
     just js-typecheck
     just pi-jev-test
+    @just repo-lint
 
 fmt:
     @just rttm-fmt
@@ -105,6 +107,8 @@ func TestJustfileGateLegs(t *testing.T) {
 		{"check-except-go skips the Pi tests", edit(j, "    just pi-jev-test\n    git", "    git"), "just pi-jev-test"},
 		{"check-except-go stops checking the JS format", edit(j, "vp -C site fmt --check", "vp -C site fmt"), "vp -C site fmt --check"},
 		{"check-except-go drops the hygiene gate", edit(j, "    @mise exec -- go run tools/text-hygiene/main.go\n", ""), "tools/text-hygiene"},
+		{"check-except-go drops the file policies", edit(j, "text-hygiene/main.go\n    @just repo-lint\n", "text-hygiene/main.go\n"), "recipe check-except-go must run @just repo-lint"},
+		{"lint drops the file policies", edit(j, "    just pi-jev-test\n    @just repo-lint\n", "    just pi-jev-test\n"), "recipe lint must run @just repo-lint"},
 		{"check-except-go fixes files", edit(j, "    @just rttm-check\n", "    @just rttm-check\n    ruff check --fix .\n"), "--fix"},
 		{"check-except-go skips RTTM", edit(j, "    @just rttm-check\n", ""), "just rttm-check"},
 		{"lint skips RTTM", edit(j, "    @just rttm-lint rttm-typecheck\n", ""), "just rttm-lint"},

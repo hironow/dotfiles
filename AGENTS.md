@@ -47,8 +47,8 @@ file, or `.claude/settings.*.json`.
   for each home.
 - When a rule changes, change every place that states it, the scaffold included.
   Record a changed decision in an ADR.
-- Check with `just instruction-budget`, `just repo-lint`, and the preview. Do not
-  write a test that reads the wording (ADR-0093).
+- Check with `just repo-lint`, which also holds the instruction budget, and the
+  preview. Do not write a test that reads the wording (ADR-0093).
 
 ## What to run
 
