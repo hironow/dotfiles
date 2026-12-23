@@ -54,9 +54,13 @@
 | 毎時の掃除 | `hourlySweep` | `scripts/install_runner_gc_win.ps1` | `-RepetitionInterval (New-TimeSpan -Hours 1)` |
 | 予行 | `dryRun` | `scripts/runner_gc.sh` | `[ "$DRY_RUN" != "1" ] || PODMAN_ONLY=1` |
 | 予行 | `dryRun` | `scripts/runner_gc_win.ps1` | `[switch]$DryRun` |
+| 強制 | `force` | `scripts/disk_gc.sh` | `DISK_GC_ALLOW_BUSY` |
 | 強制 | `force` | `scripts/runner_gc.sh` | `FORCE="${RUNNER_GC_FORCE:-0}"` |
 | 強制 | `force` | `scripts/runner_gc_win.ps1` | `if (-not $Force -and (Test-ForeignWorker)) {` |
 | 掃除の中断 | `sweepInterruption` | `scripts/install_runner_gc_win.ps1` | `-ExecutionTimeLimit (New-TimeSpan -Minutes 30)` |
 | ごみ置き場 | `trash` | `scripts/runner_gc.sh` | あってはならない: `_disk_gc_trash` |
 | ごみ置き場 | `trash` | `scripts/runner_gc_win.ps1` | あってはならない: `_disk_gc_trash` |
+| 掃除の鍵 | `sweepLock` | `scripts/runner_gc.sh` | あってはならない: `flock` |
+| 掃除の鍵 | `sweepLock` | `scripts/runner_gc_win.ps1` | あってはならない: `Mutex` |
+| 掃除の鍵 | `sweepLock` | `scripts/disk_gc.sh` | あってはならない: `flock` |
 

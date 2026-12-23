@@ -17,7 +17,7 @@ inductive Term where
   | container | image | keepTag
   | sweep | jobEndSweep | hourlySweep | dryRun | force
   | sweepInterruption | tornFolder
-  | trash | retirement
+  | trash | sweepLock | retirement
   deriving DecidableEq, Repr
 
 inductive Ctx where
@@ -44,7 +44,7 @@ def terms : List (Entry Term Ctx) := [
     anchors := ["scripts/runner_gc.sh#_foreign_worker()",
                 "scripts/runner_gc_win.ps1#function Test-ForeignWorker"] },
   { id := jobCheck, label := "job の検査", context := .runner,
-    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。`runner_gc` は、ほかの job だけを数える。`disk_gc` は、掃除を起こした job も数える",
+    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。いまの `runner_gc` は、誰が起こしても、ほかの job だけを数える。`disk_gc` は、掃除を起こした job も数える。提案では、数えずに済ませてよいのは、job の終わりの掃除が、自分を起こした job を除くときだけである",
     defDeps := [job, foreignJob],
     anchors := ["scripts/disk_gc.sh#_runner_job_state()",
                 "scripts/disk_gc.sh#_guard()"] },
@@ -74,7 +74,7 @@ def terms : List (Entry Term Ctx) := [
     anchors := ["scripts/runner_gc.sh#_tool_series()",
                 "scripts/runner_gc.sh#RUNNER_GC_TOOLCACHE_KEEP:-5"] },
   { id := supersededRunner, label := "runner の古い版", context := .cleanup,
-    gloss := "runner の自動更新が残した `bin.<版>`、`externals.<版>`、installer の書庫、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、いま動いている runner そのものなので消さない",
+    gloss := "runner の自動更新が残した `bin.<版>`、`externals.<版>`、installer の書庫、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<版>` と `externals.<版>` は、いま動いている runner そのものなので消さない。その置き方のとき、Linux は残りの 2 つも消さない。Windows は、installer の書庫と `_work/_update` を消す",
     defDeps := [runnerInstall, target],
     anchors := ["scripts/runner_gc.sh#-mmin +1440",
                 "scripts/runner_gc_win.ps1#$staleCutoff = (Get-Date).AddHours(-24)"] },
@@ -145,9 +145,10 @@ def terms : List (Entry Term Ctx) := [
     anchors := ["scripts/runner_gc.sh#[ \"$DRY_RUN\" != \"1\" ] || PODMAN_ONLY=1",
                 "scripts/runner_gc_win.ps1#[switch]$DryRun"] },
   { id := force, label := "強制", context := .cleanup,
-    gloss := "job がいても掃除を進める指定。Linux の workspace と toolcache には効かない。Windows では、workspace の前の検査も飛ばす",
+    gloss := "job がいても掃除を進める指定。Linux の workspace と toolcache には効かない。Windows では、workspace の前の検査も飛ばす。`disk_gc.sh` では `DISK_GC_ALLOW_BUSY=1` で、全部の段の検査を飛ばす。提案では、フォルダーを消す段から無くす",
     defDeps := [sweep, jobCheck],
-    anchors := ["scripts/runner_gc.sh#FORCE=\"${RUNNER_GC_FORCE:-0}\"",
+    anchors := ["scripts/disk_gc.sh#DISK_GC_ALLOW_BUSY",
+                "scripts/runner_gc.sh#FORCE=\"${RUNNER_GC_FORCE:-0}\"",
                 "scripts/runner_gc_win.ps1#if (-not $Force -and (Test-ForeignWorker)) {"] },
   { id := sweepInterruption, label := "掃除の中断", role := some .stop, context := .cleanup,
     gloss := "掃除が、フォルダーを消している途中で止まること。task の 30 分の上限、再起動、`wsl --shutdown` で起きる。job は、その後も始まる",
@@ -162,6 +163,10 @@ def terms : List (Entry Term Ctx) := [
     gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。提案であり、いまのコードには無い",
     defDeps := [target, sweep],
     anchors := ["!scripts/runner_gc.sh#_disk_gc_trash", "!scripts/runner_gc_win.ps1#_disk_gc_trash"] },
+  { id := sweepLock, label := "掃除の鍵", context := .cleanup,
+    gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、何も消さずに終わる。提案であり、いまのコードには無い",
+    defDeps := [sweep, trash],
+    anchors := ["!scripts/runner_gc.sh#flock", "!scripts/runner_gc_win.ps1#Mutex", "!scripts/disk_gc.sh#flock"] },
   { id := retirement, label := "ごみ置き場への移動", context := .cleanup,
     gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。提案であり、いまのコードには無い",
     defDeps := [trash, jobCheck, unknownAnswer, folderUse] }
@@ -172,7 +177,8 @@ theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
 /-! ## 保存期間の読み方
 
 コードから手で写した 3 つの読み方を比べる。写したのは、0 で始まらない 10 進の整数と、1 文字の
-単位だけである。小数、`08h` のような 0 で始まる数、読めない文字は含めていない。 -/
+単位だけである。小数、`08h` のような 0 で始まる数、読めない文字は含めていない。1970 年より前に
+なる長さも含めていない。Podman の段はそれを断り、workspace の段はそのまま読む。 -/
 
 inductive TimeUnit where
   | s | m | h | d
@@ -243,7 +249,7 @@ def claims : List (Claim Term) := [
     verdict := .counterexample,
     evidence := .leanRefutes "Glossary.DiskCleanup.readings_differ" (∀ w, SameReading w) readings_differ },
   { about := [retention],
-    statement := "いまのコードで、`m`、`h`、`d` を付けた整数(0 で始まらないもの)なら、どの段でも同じ長さに読まれる(コードから写した読み方で比べた)",
+    statement := "いまのコードで、`m`、`h`、`d` を付けた整数(0 で始まらないもの)なら、Podman の段が受け取る範囲(1970 年より前にならない長さ)では、どの段でも同じ長さに読まれる(コードから写した読み方で比べた)",
     verdict := .proved,
     evidence := .lean "Glossary.DiskCleanup.readings_agree"
       (∀ n u, u ≠ TimeUnit.s → SameReading ⟨n, some u⟩) readings_agree },
@@ -259,9 +265,9 @@ def claims : List (Claim Term) := [
     statement := "いまのコードでは、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "restIsWhole") },
 
-  -- 提案: ごみ置き場へ移してから消す
-  { about := [retirement, trash, jobCheck, folderUse, sweepInterruption],
-    statement := "提案の設計(ごみ置き場へ移し、調べ直してから消す)では、掃除がいつ中断しても、job が使っているフォルダーの中身は消されない",
+  -- 提案: 同時に動く掃除を 1 つに限り、ごみ置き場へ移してから消す
+  { about := [retirement, sweepLock, trash, jobCheck, folderUse, sweepInterruption],
+    statement := "提案の設計(同時に動く掃除を 1 つに限り、ごみ置き場へ移し、調べ直してから消す)では、掃除がいつ中断しても、job が使っているフォルダーの中身は消されない",
     verdict := .proved, evidence := .holds (removal "retired" "contentKept") },
   { about := [retirement, trash, tornFolder, folderUse],
     statement := "提案の設計では、job は、消しかけのフォルダーを開かない",
@@ -280,6 +286,15 @@ def claims : List (Claim Term) := [
     verdict := .proved, evidence := .holds (removal "retired_at_job_end" "restIsWhole") },
 
   -- 提案から、条件を 1 つずつ外す
+  { about := [retirement, sweepLock, folderUse],
+    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job が使っているフォルダーの中身は消されない",
+    verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "contentKept") },
+  { about := [retirement, sweepLock, tornFolder, folderUse],
+    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、job は、消しかけのフォルダーを開かない",
+    verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "neverOpensTorn") },
+  { about := [retirement, sweepLock, tornFolder],
+    statement := "提案の設計で、同じごみ置き場を使う掃除が 2 つ同時に動いても、元の場所に消しかけのフォルダーは残らない",
+    verdict := .counterexample, evidence := .violated (removal "retired_without_lock" "restIsWhole") },
   { about := [retirement, unknownAnswer],
     statement := "提案の設計で、「分からない」を「いない」と読んでも、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "retired_unknown_is_idle" "contentKept") },
