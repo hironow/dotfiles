@@ -1,0 +1,122 @@
+# 独自ツールを Go の CLI へ移す
+
+- **起票:** 2026-12-23
+- **状態:** 段階 1 を進行中
+- **決定記録:** [ADR-0106](../adr/0106-move-the-repository-tools-to-go.md)
+
+## 依頼
+
+> あなたの進めやすい進め方で GoCLI への移行をしてほしいです。その際、コアシェル分離証明可能な用語集ミューテーションスイープなど使えるスキルはふんだんに使ってくれて構いません。また、一気に全部を仕上げるのではなく、仕上げやすいところから仕上げていって、最終的に GoCLI にできることがいいと思います。また、GoCLI にやるにあたっては、GoC、Go、JSON や GoC、Go、YAML などのライブラリーも使うことを考えてください。
+
+「GoC、Go、JSON」は `github.com/goccy/go-json`、「GoC、Go、YAML」は `github.com/goccy/go-yaml` と読む。
+
+完了の条件:
+
+- 下の「移すもの」が全部 Go になり、元のファイルとそのテストが無い。
+- 移した判定は、値だけを扱う core にある。core-shell-gate と mutation-sweep が通る。
+- どの段階で止めても、main は動く。同じ仕事をする実装が main に 2 つ並ばない。
+
+## 移し先の決め方
+
+上から順に当てはめる。
+
+1. リポジトリのファイルだけを見る検査は、`tools/repo-lint` の規則にする。
+2. 既存の Go の CLI と同じ対象を扱うものは、その CLI に足す。
+3. どちらでもないものだけ、`tools/<名前>/` に新しい CLI を作る。
+
+## 1 件の移し方
+
+1 件を 1 本の PR にする。大きいときは、足場、移植、切り替えの commit に分ける。
+
+1. 元のテストの表を、Go の core のテストに書き写す。失敗することを見る。
+2. core(判定)を書いて通す。I/O は shell に置き、fake で試す。
+3. 今の入力と、わざと壊した入力を、元の実装と Go の両方に通す。判定が同じことを確かめ、違いは PR に書く。
+4. 呼び出し元(justfile、hook、workflow、文書)を切り替える。
+5. 元のファイルとテストを消す。
+6. `scripts/cli_boundary.py` の一覧に載せ、core-shell-gate と mutation-sweep を通す。
+7. `just ci` を 1 回通してから、PR を ready にする。
+
+## 段階
+
+行数は 2026-12-23 の main のもの。
+
+### 段階 1: 状態を持たない検査と報告
+
+| 元 | 行 | 移し先 |
+| --- | --- | --- |
+| `scripts/check_mcp_node_runner.py` | 184 | `repo-lint` の規則 |
+| `scripts/check_uv_exclude_newer.py` | 163 | `repo-lint` の既存の規則に足す。今の時刻は shell が渡す |
+| `scripts/instruction_budget.py` | 85 | `repo-lint` の規則 |
+| `scripts/check_storage_bounds.py` | 761 | `repo-lint` の規則。今の走査器を core に移す(下の「確かめた事実」) |
+| `scripts/summarize_tofu_plan.py` | 341 | 新しい CLI |
+| `scripts/check_agent_home_refs.py` | 120 | 新しい CLI。段階 3 の同期の CLI ができたら、そこへ入れる |
+| `scripts/check_forbidden_tokens.py` | 763 | 新しい CLI。commit のたびに動くので、速さも測る |
+
+### 段階 2: 外部を呼ぶ、単独の道具
+
+| 元 | 行 | 移し先 |
+| --- | --- | --- |
+| `scripts/bump_tool.py` | 147 | 新しい CLI |
+| `scripts/generate_changelog.py` | 408 | 新しい CLI。テストが無いので、先に今の出力を固定する |
+| `scripts/skills_lock.py` | 899 | `tools/skills-doctor` と同じ対象。そこへ足せるかを先に調べる |
+| `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
+| `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 1 つの CLI |
+| `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
+| `scripts/ollama_host.py` | 1,669 | 新しい CLI。常駐するので最後に回す |
+
+### 段階 3: 状態を持ち、まとめて移すもの
+
+ここは、移す前に provable glossary を作る。途中で止まったときに何が残るかが難所で、用語集とモデルが効く。
+
+| まとまり | 主なファイル | 行 |
+| --- | --- | --- |
+| agent home への同期と hook の登録 | `sync_agents.py`、`agent_hook_*.py`、`codex_shells.py`、`check_effective_settings.py` | 約 6,400 |
+| doctor | `doctor.sh`、`ai_tools_check.py`、`claude_plugins.py`、`codex_*.py`、`agent_mcp.py`、`headroom_mcp.py`、`claude_*.py`、`windows_env.py` ほか | 約 4,900 |
+| Jev の起動と検証 | `jev_*.py`、`headroom_compress_measure.py`、`install_pi_extensions.py`、`rtk_pi_refresh.py` | 約 3,300 |
+| runner と disk の掃除 | `runner_gc*`、`install_runner_gc*`、`gc_*.sh`、`disk_gc.sh`、`wsl_*.sh`、`runner_*_win.ps1` ほか | 約 3,900 |
+
+順番と区切りは、段階 2 が終わったときに、この計画を直して決める。
+
+### 移さないもの
+
+- Go が入る前に動くもの: `install.sh`、`bootstrap.ps1`、`deploy.sh`、`harden_env.sh`、`restore_machine_path.ps1`、`.devcontainer/`、`.cursor/`。
+- 移植せずに消える見込みのもの: `ROOT_AGENTS_hooks_*`、`*_corpus.py`、`old_script_fixes.py`([agent-hooks-go.md](agent-hooks-go.md) が扱う)。
+- Python の library に依存するもの: `tools/rttm/`。
+- Pi の拡張(TypeScript)、`plugins/` の小さな評価用スクリプト、emulator の起動用の短い shell。
+- `scripts/cli_boundary.py`: Python の core が無くなった後に、もう一度考える。
+
+## library
+
+- JSON は `github.com/goccy/go-json`。
+- YAML を自分で読み書きする CLI は `github.com/goccy/go-yaml` を使う。入れるのは、最初に必要になった PR で、版と理由をそこに書く。段階 1 と 2 の元のコードに、YAML を読むものは無い。
+- `repo-lint` の TOML と YAML は、これまでどおり yq で読む。
+- 標準ライブラリに TOML の読み取り器は無い。`repo-lint` の外で TOML が要るときは、その PR で選ぶ。
+
+## 確かめた事実
+
+- `repo-lint` は、yq で TOML を JSON にして読む。規則は値だけを受け取る。だから TOML を読む検査は、library を足さずに移せる。
+- yq 4.55.1 の HCL の読み取りは、同じ名前のブロックを 1 つに潰す。`cleanup_policies` を 2 つ書いた例で、1 つ目の `id` と `action` が消えた。保存先の上限の検査では見逃しになるので、使わない。
+- `just check` と CI の `check-except-go` は `just repo-lint` を走らせる。規則にした検査は、そのまま必須の gate に入る。
+
+## 段階 1 の最初の PR
+
+`check_mcp_node_runner.py`、`check_uv_exclude_newer.py`、`instruction_budget.py` の 3 つを `repo-lint` の規則にする。まとめるのは、同じ gate の行を 1 度だけ直すため。
+
+- `mcp-node-runner`: 対象の 5 ファイルと判定は同じ。元は、無いファイルと壊れたファイルを黙って飛ばす。規則では、`repo-lint` のほかの規則と同じく、読めない入力として exit 2 にする。5 ファイルは、いま全部ある。
+- 期限切れの検査は、既存の規則 `dependency-age-policy` に入れる。この規則は、Git が追跡する `**/*pyproject.toml` の全部に `exclude-newer = "7 days"` を求めている。だから期間は 7 日と決まり、期間の書き方を読む部品は要らない。今の時刻は `main` が読んで渡す。
+- 引数の一覧が無くなるので、一覧の漏れを見る規則 `justfile-uv-quarantine-coverage` は消す。この規則は、`lint` と `check-except-go` が検査を呼ぶことも見ていた。その分は `justfile-gate-legs` に `@just repo-lint` の行を足して引き継ぐ。
+- `instruction-budget`: `ROOT_AGENTS.md` と `ROOT_CLAUDE.md` の箇条書きの合計を 40 以下に保つ。上限は規則の中の定数にする。
+- recipe の `check-uv-exclude-newer`、`check-mcp-node-runner`、`instruction-budget` は消す。`lint` と `check-except-go` からも外し、`lint` には `just repo-lint` を足す。`ci` と `unit-test.yaml` の `instruction-budget` も外す。`check.yaml` の `check-except-go` が同じ検査を走らせる。
+- `AGENTS.md` の `just instruction-budget` の案内を直す。
+
+確かめ方: 元の 3 つのテストの場合を Go の表に移す。壊した入力を両方の実装に通して、判定を比べる。
+
+## レビューの記録
+
+1 回目(2026-12-23、Codex)。指摘は 3 件で、全部採った。
+
+| 指摘 | 対応 |
+| --- | --- |
+| 対象を `pyproject.toml` と書くと、`nested/alternate.pyproject.toml` のような別名を見逃す | 既存の規則と同じ `**/*pyproject.toml` にした |
+| `justfile-uv-quarantine-coverage` を消すと、`lint` から検査が外れても気づけない | `justfile-gate-legs` に `lint` と `check-except-go` の `@just repo-lint` を足した |
+| 決裁待ちの行に PR の URL が無い | PR を作った後に URL を入れた |

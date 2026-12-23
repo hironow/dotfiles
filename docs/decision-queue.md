@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0106 | Move the repository's own Python, shell and PowerShell tools to Go one at a time, easiest first; checks of repository files become `tools/repo-lint` rules | ADR | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-15 | Proposed | The owner asked for the migration on 2026-12-23 (quoted in the record); PR_LINK | - | Would supersede parts of 0052 (D1 and D2) for this repository | [0106](adr/0106-move-the-repository-tools-to-go.md) |
 
 ## Decision log
 

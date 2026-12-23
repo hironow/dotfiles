@@ -130,6 +130,7 @@ and what outlived it.
 | 0103 | [dotfiles の PR は merge commit で取り込む](./0103-use-merge-commits-for-dotfiles-pull-requests.md) | Accepted (2026-12-06) | 2026-12-06 | `AGENTS.md` |
 | 0104 | [Agents keep to the task, run the full gate once, and report for a reader who was not there](./0104-agents-keep-to-the-task-and-run-the-full-gate-once.md) | Accepted (PR #789); partial supersession of 0083 (D5, timing only) | 2026-12-22 | `ROOT_AGENTS.md`, `ROOT_CLAUDE.md`, `ROOT_AGENTS_docs_agents_*.md`, `templates/agent-baseline/` |
 | 0105 | [dotfiles の変更は、PR の merge ではなく commit queue で main に入れる](./0105-dotfiles-lands-changes-through-a-commit-queue.md) | Accepted (2026-12-22; `tbd` の導入が main に入った時から効く。その時に [0103](./0103-use-merge-commits-for-dotfiles-pull-requests.md) の全部と、0051、0078、0079、0084、0085、0088、0089、0104 の一部を置き換える) | 2026-12-22 | `.github/workflows/`、`.tbd/`、`AGENTS.md` |
+| 0106 | [リポジトリの独自ツールを、やさしいものから順に Go へ移す](./0106-move-the-repository-tools-to-go.md) | Proposed | 2026-12-23 | `scripts/`、`tools/`、`justfile`、`docs/plan/go-cli-migration.md` |
 
 ## Reading order for newcomers
 
@@ -262,3 +263,4 @@ and what outlived it.
 - 2026-12-22: [ADR-0104](./0104-agents-keep-to-the-task-and-run-the-full-gate-once.md)を採択し、[ADR-0083](./0083-git-hooks-run-no-whole-repository-check.md) の D5 のうち、`just check` を走らせる時点を置き換えた（[裁定](https://github.com/hironow/dotfiles/pull/789#issuecomment-7946396090)）。
 - 2026-12-22: [ADR-0105](./0105-dotfiles-lands-changes-through-a-commit-queue.md)を起票（Proposed、決裁待ち）。dotfiles の変更を、PR の merge ではなく commit queue（検査を通った commit だけを main に入れる列）で入れる。[ADR-0103](./0103-use-merge-commits-for-dotfiles-pull-requests.md) の全部と、0051、0078、0079、0084、0085、0088、0089、0104 の一部を置き換える提案。
 - 2026-12-22: [ADR-0105](./0105-dotfiles-lands-changes-through-a-commit-queue.md)を採択（[裁定](https://github.com/hironow/dotfiles/pull/796#issuecomment-7954165200)）。`tbd` を導入する変更が main に入った時から効き、上の記録の状態の行もその変更で直す。それまでは、いまの PR の流れに従う。
+- 2026-12-23: [ADR-0106](./0106-move-the-repository-tools-to-go.md)を起票（Proposed、決裁待ち）。dotfiles の独自ツール（Python、shell、PowerShell）を、やさしいものから 1 件ずつ Go へ移す。[ADR-0052](./0052-renew-global-agent-instructions.md) の D1 と D2 の一部を、このリポジトリについて置き換える提案。
