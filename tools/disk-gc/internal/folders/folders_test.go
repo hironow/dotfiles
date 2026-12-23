@@ -2,6 +2,7 @@ package folders
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -177,14 +178,14 @@ func TestALinkedFolderStaysWithItsTarget(t *testing.T) {
 func TestALinkInsideAFolderIsDeletedAndItsTargetIsNot(t *testing.T) {
 	parent, elsewhere := t.TempDir(), t.TempDir()
 	fill(t, elsewhere, "deep/data")
-	fill(t, parent, "cache/file")
-	link(t, elsewhere, filepath.Join(parent, "cache", "linked"))
-	fill(t, parent, "again/file")
-	if got, want := Measure(filepath.Join(parent, "cache")).Bytes, Measure(filepath.Join(parent, "again")).Bytes; got != want {
-		t.Errorf("the link's target was counted: %d bytes, without the link %d", got, want)
-	}
-	if err := os.RemoveAll(filepath.Join(parent, "again")); err != nil {
+	large := bytes.Repeat([]byte("x"), 1<<20)
+	if err := os.WriteFile(filepath.Join(elsewhere, "deep", "data"), large, 0o644); err != nil {
 		t.Fatal(err)
+	}
+	fill(t, parent, "cache/file")
+	link(t, elsewhere, filepath.Join(parent, "cache", "linked")) // the link itself may take a block
+	if got := Measure(filepath.Join(parent, "cache")).Bytes; got >= int64(len(large)) {
+		t.Errorf("the link's target was counted: %d bytes", got)
 	}
 	if err := retire(t, parent, "cache").Delete(); err != nil {
 		t.Fatal(err)
