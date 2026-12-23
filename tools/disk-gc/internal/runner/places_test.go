@@ -20,12 +20,18 @@ func TestEachSystemKeepsItsRunnerSomewhereElse(t *testing.T) {
 	if got, want := InstallMark("windows"), "config.cmd"; got != want {
 		t.Errorf("windows: %q", got)
 	}
+	if !HasDistro("windows") {
+		t.Error("windows: no distro")
+	}
 	for _, goos := range []string{"linux", "darwin"} {
 		if got, want := InstallMark(goos), "config.sh"; got != want {
 			t.Errorf("%s: %q", goos, got)
 		}
 		if got, want := DiskPath(goos, "/home/ci"), "/"; got != want {
 			t.Errorf("%s: %q", goos, got)
+		}
+		if HasDistro(goos) {
+			t.Errorf("%s: a distro", goos)
 		}
 	}
 	if got, want := DiskPath("windows", "C:/Users/ci"), "C:/Users/ci"; got != want {
