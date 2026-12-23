@@ -93,6 +93,12 @@ TARGETS = (
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/gcloud-auth-check", ("authcheck",)),
     Target("tools/gcp-cost-audit", ("costaudit",)),
+    Target(
+        "tools/headroom-compress-measure",
+        ("compression",),
+        # Turns bytes into values and back; it reads nothing itself.
+        pure_imports=("github.com/goccy/go-json",),
+    ),
     Target("tools/mise-versions", ("generation",)),
     Target("tools/text-hygiene", ("hygiene",)),
     Target("tools/tofu-plan-summary", ("planreview",)),
