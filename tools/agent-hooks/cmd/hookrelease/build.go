@@ -235,12 +235,21 @@ func (p releasePlan) compile(path string) error {
 	return err
 }
 
-// binaryName is the release binary's file name on target. It is the same
-// on every target, Windows included: the switch, the ownership rule, gc,
-// doctor and the rendered launchers all hold this one spelling, and
-// Windows starts a binary without the .exe suffix just as well (measured
-// through CreateProcess, cmd /C and pwsh).
-func binaryName(buildTarget) string {
+// binaryName is the release binary's file name on target, and the one
+// place that spells it. The switch, the ownership rule, gc, doctor and the
+// rendered launchers all derive their name from here (the Python side from
+// agent_hook_wiring.RELEASE_BINARY), so none of them can drift apart.
+//
+// Windows keeps the .exe suffix. A PE without it starts just as well
+// (measured through CreateProcess, cmd /C and pwsh), but the renderer
+// requires .exe on Windows (internal/registration/path.go), the render
+// corpus is written to it, and so is sync's ownership rule
+// (WINDOWS_STABLE). One spelling everywhere would mean changing all three
+// for nothing.
+func binaryName(target buildTarget) string {
+	if target.OS == "windows" {
+		return "agent-hook.exe"
+	}
 	return "agent-hook"
 }
 
