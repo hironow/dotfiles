@@ -179,7 +179,7 @@ func branchBase(named string) (string, error) {
 		return strings.TrimSpace(string(out)), err
 	}
 	// Below, a failure means "no such base". So git has to work here first.
-	if _, err := git(nil, "rev-parse", "--verify", "HEAD"); err != nil {
+	if _, err := git(nil, "rev-parse", "--verify", "HEAD^{commit}"); err != nil {
 		return "", err
 	}
 	for _, ref := range []string{"origin/main", "main"} {
