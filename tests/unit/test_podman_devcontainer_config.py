@@ -33,6 +33,10 @@ def test_on_create_verifies_cached_tools_in_workspace(tmp_path, install_status):
         "    *) exit 94 ;;\n"
         "  esac\n"
         "}\n"
+        "just() {\n"
+        '  [[ "$PWD" == */workspace ]] || exit 95\n'
+        '  printf "%s|%s\\n" "$*" "${MISE_DATA_DIR:-}" >> just.calls\n'
+        "}\n"
         "source ./post-create.sh\n",
         encoding="utf-8",
         newline="\n",
@@ -59,6 +63,14 @@ def test_on_create_verifies_cached_tools_in_workspace(tmp_path, install_status):
         "install|/opt/mise|1",
     ]
     assert (workspace / "mise.lock").is_file()
+    built = workspace / "just.calls"
+    if install_status == 0:
+        # The container carries the doctor's build, after the toolset is ready.
+        assert built.read_text(encoding="utf-8").splitlines() == [
+            "doctor-build|/opt/mise"
+        ]
+    else:
+        assert not built.exists()
 
 
 def test_missing_engine_is_required_failure_not_skip(monkeypatch):

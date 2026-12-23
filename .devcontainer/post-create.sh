@@ -21,4 +21,10 @@ mise trust config/mise/config.toml >/dev/null 2>&1 || true
 touch mise.lock
 MISE_DATA_DIR=/opt/mise mise install
 
+# The doctor is a built binary and never compiles while it diagnoses, so the
+# container carries its build. Offline: tools/doctor needs no module outside
+# the standard library.
+echo "[post-create] doctor-build"
+MISE_DATA_DIR=/opt/mise just doctor-build
+
 echo "[post-create] done"
