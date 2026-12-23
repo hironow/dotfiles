@@ -1,0 +1,6 @@
+main.go	inbox.wait	b.seen[id] == nil	branch	MCP transport: answers may come out of order, so reading goes on until the wanted id is there.
+main.go	measure	answers.wait(compression.StartID, wait.start) == nil	branch	MCP protocol: a call before the answer to initialize is not allowed.
+main.go	measure	compression.Calls(payloads)	pingpong	MCP protocol: the calls can only follow the answer to initialize.
+main.go	measure	compression.NeverStarted(payloads)	pingpong	MCP protocol: without that answer there is nothing to ask.
+main.go	measure	p.Read(answers.wait(compression.CallID(i), wait.answer))	pingpong	Each payload is matched with its own answer; the core reads what came.
+main.go	report	len(missing) == 0	branch	Exit status: the core named the payloads without a ratio.
