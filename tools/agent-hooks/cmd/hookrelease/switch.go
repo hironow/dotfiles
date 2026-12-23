@@ -82,6 +82,13 @@ func switchState() (string, error) {
 // one. It syncs the parent of each directory it makes, and the link's
 // directory after the rename, so the link reaches the disk named. It returns
 // the old target, or "" when there was none.
+// linkName is the name of the stable link a home's registrations run. It
+// is the release binary's own name, so one spelling runs through the
+// switch, the ownership rule, gc and doctor.
+func linkName() string {
+	return binaryName(hostTarget())
+}
+
 func switchLink(disk releaseDisk, root, home, target string) (string, error) {
 	target, err := filepath.Abs(target)
 	if err != nil {
@@ -98,12 +105,12 @@ func switchLink(disk releaseDisk, root, home, target string) (string, error) {
 	if err := makeDirectories(disk, dir, 0o755); err != nil {
 		return "", err
 	}
-	link := filepath.Join(dir, "agent-hook")
+	link := filepath.Join(dir, linkName())
 	previous, err := os.Readlink(link)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	tmp := filepath.Join(dir, ".agent-hook-"+rand.Text())
+	tmp := filepath.Join(dir, "."+linkName()+"-"+rand.Text())
 	if err := os.Symlink(target, tmp); err != nil {
 		return "", err
 	}
@@ -154,7 +161,7 @@ func isRelease(root, target string) error {
 	if err != nil {
 		return err
 	}
-	if !stat.Mode().IsRegular() || filepath.Base(target) != "agent-hook" {
+	if !stat.Mode().IsRegular() || filepath.Base(target) != binaryName(hostTarget()) {
 		return fmt.Errorf("not a release binary: %s", target)
 	}
 	dir := filepath.Dir(target)

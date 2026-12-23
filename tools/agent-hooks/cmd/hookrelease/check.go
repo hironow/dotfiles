@@ -64,10 +64,7 @@ func checkRelease(args []string) (int, error) {
 	if id != plan.id {
 		return 1, fmt.Errorf("release ID %s differs from checkout ID %s", id, plan.id)
 	}
-	rebuilt := filepath.Join(tmp, "agent-hook")
-	if target.OS == "windows" {
-		rebuilt += ".exe"
-	}
+	rebuilt := filepath.Join(tmp, binaryName(target))
 	if err := plan.compile(rebuilt); err != nil {
 		return 2, err
 	}

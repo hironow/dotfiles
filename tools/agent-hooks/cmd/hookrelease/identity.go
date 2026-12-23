@@ -3,12 +3,18 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 )
 
 type buildTarget struct {
 	OS, Arch string
+}
+
+// hostTarget is the target this process builds for by default.
+func hostTarget() buildTarget {
+	return buildTarget{OS: runtime.GOOS, Arch: runtime.GOARCH}
 }
 
 func (t buildTarget) level() (string, string) {

@@ -235,11 +235,12 @@ func (p releasePlan) compile(path string) error {
 	return err
 }
 
-// binaryName is the release binary's file name on target.
-func binaryName(target buildTarget) string {
-	if target.OS == "windows" {
-		return "agent-hook.exe"
-	}
+// binaryName is the release binary's file name on target. It is the same
+// on every target, Windows included: the switch, the ownership rule, gc,
+// doctor and the rendered launchers all hold this one spelling, and
+// Windows starts a binary without the .exe suffix just as well (measured
+// through CreateProcess, cmd /C and pwsh).
+func binaryName(buildTarget) string {
 	return "agent-hook"
 }
 
