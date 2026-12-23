@@ -227,6 +227,22 @@ The measurement above decides it. A per-home file symlink `current\<home>\agent-
 
 The `[windows]` recipe pastes its arguments into the line, so a path with a space or a quote splits. Make the `windows-shell` pass `"$@"`, as the `[unix]` recipe does, then delete the `[windows]` copy. That changes a contract `tests/unit/test_windows_shell_usr_bin_path.py` pins, so that test changes with it, and `tests/unit/test_agent_hooks_build_recipe.py` then runs on Windows too. Read `docs/runbook/windows-host.md` first.
 
+### B5b. The release binary is named `agent-hook.exe`, and two rules refuse it
+
+Found while answering review round 2 of the sync design, by reading the code, not by running it:
+
+- `cmd/hookrelease/build.go`'s `binaryName` writes `agent-hook.exe` when the target OS is `windows`.
+- `cmd/hookrelease/switch.go`'s `isRelease` (line 157) accepts a target only when `filepath.Base(target) == "agent-hook"`.
+- `scripts/agent_hook_wiring.py`'s `release_target` (line 233) makes the same comparison, and its preview path builds `releases/<ID>/agent-hook` by hand (`scripts/agent_hook_sync.py`, line 103).
+
+So on native Windows the build succeeds and the switch then refuses what it built. Nothing notices today, because Windows stays on the scripts and never reaches the switch. W1 must fix it, or the whole wiring is dead on arrival.
+
+**Measured here first (2026-12-24, temp folder, probe binary, `winprobe/extname`)**: a PE file **without** the `.exe` suffix starts on all three routes — Go's `exec.Command` (`CreateProcess` with the exact path), `cmd /C` with a raw command line, and pwsh's `& 'path'`. Exit code 0, no output, with and without the suffix. So the suffix is not needed to run the binary, and the choice is free.
+
+- **Choose one name for every OS: `agent-hook`.** Make `binaryName` return it on Windows too. Then `isRelease` and `release_target` are already right, the ownership rule and the rendered launchers hold one spelling, and nothing has to learn a second one. What the suffix would buy (Explorer's association, `where`, a double click) is worth nothing for a file no person starts.
+- The residual risks of an extensionless PE are an antivirus or policy that keys on the suffix, and anything that resolves the name through `PATHEXT` rather than by its full path. The launchers always name the full path (measured in A2 and A3), so only the first remains; W1 states it and the Windows CI job would catch it.
+- **Downstream still takes the name from the evidence, not from a constant**: the preview path in `agent_hook_sync.py` (line 103) builds `releases/<ID>/agent-hook` by hand, and the comparison harness of the sync port would do the same. Both read the path `hookrelease build` prints on stdout instead, so a later change of mind about the name cannot split them.
+
 ### B6. Sync and doctor on Windows
 
 - Sync renders the form for the shell Codex actually uses (A1). Until A1 is confirmed, render for PowerShell, because pwsh is on PATH and Codex's source picks it; doctor names the shell it found and says when the render would not match it.
@@ -256,7 +272,7 @@ Two, so that each is reviewable and each leaves main working.
 
 | PR | Content |
 | --- | --- |
-| W1 | The foundations, nothing wired: the lock (B1), the stable path and `hookrelease switch` on Windows (B2), the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the Windows CI job (B8). Doctor gains read-only Windows lines. No home's registration changes. |
+| W1 | The foundations, nothing wired: the lock (B1), the stable path and `hookrelease switch` on Windows (B2), the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the release binary's name (B5b), the Windows CI job (B8). Doctor gains read-only Windows lines. No home's registration changes. |
 | W2 | The wiring in Go for Claude and Codex on Windows, called from `sync_agents.py` by about 20 lines (B6); trust, install, uninstall, rollback and gc on Windows (B7); the live checks of section C. |
 
 W1 can land and be verified without touching a single agent home, which is what makes it safe to go first.
