@@ -306,390 +306,76 @@ def test_job_tmpdir_follows_a_linked_runner_dir(tmp_path: Path) -> None:
     )
 
 
+
+
 # ---------------------------------------------------------------------------
-# Workspace sweep — the collector for `_work/<repo>`
+# The launcher of Windows — what the runner's hook and the hourly task start
 #
-# `_diag` and `_work/_temp` are rounding errors (0.3 GB and 12 KB on the host
-# that prompted this); the workspaces are where the growth actually lives, at
-# 4.9 GB across three repos. Deleting whole multi-GB trees earns stricter
-# tests than the rest of the file: a mistake here is unrecoverable, not just a
-# missed collection.
+# The sweep itself is tools/disk-gc (Go), with its own tests. This file stays
+# at the old path because installed machines point at it: a machine that only
+# pulls must keep collecting, and a hook that fails fails the job.
 # ---------------------------------------------------------------------------
 
 
-# --- end-to-end against a synthetic runner root -----------------------------
-
-
-def _make_runner_root(tmp_path: Path) -> Path:
-    """A directory that passes the script's own safety check."""
-    root = tmp_path / "actions-runner-win"
-    (root / "_work").mkdir(parents=True)
-    (root / "_diag").mkdir()
-    (root / ".runner").write_text("{}", encoding="utf-8")
-    return root
-
-
-def _age(path: Path, hours: float) -> None:
-    stamp = time.time() - hours * 3600
-    os.utime(path, (stamp, stamp))
-
-
-def _age_link(path: Path, hours: float) -> None:
-    """Backdate a reparse point itself.
-
-    `os.utime` resolves the link and stamps the target, leaving the link
-    reading fresh — which is exactly the state that hides the `bin.*` filter
-    bug from a test.
-    """
+def _launcher(tmp_path: Path, *args: str, program: str | None = None):
+    """Run the launcher from a checkout of its own, with a fake sweep."""
     assert PWSH is not None, "pwsh-only helper"
-    subprocess.run(
-        [
-            PWSH,
-            "-NoProfile",
-            "-Command",
-            (
-                f"(Get-Item -LiteralPath '{path}' -Force).LastWriteTime = "
-                f"(Get-Date).AddHours(-{hours})"
-            ),
-        ],
-        capture_output=True,
-        check=True,
-    )
-
-
-def _workspace(root: Path, name: str, age_hours: float, *, marker: bool = True) -> Path:
-    """A workspace shaped like the runner builds it: `_work/<repo>/<repo>`."""
-    top = root / "_work" / name
-    (top / name / "target").mkdir(parents=True)
-    (top / name / "target" / "build.bin").write_bytes(b"x" * 512)
-    if marker:
-        stamp = top / MARKER
-        stamp.touch()
-        _age(stamp, age_hours)
-    _age(top, age_hours)
-    return top
-
-
-def _run_gc(root: Path, *extra: str, env: dict[str, str] | None = None):
-    overrides = dict(os.environ)
-    # A real job's variables must not leak in from the developer's shell.
-    for key in ("RUNNER_WORKSPACE", "GITHUB_WORKSPACE", "GITHUB_REPOSITORY"):
-        overrides.pop(key, None)
-    profile = root.parent / "disposable-profile"
-    profile.mkdir(exist_ok=True)
-    overrides.update({"USERPROFILE": str(profile), "HOME": str(profile)})
-    overrides.update(env or {})
-    assert PWSH is not None, "pwsh-only helper"
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy(GC_WIN, scripts / GC_WIN.name)
+    if program is not None:
+        built = tmp_path / "output" / "disk-gc"
+        built.mkdir(parents=True)
+        # Named .exe because that is what the launcher starts; on this side it
+        # is a script, which pwsh runs through its shebang.
+        fake = built / "disk-gc.exe"
+        fake.write_text(program, encoding="utf-8")
+        fake.chmod(0o755)
     return subprocess.run(
-        [
-            PWSH,
-            *GC_START,
-            str(GC_WIN),
-            "-RunnerRoot",
-            str(root),
-            "-SkipPodman",
-            "-Force",
-            *extra,
-        ],
+        [PWSH, *GC_START, str(scripts / GC_WIN.name), *args],
         capture_output=True,
         text=True,
-        env=overrides,
         encoding="utf-8",
         errors="replace",
         check=False,
     )
-
-
-pwshonly = pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the GC")
-
-
-@pwshonly
-def test_cold_workspace_goes_warm_workspace_stays(tmp_path: Path) -> None:
-    root = _make_runner_root(tmp_path)
-    cold = _workspace(root, "example-repo-a", age_hours=5)
-    warm = _workspace(root, "example-repo-b", age_hours=0.5)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert not cold.exists(), "a workspace idle for 5 h must be collected"
-    assert warm.exists(), "a workspace used 30 min ago must survive"
-
-
-@pwshonly
-def test_marker_outranks_a_stale_directory_timestamp(tmp_path: Path) -> None:
-    """The regression the marker exists for: old directory, fresh marker."""
-    root = _make_runner_root(tmp_path)
-    ws = _workspace(root, "example-repo-a", age_hours=800)
-    _age(ws / MARKER, 0.25)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert ws.exists(), (
-        "the marker says this workspace was used 15 min ago; the two-month-old "
-        "directory mtime must not override it."
-    )
-
-
-@pwshonly
-def test_live_workspace_survives_even_when_cold(tmp_path: Path) -> None:
-    root = _make_runner_root(tmp_path)
-    live = _workspace(root, "example-repo-a", age_hours=99)
-
-    proc = _run_gc(root, env={"RUNNER_WORKSPACE": str(live / "example-repo-a")})
-
-    assert proc.returncode == 0, proc.stderr
-    assert live.exists(), (
-        "RUNNER_WORKSPACE points at the job the runner is finishing; it must "
-        "be excluded no matter how the ageing lands."
-    )
-
-
-@pwshonly
-def test_hook_stamps_the_marker_for_the_finishing_job(tmp_path: Path) -> None:
-    """Without this the workspace of the *last* job ages from its checkout."""
-    root = _make_runner_root(tmp_path)
-    ws = _workspace(root, "example-repo-a", age_hours=99, marker=False)
-
-    proc = _run_gc(root, env={"GITHUB_REPOSITORY": "example-org/example-repo-a"})
-
-    assert proc.returncode == 0, proc.stderr
-    assert ws.exists(), "the workspace of the job we just ran must be kept"
-    assert (ws / MARKER).exists(), (
-        "the GC must stamp the marker for GITHUB_REPOSITORY so the next sweep "
-        "ages this workspace from now, not from its checkout date."
-    )
-
-
-@pwshonly
-def test_runner_owned_directories_are_never_swept(tmp_path: Path) -> None:
-    root = _make_runner_root(tmp_path)
-    managed = []
-    for name in ("_actions", "_tool", "_PipelineMapping"):
-        directory = root / "_work" / name
-        directory.mkdir()
-        (directory / "keep.txt").write_text("keep", encoding="utf-8")
-        _age(directory, 999)
-        managed.append(directory)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    for directory in managed:
-        assert directory.exists(), (
-            f"{directory.name} is runner-owned state, not a workspace cache; "
-            "deleting it forces every action to re-download."
-        )
-
-
-@pwshonly
-def test_readonly_files_do_not_stop_the_sweep(tmp_path: Path) -> None:
-    """`.git/objects` is read-only; a naive delete aborts the whole tree."""
-    root = _make_runner_root(tmp_path)
-    ws = _workspace(root, "example-repo-a", age_hours=9)
-    locked = ws / "example-repo-a" / ".git" / "objects"
-    locked.mkdir(parents=True)
-    blob = locked / "cafebabe"
-    blob.write_bytes(b"blob")
-    blob.chmod(stat.S_IREAD)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert not ws.exists(), (
-        "read-only git objects must be cleared, not left behind as a partial "
-        "delete that keeps the disk full."
-    )
-
-
-@pwshonly
-def test_a_single_stale_log_does_not_throw(tmp_path: Path) -> None:
-    """One match makes Get-ChildItem return a bare FileInfo, not an array.
-
-    Under `Set-StrictMode -Version Latest` that object has no `.Count`, so the
-    trim throws PropertyNotFoundStrict mid-sweep. `$ErrorActionPreference =
-    'Continue'` keeps the exit code at 0, so this only ever shows up as a
-    stack trace in the Scheduled Task log nobody reads.
-    """
-    root = _make_runner_root(tmp_path)
-    log = root / "_diag" / "Runner_only_one.log"
-    log.write_text("x", encoding="utf-8")
-    _age(log, 24 * 30)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert "PropertyNotFoundStrict" not in proc.stderr, (
-        f"the _diag trim threw on a single match: {proc.stderr}"
-    )
-    assert not log.exists(), "the stale log should still have been collected"
-
-
-@pwshonly
-def test_dry_run_reports_without_deleting(tmp_path: Path) -> None:
-    """Rehearsal before pointing this at a real 5 GB runner root."""
-    root = _make_runner_root(tmp_path)
-    cold = _workspace(root, "example-repo-a", age_hours=5)
-
-    proc = _run_gc(root, "-DryRun")
-
-    assert proc.returncode == 0, proc.stderr
-    assert cold.exists(), "-DryRun must not delete anything"
-    assert "example-repo-a" in proc.stdout, (
-        "-DryRun has to name what it would collect, or it cannot be reviewed."
-    )
-
-
-@pwshonly
-def test_dry_run_spares_the_log_trim_too(tmp_path: Path) -> None:
-    """A rehearsal that deletes 800 log files is not a rehearsal.
-
-    The workspace sweep gained -DryRun; the _diag/_temp trims predate it and
-    silently ignored the flag, so the first real dry-run against the live
-    runner reclaimed 282 MB it had just promised not to touch.
-    """
-    root = _make_runner_root(tmp_path)
-    log = root / "_diag" / "Runner_ancient.log"
-    log.write_text("old", encoding="utf-8")
-    _age(log, 24 * 30)
-    scratch = root / "_work" / "_temp" / "leftover"
-    scratch.mkdir(parents=True)
-    _age(scratch, 24 * 30)
-
-    proc = _run_gc(root, "-DryRun")
-
-    assert proc.returncode == 0, proc.stderr
-    assert log.exists(), "-DryRun deleted a _diag log"
-    assert scratch.exists(), "-DryRun deleted _work/_temp scratch"
-
-
-@pwshonly
-@pytest.mark.skipif(sys.platform != "win32", reason="needs a real NTFS link")
-def test_the_live_bin_link_is_never_pruned(tmp_path: Path) -> None:
-    """`-Filter bin.*` matches `bin` itself.
-
-    Windows treats a trailing `.*` as "extension optional", so the filter that
-    finds `bin.2.335.1` also returns the live `bin` link - and its name never
-    equals the resolved target, so the "is this the current one?" guard waves
-    it through. Deleting that link leaves a runner that cannot start.
-    """
-    root = _make_runner_root(tmp_path)
-    live = root / "bin.2.336.0"
-    live.mkdir()
-    (live / "Runner.Listener.exe").write_text("x", encoding="utf-8")
-    stale = root / "bin.2.335.1"
-    stale.mkdir()
-    (stale / "Runner.Listener.exe").write_text("x", encoding="utf-8")
-    _age(stale, 24 * 30)
-    subprocess.run(
-        ["cmd", "/c", "mklink", "/J", str(root / "bin"), str(live)],
-        capture_output=True,
-        check=True,
-    )
-    _age_link(root / "bin", 24 * 30)
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert (root / "bin").exists(), "the live bin link must survive the sweep"
-    assert (live / "Runner.Listener.exe").exists(), (
-        "the version bin points at must survive with its contents"
-    )
-    assert not stale.exists(), "the superseded version should still be collected"
-
-
-@pwshonly
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows-only")
-def test_sweep_does_not_follow_a_junction_out_of_the_workspace(
-    tmp_path: Path,
-) -> None:
-    """A junction in a checkout must cost the link, never the target."""
-    root = _make_runner_root(tmp_path)
-    ws = _workspace(root, "example-repo-a", age_hours=9)
-    outside = tmp_path / "precious"
-    outside.mkdir()
-    (outside / "keep.txt").write_text("keep", encoding="utf-8")
-    subprocess.run(
-        [
-            "cmd",
-            "/c",
-            "mklink",
-            "/J",
-            str(ws / "example-repo-a" / "linked"),
-            str(outside),
-        ],
-        capture_output=True,
-        check=True,
-    )
-
-    proc = _run_gc(root)
-
-    assert proc.returncode == 0, proc.stderr
-    assert not ws.exists(), "the workspace itself must still be collected"
-    assert (outside / "keep.txt").exists(), (
-        "the GC followed a junction and deleted data outside the runner root."
-    )
-
-
-# --- Returning the space, and reaching the caches that actually grow ---------
-
-
-# How the sparse flag is read is pinned by behaviour in test_wsl_compact.py;
-# a string check here let a localised-grep verdict through.
-
-
-# --- The hook that never ran ------------------------------------------------
-
-
-# --- WSL workspaces: the mirror of the Windows leg ---------------------------
 
 
 @pytest.mark.skipif(
-    PWSH is None or sys.platform != "win32",
-    reason="requires native Windows pwsh and batch fake",
+    PWSH is None or sys.platform == "win32",
+    reason="needs pwsh, and a fake program that this side starts by its shebang",
 )
-def test_windows_gc_survives_a_hanging_podman(tmp_path: Path) -> None:
-    """Behavioral: a podman that never returns must not hang the sweep."""
-    stub_dir = tmp_path / "bin"
-    stub_dir.mkdir()
-    # Found via Get-Command 'podman' on PATH; sleeps far longer than the
-    # watchdog budget on every invocation (info and prunes alike).
-    (stub_dir / "podman.bat").write_text(
-        "@echo off\nping -n 121 127.0.0.1 >nul\n", encoding="ascii"
+def test_the_launcher_sweeps_as_the_end_of_a_job_and_hands_over_the_settings(
+    tmp_path: Path,
+) -> None:
+    proc = _launcher(
+        tmp_path,
+        "-Retention",
+        "3h",
+        "-KeepTagPrefix",
+        "mine/",
+        program='#!/bin/sh\necho "ran $*"\necho "retention $RUNNER_GC_RETENTION"\n'
+        'echo "prefix $RUNNER_GC_KEEP_TAG_PREFIX"\n',
     )
-    root = _make_runner_root(tmp_path)
-    start = time.monotonic()
-    assert PWSH is not None, "pwsh-only test"
-    proc = subprocess.run(
-        [
-            PWSH,
-            *GC_START,
-            str(GC_WIN),
-            "-RunnerRoot",
-            str(root),
-            "-Force",
-            "-PodmanTimeoutSec",
-            "3",
-            "-PodmanOnly",
-        ],
-        capture_output=True,
-        text=True,
-        env={
-            **os.environ,
-            "PATH": f"{stub_dir}{os.pathsep}" + os.environ.get("PATH", ""),
-        },
-        timeout=90,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    elapsed = time.monotonic() - start
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert elapsed < 60, (
-        f"a hanging podman held the sweep for {elapsed:.0f}s; the watchdog "
-        "must kill it within its budget."
-    )
-    assert "timed out" in proc.stdout, (
-        "the watchdog kill must be logged: " + proc.stdout
-    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ran runner --job-end" in proc.stdout
+    assert "retention 3h" in proc.stdout
+    assert "prefix mine/" in proc.stdout
+
+
+@pytest.mark.skipif(
+    PWSH is None or sys.platform == "win32",
+    reason="needs pwsh, and a fake program that this side starts by its shebang",
+)
+def test_the_launcher_never_fails_the_job(tmp_path: Path) -> None:
+    proc = _launcher(tmp_path, program="#!/bin/sh\nexit 2\n")
+    assert proc.returncode == 0, proc.stderr
+    assert "ended with 2" in proc.stdout
+
+
+@pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
+def test_the_launcher_goes_on_without_a_build(tmp_path: Path) -> None:
+    """A machine that pulled this repository has no build until it is made."""
+    proc = _launcher(tmp_path, "-Retention", "2h")
+    assert proc.returncode == 0, proc.stderr
+    assert "is not built" in proc.stdout

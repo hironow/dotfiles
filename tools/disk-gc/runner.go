@@ -40,9 +40,7 @@ func runRunner(args []string, m machine, out io.Writer) int {
 	}
 	s := runnerSweep{machine: m, out: out, now: time.Now()}
 	var mistake error
-	if s.settings, mistake = runner.ReadSettings(args, env, s.now); mistake == nil && s.goos == "windows" {
-		return s.bothSides(env)
-	}
+	s.settings, mistake = runner.ReadSettings(args, env, s.now)
 	installs := s.installs()
 	defer func() {
 		for _, install := range installs {
@@ -57,37 +55,38 @@ func runRunner(args []string, m machine, out io.Writer) int {
 		s.say("nothing deleted: %v", mistake)
 		return s.settings.ExitCodeOfAMistake()
 	}
+	code := s.distroSide(env)
 	if check := s.jobCheck(); s.settings.Skips(check) {
 		s.say("SKIP: %s", check.Reason())
-		return 0
+		return code
 	}
-	s.say("start (retention=%s) — / : %s", s.settings.Retention, s.disk())
+	s.say("start (retention=%s) — %s : %s", s.settings.Retention, s.at(), s.disk())
 	s.podman()
 	if !s.settings.PodmanOnly {
 		s.podmanOfOwners(installs)
+		s.bunLitter()
 		for _, install := range installs {
 			s.sweep(install)
 		}
 		s.system()
 	}
-	s.say("done — / : %s", s.disk())
-	return 0
+	s.say("done — %s : %s", s.at(), s.disk())
+	return code
 }
 
-// bothSides sweeps the runner in the WSL distro, and then that of Windows.
-func (s *runnerSweep) bothSides(env map[string]string) (code int) {
+// distroSide sweeps the runner in the WSL distro first, where a system that
+// has one keeps a second runner. Its failure does not stop this side.
+func (s *runnerSweep) distroSide(env map[string]string) int {
+	if !runner.HasDistro(s.goos) {
+		return 0
+	}
 	distro := cleanup.Host{WSLDistro: s.env("RUNNER_GC_WSL_DISTRO")}.Distro()
 	s.say("WSL distro '%s'", distro)
 	if failed := s.Show(s.out, "wsl.exe", runner.LinuxArgs(distro, s.linux, env)...); failed != 0 {
-		s.say("the sweep of the WSL distro failed (exit %d); going on with Windows", failed)
-		code = 1
+		s.say("the sweep of the WSL distro failed (exit %d); going on with this side", failed)
+		return 1
 	}
-	s.say("the runner of Windows")
-	if failed := s.Show(s.out, "powershell.exe", runner.WindowsArgs(s.windowsRunner, env)...); failed != 0 {
-		s.say("the sweep of Windows failed (exit %d)", failed)
-		code = 1
-	}
-	return code
+	return 0
 }
 
 // installs opens the folders of the runners that this user may sweep.
@@ -96,7 +95,7 @@ func (s *runnerSweep) installs() (installs []*folders.Tree) {
 	if s.settings.Install == "" {
 		paths = nil
 		for _, pattern := range s.installsAt {
-			found, _ := filepath.Glob(filepath.Join(pattern, "config.sh"))
+			found, _ := filepath.Glob(filepath.Join(pattern, runner.InstallMark(s.goos)))
 			for _, file := range found {
 				paths = append(paths, filepath.Dir(file))
 			}
@@ -140,9 +139,7 @@ func (s *runnerSweep) stamp(install *folders.Tree) {
 }
 
 func (s *runnerSweep) jobCheck() cleanup.JobCheck {
-	question := runner.JobQuestion()
-	out, code := s.Output(30*time.Second, question[0], question[1:]...)
-	return runner.Check(out, code, s.pid, s.settings.JobEnd)
+	return runner.Check(s.processes(s.programs), s.pid, s.settings.JobEnd)
 }
 
 // mayGoOn checks for a job. If the stage has to stop, it says so.
@@ -154,8 +151,11 @@ func (s *runnerSweep) mayGoOn(stage string) bool {
 	return !check.Stops()
 }
 
+// at is the disk that this sweep frees.
+func (s *runnerSweep) at() string { return runner.DiskPath(s.goos, filepath.ToSlash(s.home)) }
+
 func (s *runnerSweep) disk() string {
-	free, total, err := s.free("/")
+	free, total, err := s.free(filepath.FromSlash(s.at()))
 	if err != nil {
 		return "unknown"
 	}
@@ -195,6 +195,7 @@ func (s *runnerSweep) sweep(install *folders.Tree) {
 	}
 	defer work.Close()
 	s.clearTrash(guarded, work)
+	s.scratch(guarded, work)
 	s.remove(guarded, work, "toolcache", s.supersededTools(work))
 	s.remove(guarded, work, "runner", runner.StagedUpdate(s.list(work, "."), current, s.now))
 	if s.settings.AllowBusy {
@@ -254,6 +255,50 @@ func (s *runnerSweep) list(tree *folders.Tree, dir string) []runner.Entry {
 		s.say("%s: cannot be read: %v", filepath.Join(tree.Path(), dir), err)
 	}
 	return entries
+}
+
+// scratch deletes what a job that is over left among the temporary files. The
+// runner makes that folder again for each job, and nothing else empties it.
+func (s *runnerSweep) scratch(steps steps, work *folders.Tree) {
+	at := runner.Scratch(s.goos)
+	if at == "" {
+		return
+	}
+	entries := s.list(work, at)
+	var oldFolders, oldFiles []string
+	for _, name := range runner.OldFolders(entries, s.now, s.settings.LogAge) {
+		oldFolders = append(oldFolders, path.Join(at, name))
+	}
+	for _, name := range runner.OldLogs(entries, s.now, s.settings.LogAge) {
+		oldFiles = append(oldFiles, path.Join(at, name))
+	}
+	s.remove(steps, work, "scratch", oldFolders)
+	if len(oldFiles) > 0 && (s.settings.DryRun || s.mayGoOn("scratch")) {
+		s.removeFiles(work, "scratch", oldFiles)
+	}
+}
+
+// bunLitter deletes the programs that the setup of bun renamed aside because a
+// process of this user held them open. Its own sweep runs only at the next
+// install, so a machine where bun lives for hours keeps every one of them.
+func (s *runnerSweep) bunLitter() {
+	at := runner.BunLitter(s.goos, filepath.ToSlash(s.home))
+	if at == "" {
+		return
+	}
+	tree, err := folders.Open(filepath.FromSlash(at))
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		s.say("bun: left alone: %v", err)
+		return
+	}
+	defer tree.Close()
+	stale := runner.StaleBun(s.list(tree, "."), s.now)
+	if len(stale) > 0 && (s.settings.DryRun || s.mayGoOn("bun")) {
+		s.removeFiles(tree, "bun", stale)
+	}
 }
 
 // logs deletes the old logs of the runner, which never does so itself.

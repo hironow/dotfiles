@@ -178,7 +178,9 @@ func SupersededRunner(entries []Entry, current []string, now time.Time) (folders
 	}
 	for _, e := range entries {
 		version := strings.HasPrefix(e.Name, "bin.") || strings.HasPrefix(e.Name, "externals.")
-		archive := strings.HasPrefix(e.Name, "actions-runner-") && strings.HasSuffix(e.Name, ".tar.gz")
+		// The installer of Unix leaves a .tar.gz, that of Windows a .zip.
+		archive := strings.HasPrefix(e.Name, "actions-runner-") &&
+			(strings.HasSuffix(e.Name, ".tar.gz") || strings.HasSuffix(e.Name, ".zip"))
 		switch {
 		case !replacedLongAgo(e.Changed, now):
 		case version && e.Kind == Folder && !slices.Contains(current, e.Name):

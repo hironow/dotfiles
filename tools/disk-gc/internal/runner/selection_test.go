@@ -95,9 +95,13 @@ func TestAReplacedRunnerVersionGoesAfterADay(t *testing.T) {
 		{Name: "actions-runner-x.tar.gz", Kind: Folder, Changed: old},
 		{Name: "notes.tar.gz", Kind: File, Changed: old},
 		{Name: "actions-runner-notes", Kind: File, Changed: old},
+		{Name: "actions-runner-win-x64-2.1.zip", Kind: File, Changed: old},
+		{Name: "actions-runner-win-x64-2.3.zip", Kind: File, Changed: fresh},
+		{Name: "notes.zip", Kind: File, Changed: old},
 	}
 	folders, archives := SupersededRunner(entries, []string{"bin.2.3", "externals.2.3"}, now)
-	if !slices.Equal(folders, []string{"bin.2.1", "externals.2.1"}) || !slices.Equal(archives, []string{"actions-runner-linux-x64-2.1.tar.gz"}) {
+	wantArchives := []string{"actions-runner-linux-x64-2.1.tar.gz", "actions-runner-win-x64-2.1.zip"}
+	if !slices.Equal(folders, []string{"bin.2.1", "externals.2.1"}) || !slices.Equal(archives, wantArchives) {
 		t.Errorf("folders %q, archives %q", folders, archives)
 	}
 	// Without the links the runner may live in any of these folders.

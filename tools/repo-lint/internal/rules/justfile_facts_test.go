@@ -42,8 +42,8 @@ check-ty:
 [windows]
 test-windows-powershell:
     case "$(x)" in "5.1."*" Desktop") ;; *) exit 1 ;; esac
-    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1
-    uv run pytest tests/unit/test_podman_gc_simulation.py -k powershell tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
+    export DOTFILES_TEST_PWSH=powershell.exe
+    uv run pytest tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
 
 go-lint:
     for goos in windows linux darwin; do
@@ -152,7 +152,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"the 5.1 leg leaves group test", edit(j, "[group('test')]\n[windows]\ntest-windows-powershell", "[group('lint')]\n[windows]\ntest-windows-powershell"), "test-windows-powershell"},
 		{"the 5.1 leg leaves Windows", edit(j, "[group('test')]\n[windows]\ntest-windows-powershell", "[group('test')]\ntest-windows-powershell"), "test-windows-powershell"},
 		{"the 5.1 leg checks no runtime", edit(j, `"5.1."*" Desktop")`, `"5."*)`), "5.1"},
-		{"the 5.1 leg exports before the check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1\n", "    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1\n    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n"), "esac"},
+		{"the 5.1 leg exports before the check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n    export DOTFILES_TEST_PWSH=powershell.exe\n", "    export DOTFILES_TEST_PWSH=powershell.exe\n    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n"), "esac"},
 		{"the 5.1 leg loses the runtime check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n", ""), "esac"},
 		{"the 5.1 leg drops a suite", edit(j, " tests/unit/test_bootstrap_ps1.py", ""), "test_bootstrap_ps1.py"},
 		{"go-lint drops a GOOS", edit(j, "for goos in windows linux darwin", "for goos in linux darwin"), "GOOS"},

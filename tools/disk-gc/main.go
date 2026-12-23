@@ -28,6 +28,7 @@ import (
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/folders"
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/runner"
 )
 
 // programs runs what is installed on this machine. The exit code is -1 when a
@@ -91,6 +92,10 @@ type machine struct {
 	env   func(name string) string
 	free  func(path string) (free, total uint64, err error)
 
+	// processes lists the processes of this machine, each system in its own
+	// way.
+	processes func(programs) runner.Snapshot
+
 	// self is this program, and pid its process.
 	self string
 	pid  int
@@ -100,8 +105,6 @@ type machine struct {
 	lookUp func(id int) (name, home string, err error)
 	// installsAt are the patterns of the folders that hold a runner.
 	installsAt []string
-	// windowsRunner is the script that sweeps the runner of Windows.
-	windowsRunner string
 }
 
 // lock is the file that one clean of this user holds at a time.
@@ -116,10 +119,9 @@ func main() {
 	built := filepath.Dir(self) // output/disk-gc of the checkout, on Windows
 	os.Exit(run(os.Args[1:], machine{
 		programs: installed{}, goos: runtime.GOOS, home: home, localAppData: os.Getenv("LOCALAPPDATA"),
-		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree,
+		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree, processes: systemProcesses,
 		self: self, pid: os.Getpid(), user: os.Getuid(), lookUp: lookUp,
-		installsAt:    []string{"/home/*/actions-runner*", "/root/actions-runner*", "/opt/actions-runner*"},
-		windowsRunner: filepath.Join(built, "..", "..", "scripts", "runner_gc_win.ps1"),
+		installsAt: runner.InstallsAt(runtime.GOOS, filepath.ToSlash(home)),
 	}, os.Stdout, os.Stderr))
 }
 

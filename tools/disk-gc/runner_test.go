@@ -59,6 +59,7 @@ func newHost(t *testing.T) *host {
 	}
 	h.machine = machine{
 		programs: h.fakes, goos: "linux", self: "/usr/local/bin/disk-gc", pid: sweepPID, user: os.Getuid(),
+		processes:  askProcesses,
 		env:        func(name string) string { return h.env[name] },
 		free:       func(string) (free, total uint64, err error) { return 3 << 30, 9 << 30, nil },
 		lookUp:     func(int) (name, home string, err error) { return "", "", errors.New("nobody asked") },
@@ -69,7 +70,7 @@ func newHost(t *testing.T) *host {
 		"_work/_update", "_work/_tool/go/1.25.0", "_work/cold",
 	}
 	h.kept = []string{
-		"config.sh", ".runner", "_diag/new.log", "bin.2.2/x", "externals.2.2/x",
+		"config.sh", "config.cmd", ".runner", "_diag/new.log", "bin.2.2/x", "externals.2.2/x",
 		"_work/_tool/go/1.25.11/x64.complete", "_work/_tool/go/1.26.1/x64.complete",
 		"_work/hot/hot/x", "_work/stamped/" + stamp, "_work/_temp/x",
 	}
@@ -494,26 +495,86 @@ func TestAHomeIsNeededForTheCachesAlone(t *testing.T) {
 	}
 }
 
-func TestWindowsSweepsTheLinuxSideAndThenItsOwnRunner(t *testing.T) {
-	const wsl = `wsl.exe -d Ubuntu-26.04 -u root -e env RUNNER_GC_RETENTION=3h sh -c exec "$(wslpath -u "$0")" runner C:/repo/output/disk-gc/disk-gc-linux`
-	const own = `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\repo\scripts\runner_gc_win.ps1 -Retention 3h -KeepTagPrefix keep/`
-	for name, c := range map[string]struct{ wsl, own, want int }{
-		"both work": {0, 0, 0}, "the distro fails": {5, 0, 1}, "Windows fails": {0, 3, 1},
+// wsl is the command that sweeps the runner of the distro, as the Windows
+// side starts it.
+const wsl = `wsl.exe -d Ubuntu-26.04 -u root -e env RUNNER_GC_RETENTION=3h sh -c exec "$(wslpath -u "$0")" runner C:/repo/output/disk-gc/disk-gc-linux`
+
+// windows turns the host into a Windows machine with its own runner, whose
+// home holds the programs that bun renamed aside.
+func (h *host) windows(t *testing.T) {
+	t.Helper()
+	h.goos, h.linux = "windows", `C:\repo\output\disk-gc\disk-gc-linux`
+	h.home = filepath.Dir(filepath.Dir(h.install)) // <root>/home
+	h.env["RUNNER_GC_RETENTION"], h.env["RUNNER_GC_WSL_DISTRO"] = "3h", "Ubuntu-26.04"
+	h.fakes.Answers[wsl] = fake.Answer{Out: "from the distro\n"}
+	for _, name := range []string{"bun.exe.stale-old", "bun.exe.stale-new", "bun.exe"} {
+		put(t, filepath.Join(h.home, ".bun", "bin", name))
+	}
+	age(t, filepath.Join(h.home, ".bun", "bin", "bun.exe.stale-old"), 25*time.Hour)
+	for _, name := range []string{"_work/_temp/old/x", "_work/_temp/old.sh"} {
+		put(t, h.at(name))
+		age(t, h.at(name), 8*24*time.Hour)
+	}
+	for _, name := range []string{"_work/_temp/old", "_work/_temp/old.sh"} {
+		age(t, h.at(name), 8*24*time.Hour)
+		h.old = append(h.old, name)
+	}
+}
+
+func TestWindowsSweepsTheDistroAndThenItsOwnRunner(t *testing.T) {
+	for name, c := range map[string]struct{ distro, want int }{
+		"the distro works": {0, 0}, "the distro fails": {5, 1},
 	} {
 		h := newHost(t)
-		h.goos, h.linux, h.windowsRunner = "windows", `C:\repo\output\disk-gc\disk-gc-linux`, `C:\repo\scripts\runner_gc_win.ps1`
-		h.env = map[string]string{"RUNNER_GC_RETENTION": "3h", "RUNNER_GC_WSL_DISTRO": "Ubuntu-26.04"}
-		h.fakes.Answers[wsl] = fake.Answer{Out: "from the distro\n", Code: c.wsl}
-		h.fakes.Answers[own] = fake.Answer{Out: "from Windows\n", Code: c.own}
+		h.windows(t)
+		h.fakes.Answers[wsl] = fake.Answer{Out: "from the distro\n", Code: c.distro}
 		out, code := h.run(t)
-		if code != c.want || !slices.Equal(h.fakes.Ran, []string{wsl, own}) || strings.Index(out, "from the distro") > strings.Index(out, "from Windows") {
+		if code != c.want || !slices.Contains(h.fakes.Ran, wsl) {
 			t.Errorf("%s: exit %d, ran %q\n%s", name, code, h.fakes.Ran, out)
 		}
-		h.wantAll(t, out)
+		// The distro goes first, so that the lines of the two do not mix.
+		if strings.Index(out, "from the distro") > strings.Index(out, "start (retention") {
+			t.Errorf("%s: the sides are mixed\n%s", name, out)
+		}
+		if left := h.there(); len(left) != 0 {
+			t.Errorf("%s: still there %q\n%s", name, left, out)
+		}
+		bun := filepath.Join(h.home, ".bun", "bin")
+		if exists(filepath.Join(bun, "bun.exe.stale-old")) || !exists(filepath.Join(bun, "bun.exe.stale-new")) {
+			t.Errorf("%s: the litter of bun was swept wrongly\n%s", name, out)
+		}
+		h.wantNoTrash(t)
 	}
 	h := newHost(t)
-	h.goos, h.env = "windows", map[string]string{"RUNNER_GC_RETENTION": "soon"}
+	h.windows(t)
+	h.env["RUNNER_GC_RETENTION"] = "soon"
 	if out, code := h.run(t); code != 2 || len(h.fakes.Ran) != 0 {
 		t.Errorf("a wrong setting: exit %d, ran %q\n%s", code, h.fakes.Ran, out)
+	}
+}
+
+// The two stages that only Windows has wait for a job as every other one does.
+func TestTheStagesOfWindowsWaitForAJob(t *testing.T) {
+	h := newHost(t)
+	h.windows(t)
+	h.fakes.Jobs = jobs(foreignJob)
+	bun := filepath.Join(h.home, ".bun", "bin", "bun.exe.stale-old")
+	out, code := h.run(t)
+	if code != 0 || !strings.Contains(out, "SKIP: a runner job is executing") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	h.wantAll(t, out)
+	if !exists(bun) {
+		t.Errorf("the litter of bun went under a job\n%s", out)
+	}
+	h.fakes.Jobs = jobs(noJob)
+	out, _ = h.run(t)
+	if left := h.there(); len(left) != 0 || exists(bun) {
+		t.Errorf("still there %q\n%s", left, out)
+	}
+	for _, want := range []string{"scratch: removed _temp/old (", "scratch: removed 1 file(s), such as _temp/old.sh", "bun: removed 1 file(s)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
 	}
 }

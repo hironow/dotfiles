@@ -4,9 +4,9 @@ import Glossary.Claim
 # runner と disk の掃除
 
 self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を
-消す仕事の言葉。`tools/disk-gc`(もとは `scripts/disk_gc.sh` と `scripts/runner_gc.sh`)と
-`scripts/runner_gc_win.ps1` を読んで書いた。直した設計は `tools/disk-gc` に入っている。Windows の
-runner の掃除には、まだ無い。
+消す仕事の言葉。`tools/disk-gc`(もとは `scripts/disk_gc.sh`、`scripts/runner_gc.sh`、
+`scripts/runner_gc_win.ps1`)を読んで書いた。直した設計は、どちらの OS の掃除にも入っている。
+元の設計は、反例の相手として残してある。
 -/
 
 namespace Glossary.DiskCleanup
@@ -14,6 +14,7 @@ namespace Glossary.DiskCleanup
 inductive Term where
   | runnerInstall | job | foreignJob | jobCheck | unknownAnswer
   | target | workspace | toolVersion | toolSeries | supersededRunner | devCache | diagLog
+  | scratchFile | renamedProgram
   | folderUse | lastUsedMark | retention
   | container | image | keepTag
   | sweep | jobEndSweep | hourlySweep | dryRun | force
@@ -32,31 +33,31 @@ def terms : List (Entry Term Ctx) := [
   { id := runnerInstall, label := "runner の置き場所", context := .runner,
     gloss := "GitHub Actions の runner を入れたフォルダー。`_work`、`_diag`、`bin` を持つ。1 台の機体に、Windows のものと WSL のものが 1 つずつ在りうる",
     anchors := ["tools/disk-gc/runner.go#func (s *runnerSweep) installs()",
-                "scripts/runner_gc_win.ps1#$runnerRoots = @("] },
+                "tools/disk-gc/internal/runner/places.go#func InstallsAt(goos, home string) []string {"] },
   { id := job, label := "job", context := .runner,
-    gloss := "runner が 1 回に受け持つ仕事。動いている間は `Runner.Worker` という process が見える。いつ始まるかは GitHub が決め、掃除からは止められない",
+    gloss := "runner が 1 回に受け持つ仕事。動いている間は `Runner.Worker` という process が見える。Windows では、その program のファイル名 `Runner.Worker.exe` で見える。いつ始まるかは GitHub が決め、掃除からは止められない",
     defDeps := [runnerInstall],
     anchors := ["tools/disk-gc/internal/runner/jobs.go#const worker = \"Runner.Worker\"",
-                "scripts/runner_gc_win.ps1#Get-Process -Name 'Runner.Worker'",
+                "tools/disk-gc/internal/runner/jobs.go#func isWorker(name string) bool {",
                 "tools/disk-gc/internal/cleanup/cleanup.go#IMAGENAME eq Runner.Worker.exe"] },
   { id := foreignJob, label := "ほかの job", context := .runner,
     gloss := "掃除を起こした job ではない、動いている job。掃除の process の先祖に、その `Runner.Worker` がいない",
     defDeps := [job],
-    anchors := ["tools/disk-gc/internal/runner/jobs.go#if jobEnd {",
-                "scripts/runner_gc_win.ps1#function Test-ForeignWorker"] },
+    anchors := ["tools/disk-gc/internal/runner/jobs.go#if jobEnd {"] },
   { id := jobCheck, label := "job の検査", context := .runner,
-    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである。`runner_gc_win.ps1` は、誰が起こしても、ほかの job だけを数える",
+    gloss := "いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。一覧は、Unix では `ps`、Windows では OS に直接たずねて取る。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである",
     defDeps := [job, foreignJob],
     anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#type JobCheck int",
-                "tools/disk-gc/internal/runner/jobs.go#func Check(list string, code, self int, jobEnd bool) cleanup.JobCheck {",
+                "tools/disk-gc/internal/runner/jobs.go#func Check(snapshot Snapshot, self int, jobEnd bool) cleanup.JobCheck {",
+                "tools/disk-gc/processes_windows.go#syscall.CreateToolhelp32Snapshot",
                 "tools/disk-gc/main.go#func (s *sweep) mayGoOn(before string) bool {",
                 "tools/disk-gc/runner.go#func (s *runnerSweep) mayGoOn(stage string) bool {"] },
   { id := unknownAnswer, label := "分からない", context := .runner,
-    gloss := "process の一覧が取れず、job がいるとも、いないとも言えない答え。`disk-gc` は区別して止まる。`runner_gc_win.ps1` は、失敗を捨てて「いない」と読む",
+    gloss := "process の一覧が取れず、job がいるとも、いないとも言えない答え。一覧が全部そろっていなければ、そう読む。`disk-gc` は区別して、何も消さずに止まる",
     defDeps := [jobCheck],
     anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#cannot tell whether a runner job is executing",
                 "tools/disk-gc/internal/runner/jobs.go#return cleanup.Unknown",
-                "scripts/runner_gc_win.ps1#Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue"] },
+                "tools/disk-gc/processes_windows.go#errors.Is(err, syscall.ERROR_NO_MORE_FILES)"] },
 
   -- 掃除の対象
   { id := target, label := "掃除の対象", role := some .resource, context := .cleanup,
@@ -64,23 +65,21 @@ def terms : List (Entry Term Ctx) := [
   { id := workspace, label := "workspace", context := .cleanup,
     gloss := "repo 1 つの checkout と、build がその中に書いたもの。runner の `_work/<repo>`。runner 自身のフォルダー(`_actions`、`_diag`、`_PipelineMapping`、`_temp`、`_tool`、`_update`)は含まない",
     defDeps := [runnerInstall, job, target],
-    anchors := ["tools/disk-gc/internal/runner/selection.go#\"_actions\", \"_diag\", \"_PipelineMapping\", \"_temp\", \"_tool\", \"_update\", cleanup.Trash:",
-                "scripts/runner_gc_win.ps1#$RunnerManaged = @('_actions', '_diag', '_PipelineMapping', '_temp', '_tool', '_update')"] },
+    anchors := ["tools/disk-gc/internal/runner/selection.go#\"_actions\", \"_diag\", \"_PipelineMapping\", \"_temp\", \"_tool\", \"_update\", cleanup.Trash:"] },
   { id := toolVersion, label := "toolcache の版", context := .cleanup,
-    gloss := "`setup-*` が入れた道具の版 1 つ。`_work/_tool/<道具>/<版>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。Windows の掃除は、これを消さない",
+    gloss := "`setup-*` が入れた道具の版 1 つ。`_work/_tool/<道具>/<版>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。中身だけを消すと、入っているのに使えない状態になるので、版のフォルダーごと消す",
     defDeps := [runnerInstall, target],
-    anchors := ["tools/disk-gc/runner.go#func (s *runnerSweep) supersededTools(",
-                "!scripts/runner_gc_win.ps1#_work\\_tool"] },
+    anchors := ["tools/disk-gc/runner.go#func (s *runnerSweep) supersededTools("] },
   { id := toolSeries, label := "系列", context := .cleanup,
     gloss := "toolcache の版の、major と minor までが同じ集まり。`1.25.8` と `1.25.11` は、同じ `1.25` の系列である。新しい順に 5 つの系列を残し、それぞれの中でいちばん新しい版だけを残す(`RUNNER_GC_TOOLCACHE_KEEP`)",
     defDeps := [toolVersion],
     anchors := ["tools/disk-gc/internal/runner/selection.go#func series(version string) string {",
                 "tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varKeepSeries], \"5\")"] },
   { id := supersededRunner, label := "runner の古い版", context := .cleanup,
-    gloss := "runner の自動更新が残した `bin.<版>`、`externals.<版>`、installer の書庫、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<版>` と `externals.<版>` は、いま動いている runner そのものなので消さない。その置き方のとき、Linux は残りの 2 つも消さない。Windows は、installer の書庫と `_work/_update` を消す",
+    gloss := "runner の自動更新が残した `bin.<版>`、`externals.<版>`、installer の書庫(Unix は `.tar.gz`、Windows は `.zip`)、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<版>` と `externals.<版>` は、いま動いている runner そのものなので、どれも消さない",
     defDeps := [runnerInstall, target],
     anchors := ["tools/disk-gc/internal/runner/selection.go#changed.Before(now.Add(-24 * time.Hour))",
-                "scripts/runner_gc_win.ps1#$staleCutoff = (Get-Date).AddHours(-24)"] },
+                "tools/disk-gc/internal/runner/selection.go#strings.HasSuffix(e.Name, \".zip\")"] },
   { id := devCache, label := "開発用の cache", context := .cleanup,
     gloss := "uv、bun、cargo、Go などが、もう一度取りに行けるものを置く場所。人の作業と job が同じものを使う。人が `just disk-gc` を動かしたときだけ消す",
     defDeps := [target],
@@ -89,47 +88,49 @@ def terms : List (Entry Term Ctx) := [
   { id := diagLog, label := "診断の記録", context := .cleanup,
     gloss := "runner が `_diag` に書く記録。job の失敗を後から調べる、ただ 1 つの手がかりなので、7 日は残す",
     defDeps := [runnerInstall, target],
-    anchors := ["tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varLogDays], \"7\")",
-                "scripts/runner_gc_win.ps1#[int]$DiagRetentionDays = 7"] },
+    anchors := ["tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varLogDays], \"7\")"] },
+  { id := scratchFile, label := "一時ファイル", context := .cleanup,
+    gloss := "job が `_work/_temp` に書いた一時のファイルとフォルダー。runner は job ごとに作り直すが、取り消された job の分は残る。Windows の runner だけが使う。Linux の runner は、disk 上の別のフォルダーを `TMPDIR` に使う。診断の記録と同じ日数だけ残す",
+    defDeps := [runnerInstall, target, diagLog],
+    anchors := ["tools/disk-gc/internal/runner/places.go#func Scratch(goos string) string {",
+                "tools/disk-gc/runner.go#func (s *runnerSweep) scratch("] },
+  { id := renamedProgram, label := "置き去りのプログラム", context := .cleanup,
+    gloss := "bun の導入が、使用中で上書きできずに名前を変えて残した `*.stale-*`。1 つが数十 MB あり、bun 自身の掃除は次の導入のときにしか動かない。変えたばかりのものは、まだ process が握っているので、1 日より古いものだけを消す。Windows だけにある",
+    defDeps := [target],
+    anchors := ["tools/disk-gc/internal/runner/places.go#func StaleBun(entries []Entry, now time.Time) []string {",
+                "tools/disk-gc/runner.go#func (s *runnerSweep) bunLitter()"] },
   { id := folderUse, label := "job の使用", role := some .hold, context := .cleanup,
     gloss := "job が、掃除の対象を開いてから job が終わるまでの間。どの対象を使っているかを書き残す仕組みは、コードには無い。掃除に分かるのは、job がいるかどうかだけである",
     defDeps := [job, target] },
   { id := lastUsedMark, label := "使用の印", context := .cleanup,
     gloss := "workspace の中の `.runner-gc-last-used`。job の終わりに付くので、job の最中には付かない。印が無ければ、フォルダーの更新時刻で代える",
     defDeps := [workspace, job],
-    anchors := ["tools/disk-gc/runner.go#const stamp = \".runner-gc-last-used\"",
-                "scripts/runner_gc_win.ps1#$Marker = '.runner-gc-last-used'"] },
+    anchors := ["tools/disk-gc/runner.go#const stamp = \".runner-gc-last-used\""] },
   { id := retention, label := "保存期間", context := .cleanup,
-    gloss := "この時間より新しい対象は消さない。`RUNNER_GC_RETENTION`、既定は 2 時間。workspace は使用の印から、container と image は作られた時刻から数える。`disk-gc` は 1 回だけ読み、読めない値なら何も消さない。`runner_gc_win.ps1` は 2 か所で読み、読み方が違う",
+    gloss := "この時間より新しい対象は消さない。`RUNNER_GC_RETENTION`、既定は 2 時間。workspace は使用の印から、container と image は作られた時刻から数える。`disk-gc` は、どの OS でも 1 回だけ読む。読めない値と、1970 年より前になる値では、何も消さずに理由を出す",
     defDeps := [target, lastUsedMark],
     anchors := ["tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varRetention], defaultRetention)",
-                "tools/disk-gc/internal/runner/settings.go#func readRetention(",
-                "scripts/runner_gc_win.ps1#function Get-PodmanCutoff",
-                "scripts/runner_gc_win.ps1#return 2.0"] },
+                "tools/disk-gc/internal/runner/settings.go#func readRetention("] },
 
   -- Podman
   { id := container, label := "container", context := .podman,
     gloss := "Podman の container。止まっていて、保存期間より前に作られたものだけを、強制せずに消す。検査の後で動き出したものは、Podman が断る",
     defDeps := [target, retention],
-    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) Removable(",
-                "scripts/runner_gc_win.ps1#function Get-PodmanContainers"] },
+    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) Removable("] },
   { id := image, label := "image", context := .podman,
     gloss := "Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す",
     defDeps := [target, retention, container],
-    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) MayRemoveImage(",
-                "scripts/runner_gc_win.ps1#function Test-PodmanImageEligible"] },
+    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) MayRemoveImage("] },
   { id := keepTag, label := "保護の tag", context := .podman,
     gloss := "`keep/` で始まる tag。1 つでも付いていれば、image を残す(`RUNNER_GC_KEEP_TAG_PREFIX`)",
     defDeps := [image],
-    anchors := ["tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varKeepTag], defaultKeepTag)",
-                "scripts/runner_gc_win.ps1#$env:RUNNER_GC_KEEP_TAG_PREFIX"] },
+    anchors := ["tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varKeepTag], defaultKeepTag)"] },
 
   -- 掃除
   { id := sweep, label := "掃除", context := .cleanup,
     gloss := "対象を一覧にし、残すか消すかを決め、消す 1 回の動き。job がいれば、何も消さずに終わる",
     defDeps := [target, jobCheck],
     anchors := ["tools/disk-gc/runner.go#s.say(\"SKIP: %s\", check.Reason())",
-                "scripts/runner_gc_win.ps1#SKIP: another runner job is executing",
                 "tools/disk-gc/internal/cleanup/cleanup.go#a runner job is executing"] },
   { id := jobEndSweep, label := "job の終わりの掃除", context := .cleanup,
     gloss := "job が終わるたびに、runner の hook が起こす掃除。`Runner.Worker` の中から呼ばれるので、その job を数えない。0 以外で終わると、job の失敗になる。だから Linux の hook は、掃除が失敗しても 0 で終わる",
@@ -146,14 +147,13 @@ def terms : List (Entry Term Ctx) := [
     gloss := "消すはずのものを出すだけで、何も消さない掃除",
     defDeps := [sweep],
     anchors := ["tools/disk-gc/internal/runner/settings.go#env[varDryRun] == \"1\"",
-                "scripts/runner_gc_win.ps1#[switch]$DryRun"] },
+                "tools/disk-gc/runner.go#DRY-RUN: %s: would remove %s"] },
   { id := force, label := "強制", context := .cleanup,
-    gloss := "job がいても掃除を進める指定。Linux では、Podman の段だけに効く。Windows では、workspace の前の検査も飛ばす。直した設計には無い。`disk-gc caches` も持たない。Linux では別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`)",
+    gloss := "job がいても掃除を進める指定(`RUNNER_GC_FORCE`)。どちらの OS でも、Podman の段だけに効く。フォルダーの段には効かない。`disk-gc caches` は、この指定を持たない。別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`)",
     defDeps := [sweep, jobCheck],
     anchors := ["!tools/disk-gc/main.go#ALLOW_BUSY",
                 "tools/disk-gc/internal/runner/dispatch.go#return s.Force || s.DryRun",
-                "tools/disk-gc/internal/runner/settings.go#s.Install != \"\" && env[varAllowBusy] == \"1\"",
-                "scripts/runner_gc_win.ps1#if (-not $Force -and (Test-ForeignWorker)) {"] },
+                "tools/disk-gc/internal/runner/settings.go#s.Install != \"\" && env[varAllowBusy] == \"1\""] },
   { id := sweepInterruption, label := "掃除の中断", role := some .stop, context := .cleanup,
     gloss := "掃除が、フォルダーを消している途中で止まること。task の 30 分の上限、再起動、`wsl --shutdown` で起きる。job は、その後も始まる",
     defDeps := [sweep],
@@ -164,18 +164,17 @@ def terms : List (Entry Term Ctx) := [
 
   -- 直した設計
   { id := trash, label := "ごみ置き場", context := .cleanup,
-    gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。`disk-gc` が使う。Windows の runner の掃除には、まだ無い",
+    gloss := "消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。どちらの OS の掃除も使う",
     defDeps := [target, sweep],
-    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#const Trash = \"_disk_gc_trash\"",
-                "!scripts/runner_gc_win.ps1#_disk_gc_trash"] },
+    anchors := ["tools/disk-gc/internal/cleanup/cleanup.go#const Trash = \"_disk_gc_trash\""] },
   { id := sweepLock, label := "掃除の鍵", context := .cleanup,
-    gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、そのごみ置き場を使うものを、何も消さずに終わる。`disk-gc` が使う。Windows の runner の掃除には、まだ無い",
+    gloss := "同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、そのごみ置き場を使うものを、何も消さずに終わる。どちらの OS の掃除も使う。Unix は `flock`、Windows は共有を許さずに開いたファイルで取る",
     defDeps := [sweep, trash],
     anchors := ["tools/disk-gc/internal/folders/lock.go#func Lock(path string)",
                 "tools/disk-gc/internal/folders/lock_unix.go#func (t *Tree) Lock()",
-                "!scripts/runner_gc_win.ps1#Mutex"] },
+                "tools/disk-gc/internal/folders/lock_windows.go#func (t *Tree) Lock()"] },
   { id := retirement, label := "ごみ置き場への移動", context := .cleanup,
-    gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。`disk-gc` が使う。ただし、`mise prune` は自分で消すので、通らない。Windows の runner の掃除には、まだ無い",
+    gloss := "フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。どちらの OS の掃除も使う。ただし、`mise prune` は自分で消すので、通らない",
     defDeps := [trash, jobCheck, unknownAnswer, folderUse],
     anchors := ["tools/disk-gc/steps.go#func (s steps) remove(",
                 "tools/disk-gc/internal/folders/folders.go#func (t *Tree) Retire(names []string)",
@@ -186,9 +185,10 @@ theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
 
 /-! ## 保存期間の読み方
 
-コードから手で写した 2 つの読み方を比べる。写したのは、0 で始まらない 10 進の整数と、1 文字の
+元の Windows の掃除(`scripts/runner_gc_win.ps1`)は、保存期間を 2 か所で、違うように読んでいた。
+その 2 つを、コードから手で写して比べる。写したのは、0 で始まらない 10 進の整数と、1 文字の
 単位だけである。小数、0 で始まる数、読めない文字は含めていない。1970 年より前になる長さも
-含めていない。Windows の workspace の段はそのまま読み、残りの段はそれを断る。 -/
+含めていない。いまの `disk-gc` は、どの段でも下の `commonReading` だけを使う。 -/
 
 inductive TimeUnit where
   | s | m | h | d
@@ -206,13 +206,14 @@ def unitSeconds : TimeUnit → Nat
   | .h => 3600
   | .d => 86400
 
-/-- Linux の掃除と、Windows の Podman の段が読む秒数(`readRetention`、`Get-PodmanCutoff`)。
-単位が無ければ秒とみなす。 -/
+/-- いまの `disk-gc` の全部の段が読む秒数(`readRetention`)。元の Windows の Podman の段
+(`Get-PodmanCutoff`)も、こう読んでいた。単位が無ければ秒とみなす。 -/
 def commonReading : Written → Nat
   | ⟨n, some u⟩ => n * unitSeconds u
   | ⟨n, none⟩ => n
 
-/-- Windows の workspace の段が読む秒数(`ConvertTo-Hours`)。単位が無ければ 2 時間とみなす。 -/
+/-- 元の Windows の workspace の段が読んでいた秒数(`ConvertTo-Hours`)。単位が無ければ
+2 時間とみなす。いまはどの段もこう読まない。 -/
 def windowsWorkspaceReading : Written → Nat
   | ⟨n, some u⟩ => n * unitSeconds u
   | ⟨_, none⟩ => 2 * 3600
@@ -244,24 +245,24 @@ def claims : List (Claim Term) := [
 
   -- 保存期間
   { about := [retention],
-    statement := "いまのコードで、同じ保存期間の値は、どの段でも同じ長さに読まれる(コードから写した読み方で比べた)",
+    statement := "元の Windows の掃除で、同じ保存期間の値は、どの段でも同じ長さに読まれた(コードから写した読み方で比べた)",
     verdict := .counterexample,
     evidence := .leanRefutes "Glossary.DiskCleanup.readings_differ" (∀ w, SameReading w) readings_differ },
   { about := [retention],
-    statement := "いまのコードで、単位を付けた整数(0 で始まらないもの)なら、1970 年より前にならない長さでは、どの段でも同じ長さに読まれる(コードから写した読み方で比べた)",
+    statement := "元の Windows の掃除でも、単位を付けた整数(0 で始まらないもの)なら、1970 年より前にならない長さでは、どの段でも同じ長さに読まれた(コードから写した読み方で比べた)",
     verdict := .proved,
     evidence := .lean "Glossary.DiskCleanup.readings_agree"
       (∀ n u, SameReading ⟨n, some u⟩) readings_agree },
 
-  -- いまの Windows の runner の掃除: その場で消す
+  -- 元の設計: 検査してから、その場で消す
   { about := [sweep, jobCheck, folderUse],
-    statement := "いまの Windows の runner の掃除(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない",
+    statement := "元の設計(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "contentKept") },
   { about := [sweep, tornFolder, folderUse],
-    statement := "いまの Windows の runner の掃除では、job は、消しかけのフォルダーを開かない",
+    statement := "元の設計では、job は、消しかけのフォルダーを開かない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "neverOpensTorn") },
   { about := [sweepInterruption, tornFolder],
-    statement := "いまの Windows の runner の掃除では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
+    statement := "元の設計では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない",
     verdict := .counterexample, evidence := .violated (removal "in_place" "restIsWhole") },
 
   -- 直した設計: 同時に動く掃除を 1 つに限り、ごみ置き場へ移してから消す

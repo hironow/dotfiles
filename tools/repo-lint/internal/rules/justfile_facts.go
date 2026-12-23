@@ -257,7 +257,7 @@ func gateFacts(r *report, f factFiles) {
 	}
 }
 
-const powershellRun = "export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1"
+const powershellRun = "export DOTFILES_TEST_PWSH=powershell.exe"
 
 // powershellLegFacts: the Windows PowerShell 5.1 leg checks the runtime, then
 // runs the scripts' tests under it.
@@ -265,8 +265,7 @@ func powershellLegFacts(r *report, f factFiles) {
 	powershellAttrs := regexp.MustCompile(`(?m)((?:^\[[^\]]*\]\n)+)test-windows-powershell:\n`)
 
 	powershellTests := []string{
-		"test_podman_gc_simulation.py -k powershell", "test_runner_gc.py",
-		"test_bootstrap_ps1.py", "test_podman_provisioning_ps1.py",
+		"test_runner_gc.py", "test_bootstrap_ps1.py", "test_podman_provisioning_ps1.py",
 	}
 
 	attrs := powershellAttrs.FindStringSubmatch(f.just)

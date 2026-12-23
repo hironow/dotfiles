@@ -3,8 +3,10 @@
 This runbook covers disk reclamation for machines hosting self-hosted runners (native Windows and WSL) and pitfalls to avoid when modifying it (ADR 0035).
 Read it before changing `tools/disk-gc`, `scripts/runner_gc*`, `just runner-gc*`, `just status`, `just disk-gc`, or `just wsl-compact`.
 
-Two programs do the work. `disk-gc runner` (`tools/disk-gc`, Go) sweeps the runner of Linux and WSL.
-`scripts/runner_gc_win.ps1` sweeps the runner of native Windows, until it moves to Go as well.
+One program does the work: `disk-gc runner` (`tools/disk-gc`, Go). It sweeps the runner of Linux and WSL, and the one of native Windows.
+On Windows it sweeps the WSL distro first and then its own side, so the lines of the two do not mix.
+`scripts/runner_gc_win.ps1` is only a launcher now: the runner's `.env` and the hourly task of installed machines point at that path, and the runner accepts a hook only if its path ends in `.sh`, `.ps1` or `.js`.
+It passes `--job-end`, hands the settings over in the environment, and exits 0 even when the program is not built yet.
 
 ## Why reclamation is needed
 
@@ -46,7 +48,7 @@ The hook is invoked from inside `Runner.Worker`, so it would always find the job
 With `--job-end`, which only the hook passes, GC therefore leaves out the workers among its own ancestors: the steps of that job are over.
 Every other sweep counts all workers. So `just runner-gc` from a step of a job never deletes what that job uses.
 
-`runner_gc_win.ps1` always leaves out its ancestors, and reads a check that failed as "no job".
+On Windows the list comes from the system itself (`CreateToolhelp32Snapshot`), with the same rules: a list that is not whole, or that lacks the sweep itself, means "cannot tell", and nothing is deleted.
 
 Every step deleting paths shared with runner jobs checks for running jobs right before deleting.
 "Can be regenerated" does not mean "safe to delete while in use".
@@ -56,7 +58,7 @@ If detection cannot tell, `disk-gc` treats a job as running so a broken check ne
 A job can also start between the check and the end of the deletion.
 So `disk-gc runner` deletes folders with the steps under "Development caches": lock, check, rename into `_disk_gc_trash`, check again, delete.
 The lock is on the folder of the runner. There is one trash in that folder and one in `_work`; what an interrupted sweep left there goes with the next one.
-The sweep of Windows still checks and then deletes in place.
+Both operating systems take these steps.
 
 ## Podman reclamation
 
@@ -69,14 +71,13 @@ Rootful and rootless inventories differ by owner. The root timer runs root recla
 Retention accepts a non-negative decimal integer with `s`, `m`, `h`, or `d` (default seconds). Leading zeros are not treated as octal, so `08h` is valid. Explicit `0` still specifies zero retention. Bounds are checked before multiplication so overflow never shortens retention.
 
 - `disk-gc runner` reads the value once, for every stage. If it cannot read it, or if it reaches back before 1970, the sweep deletes nothing, prints `nothing deleted:` with the reason, and exits 2 (0 from the hook).
-- `runner_gc_win.ps1` checks it this way in the Podman stage only. Its workspace stage takes a number without a unit, or a value that it cannot read, for 2 hours.
 
 Image IDs accept only a full 64-character lowercase hex string or the same prefixed with `sha256:`. Listing results, image inspections, and container image references are normalized to that form for comparison. Short IDs and unknown formats are never used for deletion. Container IDs are matched separately.
 
-- Containers and images are listed separately. If listing fails, that cleanup phase aborts. If container reference info is incomplete, images are kept. On Linux, one container that cannot be read keeps every container and every image.
+- Containers and images are listed separately. If listing fails, that cleanup phase aborts. If container reference info is incomplete, images are kept. One container that cannot be read keeps every container and every image.
 - Only stopped containers created earlier than the retention window are removed without force via `podman rm <ID>`. If a container starts after the check, the runtime refuses removal. Volumes are never deleted.
 - Images are checked for creation time, all `RepoTags`, and container references. Images whose info fails to fetch or parse are kept. Image info is re-read right before deletion.
-- Creation time `Created` is read as the raw string written by Podman; non-string values are kept as unknown age. Windows GC runs on Windows PowerShell 5.1, which leaves JSON dates as strings; PowerShell 7.5+ also reads them as strings via `ConvertFrom-Json -DateKind String` (7.0-7.4 are unsupported). If a `Created` value parses as a `DateTime`, that item is kept (failing safe); unparseable formats such as nanosecond timestamps pass normal inspection as strings.
+- Creation time `Created` is read as the raw string written by Podman; a value in another shape is kept as unknown age. Both operating systems read it the same way now, so no PowerShell version decides it any more.
 - If any alias matches `RUNNER_GC_KEEP_TAG_PREFIX` (default `keep/`), the entire image is kept. `keep/model:latest` and `localhost/keep/model:latest` match the same protection; arbitrary prefixes and registry-qualified names work.
 - Deletion uses only individual `podman rmi --no-prune <ID>` calls—no forced removal and no cascading parent-image removal. Images rejected due to new container references or multiple tags are left alone.
 
@@ -86,9 +87,10 @@ Add protection tags with `podman tag <image> keep/<name>`. There is no atomic gu
 
 ### Scoped runs and verification
 
-`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. It does not name an image whose only containers would be deleted in the same run, because they are still there. `just runner-gc` passes both on to the Windows script, which itself takes `-PodmanOnly`, `-SkipPodman`, `-DryRun`, and `-PodmanTimeoutSec` (default 300s). Every call of Podman ends after 5 minutes; on Windows a watchdog then terminates the process tree.
+`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. It does not name an image whose only containers would be deleted in the same run, because they are still there. Every call of Podman ends after 5 minutes.
+`RUNNER_GC_FORCE=1` lets the Podman stage, and no other, go on while a job runs.
 
-Legacy names `RUNNER_GC_DOCKER_ONLY=1`, `-SkipDocker`, and `-DockerTimeoutSec` remain as compatible options that do not widen deletion scope; they do not select Docker. If either the old or new `ONLY` variable is `1`, the Podman-only limit stays active.
+`RUNNER_GC_DOCKER_ONLY=1` still means `RUNNER_GC_PODMAN_ONLY=1`; it does not select Docker. The switches of the old Windows script (`-SkipPodman`, `-PodmanTimeoutSec`, `-DiagRetentionDays`) are gone. The launcher takes `-Retention`, `-KeepTagPrefix`, `-RunnerRoot`, `-PodmanOnly`, `-DryRun` and `-Force`, hands them over as `RUNNER_GC_*`, and ignores anything else an older installation passes.
 
 For the model, implementation mapping, and seed replay with fake I/O, see [Podman GC verification scope](../plan/podman-gc.md). Tests never connect to real engines or inventories.
 
@@ -109,19 +111,20 @@ GC keeps the latest patch per `major.minor` series and caps the number of series
 Age is judged by the `.runner-gc-last-used` stamp updated by GC itself.
 Directory mtime is not used because it misses nested rebuilds (Linux tracks only direct children, and Windows does not update parent `LastWriteTime` on nested file writes).
 
-- On Linux, a link in `_work` stays, and so does what it points to. The same holds for `_diag`.
+- A link in `_work` stays, and so does what it points to. The same holds for `_diag`.
 - Runner-owned directories are excluded by explicit name list (matching a leading `_` would permanently keep a real repo named `_foo`).
 - Checkouts pointed to by `RUNNER_WORKSPACE` and `GITHUB_WORKSPACE` are always kept (so a hook running between steps never deletes the active job's checkout).
 - `RUNNER_GC_ROOT` targets a single install (so destructive paths can be tested against a synthetic root since busy runners rarely sit idle).
 - Running while a job executes requires both `RUNNER_GC_ROOT` and `RUNNER_GC_ALLOW_BUSY=1` (`RUNNER_GC_FORCE` does not substitute). Setting root only declares which install to target, not that it is safe to touch: manual runs lack `RUNNER_WORKSPACE` and cannot tell which checkout a running job is writing to.
 
-On native Windows, plain `Remove-Item` is not enough.
-There are junctions (PowerShell 5.1's `-Recurse` follows links and deletes targets), read-only `.git/objects`, and paths exceeding MAX_PATH (`node_modules`).
-It removes reparse points non-recursively first, clears read-only attributes, and removes the rest with `robocopy /MIR /XJ`.
+On native Windows three things defeat a plain delete: junctions (whose target belongs to somebody else), read-only files such as `.git/objects`, and paths over 260 characters (`node_modules` reaches them on its own).
+The sweep works through an open folder (`os.Root`), which never follows a link out of the tree and needs no `\\?\` path.
+A test with real files proves all three (`tools/disk-gc/sweep_windows_test.go`).
+Windows also gets two stages of its own: `_work/_temp`, which only its runner uses for the temporary files of a job, and the programs that bun renamed aside in `%USERPROFILE%\.bun\bin` (`*.stale-*`, older than 24 hours).
 
 ## Runner self-update leftovers
 
-`_work/_update` and old `bin.*` and `externals.*` directories are reclaimed on a separate 24-hour window (2 hours would catch an active self-update).
+`_work/_update`, old `bin.*` and `externals.*` directories and the installer archive (`.tar.gz` on Unix, `.zip` on Windows) are reclaimed on a separate 24-hour window (2 hours would catch an active self-update).
 Old versions are deleted only when `bin` and `externals` resolve as symlinks.
 In standard installs, `bin.*` is the runner itself and deleting it breaks the runner.
 

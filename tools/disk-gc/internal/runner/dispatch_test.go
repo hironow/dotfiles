@@ -27,28 +27,6 @@ func TestTheLinuxSideGetsWhatWasSetForBoth(t *testing.T) {
 	}
 }
 
-func TestTheWindowsSideGetsTheSettingsAsParameters(t *testing.T) {
-	const start = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\repo\gc.ps1 `
-	for name, c := range map[string]struct {
-		env  map[string]string
-		want string
-	}{
-		"the defaults": {nil, "-Retention 2h -KeepTagPrefix keep/"},
-		"each one": {
-			map[string]string{
-				"RUNNER_GC_RETENTION": "7d", "RUNNER_GC_KEEP_TAG_PREFIX": "mine/",
-				"RUNNER_GC_FORCE": "1", "RUNNER_GC_PODMAN_ONLY": "1", "RUNNER_GC_DRY_RUN": "1",
-			},
-			"-Retention 7d -KeepTagPrefix mine/ -Force -PodmanOnly -DryRun",
-		},
-		"the old name of Podman only": {map[string]string{"RUNNER_GC_DOCKER_ONLY": "1"}, "-Retention 2h -KeepTagPrefix keep/ -PodmanOnly"},
-		"turned off":                  {map[string]string{"RUNNER_GC_FORCE": "0", "RUNNER_GC_DRY_RUN": "0"}, "-Retention 2h -KeepTagPrefix keep/"},
-	} {
-		if got := strings.Join(WindowsArgs(`C:\repo\gc.ps1`, c.env), " "); got != start+c.want {
-			t.Errorf("%s: %s", name, got)
-		}
-	}
-}
 
 // Podman keeps the images of each user apart, so the sweep of root looks into
 // the Podman of the runner's user as that user.

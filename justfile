@@ -936,9 +936,10 @@ test-unit *args:
     uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0 pytest -q -ra -n auto --dist loadgroup -p no:cacheprovider {{ args }} tests/unit/
     @echo '✅ Unit tests finished.'
 
-# Test (Windows PowerShell 5.1): the GC (disk-gc calls powershell.exe)
-# and bootstrap.ps1 on a new machine run on 5.1, which reads some input
-# differently from the pwsh 7 that test-unit uses. Run their tests on 5.1.
+# Test (Windows PowerShell 5.1): the launcher of the runner GC (the hourly
+# task starts it through powershell.exe) and bootstrap.ps1 on a new machine
+# run on 5.1, which reads some input differently from the pwsh 7 that
+# test-unit uses. Run their tests on 5.1.
 [doc('Test: the GC and bootstrap scripts on Windows PowerShell 5.1')]
 [group('test')]
 [script]
@@ -951,8 +952,7 @@ test-windows-powershell:
       "5.1."*" Desktop") echo "🧪 Windows PowerShell $identity" ;;
       *) echo "expected Windows PowerShell 5.1 Desktop, got '$identity'" >&2; exit 1 ;;
     esac
-    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1
-    uvx pytest -q -ra tests/unit/test_podman_gc_simulation.py -k powershell
+    export DOTFILES_TEST_PWSH=powershell.exe
     uvx pytest -q -ra tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
 
 # Test (install): mandatory owned-image build from a tracked-only context.

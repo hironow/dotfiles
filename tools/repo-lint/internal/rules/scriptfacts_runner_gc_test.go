@@ -2,25 +2,12 @@ package rules
 
 import "testing"
 
-const gcWinFixture = `function Invoke-PodmanGuarded { Write-Output 'timed out' }
-$protect = '_actions', '_tool', '_temp', '_update', '_PipelineMapping'
-foreach ($candidate in @($env:RUNNER_WORKSPACE, $env:GITHUB_WORKSPACE)) {}
-$items = @(Get-ChildItem x)
-$items.Count
-$link.LinkType
-$retention = if ($x) { $x } else { '2h' }
-$imageIdPattern = '\A(?:sha256:)?([a-f0-9]{64})\z'
-if ($container.Id -cne $containerId) { continue }
-$references += ConvertTo-PodmanImageId $container.Image
-if ($created -ge $Cutoff) { Invoke-PodmanGuarded @('rmi', '--no-prune', $imageId) }
-$bun = Join-Path $HOME '.bun\bin'; $glob = '*.stale-*'; $floor = (Get-Date).AddHours(-24)
-function Get-PodmanJson {
-    $cmdlet = Microsoft.PowerShell.Core\Get-Command -Name ConvertFrom-Json -CommandType Cmdlet -ErrorAction Stop
-    $convert = @{ InputObject = $text }
-    if ($cmdlet.Parameters.ContainsKey('DateKind')) { $convert.DateKind = 'String' }
-    $parsed = Microsoft.PowerShell.Utility\ConvertFrom-Json @convert
-    return $parsed
-}
+const gcWinFixture = `param([string]$Retention)
+$exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'output\disk-gc\disk-gc.exe'
+if (-not (Test-Path -LiteralPath $exe)) { Write-Host 'not built'; exit 0 }
+if ($Retention) { $env:RUNNER_GC_RETENTION = $Retention }
+& $exe runner --job-end
+exit 0
 `
 
 const installShFixture = `_dest="/usr/local/bin/runner-gc.sh"
@@ -65,9 +52,9 @@ func TestRunnerGcFacts(t *testing.T) {
 	w, is, iw := gcWin, gcInstallSh, gcInstallWin
 	runCases(t, runnerGcFacts(), gcBase, []ruleCase{
 		{"wsl.exe without MSYS guards", edit(is, "MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' wsl.exe", "wsl.exe"), "test_dispatchers_disable_msys_path_conversion"},
-		{"a container matched by image identity", edit(w, "if ($container.Id -cne $containerId) { continue }", "if ($false) { continue }"), "test_image_identity_is_strict_and_separate_from_container_identity"},
-		{"a forced rmi", edit(w, "@('rmi', '--no-prune', $imageId)", "@('rmi', '--no-prune', $imageId); & podman rmi -f $imageId"), "test_gc_never_reclaims_unfiltered_persistent_cache"},
-		{"a ps prune argument", edit(w, "$items.Count", "$items.Count; Invoke-PodmanGuarded @('image', 'prune')"), "test_gc_never_reclaims_unfiltered_persistent_cache"},
+		{"the launcher deletes by itself", edit(w, "& $exe runner --job-end", "Remove-Item -Recurse -Force $work"), "the launcher starts the sweep of Go and nothing else"},
+		{"the launcher sweeps without --job-end", edit(w, "& $exe runner --job-end", "& $exe runner"), "the launcher starts the sweep of Go and nothing else"},
+		{"the launcher hands its exit code to the job", edit(w, "\n& $exe runner --job-end\nexit 0\n", "\n& $exe runner --job-end\n"), "the launcher never fails the job"},
 		{"the old line is not stripped", edit(is, `grep -v "^${_key}=" "$_file" > tmp`, `cat "$_file" > tmp`), "test_installer_upserts_hook_without_duplicating"},
 		{"the hook skips the upsert", edit(is, `_upsert_env "$_env" "$_hook_key" "$_dest"`, `echo "$_hook_key=$_dest" >>"$_env"`), "test_installer_upserts_hook_without_duplicating"},
 		{"sed -i", edit(is, "_dest=", "sed -i 's/x/y/' .env\n_dest="), "test_installer_upserts_hook_without_duplicating"},
@@ -75,17 +62,11 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"compaction forces sparse", edit(compactSh, "du -B1", "wsl --manage x --set-sparse true\ndu -B1"), "test_compaction_stays_advisory"},
 		{"compaction allows unsafe", edit(compactSh, "du -B1", "wsl --manage x --allow-unsafe\ndu -B1"), "test_compaction_stays_advisory"},
 		{"compaction stops documenting the shutdown", edit(compactSh, "# never runs wsl --shutdown itself\necho 'run: wsl --shutdown'\n", ""), "test_compaction_stays_advisory"},
-		{"a bare podman call", edit(w, "$items.Count", "$items.Count\n& podman ps"), "test_windows_gc_podman_calls_carry_a_watchdog"},
-		{"the watchdog is gone", edit(w, "function Invoke-PodmanGuarded { Write-Output 'timed out' }", "function Invoke-Podman { }"), "test_windows_gc_podman_calls_carry_a_watchdog"},
 		{"the .env gets a BOM", edit(iw, "UTF8Encoding($false)", "UTF8Encoding($true)"), "test_windows_installer_upserts_hook_without_bom"},
 		{"the Windows hook line is not stripped", edit(iw, `-notmatch "^$hookKey="`, `-notmatch "x"`), "test_windows_installer_upserts_hook_without_bom"},
 		{"the old task stays", edit(iw, "Unregister-ScheduledTask -TaskName x -Confirm:$false\n", ""), "test_windows_installer_upserts_hook_without_bom"},
 		{"the installer execs into WSL", edit(is, "MSYS2_ARG_CONV_EXCL='*' wsl.exe -d x", "MSYS2_ARG_CONV_EXCL='*' exec wsl.exe -d x"), "test_windows_entrypoint_drives_both_runners"},
 		{"the installer skips the Windows leg", edit(is, "powershell.exe -File install_runner_gc_win.ps1\n", ""), "test_windows_entrypoint_drives_both_runners"},
-		{"the live checkout is not spared", edit(w, "$env:RUNNER_WORKSPACE, $env:GITHUB_WORKSPACE", "$env:RUNNER_WORKSPACE"), "test_workspace_sweep_protects_the_live_checkout"},
-		{"the protect list loses _update", edit(w, " '_update',", ""), "test_workspace_sweep_uses_an_explicit_runner_dir_allowlist"},
-		{"a counted collection is not wrapped", edit(w, "$items = @(Get-ChildItem x)", "$items = Get-ChildItem x"), "test_counted_collections_are_wrapped_for_powershell_51"},
-		{"the symlink is not resolved", edit(w, "$link.LinkType", "$link.Name"), "test_stale_version_pruning_requires_a_resolvable_symlink"},
 		{"compaction measures the logical size", edit(compactSh, `du -B1 "$vhdx"`, `stat -c %s "$vhdx"`), "test_compaction_measures_allocated_not_logical_size"},
 		{"compaction takes the first vhdx", edit(compactSh, "du -B1", "find / -name ext4.vhdx | head -1\ndu -B1"), "test_compaction_resolves_vhdx_for_the_target_distro"},
 		{"the resolver ignores the distro", edit(vhdxLib, "grep DistributionName", "grep BasePath"), "test_compaction_resolves_vhdx_for_the_target_distro"},
@@ -96,10 +77,6 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"an and-or chain", edit(gcStatusScript, `bash "$dir/gc_github_status.sh"`, `[ -n "$x" ] && echo a || echo b`+"\n"+`bash "$dir/gc_github_status.sh"`), "test_no_ambiguous_and_or_chains"},
 		{"no UAC relaunch", edit(iw, "-Verb RunAs ", ""), "test_gc_installer_offers_uac_elevation_for_s4u"},
 		{"the hook path keeps backslashes", edit(iw, "$hookCmd = $payload -replace '\\\\', '/'", "$hookCmd = $payload"), "test_windows_hook_path_is_dotenv_parseable"},
-		{"bun litter has no floor", edit(w, "(Get-Date).AddHours(-24)", "(Get-Date)"), "test_win_gc_sweeps_bun_stale_renames_with_a_day_floor"},
-		{"the default retention moves", edit(w, "else { '2h' }", "else { '1h' }"), "test_model_and_real_retention_and_guards_lockstep"},
-		{"DateKind is set unconditionally", edit(w, "$convert = @{ InputObject = $text }", "$convert = @{ InputObject = $text; DateKind = 'String' }"), "test_get_podman_json_asks_the_real_cmdlet_for_date_kind"},
-		{"a second ConvertFrom-Json", edit(w, "$items.Count", "$items.Count; $x = $y | ConvertFrom-Json"), "test_get_podman_json_asks_the_real_cmdlet_for_date_kind"},
 		{"a phrase search without the hook", edit(gcStatusScript, `grep -lF "${_h} is not a valid path to a script" x`, `grep -lF "is not a valid path to a script" x`), "test_rejection_scan_is_anchored_to_the_hook_path"},
 		{"a regex phrase search", edit(gcStatusScript, `grep -lF "${_h} is`, `grep -l "${_h} is`), "test_rejection_scan_matches_literally"},
 		{"fsck uses --get-location", edit(fsckSh, "wsl_vhdx_locate_hint", "wsl.exe --get-location"), "test_fsck_shares_the_locate_hint"},
