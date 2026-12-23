@@ -1,7 +1,7 @@
 # 独自ツールを Go の CLI へ移す
 
 - **起票:** 2026-12-23
-- **状態:** 段階 1 を進行中
+- **状態:** 段階 1 は移植が済み、段階 2 を進行中
 - **決定記録:** [ADR-0106](../adr/0106-move-the-repository-tools-to-go.md)
 
 ## 依頼
@@ -56,13 +56,15 @@
 
 | 元 | 行 | 移し先 |
 | --- | --- | --- |
-| `scripts/bump_tool.py` | 147 | 新しい CLI |
-| `scripts/generate_changelog.py` | 408 | 新しい CLI。テストが無いので、先に今の出力を固定する |
-| `scripts/skills_lock.py` | 899 | `tools/skills-doctor` と同じ対象。そこへ足せるかを先に調べる |
+| `scripts/bump_tool.py` | 147 | 新しい CLI `tools/bump-tool` |
+| `scripts/generate_changelog.py` | 408 | 移さずに消す(下の「段階 2 で決めたこと」) |
+| `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 新しい CLI `tools/dns-records` |
 | `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
-| `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 1 つの CLI |
 | `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
+| `scripts/skills_lock.py` | 899 | 段階 3 の doctor と一緒に移す(下の「段階 2 で決めたこと」) |
 | `scripts/ollama_host.py` | 1,669 | 新しい CLI。常駐するので最後に回す |
+
+上から順に進める。ほかから import されず、状態を持たないものを先にした。
 
 ### 段階 3: 状態を持ち、まとめて移すもの
 
@@ -129,6 +131,35 @@
 - 元との違い: 元は、形の違う `resource_changes` の要素を黙って飛ばす。Go は入力エラーとして止める。見落としたまま「問題なし」と言わないため。`null` や配列の plan も同じ。
 - `just tailnet-plan-summary` の使い方は変えない。期待する変更のファイルは、これまでどおり `tofu/tailnet` からの相対パスで渡す。
 
+## 段階 2 で決めたこと
+
+### `generate_changelog.py` は移さずに消す
+
+- どの recipe、hook、workflow、文書からも呼ばれていない。テストも無い。
+- 書き込み先の `docs/changelogs.md` は、いまは skill `update-submodule-changelog` の手順で手入れしている 4,193 行の記録である。このスクリプトを動かすと、その記録を短い自動生成の文で上書きする。
+- 移すと、使われない危ない道具が 1 つ増える。必要になれば Git の履歴から戻せる。
+
+### DNS の 2 本は、`dig` を使わずに直接問い合わせる
+
+- `dig` は、いまの Windows にも WSL にも入っていない。だから 4 つの recipe(`dns-lookup`、`dns-compare`、`dns-migrate-check`、`dns-propagation`)はそこでは動かない。
+- 標準ライブラリの `net.Resolver` は、TTL と SOA を返さない。DNS の message の読み書きに `golang.org/x/net/dns/dnsmessage` を使う。Go の開発元が保守し、標準ライブラリの `net` も同じコードを使っている。
+- core `internal/dnsreport`: 答えの比較、判定、表示する文。shell: UDP と TCP の問い合わせ(TCP は、答えが切れていたとき)、引数。問い合わせは port の後ろに置き、テストは fake と、loopback で動かす小さな DNS サーバーで行う。
+- 既定のサーバーは、OS の設定から読む。
+
+元の誤りは写さずに直す。
+
+| 元の動き | Go |
+| --- | --- |
+| 比較の 1 台目が「記録なし」だと、2 台目に値があっても「一致」と出る | 違いとして出す |
+| 記録が 1 つも無いドメインの移行の確認が「移行準備完了」になる | 「比べる記録が無い」と出す |
+| 応答しないサーバーを「記録なし」「欠落」と出す | 「応答なし」と分けて出し、一致とは言わない |
+
+### `skills_lock.py` は段階 3 に回す
+
+- `scripts/ai_tools_check.py`(doctor)が import している。先に移すと、宣言の読み取りと store の照合が Python と Go の 2 か所に並ぶ。
+- `place` は agent home に symlink とコピーを作り、状態を持つ。段階 3 の「agent home への同期」と同じ用語集で扱う。
+- `tools/skills-doctor` は、公開された攻撃の記録と store を照合する読み取り専用の道具で、書き込む仕事は入れない。
+
 ## レビューの記録
 
 1 回目(2026-12-23、Codex)。指摘は 3 件で、全部採った。
@@ -145,3 +176,5 @@
 | --- | --- |
 | `locals { 名前 = "logs" }` のような正しい HCL を、`storage-bounds` が「読めない」と報告する | 採った。HCL と同じく、Unicode の識別子を読むようにした |
 | `retention_duration_seconds = 00` を、元は 0 と読み、Go は違反にする | 採らない。規則は `0` と書くことを求めていて、メッセージにもそう出る。違いとして PR に書く |
+
+3 回目(2026-12-23、Codex)。段階 2 で決めたことを見てもらった。指摘なし。
