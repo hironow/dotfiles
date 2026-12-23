@@ -99,6 +99,115 @@ def test_scripts_parse() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Installer — what it writes into each runner's `.env`
+#
+# The installer itself needs root and systemd, so these source it and call
+# its functions. Sourcing stops before the root check.
+# ---------------------------------------------------------------------------
+
+bashonly = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="native Windows: bare `bash` resolves to System32 (WSL) bash",
+)
+
+
+def _installer(call: str, *args: str, env: dict[str, str] | None = None) -> str:
+    proc = subprocess.run(
+        [BASH, "-c", f'. "$0" && {call} "$@"', str(INSTALL), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, **(env or {})},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+@bashonly
+def test_upsert_env_replaces_the_key_and_keeps_the_rest(tmp_path: Path) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "LANG=C.UTF-8\nTMPDIR=/tmp\nACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/runner-gc.sh\n",
+        encoding="utf-8",
+    )
+    for _ in range(2):
+        _installer("_upsert_env", str(dotenv), "TMPDIR", "/var/tmp/actions-runner-ci")
+    assert dotenv.read_text(encoding="utf-8").splitlines() == [
+        "LANG=C.UTF-8",
+        "ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/runner-gc.sh",
+        "TMPDIR=/var/tmp/actions-runner-ci",
+    ]
+
+
+@bashonly
+def test_upsert_env_works_when_tmp_is_unusable(tmp_path: Path) -> None:
+    """The incident that moved TMPDIR: `/tmp` was a full tmpfs."""
+    dotenv = tmp_path / ".env"
+    _installer(
+        "_upsert_env",
+        str(dotenv),
+        "LANG",
+        "C.UTF-8",
+        env={"TMPDIR": str(tmp_path / "missing")},
+    )
+    assert dotenv.read_text(encoding="utf-8").splitlines() == ["LANG=C.UTF-8"]
+
+
+@bashonly
+def test_upsert_env_leaves_a_file_the_runner_can_read(tmp_path: Path) -> None:
+    """`mktemp` makes its file 0600. A later installer step can still fail, and
+    the runner, which is not root, must be able to read `.env` then."""
+    dotenv = tmp_path / ".env"
+    _installer("_upsert_env", str(dotenv), "LANG", "C.UTF-8")
+    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o644
+
+
+def test_job_tmpdir_is_private_on_disk_and_emptied_only_at_boot(tmp_path: Path) -> None:
+    # A branch, not a skipif mark: ty reads `sys.platform` per OS, and the
+    # installer's Linux leg uses GNU `stat -c`, which macOS lacks.
+    if sys.platform != "linux":
+        pytest.skip("the installer's Linux leg uses GNU `stat -c`")
+    import grp
+    import pwd
+
+    runner = tmp_path / "actions-runner-x"
+    runner.mkdir()
+    user = pwd.getpwuid(os.getuid()).pw_name
+    group = grp.getgrgid(os.getgid()).gr_name
+    assert (
+        _installer("_runner_tmpdir", str(runner)) == f"/var/tmp/actions-runner-{user}"
+    )
+    assert (
+        _installer("_runner_tmpfiles_line", str(runner))
+        == f"D /var/tmp/actions-runner-{user} 0700 {user} {group} -\n"
+    )
+
+
+def test_job_tmpdir_follows_a_linked_runner_dir(tmp_path: Path) -> None:
+    """A runner dir can be a link that root made, to a dir the runner user
+    owns. The job's TMPDIR must belong to the target's owner, not the link's."""
+    if sys.platform != "linux":
+        pytest.skip("the installer's Linux leg uses GNU `stat -c`")
+    import grp
+    import pwd
+
+    # `/` is root's, so the target's owner differs from the link's (the
+    # test's user) unless the tests run as root.
+    target = Path("/")
+    link = tmp_path / "actions-runner"
+    link.symlink_to(target, target_is_directory=True)
+    user = pwd.getpwuid(target.stat().st_uid).pw_name
+    group = grp.getgrgid(target.stat().st_gid).gr_name
+    assert _installer("_runner_tmpdir", str(link)) == f"/var/tmp/actions-runner-{user}"
+    assert (
+        _installer("_runner_tmpfiles_line", str(link))
+        == f"D /var/tmp/actions-runner-{user} 0700 {user} {group} -\n"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #
 # `_diag` and `_work/_temp` are rounding errors (0.3 GB and 12 KB on the host

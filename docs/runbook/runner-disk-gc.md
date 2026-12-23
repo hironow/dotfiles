@@ -14,6 +14,7 @@ You cannot recover from that state on your own because WSL will not start to fre
 - **job-completed hook**: after every job
 - **hourly timer**: every hour (runs as root)
 - **journald cap**: bounds log growth (`RUNNER_GC_JOURNAL_MAX`, default `200M`)
+- **job `TMPDIR` on disk**: `/var/tmp/actions-runner-<user>` instead of the tmpfs `/tmp` (see "Job temporary files")
 - **`dotfiles-wsl-autostart`** (Windows logon task): restarts the distro's systemd (runner and GC timers) after reboot; logs to `%TEMP%\wsl-autostart.log`
 
 The two Windows tasks launch through `run-hidden.exe` so no window appears on the owner's desktop (see "Scheduled tasks running in interactive sessions" in [Windows hosts](windows-host.md), ADR 0081).
@@ -102,6 +103,25 @@ It removes reparse points non-recursively first, clears read-only attributes, an
 `_work/_update` and old `bin.*` and `externals.*` directories are reclaimed on a separate 24-hour window (2 hours would catch an active self-update).
 Old versions are deleted only when `bin` and `externals` resolve as symlinks.
 In standard installs, `bin.*` is the runner itself and deleting it breaks the runner.
+
+## Job temporary files
+
+Ubuntu 26.04 mounts `/tmp` as tmpfs at half the RAM: 2.9 GB in a 6 GB WSL.
+On 2026-12-23 job leftovers (`pytest-of-<user>`, leaked `mktemp -d` trees) filled it, so jobs failed to write.
+Its pages went to swap, swap filled, and new `wsl.exe` sessions took 21 s or timed out with `Wsl/Service/WSAETIMEDOUT`.
+
+So the installer gives each runner user a directory on disk and names it in the runner's `.env` as `TMPDIR`:
+
+- `/etc/tmpfiles.d/actions-runner-tmp-<user>.conf` holds `D /var/tmp/actions-runner-<user> 0700 <user> <group> -`.
+  The installer runs `systemd-tmpfiles --create` on that file only, which creates the directory and keeps its contents.
+- The line has no age on purpose: nothing deletes under a running job.
+  The contents are removed only at boot. `systemd-tmpfiles-setup` runs `--remove` before `sysinit.target`, and the runner service starts after it, so no job exists yet.
+  This keeps the lifecycle of a tmpfs `/tmp`. Leftovers pile up until the next distro boot.
+- Its own entry also keeps the directory out of the 30-day ageing of `/var/tmp` (systemd logs `a separate entry exists`).
+- The path stays short: Unix socket paths are limited to 108 bytes, and the runner's `_work/_temp` would add 41 characters to every pytest path.
+- The runner reads `.env` only at service start. Restart it while `pgrep -x Runner.Worker` prints nothing.
+
+Jobs that write to `/tmp` by name, not through `TMPDIR`, still use the tmpfs.
 
 ## Reclaiming vhdx space back to C
 
