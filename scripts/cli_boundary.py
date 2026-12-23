@@ -82,6 +82,7 @@ TARGETS = (
         ("./cmd/hooklatency",),
         "cmd/hooklatency/shell-decisions.txt",
     ),
+    Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/mise-versions", ("generation",)),
     Target("tools/text-hygiene", ("hygiene",)),
     Target("tools/tofu-plan-summary", ("planreview",)),

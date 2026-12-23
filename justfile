@@ -1478,12 +1478,9 @@ pre-commit:
 # it is what notices an entry being dropped, including the one naming where this
 # stack's work moved to. Raise it when the list grows; lowering it is a decision,
 # not a fix. Nothing in GitHub Actions runs `just ci` or the hooks (the workflows
-# call pytest and tofu directly), so this cannot break CI; a bare `python3
-# scripts/check_forbidden_tokens.py <mode>` still skips with no list, but a clone
-# with no list can no longer commit -- the deliberate price of the wall.
-#
-# Called as bare `python3` (stdlib-only script, and `uv run` in a commit hook
-# can regenerate the root uv.lock mid-commit — a known trap here).
+# call pytest and tofu directly), so this cannot break CI; the CLI without those
+# flags still skips with no list, but a clone with no list can no longer commit
+# -- the deliberate price of the wall.
 # ------------------------------
 
 FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"
@@ -1491,7 +1488,7 @@ FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"
 # Scan the staged diff, staged paths and unreviewable blobs (what pre-commit runs)
 [group('lint')]
 check-forbidden-tokens:
-    python3 scripts/check_forbidden_tokens.py staged {{ FORBIDDEN_TOKEN_GATE }}
+    DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . staged {{ FORBIDDEN_TOKEN_GATE }}
 
 # Rescan the whole branch: added lines of <base>..HEAD plus EVERY commit message
 # there. Squashing or amending cannot hide a token from this; the per-commit
@@ -1500,7 +1497,7 @@ check-forbidden-tokens:
 [doc('Scan the whole branch: added lines and every commit message')]
 [group('lint')]
 check-forbidden-tokens-branch *args:
-    python3 scripts/check_forbidden_tokens.py branch {{ FORBIDDEN_TOKEN_GATE }} {{ args }}
+    DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . branch {{ FORBIDDEN_TOKEN_GATE }} {{ args }}
 
 # The staged and branch scans read diffs, so neither can ever see a token that is
 # already committed -- this is the leg that keeps the tracked tree clean once it
@@ -1509,12 +1506,12 @@ check-forbidden-tokens-branch *args:
 [doc('Scan every tracked blob and pathname at HEAD')]
 [group('lint')]
 check-forbidden-tokens-tree *args:
-    python3 scripts/check_forbidden_tokens.py tree {{ FORBIDDEN_TOKEN_GATE }} {{ args }}
+    DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . tree {{ FORBIDDEN_TOKEN_GATE }} {{ args }}
 
 # Scan a PR body (or any file) in full before `gh pr create --body-file`
 [group('lint')]
 check-pr-body file:
-    python3 scripts/check_forbidden_tokens.py file {{ file }}
+    DOTFILES_CLI_CWD={{ quote(invocation_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . file {{ quote(file) }}
 
 # Fast gate (no live container engine / no heavy uv): lint+format+semgrep, rule self-tests, IaC tests
 [group('gate')]

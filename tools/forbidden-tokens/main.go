@@ -1,0 +1,242 @@
+// Command forbidden-tokens keeps locally declared tokens out of this public
+// repository. The list lives outside it: ~/.config/dotfiles/forbidden-tokens,
+// or the file that $DOTFILES_FORBIDDEN_TOKENS names.
+//
+// Without a list it finds nothing and passes, so it is no secret scanner for
+// CI. The commit hooks and `just ci` pass --require-list and --min-tokens,
+// which turn a missing or shortened list into a failure.
+//
+// Exit 0 means clean, 1 that something was found or the gate refused, and 2
+// that the scan could not run.
+package main
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+
+	"github.com/hironow/dotfiles/tools/forbidden-tokens/internal/tokenscan"
+)
+
+const usage = `usage: forbidden-tokens MODE [flags] [FILE...]
+
+  staged            the staged paths and added lines; refuses artifacts and binaries
+  commit-msg FILE   the message about to be recorded
+  branch            the added lines and every commit message since the base
+  tree              every tracked path and text file at HEAD
+  file FILE...      whole files, such as a pull request body
+`
+
+var errNoBase = errors.New("no merge base to rescan from (neither origin/main nor main is reachable; pass --base REF)")
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	mode := ""
+	if len(args) > 0 {
+		mode, args = args[0], args[1:]
+	}
+	var gate tokenscan.Gate
+	flags := flag.NewFlagSet("forbidden-tokens", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage+"\nflags:\n")
+		flags.PrintDefaults()
+	}
+	flags.BoolVar(&gate.RequireList, "require-list", false, "fail when no token loads, instead of finding nothing")
+	flags.IntVar(&gate.MinTokens, "min-tokens", 0, "fail when the list holds fewer than `N` tokens")
+	base := flags.String("base", "", "branch: scan from `REF` instead of the merge base with origin/main or main")
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
+		return 2
+	}
+
+	if !tokenscan.Accepts(mode, flags.NArg()) {
+		flags.Usage()
+		return 2
+	}
+
+	list, tokens, err := loadList(stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
+		return 2
+	}
+	if refusal := gate.Refusal(list, tokens); refusal != "" {
+		fmt.Fprintf(stderr, "check-forbidden-tokens: FAILED -- %s\n", refusal)
+		return 1
+	}
+
+	result, err := scan(mode, *base, flags.Args(), tokens)
+	switch {
+	case errors.Is(err, errNoBase):
+		fmt.Fprintf(stdout, "check-forbidden-tokens: %v; branch scan skipped.\n", err)
+		return 0
+	case err != nil:
+		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
+		return 2
+	}
+	if report := result.Report(list, tokens); report != "" {
+		fmt.Fprint(stderr, report)
+		return 1
+	}
+	if len(tokens) == 0 {
+		fmt.Fprintln(stdout, "check-forbidden-tokens: no forbidden token loaded ($DOTFILES_FORBIDDEN_TOKENS, or dotfiles/forbidden-tokens in $XDG_CONFIG_HOME or ~/.config); token scan skipped.")
+		return 0
+	}
+	fmt.Fprintf(stdout, "check-forbidden-tokens: OK -- %s scan clean against %d forbidden token(s).\n", mode, len(tokens))
+	return 0
+}
+
+// loadList reads the first list that exists. It returns the path it read, or
+// "" when there is none.
+func loadList(stderr io.Writer) (string, tokenscan.Tokens, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", nil, err
+	}
+	for _, list := range tokenscan.ListPaths(os.Getenv("DOTFILES_FORBIDDEN_TOKENS"), os.Getenv("XDG_CONFIG_HOME"), home) {
+		text, err := os.ReadFile(list) //nolint:gosec // G703: the operator names their own list; only its tokens are read.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		info, err := os.Stat(list) //nolint:gosec // G703: the same list, for its mode.
+		if err != nil {
+			return "", nil, err
+		}
+		if warning := tokenscan.PermissionWarning(runtime.GOOS, list, uint32(info.Mode().Perm())); warning != "" {
+			fmt.Fprintf(stderr, "check-forbidden-tokens: %s\n", warning)
+		}
+		return list, tokenscan.ParseTokens(string(text)), nil
+	}
+	return "", nil, nil
+}
+
+func scan(mode, base string, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	switch mode {
+	case "staged":
+		return scanStaged(tokens)
+	case "commit-msg":
+		text, err := os.ReadFile(files[0])
+		return tokens.Message(string(text)), err
+	case "branch":
+		return scanBranch(base, tokens)
+	case "tree":
+		return scanTree(tokens)
+	}
+	return scanFiles(files, tokens)
+}
+
+func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	names, err := git(nil, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "-M")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	numstat, err := git(nil, "diff", "--cached", "--numstat", "-z", "--diff-filter=ACMR", "-M")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	diff, err := addedLines("--cached")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	change := tokenscan.StagedChange{Names: string(names), Numstat: string(numstat), Diff: diff}
+	return tokens.Staged(change, os.Getenv("DOTFILES_ALLOW_BINARY") == "1"), nil
+}
+
+func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	from, err := branchBase(base)
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	diff, err := addedLines("-M", from, "HEAD")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	log, err := git(nil, "log", "-z", "--no-show-signature", "--format=%H%n%B", from+"..HEAD")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	return tokens.Branch(diff, string(log)), nil
+}
+
+// branchBase is the commit to scan from. A named base must exist: a typo must
+// not read as a clean branch.
+func branchBase(named string) (string, error) {
+	if named != "" {
+		out, err := git(nil, "rev-parse", "--verify", "--end-of-options", named+"^{commit}")
+		return strings.TrimSpace(string(out)), err
+	}
+	for _, ref := range []string{"origin/main", "main"} {
+		// An error means that the ref, or a commit in common, is not there.
+		if out, err := git(nil, "merge-base", ref, "HEAD"); err == nil {
+			return strings.TrimSpace(string(out)), nil
+		}
+	}
+	return "", errNoBase
+}
+
+func scanTree(tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	listing, err := git(nil, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	blobs, err := tokenscan.Blobs(string(listing))
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	// Ids go in, not paths: a path can hold a line end.
+	var ids bytes.Buffer
+	for _, blob := range blobs {
+		ids.WriteString(blob.ID + "\n")
+	}
+	batch, err := git(&ids, "cat-file", "--batch", "--buffer")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	return tokens.Tree(blobs, batch)
+}
+
+func scanFiles(files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	var out tokenscan.Result
+	for _, name := range files {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			return tokenscan.Result{}, err
+		}
+		out.Findings = append(out.Findings, tokens.File(name, string(text)).Findings...)
+	}
+	return out, nil
+}
+
+// addedLines asks for a diff in the one form that the core reads, whatever the
+// caller's git config says.
+func addedLines(args ...string) (string, error) {
+	out, err := git(nil, append([]string{"diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"}, args...)...)
+	return string(out), err
+}
+
+func git(stdin io.Reader, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false"}, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
+	cmd.Stdin = stdin
+	out, err := cmd.Output()
+	if err != nil {
+		var failed *exec.ExitError
+		if errors.As(err, &failed) {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, bytes.TrimSpace(failed.Stderr))
+		}
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return out, nil
+}
