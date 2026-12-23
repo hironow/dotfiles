@@ -21,7 +21,7 @@ rule behind it.
 - `.terraform.lock.hcl` is tracked, so every operator and CI run gets the same
   provider versions. `.terraform/`, state files and saved plans stay ignored.
 - Every storage sink declares an explicit bound.
-  the `storage-bounds` rule of `just repo-lint` enforces this in `just check`.
+  The `storage-bounds` rule of `just repo-lint` enforces this in `just check`.
 - `just test-iac` runs every stack's offline `tofu test` suite (part of
   `just ci`). Providers come from a cache, `opentofu/plugin-cache` under an
   absolute `$XDG_CACHE_HOME`, else under `~/.cache`; the IaC CI workflow keeps
