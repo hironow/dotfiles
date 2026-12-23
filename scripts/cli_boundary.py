@@ -63,7 +63,9 @@ HOOK_PLATFORMS = (
 )
 
 
-REPO_LINT = Target("tools/repo-lint", ("rules", "jsonc"), (".", "./internal/load"))
+REPO_LINT = Target(
+    "tools/repo-lint", ("rules", "jsonc", "hclblocks"), (".", "./internal/load")
+)
 TARGETS = (
     HOOKS,
     Target(

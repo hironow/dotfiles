@@ -3,7 +3,7 @@
 The thing being guarded against is not a spike; it is a drip. An Artifact
 Registry repository with no DELETE policy, a bucket with no lifecycle, a disk
 nobody attached, an address nobody routes: each costs a little, forever, and
-nothing fails to draw attention to it. `scripts/check_storage_bounds.py` already
+nothing fails to draw attention to it. The `storage-bounds` rule of repo-lint already
 stops this repo's OpenTofu from DECLARING an unbounded sink; this tool asks a
 LIVE project what it actually has, including everything created outside tofu.
 
@@ -45,7 +45,7 @@ def _detail(lines: list[audit.Line], name: str) -> str:
 
 # --- Artifact Registry -------------------------------------------------
 #
-# The two traps are in check_storage_bounds.py's docstring: KEEP beats DELETE,
+# The two traps are those of repo-lint's storage-bounds rule: KEEP beats DELETE,
 # and `most_recent_versions` is a floor rather than a cap. A repository whose
 # only policy is a most_recent_versions KEEP therefore deletes NOTHING, which is
 # exactly the shape that reads as a bound and is not one.
@@ -120,7 +120,7 @@ def test_a_bucket_with_no_lifecycle_warns() -> None:
 
 
 def test_a_snapshot_bucket_must_not_have_a_delete_lifecycle() -> None:
-    """Both directions, as check_storage_bounds enforces on the tofu side: a
+    """Both directions, as repo-lint storage-bounds enforces on the tofu side: a
     lifecycle rule cannot tell a referenced snapshot from an abandoned one, and
     deleting a referenced one makes a suspended task impossible to resume."""
     bounded = audit.buckets([_bucket("exe-snapshots")], project=PROJECT)
