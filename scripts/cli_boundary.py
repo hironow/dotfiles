@@ -91,6 +91,7 @@ TARGETS = (
         pure_imports=("golang.org/x/net/dns/dnsmessage",),
     ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
+    Target("tools/gcloud-auth-check", ("authcheck",)),
     Target("tools/gcp-cost-audit", ("costaudit",)),
     Target("tools/mise-versions", ("generation",)),
     Target("tools/text-hygiene", ("hygiene",)),
