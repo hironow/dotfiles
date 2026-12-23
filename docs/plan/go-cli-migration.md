@@ -47,7 +47,7 @@
 | `scripts/check_mcp_node_runner.py` | 184 | `repo-lint` の規則 |
 | `scripts/check_uv_exclude_newer.py` | 163 | `repo-lint` の既存の規則に足す。今の時刻は shell が渡す |
 | `scripts/instruction_budget.py` | 85 | `repo-lint` の規則 |
-| `scripts/check_storage_bounds.py` | 761 | `repo-lint` の規則。今の走査器を core に移す(下の「確かめた事実」) |
+| `scripts/check_storage_bounds.py` | 761 | `repo-lint` の規則 `storage-bounds`(下の「段階 1 の 2 本目」) |
 | `scripts/summarize_tofu_plan.py` | 341 | 新しい CLI |
 | `scripts/check_agent_home_refs.py` | 120 | 新しい CLI。段階 3 の同期の CLI ができたら、そこへ入れる |
 | `scripts/check_forbidden_tokens.py` | 763 | 新しい CLI。commit のたびに動くので、速さも測る |
@@ -111,6 +111,24 @@
 
 確かめ方: 元の 3 つのテストの場合を Go の表に移す。壊した入力を両方の実装に通して、判定を比べる。
 
+## 段階 1 の 2 本目: 保存先の上限
+
+`check_storage_bounds.py` を規則 `storage-bounds` にする。元は、判定ごとに正規表現で文字列を走査していた。それを写さずに、HCL のブロックと属性を木にする小さな core `internal/hclblocks` を作り、規則はその木を見る。
+
+- yq は同じ名前のブロックを潰すので使えない(上の「確かめた事実」)。
+- 読めない `.tf` は、黙って飛ばさず違反として報告する。
+- 確かめ方: 乱数で作った構成 20,000 件を、元の実装と Go の両方に通し、違反の一覧を比べる。
+
+## 段階 1 の 3 本目: tofu の plan の要約
+
+`summarize_tofu_plan.py` を新しい CLI `tools/tofu-plan-summary` にする。plan には project の番号やメールアドレスが入っているので、住所と操作だけを出し、属性の値は決して出さない。
+
+- core `internal/planreview`: 並べ替え、印、期待する変更の一覧の読み取り、3 つの検査(`--creates-only`、`--expect-prefix`、`--expect-changes`)、表示する行。
+- shell `main.go`: 引数、標準入力、期待する変更のファイル。JSON は `github.com/goccy/go-json` で読む。読み込む型は `address` と `actions` だけを持つので、属性の値はプログラムの変数に入らない。
+- JSON を読めないときは、決まった文だけを出す。decoder のエラーは入力の一部を含むことがあるので、出さない。
+- 元との違い: 元は、形の違う `resource_changes` の要素を黙って飛ばす。Go は入力エラーとして止める。見落としたまま「問題なし」と言わないため。`null` や配列の plan も同じ。
+- `just tailnet-plan-summary` の使い方は変えない。期待する変更のファイルは、これまでどおり `tofu/tailnet` からの相対パスで渡す。
+
 ## レビューの記録
 
 1 回目(2026-12-23、Codex)。指摘は 3 件で、全部採った。
@@ -120,3 +138,10 @@
 | 対象を `pyproject.toml` と書くと、`nested/alternate.pyproject.toml` のような別名を見逃す | 既存の規則と同じ `**/*pyproject.toml` にした |
 | `justfile-uv-quarantine-coverage` を消すと、`lint` から検査が外れても気づけない | `justfile-gate-legs` に `lint` と `check-except-go` の `@just repo-lint` を足した |
 | 決裁待ちの行に PR の URL が無い | PR を作った後に URL を入れた |
+
+2 回目(2026-12-23、Codex)。変えた部分だけを見てもらった。指摘は 2 件。
+
+| 指摘 | 対応 |
+| --- | --- |
+| `locals { 名前 = "logs" }` のような正しい HCL を、`storage-bounds` が「読めない」と報告する | 採った。HCL と同じく、Unicode の識別子を読むようにした |
+| `retention_duration_seconds = 00` を、元は 0 と読み、Go は違反にする | 採らない。規則は `0` と書くことを求めていて、メッセージにもそう出る。違いとして PR に書く |
