@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/rules"
 )
@@ -34,7 +35,7 @@ func TestWorkflowUsesReadsScalarsAndComments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range rules.All(runtime.GOOS) {
+			for _, r := range rules.All(runtime.GOOS, time.Time{}) {
 				if r.ID == "workflow-action-pinned-to-a-full-sha" {
 					findings := r.Check(rules.Inputs{glob: map[string]any{path: value}})
 					if (len(findings) > 0) != tc.bad {

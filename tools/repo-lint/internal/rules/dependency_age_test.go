@@ -3,7 +3,11 @@ package rules
 import (
 	"slices"
 	"testing"
+	"time"
 )
+
+// policyNow is the instant the tests of time-dependent rules run at.
+func policyNow() time.Time { return time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC) }
 
 func TestDependencyAgePolicy(t *testing.T) {
 	const project = "nested/alternate.pyproject.toml"
@@ -32,7 +36,7 @@ func TestDependencyAgePolicy(t *testing.T) {
 			)),
 			uvProjects: obj(
 				"pyproject.toml", obj("tool", obj("uv", obj("exclude-newer", "7 days"))),
-				project, obj("tool", obj("uv", obj("exclude-newer", "7 days", "exclude-newer-package", obj("pytest", "2026-12-01", "ruff", false)))),
+				project, obj("tool", obj("uv", obj("exclude-newer", "7 days", "exclude-newer-package", obj("pytest", "2026-09-04", "ruff", false)))),
 			),
 		}
 	}
@@ -42,7 +46,10 @@ func TestDependencyAgePolicy(t *testing.T) {
 	projectOption := func(key string, value any) func(Inputs) {
 		return func(in Inputs) { set(in[uvProjects], value, project, "tool", "uv", key) }
 	}
-	runCases(t, dependencyAgePolicy(), base, []ruleCase{
+	cutoff := func(raw any) func(Inputs) {
+		return projectOption("exclude-newer-package", obj("ruff", false, "mlflow", raw))
+	}
+	runCases(t, dependencyAgePolicy(policyNow()), base, []ruleCase{
 		{"missing tool", func(in Inputs) { set(in[hostConfig], nil, "tools", "vp") }, "vp must declare"},
 		{"version", tool("npm:portless", "version", "latest"), "npm:portless version"},
 		{"wrong Bun cooldown", tool("npm:@stripe/cli", "bun_args", "--minimum-release-age=7"), "npm:@stripe/cli bun_args"},
@@ -58,7 +65,26 @@ func TestDependencyAgePolicy(t *testing.T) {
 		{"short quarantine", projectOption("exclude-newer", "1 day"), "exclude-newer must be"},
 		{"pytest exemption", projectOption("exclude-newer-package", obj("pytest", false)), "pytest must not bypass"},
 		{"malformed overrides", projectOption("exclude-newer-package", "pytest"), "exclude-newer-package must be a table"},
+		{"expired cutoff", cutoff("2026-08-30T00:00:00Z"), "`mlflow` cutoff 2026-08-30 is 9 days old"},
+		{"a second past the quarantine", cutoff("2026-09-01T11:59:59Z"), "`mlflow` cutoff 2026-09-01 is 7 days old"},
+		{"expired date", cutoff("2026-08-01"), "`mlflow` cutoff 2026-08-01 is 38 days old"},
+		{"expired cutoff in another zone", cutoff("2026-09-01T20:59:59+09:00"), "`mlflow` cutoff 2026-09-01 is 7 days old"},
+		{"unreadable cutoff", cutoff("soon"), "cannot read the exclude-newer-package cutoff \"soon\" of `mlflow`"},
+		{"cutoff is a number", cutoff(float64(20260904)), "exclude-newer-package value of `mlflow` must be a timestamp"},
+		{"cutoff is true", cutoff(true), "exclude-newer-package value of `mlflow` must be a timestamp"},
 	})
+}
+
+func TestDependencyAgePolicyKeepsACutoffInsideTheQuarantine(t *testing.T) {
+	for _, raw := range []string{"2026-09-01T12:00:00Z", "2026-09-01T21:00:00+09:00", "2026-09-04T06:00:00.5Z", " 2026-09-04 ", "2026-09-06"} {
+		t.Run(raw, func(t *testing.T) {
+			r := &report{}
+			checkPackageCutoff(r, "pyproject.toml", "mlflow", raw, policyNow())
+			if len(r.out) != 0 {
+				t.Errorf("findings = %v, want none", r.out)
+			}
+		})
+	}
 }
 
 func TestSplitCLIArgs(t *testing.T) {

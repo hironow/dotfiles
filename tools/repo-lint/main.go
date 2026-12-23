@@ -11,13 +11,14 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/load"
 	"github.com/hironow/dotfiles/tools/repo-lint/internal/rules"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil, rules.All(runtime.GOOS)))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil, rules.All(runtime.GOOS, time.Now())))
 }
 
 // run checks every rule and returns the exit code: 0 when every rule holds,

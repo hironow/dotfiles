@@ -7,6 +7,7 @@ package rules
 import (
 	"fmt"
 	"slices"
+	"time"
 )
 
 // Format says how the shell decodes an input before a rule reads it.
@@ -99,8 +100,9 @@ func CheckAll(selected []Rule, in Inputs) []Finding {
 	return findings
 }
 
-// All returns every rule, in a fixed order, for the requested host path semantics.
-func All(goos string) []Rule {
+// All returns every rule, in a fixed order, for the requested host path
+// semantics and the instant that decides what has expired.
+func All(goos string, now time.Time) []Rule {
 	return []Rule{
 		CoreValueAPIs(),
 		miseAgentTools(),
@@ -108,7 +110,7 @@ func All(goos string) []Rule {
 		miseMQ(),
 		miseHostSettings(),
 		miseAgeExemptPins(),
-		dependencyAgePolicy(),
+		dependencyAgePolicy(now),
 		justfileUVQuarantineCoverage(),
 		miseImageBakesGoLint(),
 		goModuleFloor(),
@@ -204,6 +206,8 @@ func All(goos string) []Rule {
 		retiredStackOperationalFacts(),
 		rttmToolingFacts(),
 		cryptoAnchors(),
+		mcpNodeRunner(),
+		instructionBudget(),
 	}
 }
 
