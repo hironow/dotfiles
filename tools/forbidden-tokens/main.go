@@ -178,6 +178,10 @@ func branchBase(named string) (string, error) {
 		out, err := git(nil, "rev-parse", "--verify", "--end-of-options", named+"^{commit}")
 		return strings.TrimSpace(string(out)), err
 	}
+	// Below, a failure means "no such base". So git has to work here first.
+	if _, err := git(nil, "rev-parse", "--verify", "HEAD"); err != nil {
+		return "", err
+	}
 	for _, ref := range []string{"origin/main", "main"} {
 		// An error means that the ref, or a commit in common, is not there.
 		if out, err := git(nil, "merge-base", ref, "HEAD"); err == nil {
