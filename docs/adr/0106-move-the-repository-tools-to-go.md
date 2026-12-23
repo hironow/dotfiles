@@ -2,10 +2,10 @@
 
 - **ID:** ADR-0106
 - **Title:** リポジトリの独自ツールを、やさしいものから順に Go へ移す
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Deadline:** 2027-01-15
-- **Decided-date:** —
+- **Decided-date:** 2026-12-23
 - **Decision-maker:** Hiroto N.
 - **Decision-maker-contact:** @hironow
 - **Author:** Claude Code (owner session)
@@ -13,7 +13,7 @@
 - **Supersedes:** [0052](0052-renew-global-agent-instructions.md) の一部(D1 のうち、このリポジトリの中だけで使うツールの配り方。D2 のうち、このリポジトリの独自ツールを Python のまま残すこと)
 - **Superseded-by:** none
 - **Related:** [0061](0061-version-generator-in-go.md)、[0083](0083-git-hooks-run-no-whole-repository-check.md)、[0085](0085-slim-prek-hooks-to-check-only-guards.md)、[0092](0092-generated-docs-code-as-spec-provable-glossary.md)、[0093](0093-tests-check-code-not-file-text.md)、[0105](0105-dotfiles-lands-changes-through-a-commit-queue.md)、[計画](../plan/go-cli-migration.md)
-- **Consultation-trace:** 所有者の指示(2026-12-23、Claude Code の session。「Context」に引用)。相談と裁定は [PR #804](https://github.com/hironow/dotfiles/pull/804) で行う
+- **Consultation-trace:** 所有者の指示(2026-12-23、Claude Code の session。「Context」に引用)。相談は [PR #804](https://github.com/hironow/dotfiles/pull/804)、[所有者の裁定](https://github.com/hironow/dotfiles/pull/804#issuecomment-7982092613)
 
 ## やさしい説明
 
@@ -56,9 +56,9 @@
 | 案 | 利点 | コスト・危険 |
 | --- | --- | --- |
 | **A) やさしいものから 1 件ずつ移す(本案)** | いつでも止められる。小さな移植で決まりを固めてから、難しいものに進める | 長い間、2 つの言語が混ざる |
-| B) 1 度に全部移す | 混ざる期間が短い | 2 万行を超える変更を 1 度に確かめられない。所有者も「一気に全部を仕上げるのではなく」と書いた |
-| C) 新しいものだけ Go にし、古いものは残す(今の決まり) | 手間が無い | 所有者の指示に合わない |
-| D) 検査ごとに CLI を 1 つ作る | 1 つずつは小さい | module、recipe、gate の行が検査の数だけ増える。`repo-lint` に同じ仕組みがある |
+| B) 1 度に全部移す | 混ざる期間が短い | 却下: 2 万行を超える変更を 1 度に確かめられない。所有者も「一気に全部を仕上げるのではなく」と書いた |
+| C) 新しいものだけ Go にし、古いものは残す(今の決まり) | 手間が無い | 却下: 所有者の指示に合わない |
+| D) 検査ごとに CLI を 1 つ作る | 1 つずつは小さい | 却下: module、recipe、gate の行が検査の数だけ増える。`repo-lint` に同じ仕組みがある |
 
 ## Consequences
 
@@ -93,11 +93,8 @@
 | 0093 | ファイルについての決まりは lint の規則にする。D2 はこれに沿う |
 | 0105 | commit queue が効いた後は、400 行か 20 ファイルを超える commit に人の承認が要る。移植の commit は、これより小さく分ける |
 
-## 決定（記入待ち）
+## 決定（2026-12-23）
 
-- [ ] A 案で Accept / [ ] 修正のうえ Accept（修正点: ____） / [ ] Reject（理由: ____） / [ ] Deferred
-- 決定者・日付:
-- A 案で Accept のとき: 0052 の状態の行を直す。
-- 修正のとき: 修正点をこの記録と計画に反映し、もう一度見てもらう。
-- Reject のとき: 移し終えたものは残し、次の移植を始めない。
-- Deferred のとき: 期限と、もう一度考える条件をここに書く。
+- [x] A 案で Accept / [ ] 修正のうえ Accept / [ ] Reject / [ ] Deferred
+- 決定者・日付: Hiroto N.(@hironow)、2026-12-23 15:20 JST。Claude Code が採択を勧めて裁定を求め、所有者が「それでいい。」と答えた。この欄は、[裁定の記録](https://github.com/hironow/dotfiles/pull/804#issuecomment-7982092613)から Claude Code が代理で記入した。
+- 次にすること: 計画の順に、1 件ずつ移す。0052 の状態の行は、この採択と一緒に直した。
