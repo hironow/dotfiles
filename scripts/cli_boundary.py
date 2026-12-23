@@ -455,6 +455,7 @@ def stage_python(destination: Path) -> None:
     for name in (
         "conftest.py",
         "_checkout_guard.py",
+        "_pwsh.py",
         "jev_effort_cases.json",
         "jev_codex_cases.json",
         "jev_questions.json",
