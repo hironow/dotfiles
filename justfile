@@ -523,11 +523,11 @@ jev-headroom-verify *target:
 # a real `headroom mcp serve` + headroom_compress call. Reproduces the table in
 # the headroom spoke, so re-run it after a headroom bump and update that table
 # if a ratio moved. Deliberately not in `just ci` (it starts a live server);
-# `tests/unit/test_headroom_compress_measure.py` pins the payloads instead.
+# the unit tests of tools/headroom-compress-measure pin the payloads instead.
 [doc('Measure what the headroom compressor does, via a live server')]
 [group('agents')]
 headroom-compress-measure *executable:
-    {{ UV_RUN }} scripts/headroom_compress_measure.py {{ executable }}
+    @DOTFILES_CLI_CWD={{ quote(invocation_directory()) }} mise exec -- go -C tools/headroom-compress-measure run -exec "bash ../../scripts/just_cli_cwd.sh" . {{ executable }}
 
 # Open the savings dashboard of the headroom proxy j-cc started (plain
 # `headroom dashboard` opens port 8787, where j-cc never runs it).

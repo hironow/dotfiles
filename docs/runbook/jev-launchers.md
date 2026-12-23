@@ -285,7 +285,7 @@ Re-run the same measurement with `just headroom-compress-measure`.
 Structured output shrinks heavily, aligned listings shrink slightly, and prose returns unchanged.
 Even if the canary result is flat, a 1.000 ratio for prose is the expected result, not a proxy failure.
 
-The 4 inputs used for measurement are identical byte sequences every time (`tests/unit/test_headroom_compress_measure.py` pins each sha256).
+The 4 inputs used for measurement are identical byte sequences every time (the tests of `tools/headroom-compress-measure` pin each sha256).
 So if the numbers move after a version bump, the compressor changed.
 Re-measure after bumping, and update this table if the numbers change.
 
