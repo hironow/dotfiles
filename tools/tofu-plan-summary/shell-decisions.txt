@@ -1,0 +1,4 @@
+main.go	readChanges	err != nil || plan == nil	branch	Input format: stdin must decode to an object; both causes get one message, because the decoder's error may quote a value.
+main.go	readChanges	plan == nil	branch	JSON null decodes without an error and is not a plan.
+main.go	run	flags.NArg() > 0	branch	CLI usage: flag stops at the first operand, so a requirement after it would be dropped in silence.
+main.go	run	len(violations) == 0	branch	Exit status: the core decided the violations; the shell turns none of them into 0.

@@ -83,6 +83,7 @@ TARGETS = (
     ),
     Target("tools/mise-versions", ("generation",)),
     Target("tools/text-hygiene", ("hygiene",)),
+    Target("tools/tofu-plan-summary", ("planreview",)),
     REPO_LINT,
     Target("templates/agent-baseline/tools/commitmarkers", ("markers",)),
     Target("templates/agent-baseline/tools/draftci", ("draft",)),
