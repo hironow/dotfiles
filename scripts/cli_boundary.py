@@ -74,6 +74,7 @@ TARGETS = (
         (".", "./internal/update"),
         extra_sweeps=("update",),
     ),
+    Target("tools/agent-home-refs", ("homerefs",)),
     Target("tools/ci-audit", ("jobaudit", "shardcheck"), (".", "./internal/ghrest")),
     Target(
         "tools/agent-hooks",

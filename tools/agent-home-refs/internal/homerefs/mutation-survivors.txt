@@ -1,0 +1,2 @@
+homerefs.go	bareGuides	s.start <= at	<= -> <	A guide never starts where a path does: a path starts with /, ~ or a drive letter and its colon, and docs/agents/ with d and o.
+homerefs.go	bareGuides	at < s.end	< -> <=	A guide never starts where a path ends: the pattern is greedy and takes every letter, so the d would be part of the path.

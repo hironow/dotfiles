@@ -1,0 +1,5 @@
+main.go	dead	!met(reference)	branch	Acts on the core's MetBy; the gate does not follow the answer through met.
+main.go	dead	if !met(reference)	nesting	Collects the references that the core's MetBy left unmet, one lookup each.
+main.go	run	homerefs.Problems(home, files)	pingpong	Required names the paths, so the lookups can only follow it, and Problems needs what they found.
+main.go	run	len(homes) == 0	branch	CLI usage: without an operand the command checks ~/.claude.
+main.go	run	len(problems) > 0	branch	Exit status: the core decided the problems; the shell turns any of them into 1.

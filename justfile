@@ -591,7 +591,7 @@ sync-agents-override *args:
 [doc('Check: deployed agent instruction files have no dead file references')]
 [group('agents')]
 check-agent-refs *homes:
-    @{{ UV_RUN }} scripts/check_agent_home_refs.py {{ homes }}
+    @DOTFILES_CLI_CWD={{ quote(invocation_directory()) }} mise exec -- go -C tools/agent-home-refs run -exec "bash ../../scripts/just_cli_cwd.sh" . {{ homes }}
 
 # Import only: target -> dotfiles. No forward sync, no orphan removal.
 # Default scope = .claude only. Pass targets to widen (same aliases as sync-agents).
