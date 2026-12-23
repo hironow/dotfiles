@@ -107,6 +107,7 @@ func TestBannedNodeRunner(t *testing.T) {
 		{"mise exec of bun", "mise", []string{"exec", "--", "bunx"}, ""},
 		{"mise exec with nothing to run", "mise", []string{"exec", "--"}, ""},
 		{"mise exec without the separator", "mise", []string{"exec", "npx"}, ""},
+		{"mise with the separator first", "mise", []string{"--", "npx", "x"}, "npx"},
 		{"mise run is not exec", "mise", []string{"run", "--", "npx"}, ""},
 
 		{"shell script", "bash", []string{"-c", "npx -y pkg"}, "npx"},

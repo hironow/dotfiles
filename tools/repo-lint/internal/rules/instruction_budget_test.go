@@ -17,7 +17,7 @@ func TestInstructionCount(t *testing.T) {
 		{"fenced code", "- real\n```sh\n- not an instruction\n```\n- real too\n", 2},
 		{"indented fence", "- real\n  ```sh\n  - not an instruction\n  ```\n- real too\n", 2},
 		{"a fence hides a comment start", "```\n<!--\n```\n- real\n", 1},
-		{"comment block", "<!--\n- commented out\n-->\n- real\n", 1},
+		{"comment block", "<!--\n- commented out\n- this too\n-->\n- real\n", 1},
 		{"a comment hides a fence", "<!--\n```\n-->\n- real\n", 1},
 		{"inline comments", "- also <!-- note --> and <!-- note -->\n<!-- x -->- after\n", 2},
 		{"a comment that opens on an item", "- real <!-- opens\n- hidden\n--> - same line\n- real\n", 2},
