@@ -1,0 +1,51 @@
+internal/folders/folders.go	Any	err != nil || place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
+internal/folders/folders.go	Any	place != cleanup.Missing	branch	A failed look counts as something that is there, so that Retire reports it.
+internal/folders/folders.go	ClearTrash	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
+internal/folders/folders.go	Measure	info.ModTime().After(found.Newest)	branch	Keeps the newest time while walking the folder.
+internal/folders/folders.go	Measure	info.Mode().IsRegular() && info.ModTime().After(found.Newest)	branch	Keeps the newest time of the files; a folder's own time is not when something was fetched.
+internal/folders/folders.go	Retire	if place == cleanup.Linked	nesting	Which kind of link or folder a path is, as the file system says; the core decided what may move.
+internal/folders/folders.go	Retire	len(present) == 0	branch	Without a folder to move, no trash is made.
+internal/folders/folders.go	Retire	len(retired.moved) == 0	branch	When nothing could be moved, the empty trash goes again.
+internal/folders/folders.go	Retire	place == cleanup.Linked	branch	Which kind of link or folder a path is, as the file system says; the core decided what may move.
+internal/folders/folders.go	Retire	place.MayRetire()	pingpong	Each folder is looked at in turn before any is moved.
+internal/folders/folders.go	Retired.Delete	r.place == ""	branch	The zero value holds no trash; an empty path would mean the current folder.
+internal/folders/folders.go	Retired.dropEmptyTrash	r.place == ""	branch	The zero value holds no trash; an empty path would mean the current folder.
+internal/folders/folders.go	look	info.IsDir()	branch	Translates the mode of the file system into the core's words.
+internal/folders/folders.go	look	info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0	branch	Translates the mode of the file system into the core's words; Go calls a junction irregular.
+internal/folders/folders.go	makeWritable	err != nil || !entry.IsDir()	branch	Deleting an entry needs the write permission of its folder, not its own.
+internal/folders/folders.go	newPlace	place == cleanup.Linked	branch	A link in the place of the trash is refused: its target is not the sweep's.
+internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
+internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
+internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
+internal/folders/usage_unix.go	usage.of	u[id]	branch	A file with two names takes its space once, as du counts it.
+main.go	exitCode	ok	branch	Tells a program that failed from one that did not run.
+main.go	run	m.home == ""	branch	Without a home folder every cache path would start at the root.
+main.go	run	s.clean()	branch	Only a sweep that nothing stopped says that it is done.
+main.go	sweep.clean	!s.collect(path, filepath.Dir(path), filepath.Base(path))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.clean	!s.mayGoOn("mise prune")	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.clean	code == 0	branch	The exit code of mise; a failure is reported and stops nothing.
+main.go	sweep.clean	if !s.collect(path, filepath.Dir(path), filepath.Base(path))	nesting	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.clean	if !s.mayGoOn("mise prune")	nesting	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.clean	if code == 0	nesting	The exit code of mise; a failure is reported and stops nothing.
+main.go	sweep.clean	s.Has("go") && !s.cleanGo()	branch	A tool that is not installed has no cache; a stop is passed on.
+main.go	sweep.clean	s.Has("mise")	branch	A tool that is not installed has nothing to prune.
+main.go	sweep.cleanGo	!filepath.IsAbs(build)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.cleanGo	!filepath.IsAbs(modules)	branch	Go names its caches by an absolute path; anything else is an error message or a cache that is off.
+main.go	sweep.cleanGo	!s.collect("go module cache", filepath.Dir(modules), filepath.Base(modules))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.cleanGo	cleanup.GoBuildFolders(names)	pingpong	The folders can be listed only after Go said where they are.
+main.go	sweep.collect	!folders.Any(parent, names)	branch	A cache that is not there needs no job check.
+main.go	sweep.collect	!s.mayGoOn(filepath.Join(parent, folders.Trash))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.collect	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.collect	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.collect	folders.HasTrash(parent)	branch	What an interrupted sweep left goes first.
+main.go	sweep.collect	if !s.mayGoOn(filepath.Join(parent, folders.Trash))	nesting	The sweep ends here: the core answered the job check, and the answer is passed on.
+main.go	sweep.collect	len(retired.Moved()) == 0	branch	Nothing left its place, so there is nothing to check again.
+main.go	sweep.collect	range retired.PutBack()	nesting	Names each folder that a job made again meanwhile.
+main.go	sweep.linuxSide	!s.host.HasLinuxSide() || !s.Has("wsl.exe")	branch	The core wants the Linux side; without WSL there is none.
+main.go	sweep.linuxSide	s.Show(s.out, "wsl.exe", s.host.WSLArgs(s.linux, mode)...) != 0	branch	A Linux side that fails is reported and does not stop this side.
+main.go	sweep.report	cleanup.CacheLine(path, folders.Measure(path))	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	cleanup.Size(int64(free))	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	range cleanup.CacheLine(path, folders.Measure(path))	nesting	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.report	s.host.Models()	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
+main.go	sweep.reportModels	cleanup.ModelCacheLine(cache, folders.Measure(cache))	pingpong	The core picks the model folders, then sorts what was measured in them.
+main.go	sweep.reportModels	cleanup.ModelLines(models)	pingpong	The core picks the model folders, then sorts what was measured in them.
