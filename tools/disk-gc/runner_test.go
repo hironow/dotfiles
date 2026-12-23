@@ -478,7 +478,7 @@ func TestOnlyRootFreesWhatBelongsToTheSystem(t *testing.T) {
 		}
 		out, code := h.run(t)
 		ran := slices.DeleteFunc(slices.Clone(h.fakes.Ran), func(line string) bool { return strings.HasPrefix(line, "runuser ") })
-		if code != 0 || !slices.Equal(ran, c.want) || strings.Contains(out, "(non-fatal)") != (c.code != 0 || c.user == 0) {
+		if code != 0 || !slices.Equal(ran, c.want) || strings.Contains(out, "apt-get: failed with 1 (non-fatal)") != (c.code == 1) {
 			t.Errorf("%s: exit %d, ran %q\n%s", name, code, ran, out)
 		}
 	}
