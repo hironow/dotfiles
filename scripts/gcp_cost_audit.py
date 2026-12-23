@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ask a LIVE GCP project what it has that nothing bounds. Read-only.
 
-`scripts/check_storage_bounds.py` stops this repo's OpenTofu from DECLARING an
+The `storage-bounds` rule of repo-lint stops this repo's OpenTofu from DECLARING an
 unbounded sink. It cannot see a bucket someone made by hand, a disk a deleted VM
 left behind, or a cleanup policy still in dry run -- and those are where a
 personal project's bill actually comes from. Nothing fails, no alert fires: a
@@ -106,7 +106,7 @@ PROBES: dict[str, list[str]] = {
 
 # A snapshot bucket must have NO delete lifecycle: a rule cannot tell a
 # referenced snapshot from an abandoned one, and deleting a referenced one makes
-# a suspended task impossible to resume (check_storage_bounds.py enforces the
+# a suspended task impossible to resume (repo-lint storage-bounds enforces the
 # same thing on the tofu side, in both directions).
 SNAPSHOT_MARKER = "snapshot"
 

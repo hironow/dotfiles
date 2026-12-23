@@ -1803,11 +1803,9 @@ def test_just_lint_detects_ruff_violation(docker_image):
 # the matching leg deleted and they failed there first; with the leg present
 # they pass.
 #
-# One leg each from the two kinds of discovery the recipe uses, because the two
-# disagree about untracked files and both behaviours are load-bearing:
-# markdownlint is fed from `git ls-files`, so it sees tracked files only, while
-# check_storage_bounds.py globs the filesystem and sees a sink that was never
-# added.
+# One leg each from the two ways the recipe finds files: markdownlint is fed from
+# `git ls-files`, and repo-lint asks Git for the paths of each rule. Both see
+# tracked files only, so each test adds the file it plants.
 #
 # Both clean up the file they plant, which matters only in CI: there
 # run_in_sandbox bind-mounts the (disposable) runner checkout itself
@@ -1881,12 +1879,8 @@ def test_just_check_detects_unbounded_storage_sink(docker_image):
     The planted bucket is deliberately correct in every other respect --
     uniform bucket-level access, enforced public-access prevention, zero
     soft-delete retention -- so the single thing it fails is the bound rule
-    itself. `tests/unit/test_storage_bounds.py` owns whether that rule is
-    right; this test owns whether `just check` actually runs it.
-
-    Nothing is staged here, unlike the markdownlint leg above:
-    check_storage_bounds.py globs `tofu/**/*.tf` off the filesystem, so an
-    untracked sink is still caught. That asymmetry is the point of having both.
+    itself. The Go tests of repo-lint's `storage-bounds` rule own whether that
+    rule is right; this test owns whether `just check` actually runs it.
     """
     # Single-quoted for the shell below, so the HCL's double quotes need no
     # escaping; only the newlines are printf escapes.
@@ -1902,10 +1896,15 @@ def test_just_check_detects_unbounded_storage_sink(docker_image):
         "}\\n"
     )
     script = _planted(
-        setup=(f"mkdir -p tofu/planted && printf '{bucket}' > tofu/planted/bad.tf && "),
+        setup=(
+            f"mkdir -p tofu/planted && printf '{bucket}' > tofu/planted/bad.tf && git add tofu/planted/bad.tf && "
+        ),
         # rmdir, not a recursive delete: if anything else ever lands in that
         # directory the cleanup should fail loudly rather than erase it.
-        cleanup="rm -f tofu/planted/bad.tf ; rmdir tofu/planted ; ",
+        cleanup=(
+            "git rm -q --cached tofu/planted/bad.tf ; "
+            "rm -f tofu/planted/bad.tf ; rmdir tofu/planted ; "
+        ),
     )
     result = run_in_sandbox(docker_image, script)
     combined = result.stdout + result.stderr
@@ -1913,16 +1912,16 @@ def test_just_check_detects_unbounded_storage_sink(docker_image):
         "just check should fail on a google_storage_bucket with no bound\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
-    assert "check-storage-bounds: FAILED" in combined, (
-        f"expected the storage-bounds gate to report a failure:\n{combined}"
+    assert "tofu/planted/bad.tf: storage-bounds:" in combined, (
+        f"expected the storage-bounds rule to name the planted file:\n{combined}"
     )
     assert "is unbounded" in combined, (
         f"expected the unbounded-sink violation to name the sink:\n{combined}"
     )
     # See the note in the markdownlint test: "All checks passed" is ruff's and
     # ty's own output and says nothing about the recipe's verdict.
-    assert "storage bounds" in result.stdout, (
-        f"the gate never reached the storage-bounds leg:\n{result.stdout}"
+    assert "Repository policies" in result.stdout, (
+        f"the gate never reached the repo-lint leg:\n{result.stdout}"
     )
 
 

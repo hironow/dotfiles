@@ -207,6 +207,7 @@ func All(goos string, now time.Time) []Rule {
 		cryptoAnchors(),
 		mcpNodeRunner(),
 		instructionBudget(),
+		storageBounds(),
 	}
 }
 

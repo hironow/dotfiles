@@ -51,7 +51,7 @@ def test_preflight_controls_checker_launch(tmp_path, monkeypatch, binaries):
     lint, spy, go, digest = binaries
     module = tmp_path / "module with spaces"
     original = b'package sample\nimport h "html"\nvar x=h.UnescapeString("x")\n'
-    for pkg in ("rules", "jsonc"):
+    for pkg in ("rules", "jsonc", "hclblocks"):
         folder = module / "internal" / pkg
         folder.mkdir(parents=True)
         (folder / "new.go").write_bytes(original)
@@ -65,7 +65,7 @@ def test_preflight_controls_checker_launch(tmp_path, monkeypatch, binaries):
     assert data == original and Path(os.fsdecode(location)) != module
     assert not Path(os.fsdecode(location)).exists()
     receipt.unlink()
-    for pkg in ("rules", "jsonc"):
+    for pkg in ("rules", "jsonc", "hclblocks"):
         forbidden = module / "internal" / pkg / "unstaged.go"
         forbidden.write_bytes(original.replace(b"UnescapeString", b"EscapeString"))
         assert check_repo_lint(module, lint, spy, digest, go) == 1
@@ -89,7 +89,7 @@ def test_cli_inventory_covers_every_decision_and_survivor_list(monkeypatch):
         for name in t.sweeps
     }
     assert len(decisions) == len(targets) == 10
-    assert len(survivors) == 23
+    assert len(survivors) == 24
     assert {
         t.module
         for t in targets

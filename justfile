@@ -1128,8 +1128,6 @@ check-except-go:
     {{ SEMGREP }} --config .semgrep/rules/mise/ --error config/mise/config.toml
     @echo '🔎 Frozen image tool generation (one source, no drift; ADR 0060)...'
     @just mise-versions-check
-    @echo '🔎 storage bounds (every tofu sink declares its cap)...'
-    @{{ UV_RUN }} scripts/check_storage_bounds.py
     @echo '🔎 Text hygiene (trailing whitespace, final newline; ADR 0085)...'
     @mise exec -- go run tools/text-hygiene/main.go
     @echo '🔎 Repository policies across files (tools/repo-lint, ADR-0093)...'

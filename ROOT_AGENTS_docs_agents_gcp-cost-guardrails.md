@@ -80,8 +80,8 @@ the workload once the current time passes that expiry.
 
 Two gates in the dotfiles repo check bounds and brakes:
 
-- `scripts/check_storage_bounds.py` (in `just check`) reads OpenTofu and refuses
-  a declared sink without a bound.
+- `just repo-lint` (in `just check`, rule `storage-bounds`) reads OpenTofu and
+  refuses a declared sink without a bound.
 - `just gcp-cost-audit <project> --location <region> --billing-account <id>`
   queries the live project (`gcloud … list` probes only): sinks, scheduler jobs
   (`--location`), and billing budgets (`--billing-account`).
