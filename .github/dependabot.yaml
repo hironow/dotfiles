@@ -26,7 +26,7 @@
 #                     + tools/rttm (rttm CLI) + emulator (vendored dev stack)
 #   docker         -> tests/docker test images + emulator/* service Dockerfiles
 #   docker-compose -> telemetry/compose.yaml (the grafana/otel-lgtm tag, ADR 0072)
-#   gomod          -> emulator/*-cli Go helper CLIs + tools/simple-server
+#   gomod          -> emulator/*-cli Go helper CLIs + every Go tool in tools/
 #                     (emulator CLIs added 2026-07-10 after 14 x/crypto &
 #                     x/net alerts rotted unwatched in bigtable-cli)
 #   opentofu       -> tofu/tailnet provider pins
@@ -131,7 +131,7 @@ updates:
     cooldown:
       default-days: 7
     labels: ["dependencies", "docker", "telemetry"]
-  # emulator/*-cli and tools/simple-server are small vendored Go modules
+  # emulator/*-cli and the tools in tools/ are small Go modules
   # (one go.mod each); grouped to one weekly PR so transitive golang.org/x/*
   # bumps don't rot unwatched. Those modules are `// indirect` in go.mod, and
   # Dependabot's Go updater skips indirect modules unless `allow` says "all".
@@ -140,7 +140,7 @@ updates:
     multi-ecosystem-group: "weekly"
     directories:
       - "/emulator/*"
-      - "/tools/simple-server"
+      - "/tools/*"
     allow:
       - dependency-type: "all"
     cooldown:
