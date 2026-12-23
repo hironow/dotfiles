@@ -1,0 +1,6 @@
+main.go	run	flags.NArg() != 2	branch	CLI usage: the tool and the version are the two operands.
+main.go	run	if step.Lock != nil	nesting	Does the work that the core put into the step; a step without a lock only prints.
+main.go	run	if step.Write != nil	nesting	Does the work that the core put into the step; a step without a file only prints.
+main.go	run	len(problems) > 0	branch	Exit status: the core decided the problems; the shell turns any of them into 1.
+main.go	run	step.Lock != nil	branch	Does the work that the core put into the step; a step without a lock only prints.
+main.go	run	step.Write != nil	branch	Does the work that the core put into the step; a step without a file only prints.
