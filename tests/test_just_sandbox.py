@@ -1739,8 +1739,9 @@ def test_just_install_hooks_wires_hk_into_git(docker_image):
         tmp=$(mktemp -d)
         trap 'rm -rf "$tmp"' EXIT
         cp justfile hk.pkl "$tmp/"
-        mkdir "$tmp/scripts"
-        cp scripts/check_forbidden_tokens.py "$tmp/scripts/"
+        mkdir "$tmp/scripts" "$tmp/tools"
+        cp scripts/just_cli_cwd.sh "$tmp/scripts/"
+        cp -r tools/forbidden-tokens "$tmp/tools/"
         cd "$tmp"
         git init -q
         git config user.name test

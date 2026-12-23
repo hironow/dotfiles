@@ -81,9 +81,15 @@ class Fakes:
         path.chmod(0o755)
 
     def just(
-        self, *args: str, dry: bool = False, checkout: Path | None = None
+        self,
+        *args: str,
+        dry: bool = False,
+        checkout: Path | None = None,
+        cwd: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Run a recipe of the real justfile, in `checkout` when given."""
+        """Run a recipe of the real justfile, in `checkout` when given.
+
+        `cwd` is the directory the recipe is invoked from."""
         cmd = [str(self.tools / "just"), "--justfile", str(ROOT / "justfile")]
         if checkout is not None:
             cmd += ["--working-directory", str(checkout)]
@@ -91,6 +97,7 @@ class Fakes:
             cmd.append("--dry-run")
         return subprocess.run(
             [*cmd, *args],
+            cwd=cwd,
             env={"PATH": f"{self.bin}:{self.tools}", "HOME": str(self.home)},
             capture_output=True,
             text=True,
@@ -174,38 +181,49 @@ def test_install_hooks_installs_the_commit_message_scan(tmp_path: Path) -> None:
     assert call == ["mise", "exec", "--", "hk", "install"]
 
 
+# How a recipe runs the scanner: from source, with the scanner's own working
+# directory in DOTFILES_CLI_CWD.
+SCAN = [
+    *("mise", "exec", "--", "go", "-C", "tools/forbidden-tokens", "run"),
+    *("-exec", "bash ../../scripts/just_cli_cwd.sh", "."),
+]
+
+
+def _scan_fakes(tmp_path: Path) -> tuple[Fakes, Path]:
+    """Fakes whose `mise` also writes down the scanner's working directory."""
+    fakes = Fakes(tmp_path)
+    cwd = tmp_path / "scan-cwd"
+    fakes.add("mise", f'printf "%s" "$DOTFILES_CLI_CWD" > "{cwd}"\n')
+    return fakes, cwd
+
+
 def test_the_staged_scan_runs_with_the_gate(tmp_path: Path) -> None:
-    fakes = Fakes(tmp_path, "python3")
+    fakes, cwd = _scan_fakes(tmp_path)
     _ok(fakes.just("check-forbidden-tokens"))
-    assert fakes.calls() == [
-        ["python3", "scripts/check_forbidden_tokens.py", "staged", *_gate()]
-    ]
+    assert fakes.calls() == [[*SCAN, "staged", *_gate()]]
+    assert Path(cwd.read_text(encoding="utf-8")) == ROOT
     assert "--require-list" in _gate()
 
 
 @pytest.mark.parametrize("scope", ["branch", "tree"])
 def test_ci_rescans_the_branch_and_tree(tmp_path: Path, scope: str) -> None:
-    fakes = Fakes(tmp_path, "python3")
+    fakes, cwd = _scan_fakes(tmp_path)
     _ok(fakes.just(f"check-forbidden-tokens-{scope}"))
-    assert fakes.calls() == [
-        ["python3", "scripts/check_forbidden_tokens.py", scope, *_gate()]
-    ]
+    assert fakes.calls() == [[*SCAN, scope, *_gate()]]
+    assert Path(cwd.read_text(encoding="utf-8")) == ROOT
     done = fakes.just("ci", dry=True)
     _ok(done)
     plan = done.stdout + done.stderr
-    line = f"python3 scripts/check_forbidden_tokens.py {scope} {shlex.join(_gate())}"
-    assert line in [step.strip() for step in plan.splitlines()], plan[-3000:]
+    steps = [shlex.split(s) for s in plan.splitlines() if "forbidden-tokens" in s]
+    assert [*SCAN, scope, *_gate()] in [step[1:] for step in steps], plan[-3000:]
     assert len(fakes.calls()) == 1
 
 
 def test_a_pull_request_body_is_scanned(tmp_path: Path) -> None:
-    fakes = Fakes(tmp_path, "python3")
-    body = tmp_path / "body.md"
-    body.write_text("A pull request body.\n", encoding="utf-8")
-    _ok(fakes.just("check-pr-body", str(body)))
-    assert fakes.calls() == [
-        ["python3", "scripts/check_forbidden_tokens.py", "file", str(body)]
-    ]
+    fakes, cwd = _scan_fakes(tmp_path)
+    _ok(fakes.just("check-pr-body", "the body.md", cwd=tmp_path))
+    assert fakes.calls() == [[*SCAN, "file", "the body.md"]]
+    assert Path(cwd.read_text(encoding="utf-8")) == tmp_path
 
 
 def test_tailnet_state_is_encrypted_with_the_passphrase(tmp_path: Path) -> None:

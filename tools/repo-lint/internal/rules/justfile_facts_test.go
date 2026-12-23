@@ -10,7 +10,7 @@ install-hooks:
     mise exec -- hk install
 
 check-forbidden-tokens:
-    python3 scripts/check_forbidden_tokens.py {{ FORBIDDEN_TOKEN_GATE }} --staged
+    mise exec -- go -C tools/forbidden-tokens run . staged {{ FORBIDDEN_TOKEN_GATE }}
 
 [positional-arguments]
 ci-audit *args:
@@ -138,7 +138,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 	runCases(t, justfileRecipeFacts(), base, []ruleCase{
 		{"install-hooks skips the commit-msg hook", edit(j, "hk install", "hk install --global"), "commit-msg"},
 		{"install-hooks skips the pre-commit hook", edit(j, "hk install", "hk check"), "pre-commit"},
-		{"the staged scan loses the gate", edit(j, "{{ FORBIDDEN_TOKEN_GATE }} --staged", "--staged"), "FORBIDDEN_TOKEN_GATE"},
+		{"the staged scan loses the gate", edit(j, "staged {{ FORBIDDEN_TOKEN_GATE }}", "staged"), "FORBIDDEN_TOKEN_GATE"},
 		{"ci-audit splits its arguments", edit(j, "[positional-arguments]\nci-audit", "ci-audit"), "positional-arguments"},
 		{"ci-audit reads its arguments otherwise", edit(j, `args=("$@")`, "args={{ args }}"), `args=("$@")`},
 		{"the passphrase recipe is gone", edit(j, "_tailnet-encryption:", "_tailnet-key:"), "_tailnet-encryption"},

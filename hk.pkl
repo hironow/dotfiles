@@ -8,7 +8,8 @@ steps {
   ["forbidden-tokens-staged"] {
     allow_binary = true
     allow_symlinks = true
-    check = "python3 scripts/check_forbidden_tokens.py staged --require-list --min-tokens 11"
+    shell = "sh -o errexit -c"
+    check = #"DOTFILES_CLI_CWD="$PWD" mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . staged --require-list --min-tokens 11"#
   }
   ["check-yaml"] {
     depends = "forbidden-tokens-staged"
@@ -62,7 +63,8 @@ hooks {
     fix = false
     steps {
       ["forbidden-tokens-commit-msg"] {
-        check = "python3 scripts/check_forbidden_tokens.py commit-msg --require-list --min-tokens 11 {{commit_msg_file}}"
+        shell = "sh -o errexit -c"
+        check = #"DOTFILES_CLI_CWD="$PWD" mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . commit-msg --require-list --min-tokens 11 {{commit_msg_file}}"#
       }
     }
   }

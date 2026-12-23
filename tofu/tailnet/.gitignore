@@ -1,7 +1,7 @@
 # This stack's state holds the tailnet's whole authorization model, and its
 # saved plans hold the same text. Nothing here may be tracked.
 #
-# scripts/check_forbidden_tokens.py is the second wall: it refuses to stage
+# tools/forbidden-tokens is the second wall: it refuses to stage
 # *.tfplan / *.tfstate* / terraform.tfvars / backend.hcl outright, because their
 # content cannot be reviewed. This file is the first wall.
 
