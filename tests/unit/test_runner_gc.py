@@ -185,6 +185,28 @@ def test_job_tmpdir_is_private_on_disk_and_emptied_only_at_boot(tmp_path: Path) 
     )
 
 
+def test_job_tmpdir_follows_a_linked_runner_dir(tmp_path: Path) -> None:
+    """A runner dir can be a link that root made, to a dir the runner user
+    owns. The job's TMPDIR must belong to the target's owner, not the link's."""
+    if sys.platform != "linux":
+        pytest.skip("the installer's Linux leg uses GNU `stat -c`")
+    import grp
+    import pwd
+
+    # `/` is root's, so the target's owner differs from the link's (the
+    # test's user) unless the tests run as root.
+    target = Path("/")
+    link = tmp_path / "actions-runner"
+    link.symlink_to(target, target_is_directory=True)
+    user = pwd.getpwuid(target.stat().st_uid).pw_name
+    group = grp.getgrgid(target.stat().st_gid).gr_name
+    assert _installer("_runner_tmpdir", str(link)) == f"/var/tmp/actions-runner-{user}"
+    assert (
+        _installer("_runner_tmpfiles_line", str(link))
+        == f"D /var/tmp/actions-runner-{user} 0700 {user} {group} -\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Workspace sweep — the collector for `_work/<repo>`
 #

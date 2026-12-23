@@ -47,7 +47,7 @@ _upsert_env() {
   # rename, so that a later failure never leaves a `.env` the runner cannot
   # read (the service runs unprivileged).
   if [ "$(id -u)" -eq 0 ]; then
-    chown "$(stat -c '%u:%g' "$(dirname "$_file")")" "$_tmp"
+    chown "$(stat -L -c '%u:%g' "$(dirname "$_file")")" "$_tmp"
   fi
   chmod 0644 "$_tmp"
   mv "$_tmp" "$_file"
@@ -57,14 +57,14 @@ _upsert_env() {
 # WSL. Job leftovers filled it, pushed the distro into swap, and new wsl.exe
 # sessions began to time out. One private directory per runner user on disk.
 _runner_tmpdir() {
-  printf '/var/tmp/actions-runner-%s' "$(stat -c '%U' "$1")"
+  printf '/var/tmp/actions-runner-%s' "$(stat -L -c '%U' "$1")"
 }
 
 # `D` with no age: nothing deletes under a running job. The contents go only
 # at boot, when systemd-tmpfiles-setup (`--remove`, Before=sysinit.target) runs
 # before the runner service (After=sysinit.target), like a tmpfs /tmp.
 _runner_tmpfiles_line() {
-  printf 'D %s 0700 %s %s -\n' "$(_runner_tmpdir "$1")" "$(stat -c '%U' "$1")" "$(stat -c '%G' "$1")"
+  printf 'D %s 0700 %s %s -\n' "$(_runner_tmpdir "$1")" "$(stat -L -c '%U' "$1")" "$(stat -L -c '%G' "$1")"
 }
 
 # The unit tests source this file to call the functions above; stop here then.
@@ -169,7 +169,7 @@ for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; 
   # Create the directory before `.env` names it, so a failure leaves TMPDIR
   # unset rather than pointing at nothing. `--create` alone keeps its contents.
   _tmpdir="$(_runner_tmpdir "$_dir")"
-  _tmpconf="/etc/tmpfiles.d/actions-runner-tmp-$(stat -c '%U' "$_dir").conf"
+  _tmpconf="/etc/tmpfiles.d/actions-runner-tmp-$(stat -L -c '%U' "$_dir").conf"
   _runner_tmpfiles_line "$_dir" >"$_tmpconf"
   systemd-tmpfiles --create "$_tmpconf"
   _upsert_env "$_env" TMPDIR "$_tmpdir"
