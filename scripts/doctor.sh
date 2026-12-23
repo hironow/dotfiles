@@ -386,14 +386,25 @@ EOF_MP
       # NOTE: no `case` (nor a double-semicolon in any form) inside this uname
       # branch — the repo-lint rule doctor-facts slices the branch up to the
       # first case terminator, so one here truncates what its checks see.
+      # wsl.exe exits 127 when it cannot open a session (WSAETIMEDOUT under
+      # memory pressure). Under `set -e` a bare assignment from it would end
+      # the whole doctor, so a call that gives no answer is reported as not
+      # checked (INFO, ADR-0066) and the doctor goes on.
+      if ! _wlist="$(MSYS_NO_PATHCONV=1 wsl.exe -l --running -q 2>/dev/null | tr -d '\0\r')"; then
+        log_info 'wsl-ext4' 'not checked: wsl.exe could not list the running distros'
+        _wlist=''
+      fi
       while IFS= read -r _wd; do
         [ -n "$_wd" ] || continue
         [[ "$_wd" == docker-desktop* ]] && continue
-        # A failed probe is unreadable, so skip it. `set -e` would otherwise
-        # end the whole doctor here: wsl.exe exits 127 when it cannot open a
-        # session (WSAETIMEDOUT under memory pressure).
         _wroot="$(MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
-          wsl.exe -d "$_wd" -e findmnt -no FSTYPE,OPTIONS / 2>/dev/null | tr -d '\0\r')" || continue
+          wsl.exe -d "$_wd" -e findmnt -no FSTYPE,OPTIONS / 2>/dev/null | tr -d '\0\r')" || _wroot=''
+        # Empty also covers a probe that succeeds with no output: `set -- ""`
+        # below would leave no $2 for `set -u`.
+        if [[ -z "$_wroot" ]]; then
+          log_info "wsl-ext4-${_wd}" "'/' not checked: wsl.exe gave no answer"
+          continue
+        fi
         # judge fstype + FIRST option only: healthy roots carry
         # `errors=remount-ro` later in the option string
         # shellcheck disable=SC2086
@@ -404,9 +415,9 @@ EOF_MP
         elif [[ "$_wfs" == overlay || "$_wfs" == tmpfs || ( "$_wfs" == ext4 && "$_wopt" == ro ) ]]; then
           log_warn "wsl-ext4-${_wd}" "'/' is '${_wroot}' — read-only fallback (ext4 corruption?)"
           echo '    Diagnose + repair runbook: just wsl-fsck'
-        fi # else: unreadable (distro stopped between list and probe) — skip
+        fi
       done <<EOF_WSL
-$(MSYS_NO_PATHCONV=1 wsl.exe -l --running -q 2>/dev/null | tr -d '\0\r')
+$_wlist
 EOF_WSL
     fi
 

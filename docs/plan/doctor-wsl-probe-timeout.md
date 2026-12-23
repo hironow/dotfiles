@@ -1,13 +1,14 @@
 # 計画: doctor の WSL 確認が、wsl.exe の失敗で doctor 全体を止めないようにする
 
 **Date:** 2026-12-23
-**Status:** 実装済み（レビュー 2 回目で指摘なし）
+**Status:** 実装済み（オーナーのレビュー 1 回目を反映）
 **Branch:** `fix/doctor-wsl-probe-timeout`
-**Related:** [ADR-0066](../adr/0066-doctor-warns-only-what-needs-action.md)（WARN は手を動かすべきことだけ。未確認のものを合格にしない）
+**Related:** [ADR-0066](../adr/0066-doctor-warns-only-what-needs-action.md)（WARN は手を動かすべきことだけ。検査の範囲の注意書きは INFO で出す）
 
 ## 依頼（引用）
 
 > 最新のMainを取り込んでも再発してますか？
+>
 > （再発を確認したあと）yes, ただこのマシンのプライベートな情報はPRに記載しないこと
 
 完了の条件: 最新の main で再現する不具合を直す PR を作る。PR・commit・文書に機体固有の情報
@@ -28,6 +29,8 @@ doctor は `set -euo pipefail` で動く。`wsl.exe` が失敗すると、pipefa
 - `wsl.exe` は、セッションを張れないとき（WSAETIMEDOUT）に exit 127 を返す（実機で確認）。
   WSL がメモリ不足や負荷でセッションを張れない間、`just doctor` は毎回ここで止まる。
 - distro が一覧の取得と確認の間に止まった場合も同じ（コード上のコメントは「読めなければ飛ばす」と言う）。
+- 確認が成功して何も出さない場合も止まる。`set -- $_wroot ""` が引数を 1 つしか作らず、
+  `${2%%,*}` が `set -u` に当たる。実機で起きる条件は分かっていない（偽の `wsl.exe` で再現）。
 - 一覧の取得（ヒアドキュメントの中の `wsl.exe -l --running -q`）は、失敗しても doctor を止めない
   （展開の終了コードは見られない）。ただしエラー文が stdout に出ると distro 名として読まれ、
   その名前で上の確認が走って、同じ所で止まる。
@@ -36,45 +39,80 @@ doctor は `set -euo pipefail` で動く。`wsl.exe` が失敗すると、pipefa
 
 1. [Red] `tests/unit/test_doctor_wsl_probe.py` を足す。既存の `_doctor_sandbox.run_doctor`
    （本物の doctor.sh を、偽のコマンドだけの PATH で動かす）に、偽の `wsl.exe` を置く。
-   - 確認が exit 127（タイムアウト）または exit 1 → doctor は最後まで走り、`wsl-ext4-*` の行は出ない。
-   - 一覧の取得がタイムアウト（エラー文を stdout に出して exit 127）→ 同上。
-   - 対照: 確認が `ext4 rw,...` を返す → `OK   wsl-ext4-Ubuntu - '/' is ext4 rw`（今の動きを固定）。
-   Red を確認済み: 上の 3 件が落ち、対照は通る。
-2. [Green] 代入が失敗したら、その distro を飛ばす（既存のコメントの「読めなければ飛ばす」）。
+
+   | 一覧 | 確認 | 出る行 |
+   | --- | --- | --- |
+   | `Ubuntu` | exit 127（タイムアウト） | `INFO wsl-ext4-Ubuntu - '/' not checked: wsl.exe gave no answer` |
+   | `Ubuntu` | exit 1（distro が止まった） | 同上 |
+   | `Ubuntu` | 成功、出力は空 | 同上 |
+   | `Ubuntu` | `ext4 rw,…` | `OK   wsl-ext4-Ubuntu`（今のまま） |
+   | `Ubuntu` | `ext4 ro,…` | `WARN wsl-ext4-Ubuntu`（今のまま） |
+   | exit 127 | （呼ばれない） | `INFO wsl-ext4 - not checked: wsl.exe could not list the running distros` |
+   | 成功、出力は空 | （呼ばれない） | なし |
+
+   どのテストも、doctor が最後まで走り、Summary の数が行の数と合うこと（`run_doctor` が確かめる）を含む。
+2. [Green] 一覧の取得と確認の失敗を分けて扱う。
 
    ```bash
-   _wroot="$(... | tr -d '\0\r')" || continue
+   if ! _wlist="$(wsl.exe -l --running -q … | tr -d '\0\r')"; then
+     log_info 'wsl-ext4' 'not checked: wsl.exe could not list the running distros'
+     _wlist=''
+   fi
+   while IFS= read -r _wd; do
+     …
+     _wroot="$(wsl.exe -d "$_wd" -e findmnt … | tr -d '\0\r')" || _wroot=''
+     if [[ -z "$_wroot" ]]; then
+       log_info "wsl-ext4-${_wd}" "'/' not checked: wsl.exe gave no answer"
+       continue
+     fi
+     …（判定は今のまま）
+   done <<EOF_WSL
+   $_wlist
+   EOF_WSL
    ```
 
-   失敗時に `_wroot` に残るエラー文は、判定に使われない。
-   `_wroot` を空にする形（`|| _wroot=''`）は採らない。直後の `set -- $_wroot ""` が引数を 1 つしか作らず、
-   `${2%%,*}` が `set -u` で doctor を止める（レビュー 1 回目の指摘。実行して確かめた）。
+   `_wroot` が空なら `set -- $_wroot ""` に届かないので、`set -u` にも当たらない。
+   一覧の取得に失敗したときのエラー文は `_wlist` に残さないので、distro 名として読まれない。
 3. 同じ形（`set -e` の下で、失敗しうる外部コマンドの結果をそのまま代入）が doctor.sh のほかにないかを見た。
    Windows の分岐の `realpath` の代入は既に `|| true` で守られている。`wsl.exe` の呼び出しはこの 2 か所だけ。
    ほかの範囲は変えない（YAGNI）。
 
-## 変えないこと
+## 出す行の種類（ADR-0066）
 
-- 読めないときに WARN を出す、などの振る舞いは足さない。既存の意図（「読めなければ飛ばす」）に合わせる最小の修正にする。
-  何も出さないのは ADR-0066 にも合う。セッションが張れないことに、この確認として手を動かすべきことはない（WARN にしない）。
-  読めていないので OK も出さない（未確認のものを合格にしない）。
-- repo-lint の規則、CI、ほかのスクリプト。
+- 確認できなかったときは INFO を 1 行出す。ADR-0066 の Decision 2 は「検査の範囲の注意書きと、機体についての事実は
+  `INFO` の行で出さなければならない（MUST）」と決めている。何も出さないと、WSL を調べていないことがどこにも見えず、
+  doctor が「全部大丈夫」と読めてしまう（ADR-0066 が却下した案 C「未確認を隠すことになる」）。
+- WARN にはしない。セッションが張れないことに、この確認として手を動かすべきことはない。
+- OK にもしない。読めていないものを合格にしない。
+
+## 分かっていないこと
+
+- 動いている distro が 1 つも無いときの `wsl.exe -l --running -q` の終了コード。
+  オーナーの読んだ WSL のソース（`WslClient.cpp` の `ListDistributionsHelper`）では、`-q` 付きの空の一覧はエラーにならない。
+  一方、`scripts/wsl_autostart.ps1` のコメント（2026-08-20）は「`wsl --list --running` は何も動いていないと
+  non-zero で終わる」と書いている。distro が動いている状態では、`-q` の有無によらず exit 0 だった。
+  動いている distro が無い状態は、WSL を止めないと試せないので試していない。
+  もし non-zero なら、何も動いていないときに `INFO wsl-ext4 - not checked: …` が 1 行出る。INFO なので数には影響しない。
 
 ## 確認
 
-- `just test-unit -k test_doctor_wsl_probe`（Windows）と、関連する doctor のテスト（`-k doctor`）。
-- `shellcheck scripts/doctor.sh`、`just repo-lint`（doctor-facts）、ruff と `just check-ty`。
-- 最後に `just ci`。
+- `just test-unit -k test_doctor_wsl_probe` と、doctor のテスト全体（`-k doctor`）を Windows と Linux で。
+- `shellcheck -x scripts/doctor.sh`、`just repo-lint`（doctor-facts）、ruff と `just check-ty`。
 
 ## commit と PR
 
-- `fix(doctor): ...` 1 本（テストと修正と、この計画）。テストだけの commit は Red のままなので、merge commit の各 commit が
-  単体で gate を通るよう、1 本にまとめる。
+- 1 本目 `fix(doctor): WSL の確認が失敗しても、doctor 全体を止めない`（テスト、修正、この計画）。
+- 2 本目 `fix(doctor): WSL を確認できなかったことを INFO で出す`（オーナーのレビューの反映）。
+  どちらも単体で gate を通る。
 - PR の本文には一般的な言い方だけを書く（「WSL のセッションがタイムアウトすると」）。機体固有の情報は書かない。
 
 ## レビューの記録
 
 - Codex 1 回目: (b) 1 件。`|| _wroot=''` では `set -- $_wroot ""` の後の `${2%%,*}` が `set -u` で止まる。
   `bash -c 'set -euo pipefail; _wroot=; set -- $_wroot ""; _wfs="$1" _wopt="${2%%,*}"'` が exit 1 になることを確かめ、採った。
-  `|| continue` に変えた。
+  そのときは `|| continue` にした。
 - Codex 2 回目: 指摘なし。
+- オーナー 1 回目（PR）: 2 点とも採った。
+    - 確認できなかったら INFO を出す: 計画が ADR-0066 を何も出さない理由に挙げていたのは逆の読み方だった（上の「出す行の種類」）。
+    - 確認が成功して出力が空だと、まだ止まる: 偽の `wsl.exe` で `scripts/doctor.sh: line 401: 2: unbound variable` を再現した。
+    `|| _wroot=''` と `-z` の分岐で直した（1 回目の指摘の止まり方は、`-z` の分岐が先に抜けるので起きない）。
