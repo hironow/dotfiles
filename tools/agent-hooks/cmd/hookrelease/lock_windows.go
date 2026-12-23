@@ -84,10 +84,11 @@ func lockReleasesOnce(releases string, _ io.Writer) (releasesLock, error) {
 	return fail(fmt.Errorf("%s kept changing while this build waited for it", releases))
 }
 
-// openExclusive takes the lock: it asks for write access and shares read
-// only, so a second holder is refused while a reporter can still read the
-// record. A reporter asks for read access and shares read and write, so it
-// never refuses a holder.
+// openExclusive takes a lock file: it asks for write access and shares
+// read only, so a second holder is refused while a reporter can still read
+// the record. A reporter asks for read access and shares read and write,
+// so it never refuses a holder. Both locks on Windows, the releases lock
+// and the switch lock, are these two opens.
 func openExclusive(path string) (*os.File, error) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
@@ -110,7 +111,11 @@ func openExclusive(path string) (*os.File, error) {
 // access, sharing read and write, so an open reader never makes a build's
 // lock attempt fail.
 func openLockForReading(releases string) (*os.File, error) {
-	path := filepath.Join(releases, lockFileName)
+	return openSharedForReading(filepath.Join(releases, lockFileName))
+}
+
+// openSharedForReading is the reporter's open, for any lock file.
+func openSharedForReading(path string) (*os.File, error) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

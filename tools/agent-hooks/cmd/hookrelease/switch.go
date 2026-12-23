@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
@@ -21,9 +20,6 @@ var (
 )
 
 func switchCommand(args []string) (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", errors.New("switch is not wired on Windows in PR 3")
-	}
 	flags := flag.NewFlagSet("switch", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var root, home string
@@ -112,7 +108,7 @@ func switchLink(disk releaseDisk, root, home, target string) (string, error) {
 	}
 	tmp := filepath.Join(dir, "."+linkName()+"-"+rand.Text())
 	if err := os.Symlink(target, tmp); err != nil {
-		return "", err
+		return "", symlinkRefusal(err)
 	}
 	defer os.Remove(tmp)
 	if err := disk.Rename(tmp, link); err != nil {
