@@ -5,6 +5,14 @@ from __future__ import annotations
 import shutil
 import subprocess
 
+# Every pwsh replays one startup profile per user and writes it again. The
+# pytest workers start pwsh in parallel, and a pwsh that reads a half-written
+# profile aborts with a corrupted assembly name (PowerShell#26528, open). This
+# stops the writes. conftest.py sets it for the session; a test that builds an
+# environment from nothing must add it, since Windows finds the profile's
+# folder without looking at LOCALAPPDATA.
+NO_STARTUP_PROFILE = {"DOTNET_MultiCoreJitNoProfileGather": "1"}
+
 
 def resolve_pwsh(environ, which=shutil.which):
     """The PowerShell the tests run: an override, else pwsh on PATH.
