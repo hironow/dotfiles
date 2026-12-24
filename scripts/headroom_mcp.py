@@ -39,12 +39,12 @@ Usage: headroom_mcp.py [--check] [--home DIR ...]
 Prints doctor-style OK/WARN lines; exit 1 on a WARN.
 """
 
-import itertools
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+import checker_args
 import claude_homes
 
 SERVER = "headroom"
@@ -166,17 +166,17 @@ def _read(home: Path) -> Read:
     return read
 
 
-def _homes(argv: Sequence[str]) -> list[Path]:
-    given = [
-        Path(value) for flag, value in itertools.pairwise(argv) if flag == "--home"
-    ]
-    if given:
-        return given
-    return claude_homes.existing(Path.home())
-
-
 def main(argv: Sequence[str]) -> int:
-    check = "--check" in argv
+    parser = checker_args.parser(__doc__)
+    parser.add_argument(
+        "--home",
+        action="append",
+        type=Path,
+        metavar="DIR",
+        help="use this directory as a home (tests; repeatable)",
+    )
+    args = parser.parse_args(argv)
+    check = args.check
 
     def one(claude: str, home: Path, deadline: float | None) -> tuple[list, list]:
         fixed, problem = reconcile(
@@ -186,7 +186,7 @@ def main(argv: Sequence[str]) -> int:
 
     return claude_homes.visit(
         NAME,
-        _homes(argv),
+        args.home or claude_homes.existing(Path.home()),
         one,
         check=check,
         recipe="just headroom-mcp-register",

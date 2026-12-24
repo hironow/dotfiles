@@ -27,6 +27,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import checker_args
 from doctor_lines import Line, failed, fmt
 
 SANDBOX_GROUP = "CodexSandboxUsers"
@@ -144,6 +145,7 @@ def _group_exists() -> bool:
 
 
 def main(argv: Sequence[str]) -> int:
+    check = checker_args.parser(__doc__).parse_args(argv).check
     if sys.platform != "win32":
         return 0
     directory = Path(
@@ -154,7 +156,7 @@ def main(argv: Sequence[str]) -> int:
     exists = _group_exists()
     before = state(exists, _acl(directory)) if directory.is_dir() else None
     after = None
-    if before == "blocked" and "--check" not in argv:
+    if before == "blocked" and not check:
         subprocess.run(fix_command(str(directory)), capture_output=True, check=False)
         after = state(exists, _acl(directory))
     lines = report(env_acl, str(directory), before=before, after=after)
