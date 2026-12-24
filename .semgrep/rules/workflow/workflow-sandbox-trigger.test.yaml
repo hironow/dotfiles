@@ -1,0 +1,11 @@
+name: Just Sandbox Tests
+on:
+  # ok: workflow-sandbox-stays-off-pull-requests
+  push:
+    branches: [main]
+  # ruleid: workflow-sandbox-stays-off-pull-requests
+  pull_request:
+    branches: [main]
+  # ok: workflow-sandbox-stays-off-pull-requests
+  workflow_dispatch:
+jobs: {}
