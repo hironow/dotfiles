@@ -96,3 +96,12 @@ func TestTheLevelsRenderAsTheReportShowsThem(t *testing.T) {
 		}
 	}
 }
+
+// systemctl says nothing about the next run while the timer is being set up.
+func TestATimerWithoutASchedulePrintsNoDash(t *testing.T) {
+	side := healthy()
+	side.Schedule = ""
+	if got := text(side.Lines()); !strings.Contains(got, "timer: active (enabled)\n") {
+		t.Errorf("%s", got)
+	}
+}

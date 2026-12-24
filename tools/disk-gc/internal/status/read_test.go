@@ -148,3 +148,34 @@ func TestTheRunnersOfOneSideTravelToTheSideThatAsksTheServer(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// A task of Windows itself carries no principal at all.
+func TestATaskWithoutAPrincipalIsRead(t *testing.T) {
+	const bare = `<Task><Triggers><LogonTrigger/></Triggers><Actions><Exec><Command>x.exe</Command></Exec></Actions></Task>`
+	logon, triggers, execute := ReadTaskShape(bare)
+	if logon != "" || execute != "x.exe" || !slices.Equal(triggers, []string{logonTrigger}) {
+		t.Errorf("%q %q %q", logon, triggers, execute)
+	}
+}
+
+// schtasks writes more columns than this reads, and a line that stops before
+// the result says nothing.
+func TestALineWithoutTheResultColumnIsNoAnswer(t *testing.T) {
+	const short = `"N","\t","N/A","x","y","N/A"`
+	if run := ReadTaskRun(short); run.Ran || run.Result != NeverRan {
+		t.Errorf("%+v", run)
+	}
+	const exactly = `"N","\t","N/A","x","y","N/A","0"`
+	if run := ReadTaskRun(exactly); !run.Ran || run.Result != 0 {
+		t.Errorf("%+v", run)
+	}
+}
+
+func TestOnlyALineThatCarriesSomethingIsCounted(t *testing.T) {
+	if got := CountLines("a\nb\n"); got != 2 {
+		t.Errorf("%d", got)
+	}
+	if got := CountLines("\n  \n"); got != 0 {
+		t.Errorf("%d", got)
+	}
+}

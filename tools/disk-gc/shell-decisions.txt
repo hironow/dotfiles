@@ -35,8 +35,11 @@ internal/folders/folders.go	placeOf	info.IsDir()	branch	Translates what the file
 internal/folders/folders.go	placeOf	isLink(info)	branch	Translates what the file system says into the core's words.
 main.go	exitCode	ok	branch	Tells a program that failed from one that did not run.
 main.go	run	args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	args[0] == "status"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	len(args) > 0 && args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0 && args[0] == "status"	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	m.home == ""	branch	Without a home folder every cache path would start at the root.
 main.go	run	s.clean()	branch	Only a sweep that nothing stopped says that it is done.
 main.go	searchPath	home == ""	branch	Without a home folder there are no shims to look for.
@@ -128,6 +131,49 @@ runner.go	runnerSweep.system	if !s.Has(command[0])	nesting	A tool that is not in
 runner.go	runnerSweep.system	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 runner.go	runnerSweep.system	if s.settings.DryRun	nesting	A dry run says what it would run.
 runner.go	runnerSweep.system	s.settings.DryRun	branch	A dry run says what it would run.
+status.go	report.github	!asked	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	!failed[scope]	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	!r.Has("gh")	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	code != 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	failed[scope]	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if !asked	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if !failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	len(locals) == 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	status.ReadSeen(answer)	pingpong	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.installs	range marks	nesting	A pattern matches several installs, and each one is read on its own.
+status.go	report.installs	runner.InstallMark(r.goos)	pingpong	A pattern matches several installs, and each one is read on its own.
+status.go	report.installs	status.ReadHook(read(filepath.Join(at, ".env")))	pingpong	A pattern matches several installs, and each one is read on its own.
+status.go	report.jobs	status.Rejection(hook)	pingpong	The logs of the jobs are read one by one; only the sentence that names this hook counts.
+status.go	report.linuxSide	status.ReadCount(keepalive)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
+status.go	report.linuxSide	status.ReadDisk(disk)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
+status.go	report.locals	if name == "" || url == ""	nesting	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	listeners > 0	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	name == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	name == "" || url == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	url == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.sides	failed != 0	branch	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	r.windows(distro, status.Running(listed, distro)).Lines()	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.DistroArgs(distro, r.linux)	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.DistroArgs(distro, r.linux, "--identities")	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.ReadIdentities(answer)	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.Unreachable(distro)	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.task	code == 0	branch	schtasks says that it does not know the task by failing, and the shape and the runs are two questions.
+status.go	report.task	status.ReadTaskRun(runs)	pingpong	schtasks says that it does not know the task by failing, and the shape and the runs are two questions.
+status.go	report.windows	code == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	codeOfConfig == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	name != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	name != "" && url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	status.ReadService(state, config)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	status.Service(name, url)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	runStatus	len(args) == 1	branch	The words of the command line pick the report, as a CLI does.
+status.go	runStatus	len(args) == 1 && !own	branch	The words of the command line pick the report, as a CLI does.
+status.go	runStatus	len(args) > 1	branch	The words of the command line pick the report, as a CLI does.
+status.go	runStatus	len(args) > 1 || len(args) == 1 && !own	branch	The words of the command line pick the report, as a CLI does.
+status.go	runStatus	own	branch	The words of the command line pick the report, as a CLI does.
+status.go	runnable	err == nil && info.Mode()&0o111 != 0	branch	A payload that is not there, or that may not be started, is not installed.
+status.go	runnable	info.Mode()&0o111 != 0	branch	A payload that is not there, or that may not be started, is not installed.
 steps.go	steps.clearTrash	!s.mayGoOn(filepath.Join(tree.Path(), cleanup.Trash))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
 steps.go	steps.clearTrash	!tree.HasTrash()	branch	Without a trash no job check is needed.
 steps.go	steps.remove	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.

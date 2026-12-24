@@ -3,7 +3,6 @@ package status
 import (
 	"encoding/csv"
 	"encoding/xml"
-	"io"
 	"strconv"
 	"strings"
 
@@ -39,9 +38,12 @@ func ReadTaskShape(text string) (logon string, triggers []string, execute string
 			} `xml:"Exec"`
 		} `xml:"Actions"`
 	}
-	decoder := xml.NewDecoder(strings.NewReader(text))
-	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
-	if err := decoder.Decode(&task); err != nil {
+	// The declaration says UTF-16, which the caller already turned into the
+	// bytes of its letters, so it goes before the reading starts.
+	if _, after, found := strings.Cut(text, "?>"); found {
+		text = after
+	}
+	if err := xml.Unmarshal([]byte(text), &task); err != nil {
 		return "", nil, ""
 	}
 	for _, trigger := range task.Triggers.Any {
@@ -56,15 +58,14 @@ func ReadTaskShape(text string) (logon string, triggers []string, execute string
 	return logon, triggers, execute
 }
 
-// serviceAccounts are the users that Windows itself owns. A task that runs as
-// one of them carries no LogonType and fires while nobody is signed in.
-var serviceAccounts = []string{"S-1-5-18", "S-1-5-19", "S-1-5-20", "SYSTEM", "LOCALSERVICE", "NETWORKSERVICE"}
-
+// principalOf reads how a task signs in. The users that Windows itself owns
+// carry no LogonType, and a task of one of them fires while nobody is signed
+// in.
 func principalOf(logon, user string) string {
 	if logon != "" {
 		return logon
 	}
-	for _, account := range serviceAccounts {
+	for _, account := range []string{"S-1-5-18", "S-1-5-19", "S-1-5-20", "SYSTEM", "LOCALSERVICE", "NETWORKSERVICE"} {
 		if strings.EqualFold(user, account) {
 			return "ServiceAccount"
 		}
@@ -106,15 +107,11 @@ func ReadTaskRun(text string) TaskRun {
 // ReadService reads the state and the way a service starts out of what `sc`
 // answered. Both carry a number that no language changes.
 func ReadService(query, config string) (state, startType string) {
-	return numbered(query, "STATE", serviceStates), numbered(config, "START_TYPE", serviceStarts)
-}
-
-var serviceStates = map[int]string{
-	1: "Stopped", 2: "Starting", 3: "Stopping", 4: "Running", 5: "Continuing", 6: "Pausing", 7: "Paused",
-}
-
-var serviceStarts = map[int]string{
-	0: "Boot", 1: "System", 2: "Automatic", 3: "Manual", 4: "Disabled",
+	states := map[int]string{
+		1: "Stopped", 2: "Starting", 3: "Stopping", 4: "Running", 5: "Continuing", 6: "Pausing", 7: "Paused",
+	}
+	starts := map[int]string{0: "Boot", 1: "System", 2: "Automatic", 3: "Manual", 4: "Disabled"}
+	return numbered(query, "STATE", states), numbered(config, "START_TYPE", starts)
 }
 
 // numbered finds the line of a field of sc and reads the number on it. The

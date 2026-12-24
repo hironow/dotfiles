@@ -29,8 +29,10 @@ Both use this installed copy, so run `just runner-gc-install` again after a chan
 
 The two Windows tasks launch through `run-hidden.exe` so no window appears on the owner's desktop (see "Scheduled tasks running in interactive sessions" in [Windows hosts](windows-host.md), ADR 0081).
 
-Check status with `just status`.
-It displays timers, tasks, and hooks for both Windows and WSL, and checks that the hook format is accepted by the runner and was not rejected on the most recent job.
+Check status with `just status`, which runs `disk-gc status` and only reads.
+It shows the timers, tasks, services and hooks of both sides, says whether the runner accepts the hook and whether it refused one since the hook was last set, and then asks GitHub what it sees.
+On Windows it reads Task Scheduler with `schtasks` and the services with `sc`, and takes only the numbers they carry: the words beside them are written in the language of the machine.
+The distro answers for its own side: `disk-gc status` runs inside it, and hands over its runners with `disk-gc status --identities`, so that the server is asked once per owner.
 
 ## Hook registration
 

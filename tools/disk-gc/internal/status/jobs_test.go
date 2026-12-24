@@ -32,3 +32,29 @@ func TestOnlyAJobLogNewerThanTheHookCounts(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestAProgramThatIsNotTheListenerIsNotCounted(t *testing.T) {
+	if got := Listeners([]string{"bash", "Runner.Worker", "disk-gc"}); got != 0 {
+		t.Errorf("%d", got)
+	}
+}
+
+func TestOnlyALogThatCarriesTheRefusalCounts(t *testing.T) {
+	logs := []string{"a job ran", "/r/gc.sh is not a valid path to a script", "another job"}
+	if got := Refusals(logs, "/r/gc.sh is not a valid path to a script"); got != 1 {
+		t.Errorf("%d", got)
+	}
+	if got := Refusals(logs, "/other/gc.sh is not a valid path to a script"); got != 0 {
+		t.Errorf("%d", got)
+	}
+}
+
+// A log written at the very moment the hook was set is older evidence: the
+// job was already running when the repair landed.
+func TestALogOfTheMomentTheHookWasSetProvesNothing(t *testing.T) {
+	set := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
+	entries := []runner.Entry{{Name: "Worker_1.log", Kind: runner.File, Changed: set}}
+	if got := JobLogs(entries, set); got != nil {
+		t.Errorf("%q", got)
+	}
+}

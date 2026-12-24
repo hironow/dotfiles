@@ -109,3 +109,31 @@ func TestASecondStartOfTheAutostartTaskIsNoFailure(t *testing.T) {
 		t.Errorf("a distro that is down: worst %d", got)
 	}
 }
+
+// A listener outside a service that is not installed at all still says so,
+// and the logon task still decides whether that is deliberate.
+func TestAServiceThatIsNotInstalledIsNamedAsAbsent(t *testing.T) {
+	side := working()
+	side.Runners[0].Installed, side.Runners[0].Listeners = false, 1
+	if got := text(side.Lines()); !strings.Contains(got, "service: not installed but Runner.Listener runs outside it") {
+		t.Errorf("%s", got)
+	}
+	side.Runners[0].Interactive = true
+	if got := text(side.Lines()); !strings.Contains(got, "(service absent)") {
+		t.Errorf("%s", got)
+	}
+}
+
+// Without a listener the interactive mode proves nothing: the runner is
+// simply unreachable.
+func TestTheInteractiveModeNeedsAListener(t *testing.T) {
+	side := working()
+	side.Runners[0].Installed, side.Runners[0].Listeners, side.Runners[0].Interactive = false, 0, true
+	lines := side.Lines()
+	if got := text(lines); !strings.Contains(got, "is not installed and no listener runs") {
+		t.Errorf("%s", got)
+	}
+	if got := Worst(lines); got != Broken {
+		t.Errorf("worst %d", got)
+	}
+}

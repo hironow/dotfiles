@@ -90,10 +90,11 @@ TARGETS = (
     ),
     Target(
         "tools/disk-gc",
-        ("cleanup", "runner", "podman"),
+        ("cleanup", "runner", "podman", "status"),
         (".", "./internal/folders"),
-        # Turns bytes into values and back; it reads nothing itself.
-        pure_imports=("github.com/goccy/go-json",),
+        # Each turns bytes into values and back; none of them reads
+        # anything itself.
+        pure_imports=("github.com/goccy/go-json", "encoding/csv", "encoding/xml"),
         every_platform=True,
     ),
     Target(

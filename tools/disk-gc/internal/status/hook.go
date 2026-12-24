@@ -2,10 +2,6 @@ package status
 
 import "strings"
 
-// endings are the file names that the runner accepts as a hook. It refuses
-// every other path, and says so only in the log of the job.
-var endings = []string{".sh", ".ps1", ".js"}
-
 // Hook judges the path that the runner starts when a job ends. A value with a
 // space is a command line, not a path, and the runner refuses it as well.
 func Hook(at, path string) Line {
@@ -20,8 +16,10 @@ func Hook(at, path string) Line {
 	return good("hook: %s", path)
 }
 
+// endsWell says that the runner accepts the ending of the path. It refuses
+// every other one, and says so only in the log of the job.
 func endsWell(path string) bool {
-	for _, ending := range endings {
+	for _, ending := range []string{".sh", ".ps1", ".js"} {
 		if strings.HasSuffix(path, ending) {
 			return true
 		}
