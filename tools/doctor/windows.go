@@ -28,10 +28,7 @@ func (d *doctor) windows() []machine.Finding {
 		add(winhost.BashShadow(d.pathEntries(machinePath), filepath.Join(gitRoot, "bin")))
 	}
 	add(machine.WslRoots(d.host, d.wslProbe()))
-	profile := d.profileFacts()
-	add(winhost.Deployed(profile.state))
-	add(winhost.ProfileMiseUnclosed(profile.miseUnclosed, profile.profile))
-	add(winhost.ProfileLegacy(profile.profile, profile.legacy, profile.legacyHasBlocks))
+	add(d.profileLines())
 	add(winhost.UvHardening(d.uvHardened()))
 	add(winhost.UnixClis(d.has("jq"), d.has("shellcheck")))
 	add(winhost.WinGetShadow(d.winGetLinks(), d.miseManaged()))
@@ -119,19 +116,12 @@ func wideText(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\x00", ""), "\r", "")
 }
 
-type profileFacts struct {
-	profile         string
-	legacy          string
-	state           winhost.ProfileState
-	miseUnclosed    bool
-	legacyHasBlocks bool
-}
-
-// profileFacts reads the state of the PowerShell profile deploy manages.
+// profileLines reports the state of the PowerShell profile deploy manages.
 // scripts/ps_profile_facts.sh does the reading, because the text of the
 // managed blocks belongs to the side that writes them, and doctor must not
-// keep a second copy of it.
-func (d *doctor) profileFacts() profileFacts {
+// keep a second copy of it. When that script does not answer, doctor says so
+// and claims nothing about the blocks it never saw.
+func (d *doctor) profileLines() []machine.Finding {
 	out := d.run("bash", d.path("scripts", "ps_profile_facts.sh"))
 	facts := map[string]string{}
 	for _, line := range strings.Split(strings.ReplaceAll(out.Stdout, "\r\n", "\n"), "\n") {
@@ -140,23 +130,15 @@ func (d *doctor) profileFacts() profileFacts {
 			facts[key] = value
 		}
 	}
-	miseState := facts["mise-block"]
-	return profileFacts{
-		profile: facts["profile"],
-		legacy:  facts["legacy"],
-		state: winhost.ProfileState{
-			HasStarshipBlock:   facts["block-init"] == "yes",
-			HasMiseBlock:       facts["block-activate"] == "yes",
-			HasCorepackBlock:   facts["block-corepack"] == "yes",
-			StarshipBeforeMise: facts["starship-before-mise"] == "yes",
-			MiseBlockOutdated:  miseState == "stale",
-			MiseConfigInSync: d.sameFile(
-				d.path("config", "mise", "config.toml"),
-				filepath.Join(d.home, ".config", "mise", "config.toml")),
-		},
-		miseUnclosed:    miseState == "unclosed",
-		legacyHasBlocks: facts["legacy-blocks"] == "yes",
+	answer, unreadable := winhost.ProfileFacts(out.ExitCode, facts, d.sameFile(
+		d.path("config", "mise", "config.toml"),
+		filepath.Join(d.home, ".config", "mise", "config.toml")))
+	if len(unreadable) > 0 {
+		return unreadable
 	}
+	findings := winhost.Deployed(answer.State)
+	findings = append(findings, winhost.ProfileMiseUnclosed(answer.MiseUnclosed, answer.Profile)...)
+	return append(findings, winhost.ProfileLegacy(answer.Profile, answer.Legacy, answer.LegacyHasBlocks)...)
 }
 
 // uvHardened says whether the uv configuration native Windows uv reads is
@@ -171,7 +153,11 @@ func (d *doctor) winGetLinks() []string {
 	links := filepath.Join(d.home, "AppData", "Local", "Microsoft", "WinGet", "Links")
 	var found []string
 	for _, name := range miseManagedClis {
-		if exists(d.files, filepath.Join(links, name)) {
+		// Windows runs claude.exe, and that is the name WinGet writes.
+		// The shell version asked `[ -e "$links/claude" ]`, which Git
+		// Bash answers for claude.exe as well.
+		if exists(d.files, filepath.Join(links, name)) ||
+			exists(d.files, filepath.Join(links, name+".exe")) {
 			found = append(found, name)
 		}
 	}

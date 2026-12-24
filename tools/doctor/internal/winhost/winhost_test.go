@@ -261,3 +261,58 @@ func TestWithoutAGitInstallTheWindowsPathChecksSaySoInsteadOfNothing(t *testing.
 		t.Errorf("an unresolved install = %+v, want one WARN", line)
 	}
 }
+
+// completeProfileFacts is what scripts/ps_profile_facts.sh answers on a host
+// whose profile deploy wrote.
+func completeProfileFacts() map[string]string {
+	return map[string]string{
+		"profile":              `C:\Users\x\profile.ps1`,
+		"legacy":               `C:\Users\x\Documents\profile.ps1`,
+		"block-init":           "yes",
+		"block-activate":       "yes",
+		"block-corepack":       "yes",
+		"starship-before-mise": "no",
+		"mise-block":           "current",
+		"legacy-blocks":        "no",
+	}
+}
+
+func TestProfileFactsThatNeverArrivedClaimNothingAboutTheBlocks(t *testing.T) {
+	t.Parallel()
+	answer, findings := winhost.ProfileFacts(127, map[string]string{}, true)
+	line := only(t, findings)
+	if line.Level != report.Warn || line.Name != "win-profile-facts" {
+		t.Fatalf("a reader that did not run = %+v, want one WARN", line)
+	}
+	if strings.Contains(line.Detail, "profile:init") {
+		t.Errorf("the line claims a missing block it never read: %q", line.Detail)
+	}
+	if answer.State.HasStarshipBlock || answer.Profile != "" {
+		t.Errorf("an unreadable answer = %+v, want the zero answer", answer)
+	}
+}
+
+func TestProfileFactsMissingOneFactAreUnreadableToo(t *testing.T) {
+	t.Parallel()
+	facts := completeProfileFacts()
+	delete(facts, "mise-block")
+	_, findings := winhost.ProfileFacts(0, facts, true)
+	line := only(t, findings)
+	if !strings.Contains(line.Detail, "mise-block") {
+		t.Errorf("the line = %q, want it to name the missing fact", line.Detail)
+	}
+}
+
+func TestCompleteProfileFactsAreJudgedWithoutAWarningOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	answer, findings := winhost.ProfileFacts(0, completeProfileFacts(), true)
+	if len(findings) != 0 {
+		t.Fatalf("a complete answer = %+v, want no line of its own", findings)
+	}
+	if !answer.State.HasMiseBlock || answer.MiseUnclosed || answer.LegacyHasBlocks {
+		t.Errorf("the answer = %+v, want the facts as read", answer)
+	}
+	if line := only(t, winhost.Deployed(answer.State)); line.Level != report.OK {
+		t.Errorf("a deployed host = %+v, want OK", line)
+	}
+}

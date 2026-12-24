@@ -11,6 +11,7 @@ package winhost
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
@@ -171,6 +172,61 @@ type ProfileState struct {
 	// activates mise inside GitHub Actions jobs too.
 	MiseBlockOutdated bool
 	MiseConfigInSync  bool
+}
+
+// ProfileAnswer is what the facts of the PowerShell profile add up to.
+type ProfileAnswer struct {
+	Profile         string
+	Legacy          string
+	State           ProfileState
+	MiseUnclosed    bool
+	LegacyHasBlocks bool
+}
+
+// profileKeys are the facts a complete answer carries. A missing one means
+// the reader stopped early, not that the block is gone.
+var profileKeys = []string{
+	"profile", "legacy",
+	"block-init", "block-activate", "block-corepack",
+	"starship-before-mise", "mise-block", "legacy-blocks",
+}
+
+// ProfileFacts turns what scripts/ps_profile_facts.sh said into the answer the
+// profile lines are decided from. An answer that did not arrive, or arrived
+// without one of its facts, yields a WARN of its own and no answer: doctor
+// never reports a block as missing when it could not look (ADR-0066).
+func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) (ProfileAnswer, []machine.Finding) {
+	if exitCode != 0 {
+		return ProfileAnswer{}, one(report.Warn, "win-profile-facts",
+			"scripts/ps_profile_facts.sh exited "+strconv.Itoa(exitCode)+
+				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
+	}
+	var missing []string
+	for _, key := range profileKeys {
+		if _, found := facts[key]; !found {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) > 0 {
+		return ProfileAnswer{}, one(report.Warn, "win-profile-facts",
+			"scripts/ps_profile_facts.sh answered without "+strings.Join(missing, " ")+
+				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
+	}
+	miseState := facts["mise-block"]
+	return ProfileAnswer{
+		Profile: facts["profile"],
+		Legacy:  facts["legacy"],
+		State: ProfileState{
+			HasStarshipBlock:   facts["block-init"] == "yes",
+			HasMiseBlock:       facts["block-activate"] == "yes",
+			HasCorepackBlock:   facts["block-corepack"] == "yes",
+			StarshipBeforeMise: facts["starship-before-mise"] == "yes",
+			MiseBlockOutdated:  miseState == "stale",
+			MiseConfigInSync:   miseConfigInSync,
+		},
+		MiseUnclosed:    miseState == "unclosed",
+		LegacyHasBlocks: facts["legacy-blocks"] == "yes",
+	}, nil
 }
 
 // Deployed reports the deployed state as one line. A stale global mise config
