@@ -40,6 +40,7 @@ Usage: claude_plugins.py [--check] [--egm-only]
 Prints doctor-style OK/WARN lines; exit 1 on a WARN.
 """
 
+import argparse
 import json
 import re
 import shutil
@@ -530,13 +531,29 @@ def _cli(claude: str, home: Path, deadline: float | None) -> Cli:
     return claude_homes.runner(claude, home, deadline)
 
 
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    """Exit on --help or an unknown argument: without --check, main() changes
+    every Claude home, so a typo must not get that far."""
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument("--check", action="store_true", help="report only")
+    parser.add_argument(
+        "--egm-only", action="store_true", help="touch only the EGM declaration"
+    )
+    return parser.parse_args(argv)
+
+
 def main(argv: Sequence[str]) -> int:
+    args = parse_args(argv)
     try:
         declaration = load(DECLARATION)
     except ValueError as error:
         print(f"Claude plugin setup failed: {error}", file=sys.stderr)
         return 1
-    egm_only = "--egm-only" in argv
+    egm_only = args.egm_only
     if egm_only:
         declaration = Declaration(
             marketplaces={"egm": declaration.marketplaces["egm"]},
@@ -554,7 +571,7 @@ def main(argv: Sequence[str]) -> int:
             )
         return visit_home(declaration, _cli(claude, home, deadline), home, check=check)
 
-    check = "--check" in argv
+    check = args.check
     # --check runs under doctor's wait: the LSP check shares visit()'s budget
     deadline = time.monotonic() + claude_homes.CHECK_BUDGET if check else None
     homes = claude_homes.existing(Path.home())
