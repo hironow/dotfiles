@@ -429,3 +429,21 @@ func TestExecCommandRefusesAnUnknownSandbox(t *testing.T) {
 		t.Error("an unknown sandbox was accepted")
 	}
 }
+
+func TestReadRecordsSkipsALineThatIsNotARecord(t *testing.T) {
+	lines := []string{
+		`{"effort":"high","from":"a","to":"b"}`,
+		"half a line",
+		`{"kind":"codex-exec","model":"gpt-6","effort":"medium"}`,
+	}
+	records := launch.ReadRecords(lines)
+	if len(records) != 2 {
+		t.Fatalf("records = %+v, want 2", records)
+	}
+	if records[0].To != "b" || records[0].Effort != "high" || records[0].Kind != "" {
+		t.Fatalf("first record = %+v", records[0])
+	}
+	if records[1].Kind != "codex-exec" || records[1].Model != "gpt-6" {
+		t.Fatalf("second record = %+v", records[1])
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+
+	json "github.com/goccy/go-json"
 )
 
 // Sonnet is the model both hosts run.
@@ -438,4 +440,18 @@ func contains(known []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// ReadRecords reads the hook's own log: one record a line. A line that is not
+// a record is skipped, so a half-written last line costs nothing.
+func ReadRecords(lines []string) []Record {
+	records := make([]Record, 0, len(lines))
+	for _, line := range lines {
+		var record Record
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			continue
+		}
+		records = append(records, record)
+	}
+	return records
 }
