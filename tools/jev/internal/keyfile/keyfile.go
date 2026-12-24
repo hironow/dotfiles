@@ -79,3 +79,42 @@ func isTrusted(userSID, sid string) bool {
 	}
 	return false
 }
+
+// AceVerdict is what one entry of a Windows DACL means for the question "could
+// another account reach this file".
+type AceVerdict int
+
+const (
+	// AceGrantsToSID: a plain access-allowed entry. The account it names may
+	// reach the file, and the name is where this reads it.
+	AceGrantsToSID AceVerdict = iota
+	// AceTakesAway: a deny entry. It only ever removes access, so a file is no
+	// more reachable for it and it needs no reading.
+	AceTakesAway
+	// AceUnreadable: an entry of a kind this does not read. A callback or
+	// object entry can grant access to another account while keeping its SID
+	// somewhere else, so the file counts as unreadable and the launch hands
+	// over no key.
+	AceUnreadable
+)
+
+// The entry types of a discretionary ACL, as Windows numbers them.
+const (
+	aceAllowed              = 0x00
+	aceDenied               = 0x01
+	aceDeniedObject         = 0x06
+	aceDeniedCallback       = 0x0A
+	aceDeniedCallbackObject = 0x0C
+)
+
+// ReadAce says how one DACL entry is to be treated, by its type.
+func ReadAce(aceType uint8) AceVerdict {
+	switch aceType {
+	case aceAllowed:
+		return AceGrantsToSID
+	case aceDenied, aceDeniedObject, aceDeniedCallback, aceDeniedCallbackObject:
+		return AceTakesAway
+	default:
+		return AceUnreadable
+	}
+}

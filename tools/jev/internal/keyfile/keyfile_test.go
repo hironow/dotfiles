@@ -103,3 +103,32 @@ func TestAFileWithoutADACLIsNotPrivate(t *testing.T) {
 		})
 	}
 }
+
+// A DACL entry that is not the plain "allowed" shape may still let another
+// account read the file: a callback or object entry carries its SID somewhere
+// this does not look. Passing those over would answer "private" for a file
+// other people can read, and the launch would hand over the key. Only a deny
+// entry is safe to pass over, because it can never grant anything.
+func TestOnlyADenyEntryMayBePassedOver(t *testing.T) {
+	for name, c := range map[string]struct {
+		aceType uint8
+		want    keyfile.AceVerdict
+	}{
+		"allowed":                       {0x00, keyfile.AceGrantsToSID},
+		"denied":                        {0x01, keyfile.AceTakesAway},
+		"denied, object":                {0x06, keyfile.AceTakesAway},
+		"denied, callback":              {0x0A, keyfile.AceTakesAway},
+		"denied, callback object":       {0x0C, keyfile.AceTakesAway},
+		"allowed, object":               {0x05, keyfile.AceUnreadable},
+		"allowed, callback":             {0x09, keyfile.AceUnreadable},
+		"allowed, callback object":      {0x0B, keyfile.AceUnreadable},
+		"allowed, compound":             {0x04, keyfile.AceUnreadable},
+		"a type nobody has defined yet": {0xFE, keyfile.AceUnreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := keyfile.ReadAce(c.aceType); got != c.want {
+				t.Errorf("ReadAce(%#02x) = %v, want %v", c.aceType, got, c.want)
+			}
+		})
+	}
+}

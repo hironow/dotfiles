@@ -26,7 +26,9 @@ func (f files) Private(path string) (bool, error) {
 // ACL reads the owner and the access-allowed entries of a file. A file with no
 // DACL, and one with a NULL DACL, are both reported as having none: Windows
 // lets everyone read and write those, and the list of entries alone cannot
-// tell them from "nobody else is listed".
+// tell them from "nobody else is listed". An entry of a kind this does not
+// read makes the whole file unreadable rather than private: keyfile.ReadAce
+// says which kinds those are.
 func (files) ACL(path string) (string, string, keyfile.DACL, error) {
 	none := keyfile.DACL{}
 	user, err := currentUserSID()
@@ -57,8 +59,13 @@ func (files) ACL(path string) (string, string, keyfile.DACL, error) {
 		if err := windows.GetAce(acl, index, &entry); err != nil {
 			return user, owner, none, fmt.Errorf("%w: %v", errNoPermissions, err)
 		}
-		if entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+		switch keyfile.ReadAce(entry.Header.AceType) {
+		case keyfile.AceTakesAway:
 			continue
+		case keyfile.AceUnreadable:
+			return user, owner, none, fmt.Errorf(
+				"%w: a permission entry of type %#02x this does not read",
+				errNoPermissions, entry.Header.AceType)
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
 		allowed = append(allowed, sid.String())
