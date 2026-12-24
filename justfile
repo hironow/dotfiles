@@ -18,14 +18,16 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 # `find` / `sort` / `env` still resolved to the System32/WSL ones. The outer
 # sh therefore prepends /usr/bin (msys-self-relative — no hardcoded Git
 # install path) and execs an inner /usr/bin/sh that runs the recipe with the
-# normal -c contract ($0 = shell, not the recipe text). This is a scoped
+# normal -c contract ($0 = shell, not the recipe text). It hands on "$@" too,
+# so a `[positional-arguments]` recipe gets $0 = recipe name and its arguments
+# as on Unix (without it, Windows dropped them). This is a scoped
 # prepend inside the recipe shell only, not the discouraged blanket
 # PowerShell PATH prepend. Ignored on non-Windows. Requires Git usr\bin on
 # PATH so `sh` itself is found (see `just doctor`). Guard:
 # tests/unit/test_windows_shell_usr_bin_path.py. `[windows]` on `set shell`
 # is the manual's way since just 1.56 (`set windows-shell` is deprecated).
 [windows]
-set shell := ["sh", "-eu", "-o", "pipefail", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/sh -eu -o pipefail -c "$0"']
+set shell := ["sh", "-eu", "-o", "pipefail", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"']
 
 # Script recipes (`[script]`) run through script-interpreter instead of a
 # `#!` line. No shell flags: each recipe keeps its own `set` line. On native
@@ -1292,9 +1294,10 @@ agent-hooks-latency *args:
 agent-hooks-build *args:
     cd tools/agent-hooks && mise x -- go run ./cmd/hookrelease "${@:-build}"
 
-# Native Windows: windows-shell hands a recipe no positional arguments (its -c
-# contract), so the arguments are pasted into the line. `id` and a `check` path
-# with no space or quote pass through (docs/plan/agent-hooks-windows.md, B5).
+# Native Windows: the arguments are pasted into the line, because the Windows
+# shell used to hand a recipe no positional arguments. It hands them on now, so
+# this recipe could become the Unix one. `id` and a `check` path with no space
+# or quote pass through (docs/plan/agent-hooks-windows.md, B5).
 # Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).
 [doc('Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).')]
 [group('agents')]
