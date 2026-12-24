@@ -248,11 +248,33 @@ func TestDefaultWorkerTypesMoveOntoTheChosenEffort(t *testing.T) {
 	}
 }
 
+func TestAModelThatPicksNothingIsNoChoice(t *testing.T) {
+	for name, model := range map[string]any{
+		"an empty name": "",
+		"a zero number": float64(0),
+		"false":         false,
+		"no model":      nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			toolInput := map[string]any{"prompt": "p", "subagent_type": "worker", "model": model}
+			planned := launch.PlanAgentRewrite(toolInput, "high")
+			if planned == nil {
+				t.Fatal("the worker was left alone")
+			}
+			if planned["subagent_type"] != "worker-high" {
+				t.Errorf("planned = %v", planned)
+			}
+		})
+	}
+}
+
 func TestOtherLaunchesAreLeftToTheirOwner(t *testing.T) {
 	for name, toolInput := range map[string]map[string]any{
 		"a named specialist":               {"prompt": "p", "subagent_type": "Explore"},
 		"someone's own agent":              {"prompt": "p", "subagent_type": "my-reviewer"},
 		"an explicit model":                {"prompt": "p", "subagent_type": "general-purpose", "model": "haiku"},
+		"a model given as a number":        {"prompt": "p", "subagent_type": "general-purpose", "model": float64(1)},
+		"a model given as true":            {"prompt": "p", "subagent_type": "general-purpose", "model": true},
 		"no prompt":                        {"subagent_type": "general-purpose"},
 		"a prompt that is not text":        {"prompt": 3, "subagent_type": "general-purpose"},
 		"a subagent type that is not text": {"prompt": "p", "subagent_type": 3},

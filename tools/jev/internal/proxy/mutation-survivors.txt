@@ -1,0 +1,1 @@
+proxy.go	Choose	record.Port > 0	> -> >=	The only case the flip adds is a port of exactly zero, and Record.Fresh refuses that itself: it returns false whenever the port is not above zero. The case is false under both operators, so no record can tell them apart.

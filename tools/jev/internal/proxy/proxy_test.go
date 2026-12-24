@@ -27,19 +27,23 @@ func TestTheProxyCanBeTurnedOff(t *testing.T) {
 func TestTheRecordIsOnlyAHint(t *testing.T) {
 	for name, c := range map[string]struct {
 		data string
-		want int
+		want proxy.Record
 	}{
-		"nothing":                     {"", 0},
-		"not JSON":                    {"not json", 0},
-		"a port that is not a number": {`{"port": "x"}`, 0},
-		"a port out of range":         {`{"port": 70000}`, 0},
-		"no port at all":              {`{}`, 0},
-		"a negative port":             {`{"port": -1}`, 0},
-		"a recorded port":             {`{"port": 4321}`, 4321},
+		"nothing":                     {data: ""},
+		"not JSON":                    {data: "not json"},
+		"a port that is not a number": {data: `{"port": "x"}`},
+		"a port out of range":         {data: `{"port": 70000}`},
+		"the first port out of range": {data: `{"port": 65536}`},
+		"no port at all":              {data: `{}`},
+		"a negative port":             {data: `{"port": -1}`},
+		// A record whose port is zero is no hint, whatever else it carries.
+		"a zero port with a moment": {data: `{"port": 0, "started": "2026-12-25T10:00:00Z"}`},
+		"a recorded port":           {data: `{"port": 4321}`, want: proxy.Record{Port: 4321}},
+		"the last port in range":    {data: `{"port": 65535}`, want: proxy.Record{Port: 65535}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := proxy.ReadRecord([]byte(c.data)).Port; got != c.want {
-				t.Errorf("ReadRecord = %d, want %d", got, c.want)
+			if got := proxy.ReadRecord([]byte(c.data)); got != c.want {
+				t.Errorf("ReadRecord = %+v, want %+v", got, c.want)
 			}
 		})
 	}
@@ -96,6 +100,22 @@ func TestOnlyAReadyHeadroomProxyIsReused(t *testing.T) {
 	}
 }
 
+// The doctor tells "nothing is there" from "something is there that is not a
+// ready proxy" by the fields the answer carried, so they are read out of every
+// answer that is an object.
+func TestTheFieldsOfAnAnswerAreRead(t *testing.T) {
+	health := proxy.ReadHealth([]byte(`{"service": "headroom-proxy", "ready": true}`))
+	if !slices.Equal(health.Keys, []string{"ready", "service"}) {
+		t.Errorf("the answer's fields are %v", health.Keys)
+	}
+	if !health.Answered {
+		t.Error("an answer that was read counts as no answer")
+	}
+	if got := proxy.ReadHealth([]byte(`<html>`)); len(got.Keys) != 0 {
+		t.Errorf("an answer that is not JSON carries the fields %v", got.Keys)
+	}
+}
+
 func TestChoose(t *testing.T) {
 	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	limit := time.Minute
@@ -119,6 +139,19 @@ func TestChoose(t *testing.T) {
 		"an old record that does not answer":      {"headroom", old, proxy.Health{}, proxy.Start, 0},
 		"an old record holding something else": {
 			"headroom", old, proxy.Health{Service: "other", Ready: true}, proxy.Start, 0,
+		},
+		// Port zero is no port: there is nothing to reuse and nothing to wait
+		// for, however young the record is or whatever answered.
+		"a ready answer but no recorded port": {
+			"headroom",
+			proxy.Record{Started: at.Add(-time.Second).Format(time.RFC3339)},
+			ready(), proxy.Start, 0,
+		},
+		"a young record with no port": {
+			"headroom",
+			proxy.Record{Started: at.Add(-time.Second).Format(time.RFC3339)},
+			proxy.Health{},
+			proxy.Start, 0,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

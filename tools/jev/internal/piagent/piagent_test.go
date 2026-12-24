@@ -221,7 +221,13 @@ func TestRenderAgentFillsInThisMachinesPaths(t *testing.T) {
 }
 
 func TestAgentMarkerFor(t *testing.T) {
-	if piagent.AgentMarkerFor("egm-reviewer") == piagent.AgentMarkerFor("jev-codex-agent") {
+	if got := piagent.AgentMarkerFor("egm-reviewer"); got != piagent.EGMAgentMarker {
+		t.Errorf("the EGM reviewer carries the marker %q", got)
+	}
+	if got := piagent.AgentMarkerFor("jev-codex-agent"); got != piagent.AgentMarker {
+		t.Errorf("the Codex agent carries the marker %q", got)
+	}
+	if piagent.EGMAgentMarker == piagent.AgentMarker {
 		t.Error("the EGM reviewer shares the Codex agent's marker")
 	}
 }
