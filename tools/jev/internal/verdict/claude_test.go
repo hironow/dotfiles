@@ -303,6 +303,133 @@ func TestTheWorseOfTheWorkerAndCodexVerdictsWins(t *testing.T) {
 	}
 }
 
+// A verdict that is already as bad stands: the first report keeps its reason
+// and its evidence, so the target that reached it is the one reported.
+func TestWorseKeepsTheFirstOfTwoEqualVerdicts(t *testing.T) {
+	first := verdict.Report{Status: verdict.Partial, Reason: "first"}
+	second := verdict.Report{Status: verdict.Partial, Reason: "second"}
+	if got := verdict.Worse(first, second); got.Reason != "first" {
+		t.Fatalf("report = %+v, want the first", got)
+	}
+	if got := verdict.Worse(first, verdict.Report{Status: verdict.Fail, Reason: "second"}); got.Reason != "second" {
+		t.Fatalf("report = %+v, want the worse one", got)
+	}
+}
+
+// Only a limit stops the codex half from being judged. A worker half that was
+// blocked for its own reason says nothing about the codex invocation, and the
+// two halves' reasons are joined only when the workers passed.
+func TestABlockedWorkerHalfDoesNotExcuseTheCodexHalf(t *testing.T) {
+	loggedOut := []string{`{"type":"result","is_error":true,"result":"Not logged in"}`}
+	got := verdict.AnalyzeClaude(loggedOut, []launch.Record{codexRecord},
+		[]verdict.Subagent{codexOK("ls -la")}, "", true)
+	if got.Status != verdict.Blocked {
+		t.Fatalf("report = %+v, want blocked", got)
+	}
+	if strings.Contains(got.Reason, "codex") {
+		t.Fatalf("reason = %q, want the worker's reason alone", got.Reason)
+	}
+}
+
+// The Codex worker is the codex half's business. Counting it as a plain worker
+// would put it in the worker half's evidence as well.
+func TestTheCodexWorkerIsNotOneOfThePlainWorkers(t *testing.T) {
+	got := verdict.AnalyzeClaude(nil, []launch.Record{record, codexRecord},
+		[]verdict.Subagent{ok, codexOK()}, "", true)
+	if got.Status != verdict.Pass {
+		t.Fatalf("report = %+v, want a pass", got)
+	}
+	for _, line := range got.Evidence {
+		if strings.HasPrefix(line, "plain codex") {
+			t.Fatalf("evidence = %q, want the Codex worker out of the worker half", got.Evidence)
+		}
+	}
+}
+
+// The evidence names every spawn, how it was spawned and what it recorded, so
+// a reader can tell a plain worker from a teammate without the transcripts.
+func TestTheWorkerEvidenceNamesEachSpawnAndItsEffort(t *testing.T) {
+	quiet := verdict.Subagent{AgentType: "other"}
+	teammate := verdict.Subagent{AgentType: "other", Name: "probe", Efforts: []string{"medium"}}
+	got := verdict.AnalyzeClaude(nil, []launch.Record{record},
+		[]verdict.Subagent{ok, quiet, teammate}, "", false)
+	if got.Status != verdict.Pass {
+		t.Fatalf("report = %+v, want a pass", got)
+	}
+	want := []string{
+		"plain worker-high: recorded effort [high]",
+		"plain other: recorded effort none",
+		"teammate other: recorded effort [medium]",
+	}
+	if len(got.Evidence) != len(want) {
+		t.Fatalf("evidence = %q, want %q", got.Evidence, want)
+	}
+	for i, line := range want {
+		if got.Evidence[i] != line {
+			t.Fatalf("evidence %d = %q, want %q", i, got.Evidence[i], line)
+		}
+	}
+}
+
+// The teammate warning is about the type the hook chose. A teammate of another
+// type carries no promise about that effort, so it must not raise it.
+func TestOnlyATeammateOfTheChosenTypeCanWarn(t *testing.T) {
+	other := verdict.Subagent{AgentType: "other", Name: "probe", Efforts: []string{"medium"}}
+	got := verdict.AnalyzeClaude(nil, []launch.Record{record},
+		[]verdict.Subagent{ok, other}, "", false)
+	for _, line := range got.Evidence {
+		if strings.HasPrefix(line, "warning:") {
+			t.Fatalf("evidence = %q, want no warning", got.Evidence)
+		}
+	}
+}
+
+// Only Claude Code's own delegated calls are watched for "not found". A result
+// of any other tool must not be read as the plugin being missing.
+func TestOnlyADelegatedCallCanShowAMissingPlugin(t *testing.T) {
+	stream := []string{
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","id":"t1",` +
+			`"input":{"subagent_type":"codex:codex-rescue"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1",` +
+			`"is_error":true,"content":"Agent type codex:codex-rescue not found"}]}}`,
+	}
+	got := verdict.AnalyzeClaude(stream, []launch.Record{record, codexRecord},
+		[]verdict.Subagent{ok, codexOK()}, "", true)
+	if got.Status != verdict.Pass {
+		t.Fatalf("report = %+v, want a pass", got)
+	}
+}
+
+// Claude Code reports a tool result either as text or as a list of parts; both
+// shapes carry the same diagnostic.
+func TestAMissingPluginIsFoundInAListOfResultParts(t *testing.T) {
+	stream := []string{
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","id":"t1",` +
+			`"input":{"subagent_type":"codex:codex-rescue"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,` +
+			`"content":[{"type":"text","text":"Agent type codex:codex-rescue not found"}]}]}}`,
+	}
+	got := verdict.AnalyzeClaude(stream, []launch.Record{record},
+		[]verdict.Subagent{ok}, "", true)
+	if got.Status != verdict.Blocked || !strings.Contains(got.Reason, "not installed") {
+		t.Fatalf("report = %+v, want blocked on the missing plugin", got)
+	}
+}
+
+// Only the CLI's own "no login" wording means a login is missing, and only on
+// a result it reported as an error.
+func TestOtherResultErrorsAreNotALoginProblem(t *testing.T) {
+	for _, stream := range [][]string{
+		{`{"type":"result","is_error":true,"result":"something else failed"}`},
+		{`{"type":"result","is_error":false,"result":"Not logged in"}`},
+	} {
+		got := verdict.AnalyzeClaude(stream, nil, nil, "", false)
+		if got.Status != verdict.Fail {
+			t.Fatalf("%v: report = %+v, want the missing rewrite reported", stream, got)
+		}
+	}
+}
+
 func TestExitCodesFollowTheVerdict(t *testing.T) {
 	for status, code := range map[verdict.Status]int{
 		verdict.Pass: 0, verdict.Fail: 1, verdict.Blocked: 2, verdict.Partial: 3,

@@ -133,6 +133,40 @@ func TestRequestBodyClipsTheTaskByRunes(t *testing.T) {
 	}
 }
 
+// The thresholds are inclusive, and the three tests below hold each boundary
+// where a step either way changes the model or the effort a worker runs at.
+
+func TestAConfidenceExactlyAtTheFloorIsStillUsable(t *testing.T) {
+	answers := effort.Answers{"difficulty": map[string]any{
+		"score": effort.HardScore, "confidence": effort.ConfidenceFloor,
+	}}
+	model, level := effort.CodexFromAnswers(answers)
+	if model != effort.Sol || level != effort.High {
+		t.Fatalf("codex = (%q, %q), want (%q, %q)", model, level, effort.Sol, effort.High)
+	}
+}
+
+func TestAStrictStructureExactlyAtTheThresholdStepsUp(t *testing.T) {
+	answers := effort.Answers{"strict_structure": map[string]any{"noul": effort.StrictStructure}}
+	model, level := effort.CodexFromAnswers(answers)
+	if model != effort.Sol || level != effort.High {
+		t.Fatalf("codex = (%q, %q), want (%q, %q)", model, level, effort.Sol, effort.High)
+	}
+}
+
+// Half a difficulty answer is no difficulty answer: without a score nothing is
+// known about the task, so the well-scoped answer must not pick a model.
+func TestADifficultyWithoutAScoreKeepsTheDefault(t *testing.T) {
+	answers := effort.Answers{
+		"difficulty":  map[string]any{"confidence": 0.9},
+		"well_scoped": map[string]any{"noul": 0.9},
+	}
+	model, level := effort.CodexFromAnswers(answers)
+	if model != effort.Sol || level != effort.Medium {
+		t.Fatalf("codex = (%q, %q), want (%q, %q)", model, level, effort.Sol, effort.Medium)
+	}
+}
+
 func TestNumberRejectsWhatIsNotAUsableNumber(t *testing.T) {
 	for name, value := range map[string]any{
 		"a boolean":  true,

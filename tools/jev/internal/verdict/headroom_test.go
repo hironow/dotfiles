@@ -149,6 +149,45 @@ func TestTheCodexVerdictReadsTheProxyLogOnly(t *testing.T) {
 	}
 }
 
+// Only the Codex client's own requests count. Another client's request through
+// the same proxy says nothing about the Codex worker.
+func TestAnotherClientsProxiedRequestIsNotTheCodexWorkers(t *testing.T) {
+	rows := verdict.ReadRows([]string{`{"tags":{"client":"claude"}}`})
+	got := verdict.AnalyzeCodexRun(0, "OK", "", rows)
+	if got.Status != verdict.Fail || !strings.Contains(got.Reason, "did not go through the proxy") {
+		t.Fatalf("report = %+v, want a failure", got)
+	}
+}
+
+// A run that merely failed is not a usage limit. Only the provider's own
+// wording says one stopped the session; otherwise a defect would be excused.
+func TestAFailedPiRunWithoutALimitIsStillAFailure(t *testing.T) {
+	got := verdict.AnalyzePi(1, "the session crashed", nil, 2, nil)
+	if got.Status != verdict.Fail || !strings.Contains(got.Reason, "no worker ran") {
+		t.Fatalf("report = %+v, want a failure", got)
+	}
+}
+
+// The evidence names each worker as it was recorded, so the operator can match
+// it against the session; only a field the record left empty reads as unknown.
+func TestThePiEvidenceNamesTheWorkerAsItWasRecorded(t *testing.T) {
+	metas := []verdict.WorkerMeta{
+		{Agent: "worker", Model: "anthropic/claude-sonnet-5-5", ExitCode: exit(0)},
+	}
+	got := verdict.AnalyzePi(0, "", metas, 1, nil)
+	if len(got.Evidence) != 1 || got.Evidence[0] != "worker worker: anthropic/claude-sonnet-5-5 (exit 0)" {
+		t.Fatalf("evidence = %q", got.Evidence)
+	}
+	// The model is named in the reason too, so the operator sees what ran.
+	if !strings.Contains(got.Reason, "anthropic/claude-sonnet-5-5") {
+		t.Fatalf("reason = %q, want the model named", got.Reason)
+	}
+	unknown := []verdict.WorkerMeta{{Model: "x:high", ExitCode: exit(0)}}
+	if got := verdict.AnalyzePi(0, "", unknown, 1, nil); got.Evidence[0] != "worker ?: x:high (exit 0)" {
+		t.Fatalf("evidence = %q, want the missing agent shown as unknown", got.Evidence)
+	}
+}
+
 // The runner's own wording about a port is not evidence of routing: only the
 // proxy's record says where a request went.
 func TestTheCodexVerdictIgnoresTheRunnersWording(t *testing.T) {
@@ -204,6 +243,32 @@ func TestAnalyzeRtk(t *testing.T) {
 				t.Errorf("report = %+v, want %s mentioning %q", got, c.want, c.reason)
 			}
 		})
+	}
+}
+
+// A name on its own is not a tool call: only a block the host marked as one
+// shows that the model really ran the tool.
+func TestOnlyARealToolCallCountsAsRunningBash(t *testing.T) {
+	named := []string{`{"type":"assistant","message":{"content":[{"type":"text","name":"Bash"}]}}`}
+	proxied := [][]verdict.Message{userRequest(verdict.Rtk + " go")}
+	got := verdict.AnalyzeRtk(named, proxied, 2)
+	if got.Status != verdict.Blocked || !strings.Contains(got.Reason, "no Bash") {
+		t.Fatalf("report = %+v, want blocked", got)
+	}
+}
+
+// rtk's own count is evidence, so it is reported as the number it was, and
+// only a count that could not be read at all reads as none.
+func TestTheRtkEvidenceCarriesTheCountItRead(t *testing.T) {
+	bash := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}`
+	proxied := [][]verdict.Message{userRequest(verdict.Rtk + " go")}
+	counted := verdict.AnalyzeRtk([]string{bash}, proxied, 3)
+	if len(counted.Evidence) != 2 || counted.Evidence[1] != "rtk commands in the session's dir: 3" {
+		t.Fatalf("evidence = %q", counted.Evidence)
+	}
+	unread := verdict.AnalyzeRtk([]string{bash}, proxied, verdict.Unknown)
+	if unread.Evidence[1] != "rtk commands in the session's dir: none" {
+		t.Fatalf("evidence = %q", unread.Evidence)
 	}
 }
 

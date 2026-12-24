@@ -47,6 +47,15 @@ func TestReadSubagentWithoutASidecar(t *testing.T) {
 	}
 }
 
+// An empty string is not a recorded effort: a worker that recorded nothing
+// must not look like one that recorded "".
+func TestAnEmptyEffortIsNoRecordedEffort(t *testing.T) {
+	got := verdict.ReadSubagent("", []string{`{"type":"assistant","effort":""}`})
+	if len(got.Efforts) != 0 {
+		t.Fatalf("efforts = %v, want none", got.Efforts)
+	}
+}
+
 func TestReadWorkerMetaRefusesWhatIsNotARecord(t *testing.T) {
 	meta, ok := verdict.ReadWorkerMeta(`{"agent":"worker","model":"x:high","exitCode":0}`)
 	if !ok || meta.Agent != "worker" || meta.Model != "x:high" || meta.ExitCode == nil || *meta.ExitCode != 0 {
@@ -79,5 +88,14 @@ func TestSessionErrorsKeepsOnlyTheProviderErrors(t *testing.T) {
 	got := verdict.SessionErrors(lines)
 	if len(got) != 1 || got[0] != "429 rate limit" {
 		t.Fatalf("errors = %v", got)
+	}
+}
+
+// An error entry with no message says nothing, so it must not be counted as a
+// provider error: an empty one would make a session look like it was stopped.
+func TestAnEmptyProviderErrorIsNoError(t *testing.T) {
+	lines := []string{`{"message":{"role":"assistant","stopReason":"error","errorMessage":""}}`}
+	if got := verdict.SessionErrors(lines); len(got) != 0 {
+		t.Fatalf("errors = %v, want none", got)
 	}
 }
