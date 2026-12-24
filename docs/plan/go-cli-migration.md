@@ -785,19 +785,21 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 1 | 構造 | `dump/harness/agent-homes.json` を作り、`claude_homes.NAMES`、`skills_lock.CONSUMER_HOMES`、`sync_agents.AGENTS` の 3 つをそこから作る。振る舞いは変えない | 3 つの一覧 | 不要 |
 | 2 | 足場 | module `tools/doctor`、`internal/report`、port と fake、`just doctor-build`。`bootstrap.ps1`、`self-check`、container の 4 件、`post-create.sh`、`install.sh`、`deploy.sh`、`.cursor/install.sh` に build を足す | なし | 不要 |
 | 3 | 移植 | `internal/machine` と `internal/winhost`。元のテストの表を Go のテストにする | なし | 不要 |
-| 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`rogue_npm_globals.sh`、`retired_python_tools.sh`、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
+| 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
 | 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
 | 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
 | 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8 | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
-| 10 | 後始末 | `cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | なし | 不要 |
+| 10 | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |
 
 9 を 2 つに割らないのは、割っても得が無いからである。`internal/aitools` は `jev facts --json` を要るので、どちらの半分も Jev を待つ。`RTK_FILTER_SUBCOMMANDS` の削除も、同じ 9 に入れる。`ai_tools_check.py:717` が毎回この定数を読むので、先に消すと doctor の `rtk-guard` が落ちる。9 の中では、定数が Go と Python に 1 commit だけ並ぶ。`rtk-run-verbs` の規則は RUN の 3 か所だけを見るので、FILTER のこの重なりには触れない。
 
 6 と 8 で `CHECKERS` を Go の binary に向けると、`ai_tools_check` はその binary を子として起動する。binary が build されていなければ「動かなかった」と WARN が出る。D-A で doctor の build を全部の経路に足すので、これは build を忘れた machine でだけ起きる。
 
 構造の変更(1)と振る舞いの変更は commit を分ける(Tidy First)。用語集(5)は、本 1 を使う 7 と本 2 を使う 6 より先に置く。
+
+**`rogue_npm_globals.sh` と `retired_python_tools.sh` を 10 まで残す理由。** 4 の時点では、Go の doctor が `bash scripts/<name>.sh detect` を呼んで検出だけを使い、削除は `just prune-*` の recipe が同じ script に任せている。この 2 本を 4 で消すと、削除の口が無くなる。かといって残したままにすると、検出の知識が shell に、呼び出しが Go にと分かれたままになる。だから 10 で `--prune` を Go に入れ、recipe と `repo-lint` の規則を向け直してから消す。それまでの間、doctor の検出は shell を呼び続ける。
 
 **「どの commit で止めても main は動く」を、述べるだけにしない。** import を見るだけでは足りない。子として起動する相手も、実行時に読む属性も、import では通ってしまう(上の 2 種類の使い手は、どちらもそこをすり抜ける)。だから、**残るものを実際に動かす**。commit ごとに次の 2 つを動かし、通ってから次へ進む。
 
