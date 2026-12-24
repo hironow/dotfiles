@@ -67,6 +67,11 @@ or agent: they must learn it first, and a search for it finds nothing.
   「rate limit をかける」, not 「流量制限をかける」. Japanese prose with
   ordinary English terms in it is fine. A Japanese term that the field itself
   uses, and that you do not doubt, stays (「型」, 「関数」).
+- **In Japanese text, write "SSOT" (single source of truth), never 「正本」.**
+  In law, 「正本」 is a certified copy, so the word does not tell the reader
+  that every other place follows this one. Write 「版の SSOT は
+  `versions.toml`」, not 「版の正本は `versions.toml`」. For a file that is
+  copied to other places, write 「コピー元」.
 - **When no established term fits, stop and ask the human then and there**,
   before the term goes into code, a file name, or a doc. Say what the concept
   is, which established terms you checked and why each one does not fit, and

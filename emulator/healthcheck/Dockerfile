@@ -4,7 +4,7 @@ COPY go.mod main.go ./
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
     go build -mod=readonly -trimpath -o /tcp-healthcheck .
 
-FROM gcr.io/cloud-spanner-emulator/emulator:1.5.61 AS spanner
+FROM gcr.io/cloud-spanner-emulator/emulator:1.5.63 AS spanner
 COPY --from=builder /tcp-healthcheck /usr/local/bin/tcp-healthcheck
 
 FROM gcr.io/cloud-spanner-pg-adapter/pgadapter AS pgadapter
