@@ -4,9 +4,12 @@ This runbook covers disk reclamation for machines hosting self-hosted runners (n
 Read it before changing `tools/disk-gc`, `scripts/runner_gc*`, `just runner-gc*`, `just status`, `just disk-gc`, or `just wsl-compact`.
 
 One program does the work: `disk-gc runner` (`tools/disk-gc`, Go). It sweeps the runner of Linux and WSL, and the one of native Windows.
-On Windows it sweeps the WSL distro first and then its own side, so the lines of the two do not mix.
+On Windows a sweep of the whole machine sweeps the WSL distro first and then its own side, so the lines of the two do not mix.
+The hook at the end of a job (`--job-end`) and a sweep held to one install (`RUNNER_GC_ROOT`) stay on the Windows side: waking the distro at every job would sweep it beside its own hourly timer, and the install of another machine is not ours to sweep.
 `scripts/runner_gc_win.ps1` is only a launcher now: the runner's `.env` and the hourly task of installed machines point at that path, and the runner accepts a hook only if its path ends in `.sh`, `.ps1` or `.js`.
 It passes `--job-end`, hands the settings over in the environment, and exits 0 even when the program is not built yet.
+It also leaves `RUNNER_GC_LAUNCHED=1` in the environment and stops when it finds that mark already set: a build from before the launcher sweeps Windows by starting the launcher, so without the mark the two would start each other without end.
+A machine that only pulls therefore deletes nothing on its Windows side until `just runner-gc-install` builds the program again.
 
 ## Why reclamation is needed
 

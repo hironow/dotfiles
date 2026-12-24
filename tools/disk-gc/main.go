@@ -7,7 +7,10 @@
 //	disk-gc runner --job-end   the same, from the hook at the end of a job
 //	disk-gc status          say whether the sweep of this machine happens
 //
-// On Windows it does the same in the WSL distro as well. Exit 0 also stands for
+// On Windows a sweep of the whole machine does the same in the WSL distro
+// first; the hook at the end of a job and a sweep held to one install stay on
+// this side, because the distro sweeps itself on its own timer. Exit 0 also
+// stands for
 // "a job, or another sweep, is running, so nothing more was deleted"; 2 for a
 // wrong call, or when a clean cannot tell whether a job is running. The knobs
 // of the runner sweep are the RUNNER_GC_* variables of internal/runner.

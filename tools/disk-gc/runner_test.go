@@ -578,3 +578,26 @@ func TestTheStagesOfWindowsWaitForAJob(t *testing.T) {
 		}
 	}
 }
+
+// The hook at the end of a job, and a sweep held to one install, stay on this
+// side: waking the distro at every job would sweep it beside its own timer,
+// and the install of another machine is not ours to sweep.
+func TestOnlyASweepOfTheWholeMachineReachesTheDistro(t *testing.T) {
+	for name, held := range map[string]bool{"the end of a job": false, "one install": true} {
+		h := newHost(t)
+		h.windows(t)
+		var args []string
+		if held {
+			h.env["RUNNER_GC_ROOT"] = h.install
+		} else {
+			args = []string{"--job-end"}
+		}
+		out, code := h.run(t, args...)
+		if code != 0 || slices.Contains(h.fakes.Ran, wsl) {
+			t.Errorf("%s: exit %d, ran %q\n%s", name, code, h.fakes.Ran, out)
+		}
+		if strings.Contains(out, "WSL distro") {
+			t.Errorf("%s: the distro is named\n%s", name, out)
+		}
+	}
+}

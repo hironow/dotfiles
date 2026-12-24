@@ -77,7 +77,7 @@ func runRunner(args []string, m machine, out io.Writer) int {
 // distroSide sweeps the runner in the WSL distro first, where a system that
 // has one keeps a second runner. Its failure does not stop this side.
 func (s *runnerSweep) distroSide(env map[string]string) int {
-	if !runner.HasDistro(s.goos) {
+	if !s.settings.SweepsTheDistro(s.goos) {
 		return 0
 	}
 	distro := cleanup.Host{WSLDistro: s.env("RUNNER_GC_WSL_DISTRO")}.Distro()
