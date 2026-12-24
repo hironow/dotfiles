@@ -64,6 +64,10 @@ type Runner struct {
 	// count the logs of the jobs since it was last set.
 	Hook            string
 	Rejected, Since int
+	// Unread are the files of this install that are there and could not be
+	// read. While one of them is shut, nothing else about the install is
+	// claimed.
+	Unread []Unread
 }
 
 // Windows is what the Windows side of a machine answered about itself.
@@ -185,6 +189,9 @@ func startsAWindow(task Task) *Line {
 // whether its hook runs. The verdict is on the effect, because this machine
 // moves between the service and an interactive run on purpose.
 func (r Runner) lines() []Line {
+	if shut := Unreadable(r.Unread); len(shut) > 0 {
+		return shut
+	}
 	if !r.Configured {
 		return []Line{doubt("no .runner in %s — the runner was never configured", r.At)}
 	}

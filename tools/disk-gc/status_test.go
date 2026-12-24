@@ -143,6 +143,53 @@ func TestOnlyARefusalOfThisHookCounts(t *testing.T) {
 	}
 }
 
+// A file that is there and stays shut is not a file that was never written.
+// The report names it and claims nothing else about that install, because
+// "never configured" would send a reader to the installer instead of to the
+// rights of the file.
+func TestAFileOfAnInstallThatStaysShutIsNamedAsSuch(t *testing.T) {
+	t.Run("the .env of a Linux side", func(t *testing.T) {
+		h := newHost(t)
+		h.configure(t, "/usr/local/bin/runner-gc.sh")
+		h.fakes.Answers = linuxAnswers()
+		shut(t, h.at(".env"))
+		out, _ := h.report(t)
+		if !strings.Contains(out, h.at(".env")+" is there and could not be read") {
+			t.Errorf("%s", out)
+		}
+		if strings.Contains(out, "hook: ") {
+			t.Errorf("still judges the hook\n%s", out)
+		}
+	})
+	t.Run("the .runner of a Windows side", func(t *testing.T) {
+		h := newHost(t)
+		h.windows(t)
+		h.configure(t, `C:\repo\scripts\runner_gc_win.ps1`)
+		h.fakes.Answers = windowsAnswers()
+		shut(t, h.at(".runner"))
+		out, _ := h.report(t)
+		if !strings.Contains(out, h.at(".runner")+" is there and could not be read") {
+			t.Errorf("%s", out)
+		}
+		if strings.Contains(out, "was never configured") {
+			t.Errorf("still calls it unconfigured\n%s", out)
+		}
+	})
+}
+
+// shut puts a folder where a file was. Every system refuses to read one as a
+// file, and no test needs rights that a runner of this repository cannot give
+// itself.
+func shut(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The side that asks the server needs the runners of the other side, and asks
 // for them instead of reading them out of a report meant for a person.
 func TestTheRunnersOfASideTravelAsTheirOwnAnswer(t *testing.T) {

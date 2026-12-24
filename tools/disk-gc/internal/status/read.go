@@ -3,6 +3,8 @@ package status
 import (
 	"encoding/csv"
 	"encoding/xml"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -132,21 +134,28 @@ func numbered(text, field string, names map[int]string) string {
 
 // ReadIdentity reads the name and the owner of a runner out of its .runner
 // file.
-func ReadIdentity(text string) (name, url string) {
+func ReadIdentity(text string) (name, url string, err error) {
 	var config struct {
 		AgentName string `json:"agentName"`
 		GitHubURL string `json:"gitHubUrl"`
 	}
-	if err := json.Unmarshal([]byte(text), &config); err != nil {
-		return "", ""
+	if err := json.Unmarshal([]byte(WithoutMark(text)), &config); err != nil {
+		return "", "", fmt.Errorf("it is no .runner of a runner: %w", err)
 	}
-	return config.AgentName, config.GitHubURL
+	if config.AgentName == "" || config.GitHubURL == "" {
+		return "", "", errors.New("it names no runner and no server")
+	}
+	return config.AgentName, config.GitHubURL, nil
 }
+
+// WithoutMark drops the byte order mark that .NET and PowerShell write before
+// the first letter of a file. A reader that keeps it reads nothing at all.
+func WithoutMark(text string) string { return strings.TrimPrefix(text, "\ufeff") }
 
 // ReadHook finds the hook of a job that ended in the .env of an install.
 func ReadHook(text string) string {
 	const key = "ACTIONS_RUNNER_HOOK_JOB_COMPLETED="
-	for line := range strings.SplitSeq(text, "\n") {
+	for line := range strings.SplitSeq(WithoutMark(text), "\n") {
 		if after, found := strings.CutPrefix(strings.TrimSpace(line), key); found {
 			return strings.TrimRight(after, "\r")
 		}

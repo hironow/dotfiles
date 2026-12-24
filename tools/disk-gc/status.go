@@ -2,8 +2,10 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -148,9 +150,14 @@ func (r *report) windows(distro string, running bool) status.Windows {
 	for _, install := range r.installs() {
 		found := status.Runner{
 			At: install.At, Hook: install.Hook, Rejected: install.Rejected, Since: install.Since,
-			Listeners: listeners, Interactive: code == 0,
+			Listeners: listeners, Interactive: code == 0, Unread: install.Unread,
 		}
-		name, url := r.identity(install.At)
+		name, url, shut := r.identity(install.At)
+		if shut != nil {
+			found.Unread = append(found.Unread, *shut)
+			side.Runners = append(side.Runners, found)
+			continue
+		}
 		found.Configured = name != "" && url != ""
 		found.Service = status.Service(name, url)
 		state, _ := r.ask("sc", "query", found.Service)
@@ -191,7 +198,14 @@ func (r *report) folders() (found []string) {
 func (r *report) installs() (found []status.Install) {
 	for _, at := range r.folders() {
 		one := status.Install{At: at}
-		one.Hook = status.ReadHook(read(filepath.Join(at, ".env")))
+		text, _, shut := read(filepath.Join(at, ".env"))
+		if shut != nil {
+			// Without the .env the hook is unknown, and the jobs prove
+			// nothing about a hook that nobody read.
+			found = append(found, status.Install{At: at, Unread: []status.Unread{*shut}})
+			continue
+		}
+		one.Hook = status.ReadHook(text)
 		one.Rejected, one.Since = r.jobs(at, one.Hook)
 		found = append(found, one)
 	}
@@ -212,23 +226,40 @@ func (r *report) jobs(at, hook string) (rejected, since int) {
 	defer tree.Close()
 	logs, _ := tree.List("_diag")
 	names := status.JobLogs(logs, set.ModTime())
-	var texts []string
+	// One log at a time: a worker writes close to a megabyte, and a machine
+	// keeps tens of them, so holding them all would cost the report its memory
+	// for nothing.
+	refusal := status.Rejection(hook)
 	for _, name := range names {
-		texts = append(texts, read(filepath.Join(at, "_diag", name)))
+		text, _, _ := read(filepath.Join(at, "_diag", name))
+		if status.Refused(text, refusal) {
+			rejected++
+		}
 	}
-	return status.Refusals(texts, status.Rejection(hook)), len(names)
+	return rejected, len(names)
 }
 
 // identity is the name under which one install registered, and who owns it.
-func (r *report) identity(at string) (name, url string) {
-	return status.ReadIdentity(read(filepath.Join(at, ".runner")))
+// A .runner that is there and says neither is no proof that the runner was
+// never configured, so it comes back as a file that was not read.
+func (r *report) identity(at string) (name, url string, shut *status.Unread) {
+	path := filepath.Join(at, ".runner")
+	text, missing, shut := read(path)
+	if missing || shut != nil {
+		return "", "", shut
+	}
+	name, url, err := status.ReadIdentity(text)
+	if err != nil {
+		return "", "", &status.Unread{Path: path, Reason: err.Error()}
+	}
+	return name, url, nil
 }
 
 // locals are the runners of this side, for the side that asks the server.
 func (r *report) locals() (locals []status.Local) {
 	listeners := status.Listeners(r.names())
 	for _, at := range r.folders() {
-		name, url := r.identity(at)
+		name, url, _ := r.identity(at)
 		if name == "" || url == "" {
 			continue
 		}
@@ -294,13 +325,27 @@ func (r *report) diskLine() string {
 	return fmt.Sprintf("%s: %s free of %s", at, cleanup.Size(int64(free)), cleanup.Size(int64(total))) //nolint:gosec // G115: no disk holds 8 EiB
 }
 
-// read is the text of a file, or "" when this user cannot read it.
-func read(path string) string {
-	text, err := os.ReadFile(path) //nolint:gosec // G304: the caller builds the path from the folder of an install
-	if err != nil {
-		return ""
+// read is what a file holds. Missing says that it was never written, whose
+// absence carries its own meaning; shut says that it is there and that this
+// user could not read it. A reader that mixes the two names the wrong cure.
+func read(path string) (text string, missing bool, shut *status.Unread) {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the caller builds the path from the folder of an install
+	switch {
+	case err == nil:
+		return string(raw), false, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return "", true, nil
 	}
-	return string(text)
+	return "", false, &status.Unread{Path: path, Reason: because(err)}
+}
+
+// because is what the system said, without the path it already names.
+func because(err error) string {
+	var path *fs.PathError
+	if errors.As(err, &path) {
+		return path.Err.Error()
+	}
+	return err.Error()
 }
 
 // runnable says that a file is there and may be started.

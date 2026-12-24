@@ -40,12 +40,12 @@ func TestAProgramThatIsNotTheListenerIsNotCounted(t *testing.T) {
 }
 
 func TestOnlyALogThatCarriesTheRefusalCounts(t *testing.T) {
-	logs := []string{"a job ran", "/r/gc.sh is not a valid path to a script", "another job"}
-	if got := Refusals(logs, "/r/gc.sh is not a valid path to a script"); got != 1 {
-		t.Errorf("%d", got)
+	const refusal = "/r/gc.sh is not a valid path to a script"
+	if Refused("a job ran", refusal) || Refused(refusal, "/other/gc.sh is not a valid path to a script") {
+		t.Error("a log that says nothing about this hook counted")
 	}
-	if got := Refusals(logs, "/other/gc.sh is not a valid path to a script"); got != 0 {
-		t.Errorf("%d", got)
+	if !Refused("a job ran\n"+refusal+"\nand stopped", refusal) {
+		t.Error("the refusal of this hook did not count")
 	}
 }
 

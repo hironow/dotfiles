@@ -21,16 +21,10 @@ func Listeners(names []string) (found int) {
 	return found
 }
 
-// Refusals counts the logs that carry the sentence with which the runner
-// refused the hook.
-func Refusals(logs []string, refusal string) (found int) {
-	for _, log := range logs {
-		if strings.Contains(log, refusal) {
-			found++
-		}
-	}
-	return found
-}
+// Refused says that one log carries the sentence with which the runner refused
+// the hook. One log at a time: a worker writes close to a megabyte, and a
+// machine keeps tens of them.
+func Refused(log, refusal string) bool { return strings.Contains(log, refusal) }
 
 // JobLogs names the logs of the jobs that ran after the hook was last set.
 // An older job proves nothing about the hook, because a repair came after it.

@@ -21,6 +21,10 @@ type Install struct {
 	// Rejected and Since count the logs of the jobs that ran after the hook
 	// was last set.
 	Rejected, Since int
+	// Unread are the files of this install that are there and could not be
+	// read. While one of them is shut, nothing else about the install is
+	// claimed.
+	Unread []Unread
 }
 
 // Linux is what the Linux side of a machine answered about itself.
@@ -66,6 +70,10 @@ func (l Linux) Lines() []Line {
 		lines = append(lines, doubt("the payload without an ending is still there; the runner refuses it as a hook"))
 	}
 	for _, install := range l.Installs {
+		if shut := Unreadable(install.Unread); len(shut) > 0 {
+			lines = append(lines, shut...)
+			continue
+		}
 		lines = append(lines, Hook(install.At+"/.env", install.Hook))
 		if install.Hook == "" {
 			// Without a hook the jobs prove nothing, and a green line under

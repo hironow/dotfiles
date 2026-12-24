@@ -68,12 +68,37 @@ func TestTheStateOfAServiceComesFromItsNumber(t *testing.T) {
 }
 
 func TestTheIdentityOfARunnerComesFromItsConfig(t *testing.T) {
-	name, url := ReadIdentity(`{"agentName": "win box", "gitHubUrl": "https://github.com/an-org"}`)
-	if name != "win box" || url != "https://github.com/an-org" {
-		t.Errorf("%q %q", name, url)
+	name, url, err := ReadIdentity(`{"agentName": "win box", "gitHubUrl": "https://github.com/an-org"}`)
+	if name != "win box" || url != "https://github.com/an-org" || err != nil {
+		t.Errorf("%q %q %v", name, url, err)
 	}
-	if name, _ := ReadIdentity("broken"); name != "" {
-		t.Errorf("%q", name)
+	if name, _, err := ReadIdentity("broken"); name != "" || err == nil {
+		t.Errorf("%q %v", name, err)
+	}
+	if name, _, err := ReadIdentity(`{"agentName": "", "gitHubUrl": ""}`); name != "" || err == nil {
+		t.Errorf("%q %v", name, err)
+	}
+}
+
+func TestAMarkBeforeTheFirstLetterIsNotPartOfTheText(t *testing.T) {
+	const mark = "\ufeff"
+	name, url, err := ReadIdentity(mark + `{"agentName": "win box", "gitHubUrl": "https://github.com/an-org"}`)
+	if name != "win box" || url != "https://github.com/an-org" || err != nil {
+		t.Errorf("%q %q %v", name, url, err)
+	}
+	if got := ReadHook(mark + "ACTIONS_RUNNER_HOOK_JOB_COMPLETED=C:\\repo\\gc.ps1\r\n"); got != `C:\repo\gc.ps1` {
+		t.Errorf("%q", got)
+	}
+	if logon, _, execute := ReadTaskShape(mark + taskXML); logon != "S4U" || execute != `C:\tools\run-hidden.exe` {
+		t.Errorf("%q %q", logon, execute)
+	}
+	const line = `"NN","\dotfiles-runner-gc","N/A","準備完了","対話型","2026/12/24 3:00:00","0","a","b","c"`
+	if got := ReadTaskRun(mark + line); !got.Ran || got.Result != 0 {
+		t.Errorf("%+v", got)
+	}
+	state, start := ReadService(mark+"        STATE              : 4  RUNNING\n", mark+"        START_TYPE         : 4   DISABLED\n")
+	if state != "Running" || start != "Disabled" {
+		t.Errorf("%q %q", state, start)
 	}
 }
 
