@@ -24,12 +24,6 @@ PROGRAM_TIMEOUT = 30
 CHECK_TIMEOUT = 300
 OUTPUT_LIMIT = 65536
 PIPE_GRACE = 1
-# A release file, as hookrelease makes it: <data>/dotfiles/agent-hooks/
-# releases/<16 lowercase hex>/agent-hook, and agent-hook.exe on Windows.
-# Doctor and gc match a resolved path with it, apart from sync's ownership
-# rule, which names what a registration may hold. A resolved Windows path
-# starts with a drive letter, as `WINDOWS_STABLE` in sync_agents.py already
-# allows: without that prefix every healthy release reads as "no release".
 # The release binary's file name on this machine, and the stable link's.
 # Go's binaryName (cmd/hookrelease/build.go) spells it on that side, and
 # everything here reads it from this one place, so the two cannot drift
@@ -42,6 +36,12 @@ RELEASE_BINARY = "agent-hook.exe" if sys.platform == "win32" else "agent-hook"
 # WINDOWS_STABLE are both compiled, whatever the machine runs).
 RELEASE_BINARY_NAMES = frozenset({"agent-hook", "agent-hook.exe"})
 
+# A release file, as hookrelease makes it: <data>/dotfiles/agent-hooks/
+# releases/<16 lowercase hex>/agent-hook, and agent-hook.exe on Windows.
+# Doctor and gc match a resolved path with it, apart from sync's ownership
+# rule, which names what a registration may hold. A resolved Windows path
+# starts with a drive letter, as `WINDOWS_STABLE` in sync_agents.py already
+# allows: without that prefix every healthy release reads as "no release".
 RELEASE_FILE = re.compile(
     r"(?:[A-Za-z]:)?/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/"
     + re.escape(RELEASE_BINARY)
