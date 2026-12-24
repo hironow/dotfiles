@@ -364,6 +364,16 @@ So without the suffix every guard of Claude on Windows would be "program not fou
 
 A Windows job for the Go tests of `tools/agent-hooks` (today Windows code is only vetted, in the Linux job). It runs `go test ./...` on `windows-latest` or the self-hosted Windows runner, plus the new Windows-only tests: the lock, the symlink switch under a running `.exe`, the refusal to wire when a symlink cannot be made, the job object, the DACL check, the raw cmd command line, and **the rendered exec form started through Bun**, for the release file and for the stable link (B5b).
 
+As built: the job already exists. `windows-go` in `.github/workflows/unit-test.yaml` runs `just go-test go`, which is `go test -short ./...` in every `tools/` module, so every new Windows test of this PR runs there without a new job. What it lacked was **Bun**, without which the exec-form test skips and a shortened binary name would pass CI, so `oven-sh/setup-bun` is now one of its steps. Its timeout goes from 10 to 15 minutes for the added tests.
+
+The exec-form test (`internal/registration/exec_form_windows_test.go`):
+
+- A copy of the test binary stands in for a release at `releases/<id>/agent-hook.exe`, with a symlink `current/claude/agent-hook.exe` to it. The test skips where a symlink is refused.
+- Claude's Windows registration is rendered for the link, and the `command` and `args` out of that JSON are started **through Bun**, which is what Claude itself uses. `Bun.spawnSync` throws for a program it cannot find, and the script reports that apart from a program that ran.
+- The release file is started with the same arguments. Claude's registration may name only a home's stable link, so the renderer never produces a release path; the link resolves to the release, and a release Bun cannot start would be just as dead.
+- The fixture passes a mark in the child's environment, because the stand-in is this test binary and would otherwise start itself for ever.
+- Checked that the test can fail: the same script against a copy with no `.exe` reports `not started ENOENT` (2026-12-25).
+
 ### B9. The command guard's Windows gap
 
 2e.3 and 2e.4 are still not on main (see the state table). The gap stays held until the owner decides. The loss report names it, and nothing here depends on it.
@@ -427,7 +437,18 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 
 | The build recipe (B5) | this commit | the Windows `set shell` passes the arguments on, so one `agent-hooks-build` serves both OSes |
 
-Still to do in W1: the Windows CI job (B8), doctor's read-only Windows lines.
+| The Windows CI job (B8) | this commit | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
+| Doctor's read-only Windows lines | this commit | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
+
+W1's parts are all in. What is left before the PR: `core-shell-gate`, the mutation sweep for what this PR touched, and the full gate.
+
+**Doctor's Windows lines.** A `Windows` fact (`agent_hook_doctor.py`) holds three answers the machine gives about itself, read through `winreg` and `shutil.which`, with nothing written:
+
+- `AllowDevelopmentWithoutDevLicense` under `AppModelUnlock`: ERR with the Developer Mode fix when it is off, WARN when it cannot be read. The line never offers an elevated run (B2).
+- `AutoRun` under `Command Processor`, in HKCU and HKLM: a WARN naming the command, because the cmd launcher form runs through cmd and whatever it prints reaches a hook's output.
+- `pwsh` or `powershell` on PATH: INFO naming it, WARN when neither is there, because the registration renders for PowerShell.
+
+These lines do not need an agent home, so they come before the "no agent home" answer. On this machine they report Developer Mode on, no `AutoRun` in either hive (which matches part A), and pwsh 7.
 
 Found on the way, to be fixed inside W1:
 

@@ -1581,3 +1581,40 @@ def test_gather_reads_the_codex_mark(isolated: Path) -> None:
     (isolated / "custom-codex").mkdir()
     facts = check.gather(isolated)
     assert facts.marks == frozenset({"codex"})
+
+
+def test_windows_lines_are_only_on_windows() -> None:
+    facts = check.Facts(windows=check.Windows(symlinks=True))
+    assert _lines(facts, "windows") == []
+
+
+def test_a_machine_without_symlinks_cannot_be_wired() -> None:
+    facts = check.Facts(system="windows", windows=check.Windows(symlinks=False))
+    level, detail = _lines(facts, "windows")[0]
+    assert level == "ERR"
+    assert "Developer Mode" in detail
+    assert "elevated" not in detail
+
+
+def test_an_unreadable_symlink_setting_is_a_warning() -> None:
+    facts = check.Facts(system="windows", windows=check.Windows(symlinks=None))
+    assert _lines(facts, "windows")[0][0] == "WARN"
+
+
+def test_a_cmd_autorun_command_is_a_warning_naming_it() -> None:
+    facts = check.Facts(
+        system="windows",
+        windows=check.Windows(symlinks=True, autorun=("HKCU: chcp 65001",)),
+    )
+    levels = [line for line in _lines(facts, "windows") if line[0] == "WARN"]
+    assert levels and "chcp 65001" in levels[0][1]
+
+
+def test_the_powershell_found_is_reported_and_its_absence_warned() -> None:
+    found = check.Facts(
+        system="windows",
+        windows=check.Windows(symlinks=True, powershell="C:/pwsh.exe"),
+    )
+    assert ("INFO", "PowerShell: C:/pwsh.exe") in _lines(found, "windows")
+    missing = check.Facts(system="windows", windows=check.Windows(symlinks=True))
+    assert [line for line in _lines(missing, "windows") if line[0] == "WARN"]
