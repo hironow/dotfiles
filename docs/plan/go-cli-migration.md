@@ -341,70 +341,9 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **dry run は、その image を name ごと出す。** `DRY-RUN: podman: would remove image <id>, names ["one:1" "two:2"]`。
 - **Podman が断った理由を log に出す。** 標準エラーの 1 行目を、200 文字まで。ポートを広げて、プログラムの苦情を呼び手が読めるようにした。
 
-### PR 6 の分け方(設計)
+### PR 6(導入と task・service・WSL の道具)
 
-導入と、task・service・WSL の道具は、`disk-gc` に足さず、**新しい CLI `tools/runner-host`** にする。
-理由は仕事が違うからである。`disk-gc` は job の終わりの hook から動くので、machine を変える道は 1 本も持たせたくない。`runner-host` は task と service と systemd を書き換え、昇格もする。2 つに分ければ、hook が動かす binary に machine を変える code が入らない。
-
-| 元 | 行き先 | 理由 |
-| --- | --- | --- |
-| `install_runner_gc.sh` | `runner-host install`(Linux 側) | 置くもの(program、hook の `.sh`、unit、timer、journald の上限、`.env` の鍵)は決まっている。決めるのは core にできる |
-| `install_runner_gc_win.ps1` | `runner-host install`(Windows 側) | 同じ core が、task と `.env` の鍵を決める |
-| `install_runner_svc_win.ps1` | `runner-host service install` | `sc` と `.runner` だけで足りる。昇格は下記 |
-| `restart_runner_svc_win.ps1` | `runner-host service restart [--force]` | job の最中は断る規則を core に置く |
-| `runner_mode_win.ps1` | `runner-host service mode <service\|interactive>` | service と logon task の入れ替えは 1 つの決定である |
-| `runner_watchdog_win.ps1` | `runner-host watchdog [--install\|--uninstall]` | 見張りは「listener がいなければ task を起こす」だけ。exe の複製を `%LOCALAPPDATA%` に置くのも同じ |
-| `wsl_autostart.ps1` | `runner-host wsl keepalive` | task は `run-hidden.exe` から exe を直接起こせる。hook ではないので拡張子の制約が無い |
-| `wsl_compact.sh` | `runner-host wsl slack` | 測って runbook を出すだけ。読むだけ |
-| `wsl_fsck.sh` | `runner-host wsl fsck` | 同じく、調べて runbook を出すだけ |
-| `wsl_vhdx_lib.sh` | `internal/wsl` の関数 | 2 つの道具が使う共通部分。Lxss の読み方は 1 か所にする |
-
-残す script は 2 つだけである。どちらも runner が hook として受け取る path で、拡張子が要る。
-
-- `scripts/runner_gc_win.ps1`(PR 4 の launcher)
-- `/usr/local/bin/runner-gc.sh`(PR 3 で installer が書く hook)
-
-#### 昇格(UAC)
-
-`runner-host` は、変える必要があるときだけ昇格する。先に今の状態を読み、変えるものが無ければ 0 で終わる。
-昇格は `shell32.dll` の `ShellExecuteW` を `syscall` から呼ぶ(標準ライブラリだけ、PowerShell を通さない)。子の console は終わると消えるので、親は先に log の path を出し、子はそこに書く。いまの transcript と同じ約束である。
-
-#### 途中で止まったとき
-
-どの導入も、「止まっても job が壊れない順」にする。確かめるのは `just status` である。
-
-- **Linux 側の導入:** program → hook の `.sh` → unit と timer → journald の上限 → `.env` の鍵。`.env` の鍵を最後にするので、途中で止まっても runner は無い payload を指さない。timer だけが先に動くのは安全である(掃除は鍵と job の検査を通る)。
-- **Windows 側の導入:** build の確認 → `run-hidden.exe` の複製 → task の登録 → `.env` の鍵。同じ理由で鍵が最後である。
-- **service の導入:** 作る → 復旧設定 → 開始。途中で止まると、service が在って止まっている状態が残る。`just status` が FAIL を出す。
-- **mode の入れ替え:** job がいれば何もしない。service を止めて無効にする → logon task を登録する → 起こす。途中で止まると runner が落ちたままになりうるので、失敗したら「次に何を実行するか」を出す。見張りは、logon task が登録されていなければ何もしない。
-- **keepalive:** わざと終わらない。落ちたら task の結果が残り、`just status` が「keepalive: not attached」を出す。
-- **WSL の 2 つの道具:** 読むだけなので、途中で止まっても何も残らない。
-
-#### 元と変えるところ
-
-- **全部に `--dry-run` を付ける。** いまの script には無い。書くもの・登録するものを決めるのは pure な core なので、出すだけにできる。
-- **UAC は、変えるものがあるときだけ出す。** いまは先に昇格してから調べている。
-- **`reg.exe` の読み方を 1 つにする。** Go は argv をそのまま渡すので、`MSYS_NO_PATHCONV` の工夫が要らない。Lxss から `DistributionName` で引くことは変えない(最初に見つかった vhdx を取ると、別の distro を測る)。
-- **見張りが起こす対象は exe の複製にする。** working tree の file を task に指させない規則は、そのまま持ち越す。
-- **`wsl_compact.sh` と `wsl_fsck.sh` は、いまと同じく助言だけにする。** `wsl --shutdown` も `e2fsck` も、この CLI は実行しない。
-
-#### 試し方(この machine に触らずに)
-
-- **core(`internal/install`、`internal/service`、`internal/wsl`)は pure にする。** machine が答えた値を受け取り、「書く file の中身」「登録する task の引数」「出す行」を値で返す。テストはその値を見る。
-- **shell は fake で動かす。** `schtasks`、`sc`、`wsl.exe`、`reg.exe`、`systemctl` は `fake.Programs` が答える。書き込みは一時フォルダーの本物の file で確かめる(unit、`.env`、payload の複製)。
-- **本物の task・service・昇格は、テストで一度も動かさない。** 代わりに、組み立てた引数の一覧を比べる(いまの `runner.LinuxArgs` のテストと同じ形)。
-- **root か Administrator が要るテストは、書いて skip し、報告に名前を挙げる。**
-- **元との比較は、`--dry-run` の出力と、元の script を読んで作った表で行う。** 元の script は、task も service も本当に作るので、この machine では動かさない。
-
-#### 進め方
-
-1 つの PR を 3 つに分けて積む。どれも、それだけで branch が動く。
-
-1. 掃除の導入(`runner-host install`、両方の OS)。`install_runner_gc*.{sh,ps1}` が消える。
-2. Windows の service(`service install|restart|mode`)と見張り。`install_runner_svc_win.ps1`、`restart_runner_svc_win.ps1`、`runner_mode_win.ps1`、`runner_watchdog_win.ps1` が消える。
-3. WSL の道具(`wsl keepalive|slack|fsck`)。`wsl_autostart.ps1`、`wsl_compact.sh`、`wsl_fsck.sh`、`wsl_vhdx_lib.sh` が消える。
-
-ADR は足さない。ADR-0106 がこの移行の決定である。ただし ADR 0035 と 0081 の README の「成果物」の欄は、script が消えるときに直す。
+分け方はここでは決めない。移行の決定は ADR-0106 にあり、どの script がどの CLI のどの command になるかは、その PR の branch で決める。
 
 ### 確かめ方
 
