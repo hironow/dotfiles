@@ -84,7 +84,11 @@ Image IDs accept only a full 64-character lowercase hex string or the same prefi
 - Images are checked for creation time, all `RepoTags`, and container references. Images whose info fails to fetch or parse are kept. Image info is re-read right before deletion.
 - Creation time `Created` is read as the raw string written by Podman; a value in another shape is kept as unknown age. Both operating systems read it the same way now, so no PowerShell version decides it any more.
 - If any alias matches `RUNNER_GC_KEEP_TAG_PREFIX` (default `keep/`), the entire image is kept. `keep/model:latest` and `localhost/keep/model:latest` match the same protection; arbitrary prefixes and registry-qualified names work.
-- Deletion uses only individual `podman rmi --no-prune <ID>` calls—no forced removal and no cascading parent-image removal. Images rejected due to new container references or multiple tags are left alone.
+- An image that carries more than one name goes as well (owner's decision, 2026-12-24). Podman refuses to remove such an image by ID, and `--force` would take the containers that use it along, so GC takes the names the last look saw away one by one with `podman untag <ID> <name>` and then removes the image with `podman rmi --no-prune <ID>`. No forced removal, and no cascading parent-image removal.
+- The second look at the containers and at the names comes after the last job check and directly before the first name goes. A name that the look did not see — a `keep/` name above all — keeps every name of that image, and nothing is removed.
+- The log names every name that went, so you can put one back with `podman tag <ID> <name>`. If Podman refuses half way, the image stays with the names that are left, and the next sweep finishes the work.
+- A name that was pulled by digest (`ghcr.io/...@sha256:...`) is not in `RepoTags`, and Podman 5.7.0 refuses to take it away (`tag not known`), so GC leaves it to the final `rmi`. If Podman refuses there, the image stays and the log carries Podman's own reason.
+- An image that is rejected because a container appeared is left alone.
 
 Add protection tags with `podman tag <image> keep/<name>`. There is no atomic guarantee against a third party re-tagging after the final check. Non-forced removal rejecting new container references is a separate guarantee from tag races. Job detection is also a point-in-time observation, not a lock across all processes.
 
@@ -92,7 +96,7 @@ Add protection tags with `podman tag <image> keep/<name>`. There is no atomic gu
 
 ### Scoped runs and verification
 
-`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. It does not name an image whose only containers would be deleted in the same run, because they are still there. Every call of Podman ends after 5 minutes.
+`RUNNER_GC_PODMAN_ONLY=1` runs only the Podman stage. `RUNNER_GC_DRY_RUN=1` prints what every stage would delete, and deletes nothing. It names an image with the names it carries (`would remove image <ID>, names ["one:1" "two:2"]`). It does not name an image whose only containers would be deleted in the same run, because they are still there. Every call of Podman ends after 5 minutes.
 `RUNNER_GC_FORCE=1` lets the Podman stage, and no other, go on while a job runs.
 
 `RUNNER_GC_DOCKER_ONLY=1` still means `RUNNER_GC_PODMAN_ONLY=1`; it does not select Docker. The switches of the old Windows script (`-SkipPodman`, `-PodmanTimeoutSec`, `-DiagRetentionDays`) are gone. The launcher takes `-Retention`, `-KeepTagPrefix`, `-RunnerRoot`, `-PodmanOnly`, `-DryRun` and `-Force`, hands them over as `RUNNER_GC_*`, and ignores anything else an older installation passes.
