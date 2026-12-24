@@ -84,7 +84,13 @@ TARGETS = (
         ("./cmd/hooklatency",),
         "cmd/hooklatency/shell-decisions.txt",
     ),
-    Target("tools/disk-gc", ("cleanup",), (".", "./internal/folders")),
+    Target(
+        "tools/disk-gc",
+        ("cleanup", "runner", "podman"),
+        (".", "./internal/folders"),
+        # Turns bytes into values and back; it reads nothing itself.
+        pure_imports=("github.com/goccy/go-json",),
+    ),
     Target(
         "tools/dns-records",
         ("dnsreport", "wire"),

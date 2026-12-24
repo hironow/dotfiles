@@ -80,7 +80,7 @@ func TestMsysPathConversionNeedsBothSettings(t *testing.T) {
 		name, path, command string
 		check               factCheck
 	}{
-		{"dispatcher", gcSh, "wsl.exe", dispatchersDisableMsys},
+		{"dispatcher", gcInstallSh, "wsl.exe", dispatchersDisableMsys},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.check(map[string]string{tc.path: "MSYS_NO_PATHCONV=1 " + tc.command})

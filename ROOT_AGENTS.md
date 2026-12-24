@@ -112,7 +112,8 @@ never a one-off script.
 - **Name things specifically, in established terms.** Say what the thing does in
   this domain, not `Manager`, `Helper`, or `Util`. Use the term the industry or
   open source already uses, and ask the human before you define a new one. In
-  Japanese text, write a term in English when you are unsure.
+  Japanese text, write a term in English when you are unsure, and always write
+  "SSOT" (single source of truth), never 「正本」.
 
 ## GRIT: show it yourself, and demand it when you delegate
 

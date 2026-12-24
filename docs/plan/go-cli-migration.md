@@ -282,7 +282,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - 場所は `glossary/`。root の `justfile` に `mod glossary` を足す(ADR-0092 の D8)。始点は「コードはあるが、用語集が無い」(B)。
 - 題材は、掃除の対象、job の使用、保存期間、残す印、途中で止まった掃除。「止まる場面」は、掃除が途中で止まること(task の 30 分の上限、再起動、`wsl --shutdown`)と、そのとき使用中だった job である。
 - いまのコードのとおりの設計は反例を、直した設計は全状態の検査を付ける。業務で決まっていない点は、推測で埋めずに問いとして残す。
-- 既存の `scripts/spec/podman_image_gc.qnt` は、PR 3 で用語集へ移す。それまでは `just spec-check` が今までどおり動かす。
+- 既存の `scripts/spec/podman_image_gc.qnt` は、PR 3 の後に、それだけの小さな PR で用語集へ移す(PR 3 は大きいので分けた)。それまでは `just spec-check` が今までどおり動かす。
 - CI の専用の workflow(`glossary.yaml`)で、いつも `just glossary-check` を動かす。`just check` と `just ci` には入れない。dev container と WSL には Lean が無いからである。手元では、`glossary/` か、用語が指すコードを変えたときに動かす。CI では、Lean、Quint、Apalache を、版と SHA-256 を固定して入れる。Java は、GitHub の runner に入っているものを使う。Quint の版は、repo の今の版(0.35.0)にそろえる。
 
 ### PR 2 で決めたこと
@@ -291,6 +291,16 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **recipe は、build した binary を動かす。** `go run` は使わない。Go の build の cache から動くので、`disk-gc` が自分の実行ファイルを消そうとする。終了コードも、いつも 1 になる。Windows では、WSL で動かす Linux の binary も一緒に作る。
 - **鍵は `~/.cache/dotfiles-disk-gc.lock`。** cache の掃除は、人の user だけが動かす。runner の掃除の鍵は別に作る(ごみ置き場が別なので)。
 - **使用中の cache は、Windows では丸ごと残る。** 開いているファイルがあると rename が断られる。元のスクリプトは、開いているファイルの周りだけを消していた。
+
+### PR 3 で決めたこと
+
+- **鍵は、runner のフォルダーそのものに掛ける。** 鍵のファイルを作らないので、root の掃除と runner の user の掃除が、同じ鍵を使える。
+- **ごみ置き場は、runner のフォルダーと `_work` に 1 つずつ。** `_work` が別の disk でも rename が通る。ごみ置き場は runner の user の持ち物にするので、root が残した分も、次の hook の掃除が消せる。
+- **`jq` は要らない。** 元のスクリプトは、`jq` の無い機体では、Podman の段で何も集めずに終わっていた。入れ替えると、そこでたまっていた image と container の掃除が始まる。
+- **古さは、そのままの時刻で比べる。** 元は、workspace を分の単位で、診断の記録を日の単位で丸めていた。
+- **container は、全部を読んでから消す。** 1 つでも読めなければ、container も image も残す。元は、読めた順に消していた。
+- **`_work` の中の link は残す。** `.github` のように `.` で始まる名前の workspace は、元は見ていなかったが、集める。
+- **hook の掃除は、job を失敗させない。** 掃除が失敗しても、hook は理由を出して 0 で終わる。
 
 ### 確かめ方
 

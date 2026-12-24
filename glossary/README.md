@@ -1,6 +1,6 @@
 # 用語集: runner と disk の掃除
 
-self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を消す仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。
+self-hosted の GitHub Actions runner がある machine で、たまったフォルダー、container、image を消す仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。
 
 約束(主張)には、判定が 3 つある。
 
@@ -12,7 +12,7 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 
 ## どこまでやったか
 
-- 始点は「コードはあるが、用語集が無い」(B)。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh`、それらの installer、`docs/runbook/runner-disk-gc.md` を、`main` の `56eb66b7` で読んだ。用語集を書いたときは、既存のコードを変えていない。その後、`scripts/disk_gc.sh` は `tools/disk-gc`(Go)に移し、直した設計で消すようにした。runner の掃除は、まだ元のままである。
+- 始点は「コードはあるが、用語集が無い」(B)。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh`、それらの installer、`docs/runbook/runner-disk-gc.md` を、`main` の `56eb66b7` で読んだ。用語集を書いたときは、既存のコードを変えていない。その後、`scripts/disk_gc.sh` と `scripts/runner_gc.sh` は `tools/disk-gc`(Go)に移し、直した設計で消すようにした。Windows の runner の掃除は、まだ元のままである。
 - 到達したのは段階 1。段階 2(問いを業界の慣行と比べる)と段階 3(道具を使わないモデルとの比較、方針の案)は、していない。
 - skill の `scan_terms.py` は、`.sh` と `.ps1` を読まない。言葉は、手で読んで拾った。だから、拾い漏れを機械は見つけない。
 
@@ -29,15 +29,15 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 
 くわしくは [docs/findings.md](docs/findings.md) にある。
 
-1. いまの runner の掃除は、「調べてから、その場で消す」。調べた後に始まった job が使うフォルダーを、消しうる。消している途中で止まると、欠けたフォルダーが元の場所に残る。
-2. ごみ置き場へ移し、調べ直してから消せば、どちらも起きない。開発用の cache の掃除(`just disk-gc`)は、こうしている。掃除がいつ止まってもよい。ただし、同じごみ置き場を使う掃除は、同時に 1 つに限る。2 つ重なると、中身を失う。
+1. いまの Windows の runner の掃除は、「調べてから、その場で消す」。Linux の掃除も、Go に移すまではそうだった。調べた後に始まった job が使うフォルダーを、消しうる。消している途中で止まると、欠けたフォルダーが元の場所に残る。
+2. ごみ置き場へ移し、調べ直してから消せば、どちらも起きない。開発用の cache の掃除(`just disk-gc`)と、Linux の runner の掃除(`disk-gc runner`)は、こうしている。掃除がいつ止まってもよい。ただし、同じごみ置き場を使う掃除は、同時に 1 つに限る。2 つ重なると、中身を失う。
 3. それでも、移した後に戻すまでの間、使い始めた job は場所を失う。無くすには待ち合わせが要る。入れるかは未決。
-4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc.sh` と `runner_gc_win.ps1` は、そう読んでいる。
-5. 同じ保存期間の値を、段によって違う長さに読む。`90s` は、Podman の段では 90 秒、Linux の workspace の段では 2 時間になる。
+4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc_win.ps1` は、そう読んでいる。
+5. 単位の無い保存期間の値を、段によって違う長さに読む。`90` は、Windows の workspace の段では 2 時間、残りの段では 90 秒になる。Linux の掃除は、Go に移して 1 つの読み方にした。
 
 ## 使い方
 
-repo の root で動かす。Lean 4(版は `lean-toolchain`)、Java、Quint(版は `quint-version`)、Apalache、ripgrep が要る。
+repo の root で動かす。Lean 4(version は `lean-toolchain`)、Java、Quint(version は `quint-version`)、Apalache、ripgrep が要る。
 
 ```shell
 just glossary-check       # 全部の検査。CI の glossary.yaml と同じ
@@ -62,5 +62,5 @@ just glossary anchor-check  # 用語が指すコードが、まだ在るかだ�
 ## 限界
 
 - 確かめたのは、[docs/findings.md](docs/findings.md) に書いた性質と、モデルの中だけである。「掃除が安全だ」とは言っていない。
-- 反例は、モデルの中の動きである。いまのスクリプトで実際に起こして確かめたのは、`pgrep` の失敗を「job は無い」と読むことと、保存期間の読み違いだけである。
+- 反例は、モデルの中の動きである。スクリプトで実際に起こして確かめたのは、`pgrep` の失敗を「job は無い」と読むことと、保存期間の読み違いだけである。どちらも、いまは無い `runner_gc.sh` で確かめた。
 - 道具を使わないモデルとの比較はしていない。だから「モデルが見つけた」とは言わない。多くは、コードを読んで気づいたことを、モデルで確かめたものである。

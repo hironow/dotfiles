@@ -174,6 +174,10 @@ func TestBranchNeedsAWorkingGit(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		expect(t, 2, "git rev-parse", "branch")
 	})
+	t.Run("no commit behind HEAD", func(t *testing.T) {
+		t.Setenv("GIT_OBJECT_DIRECTORY", t.TempDir())
+		expect(t, 2, "git rev-parse", "branch")
+	})
 }
 
 func TestTree(t *testing.T) {

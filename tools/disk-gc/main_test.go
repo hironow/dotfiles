@@ -141,7 +141,7 @@ func TestAnIdleRunnerLetsCleanTakeEveryCache(t *testing.T) {
 			if exists(cache) {
 				t.Errorf("still there: %s", cache)
 			}
-			if exists(filepath.Join(filepath.Dir(cache), folders.Trash)) {
+			if exists(filepath.Join(filepath.Dir(cache), cleanup.Trash)) {
 				t.Errorf("a trash is left next to %s", cache)
 			}
 		}
@@ -196,7 +196,7 @@ func TestASecondCleanDeletesNothingWhileOneRuns(t *testing.T) {
 				t.Errorf("%s now holds %q", cache, files(cache))
 			}
 		}
-		if len(b.fakes.Ran) != 0 {
+		if slices.Contains(b.fakes.Ran, "mise prune --yes") {
 			t.Errorf("ran %q", b.fakes.Ran)
 		}
 		if out, code := b.run(t, "caches", "report"); code != 0 || !strings.Contains(out, "report only") {
@@ -283,7 +283,7 @@ func TestAJobThatStartsAtAnyMomentFindsNoTornFolder(t *testing.T) {
 
 // inTrash is where a retired folder lies now, or "".
 func inTrash(cache string) string {
-	found, _ := filepath.Glob(filepath.Join(filepath.Dir(cache), folders.Trash, "*", filepath.Base(cache)))
+	found, _ := filepath.Glob(filepath.Join(filepath.Dir(cache), cleanup.Trash, "*", filepath.Base(cache)))
 	if len(found) == 0 {
 		return ""
 	}
@@ -294,17 +294,53 @@ func TestWhatAnInterruptedCleanLeftGoesWithTheNextOneThatFindsNoJob(t *testing.T
 	everySystem(t, func(t *testing.T, goos string) {
 		b := newBox(t, goos)
 		cache := b.caches[len(b.caches)-1]
-		if _, err := folders.Retire(filepath.Dir(cache), []string{filepath.Base(cache)}); err != nil {
+		tree, err := folders.Open(filepath.Dir(cache))
+		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := tree.Retire([]string{filepath.Base(cache)}); err != nil {
+			t.Fatal(err)
+		}
+		tree.Close()
 		b.fakes.Jobs = func(int) fake.Answer { return busy[goos] }
 		b.run(t, "caches", "clean")
 		if !whole(inTrash(cache)) {
 			t.Error("the leftover did not wait for the job")
 		}
 		b.fakes.Jobs = func(int) fake.Answer { return idle[goos] }
-		if out, code := b.run(t, "caches", "clean"); code != 0 || exists(filepath.Join(filepath.Dir(cache), folders.Trash)) {
-			t.Errorf("the leftover is still there, exit %d\n%s", code, out)
+		out, code := b.run(t, "caches", "clean")
+		if trash := filepath.Join(filepath.Dir(cache), cleanup.Trash); code != 0 || exists(trash) || !strings.Contains(out, "  cleared: "+trash+"\n") {
+			t.Errorf("the leftover is still there, or nobody said so, exit %d\n%s", code, out)
+		}
+	})
+}
+
+// Tens of GB can wait there. A person who looks for them must see them, and
+// the next clean must not need the knob of the one that was interrupted.
+func TestEveryTrashIsReportedAndCleared(t *testing.T) {
+	everySystem(t, func(t *testing.T, goos string) {
+		b := newBox(t, goos)
+		var trashes []string
+		for _, cache := range append(b.caches, filepath.Join(b.home, ".cache", "huggingface")) {
+			if trash := filepath.Join(filepath.Dir(cache), cleanup.Trash); !slices.Contains(trashes, trash) {
+				trashes = append(trashes, trash)
+				put(t, filepath.Join(trash, "0", "left", "x"))
+			}
+		}
+		out, _ := b.run(t, "caches", "report")
+		for _, trash := range trashes {
+			if line := cleanup.TrashLine(trash, folders.Measure(trash)); len(line) != 1 || strings.Count(out, line[0]+"\n") != 1 {
+				t.Errorf("not once in the report: %q\n%s", line, out)
+			}
+		}
+		out, _ = b.run(t, "caches", "clean")
+		for _, trash := range trashes {
+			if exists(trash) || !strings.Contains(out, "  cleared: "+trash+"\n") {
+				t.Errorf("not cleared: %s\n%s", trash, out)
+			}
+		}
+		if out, _ = b.run(t, "caches", "report"); strings.Contains(out, cleanup.Trash) {
+			t.Errorf("reports a trash that is gone\n%s", out)
 		}
 	})
 }
@@ -328,7 +364,7 @@ func TestReportOnlyMeasures(t *testing.T) {
 					t.Errorf("%s: no %q in\n%s", word, want, out)
 				}
 			}
-			if code != 0 || len(b.fakes.Ran) != 0 {
+			if code != 0 || !slices.Equal(b.fakes.Ran, []string{"go env GOMODCACHE GOCACHE"}) {
 				t.Errorf("%s: exit %d, ran %q", word, code, b.fakes.Ran)
 			}
 			for _, cache := range b.caches {
@@ -457,7 +493,7 @@ func TestAProfileOfTheDistroDoesNotAskForTheModels(t *testing.T) {
 }
 
 func TestACallThatIsWrongDeletesNothing(t *testing.T) {
-	for _, args := range [][]string{nil, {"caches"}, {"clean"}, {"caches", "clena"}, {"caches", "clean", "now"}, {"runner", "clean"}} {
+	for _, args := range [][]string{nil, {"caches"}, {"clean"}, {"caches", "clena"}, {"caches", "clean", "now"}, {"runners"}} {
 		b := newBox(t, "linux")
 		if out, code := b.run(t, args...); code != 2 || !strings.Contains(out, "usage: disk-gc caches report|clean") || !whole(b.caches[0]) {
 			t.Errorf("%q: exit %d\n%s", args, code, out)

@@ -8,7 +8,6 @@ import (
 
 // The runner GC scripts (ADR-0035, ADR-0067) and the tests that read them.
 const (
-	gcSh           = "scripts/runner_gc.sh"
 	gcWin          = "scripts/runner_gc_win.ps1"
 	gcInstallSh    = "scripts/install_runner_gc.sh"
 	gcInstallWin   = "scripts/install_runner_gc_win.ps1"
@@ -29,14 +28,10 @@ func runnerGcFacts() Rule {
 	// with a word character, so Python's \b there means "nothing, or a non-word
 	// character, before it", which is what the rewrite reads.
 	runnerGcFactList := []scriptFact{
-		fact("test_job_detection_uses_exact_name_match",
-			matches(gcSh, `pgrep\s+-x\s+Runner\.Worker`),
-			noLine(gcSh, `^\s*[^#]*pgrep\s+(-\w*f\w*\s+)`)),
 		fact("test_dispatchers_disable_msys_path_conversion", dispatchersDisableMsys),
 		fact("test_image_identity_is_strict_and_separate_from_container_identity",
-			has(gcSh, "^(sha256:)?([a-f0-9]{64})$", "select(.Id == $id", `reference="$(_normalize_image_id "$reference")"`),
 			has(gcWin, `\A(?:sha256:)?([a-f0-9]{64})\z`, "$container.Id -cne $containerId", "$references += ConvertTo-PodmanImageId $container.Image")),
-		fact("test_gc_never_reclaims_unfiltered_persistent_cache", noUnfilteredPrune(gcSh), noUnfilteredPrune(gcWin)),
+		fact("test_gc_never_reclaims_unfiltered_persistent_cache", noUnfilteredPrune(gcWin)),
 		fact("test_installer_upserts_hook_without_duplicating",
 			matches(gcInstallSh, `grep -v "\^\$\{_key\}="`, `(?m)^\s*_upsert_env "\$_env" "\$_hook_key" "\$_dest"$`),
 			noLine(gcInstallSh, `^\s*(?:[^#]*[^#\w])?sed\s+-i\b`)),
@@ -49,22 +44,8 @@ func runnerGcFacts() Rule {
 		fact("test_windows_installer_upserts_hook_without_bom",
 			has(gcInstallWin, "UTF8Encoding($false)", `-notmatch "^$hookKey="`, "Unregister-ScheduledTask")),
 		fact("test_windows_entrypoint_drives_both_runners",
-			has(gcSh, "wsl.exe", "runner_gc_win.ps1"),
 			has(gcInstallSh, "wsl.exe", "install_runner_gc_win.ps1"),
-			lacks(gcSh, "exec wsl.exe"),
 			lacks(gcInstallSh, "exec wsl.exe")),
-		fact("test_diag_logs_are_rotated_on_the_linux_leg",
-			has(gcSh, "_diag"),
-			matches(gcSh, `-mtime\s+\+`)),
-		fact("test_toolcache_keeps_the_newest_patch_of_each_series",
-			has(gcSh, "RUNNER_GC_TOOLCACHE_KEEP"),
-			matches(gcSh, `(?i)series`)),
-		fact("test_toolcache_reaping_is_semver_ordered_and_atomic",
-			has(gcSh, "_tool"),
-			matches(gcSh, `\bsort\s+-V\b`),
-			noLine(gcSh, `^\s*(?:[^#]*[^#\w])?sort\s+-r?\s*$`, `^\s*(?:[^#]*[^#\w])?sort\s+-r\b`)),
-		fact("test_toolcache_reaping_never_races_a_running_job",
-			matches(gcSh, `if \[ "\$FORCE" != "1" \] && _foreign_worker`, `(?m)^if _foreign_worker; then$`)),
 		fact("test_workspace_sweep_protects_the_live_checkout",
 			has(gcWin, "RUNNER_WORKSPACE", "GITHUB_WORKSPACE")),
 		fact("test_workspace_sweep_uses_an_explicit_runner_dir_allowlist",
@@ -72,13 +53,6 @@ func runnerGcFacts() Rule {
 		fact("test_counted_collections_are_wrapped_for_powershell_51", countedCollectionsWrapped),
 		fact("test_stale_version_pruning_requires_a_resolvable_symlink",
 			anyOf(has(gcWin, "LinkType"), has(gcWin, "ResolvedTarget"))),
-		fact("test_the_tests_start_the_windows_gc_as_runner_gc_sh_does", windowsGcStart),
-		fact("test_gc_discards_freed_blocks_back_to_the_host",
-			// if\s+fstrim\b|…: the \b ends one choice, so it reads the next
-			// character; matches only asks whether there is a match.
-			matches(gcSh, `(?m)^\s*(?:[^#]*[^#\w])?fstrim\b`, `if\s+fstrim(?:\W|\Z)|fstrim[^\n]*\|\|`)),
-		fact("test_windows_dispatch_falls_back_to_the_checkout",
-			matches(gcSh, `if \[ -x /usr/local/bin/runner-gc\.sh \]`)),
 		fact("test_compaction_measures_allocated_not_logical_size", has(compactSh, "du -B1")),
 		fact("test_compaction_resolves_vhdx_for_the_target_distro",
 			lacks(compactSh, "head -1"),
@@ -94,17 +68,6 @@ func runnerGcFacts() Rule {
 			has(gcInstallWin, "S4U"),
 			matches(gcInstallWin, `catch\s*\{`)),
 		fact("test_no_ambiguous_and_or_chains", noAndOrChains),
-		fact("test_wsl_leg_sweeps_workspaces_too", has(gcSh, "workspaces:", ".runner-gc-last-used")),
-		fact("test_workspace_sweep_is_exercisable_on_a_busy_runner",
-			has(gcSh, "RUNNER_GC_ALLOW_BUSY"),
-			matches(gcSh, `\[ -z "\$\{RUNNER_GC_ROOT:-\}" \] \|\|`)),
-		fact("test_workspace_sweep_demands_proof_it_is_a_runner",
-			matches(gcSh, `\[ -f "\$\{_rdir\}/\.runner" \]`),
-			has(gcSh, "RUNNER_WORKSPACE", "GITHUB_WORKSPACE")),
-		fact("test_workspace_sweep_excludes_runner_dirs_by_name", runnerManagedList),
-		fact("test_superseded_runner_versions_need_a_live_symlink",
-			matches(gcSh, `-L "\$\{_rdir\}/bin"`, `-L "\$\{_rdir\}/externals"`),
-			has(gcSh, "readlink -f", "-mmin +1440")),
 		fact("test_gc_installer_offers_uac_elevation_for_s4u",
 			has(gcInstallWin, "-Verb RunAs", "'-Retention'", "'-Distro'", "Start-Transcript", "only while signed in")),
 		fact("test_windows_hook_path_is_dotenv_parseable",
@@ -114,7 +77,6 @@ func runnerGcFacts() Rule {
 			has(gcWin, "stale-"),
 			matches(gcWin, `AddHours\(-24\)|AddDays\(-1\)`)),
 		fact("test_model_and_real_retention_and_guards_lockstep",
-			has(gcSh, `RETENTION="${RUNNER_GC_RETENTION:-2h}"`, `"$created" -ge "$PODMAN_CUTOFF"`, "podman rmi --no-prune"),
 			has(gcWin, "else { '2h' }", "$created -ge $Cutoff", "@('rmi', '--no-prune', $imageId)"),
 			has(gcModel, "RETENTION_SECONDS = 7200", "ageSeconds > RETENTION_SECONDS",
 				"ParentProtection = parentExists", "ReferenceProtection = referenced implies imageExists",
@@ -136,7 +98,7 @@ func runnerGcFacts() Rule {
 	return factRule(
 		"runner-gc-facts",
 		"the runner GC scripts keep their guards: job detection, no unfiltered prune, advisory compaction, the hook's shape, the workspace sweep's proofs",
-		[]string{gcSh, gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh, gcModel},
+		[]string{gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh, gcModel},
 		runnerGcFactList,
 	)
 }
@@ -145,7 +107,7 @@ func runnerGcFacts() Rule {
 // receives it, so every dispatcher that calls wsl.exe disables it.
 func dispatchersDisableMsys(files map[string]string) []string {
 	var out []string
-	for _, path := range []string{gcSh, gcInstallSh, compactSh} {
+	for _, path := range []string{gcInstallSh, compactSh} {
 		text := files[path]
 		if strings.Contains(text, "wsl.exe") && (!strings.Contains(text, "MSYS_NO_PATHCONV=1") || !strings.Contains(text, "MSYS2_ARG_CONV_EXCL")) {
 			out = append(out, path+" calls wsl.exe without MSYS_NO_PATHCONV=1 and MSYS2_ARG_CONV_EXCL")
@@ -189,15 +151,6 @@ func countedCollectionsWrapped(files map[string]string) []string {
 	return out
 }
 
-// windowsGcStart: the Windows leg starts as powershell.exe 5.1 needs it.
-func windowsGcStart(files map[string]string) []string {
-	words := strings.Join(strings.Fields(strings.ReplaceAll(files[gcSh], "\\\n", " ")), " ")
-	if want := "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"; !strings.Contains(words, want) {
-		return []string{gcSh + " must start the Windows leg with " + want}
-	}
-	return nil
-}
-
 const unsetHook = "hook: not set in"
 
 const rejection = "is not a valid path to a script"
@@ -227,31 +180,12 @@ func unsetHookStops(files map[string]string) []string {
 func noAndOrChains(files map[string]string) []string {
 	chain := regexp.MustCompile(`&&.*\|\|`)
 	var out []string
-	for _, path := range []string{gcSh, gcInstallSh, compactSh, gcStatusScript} {
+	for _, path := range []string{gcInstallSh, compactSh, gcStatusScript} {
 		for line := range strings.SplitSeq(files[path], "\n") {
 			stripped := strings.TrimSpace(line)
 			if !strings.HasPrefix(stripped, "#") && chain.MatchString(stripped) {
 				out = append(out, fmt.Sprintf("%s: spell as if/else: %s", path, stripped))
 			}
-		}
-	}
-	return out
-}
-
-// runnerManagedList: the runner-owned directories are named, not matched by
-// a leading underscore.
-func runnerManagedList(files map[string]string) []string {
-	// text.split("_runner_managed=")[1]: up to the next marker, then the
-	// first line of that.
-	parts := strings.Split(files[gcSh], "_runner_managed=")
-	if len(parts) < 2 {
-		return []string{gcSh + " must list _runner_managed= explicitly"}
-	}
-	line, _, _ := strings.Cut(parts[1], "\n")
-	var out []string
-	for _, owned := range []string{"_actions", "_tool", "_temp", "_diag", "_update"} {
-		if !strings.Contains(line, owned) {
-			out = append(out, owned+" must be in the runner-managed exclusion list")
 		}
 	}
 	return out
