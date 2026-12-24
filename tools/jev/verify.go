@@ -409,7 +409,7 @@ func (w World) headroomCodex(exe string) verdict.Report {
 	return w.dedicated(exe, func(port int, log, dir string) verdict.Report {
 		// Hand the runner this proxy the way a real launch finds one: through
 		// the record, in a state directory of this check's own.
-		if err := w.Proxy.WriteRecord(filepath.Join(dir, "headroom.json"), proxy.WriteRecord(port)); err != nil {
+		if err := w.Proxy.WriteRecord(filepath.Join(dir, "headroom.json"), proxy.WriteRecord(port, w.Clock.Now())); err != nil {
 			return failed(fmt.Sprintf("cannot record the port (%v)", err))
 		}
 		env := maps.Clone(w.Environ)

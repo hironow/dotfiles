@@ -83,7 +83,9 @@
 | 待ちの上限 | `readyDeadline` | `tools/jev/headroom.go` | `const readyWait = 60 * time.Second` |
 | 見つけられない proxy | `lostProxy` | `tools/jev/headroom.go` | `and starts its own` |
 | 置き場所 | `destination` | `tools/jev/pi.go` | `destination := filepath.Join(agentDir, "extensions", name)` |
-| 我々のファイル | `ourFile` | `tools/jev/internal/piagent/egm.go` | `ExtensionMarker = ` |
+| 我々が置いたファイル | `placedByUs` | `tools/jev/internal/piagent/egm.go` | `ExtensionMarker = ` |
+| いまの source と同じファイル | `currentFile` | `tools/jev/internal/piagent/piagent.go` | `func Current(` |
+| 古い我々のコピー | `staleFile` | `tools/jev/launch.go` | `stale` |
 | 人のファイル | `userFile` | `tools/jev/pi.go` | `refusing to replace ` |
 | 引き取り | `takeOver` | `tools/jev/internal/piagent/piagent.go` | `TakeOver Action = "take-over"` |
 | 退役 | `retirement` | `tools/jev/pi.go` | `func (w World) retireExtensions(` |

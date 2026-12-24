@@ -58,7 +58,7 @@ func (w World) runFacts(argv []string) int {
 	}
 	exe, found := w.Host.Look("headroom")
 	record := proxy.StatePath(w.Home, w.Environ)
-	port := proxy.ReadRecord(w.Proxy.ReadRecord(record))
+	port := proxy.ReadRecord(w.Proxy.ReadRecord(record)).Port
 	health := w.health(port)
 	facts := Facts{
 		KeySource:        source,

@@ -40,13 +40,28 @@ func (w World) proxyPort(started func(port int)) int {
 	defer release()
 	record := proxy.StatePath(w.Home, w.Environ)
 	recorded := proxy.ReadRecord(w.Proxy.ReadRecord(record))
-	action, port, why := proxy.Choose(exe, recorded, w.health(recorded))
+	action, port, why := proxy.Choose(exe, recorded, w.health(recorded.Port),
+		w.Clock.Now(), readyWait)
 	switch action {
 	case proxy.Direct:
 		fmt.Fprintf(w.Err, "Jev: %s\n", why)
 		return 0
 	case proxy.Reuse:
 		return port
+	case proxy.Wait:
+		fmt.Fprintf(w.Err, "Jev: %s\n", why)
+		if w.waitForRecorded(recorded) {
+			return port
+		}
+		// The limit has passed and nothing came up: the record is dead. Clear
+		// it before starting our own, so a launch that dies between here and
+		// the new record does not send the next one back to this port.
+		fmt.Fprintf(w.Err, "Jev: nothing came up on port %d; starting a proxy\n", port)
+		if err := w.Proxy.WriteRecord(record, proxy.WriteRecord(0, w.Clock.Now())); err != nil {
+			fmt.Fprintf(w.Err, "Jev: cannot clear the headroom record (%v); "+
+				"launching without it\n", err)
+			return 0
+		}
 	}
 	port, err := w.Proxy.FreePort()
 	if err != nil {
@@ -55,7 +70,7 @@ func (w World) proxyPort(started func(port int)) int {
 	}
 	// Write the record first: a launch that dies between here and the proxy
 	// being ready still leaves a port the next launch looks at.
-	if err := w.Proxy.WriteRecord(record, proxy.WriteRecord(port)); err != nil {
+	if err := w.Proxy.WriteRecord(record, proxy.WriteRecord(port, w.Clock.Now())); err != nil {
 		fmt.Fprintf(w.Err, "Jev: cannot record the headroom port (%v); launching without it\n", err)
 		return 0
 	}
@@ -77,6 +92,23 @@ func (w World) proxyPort(started func(port int)) int {
 		started(port)
 	}
 	return port
+}
+
+// waitForRecorded waits for a proxy somebody else started to answer /health,
+// for whatever is left of the limit, holding the launch lock. We did not start
+// that process, so there is nothing to watch but the clock and the record's own
+// moment; the assumption the model names is that a proxy answers within the
+// limit or never (glossary: Spec/proxy_handover.qnt, waits_for_record).
+func (w World) waitForRecorded(record proxy.Record) bool {
+	for {
+		if w.health(record.Port).IsHeadroom() {
+			return true
+		}
+		if !record.Fresh(w.Clock.Now(), readyWait) {
+			return false
+		}
+		w.Clock.Sleep(readyPoll)
+	}
 }
 
 // waitReady waits for the proxy to answer /health. It stops waiting as soon as
@@ -132,7 +164,7 @@ func (w World) dashboard() int {
 		fmt.Fprintln(w.Err, "headroom not found: mise install")
 		return 1
 	}
-	recorded := proxy.ReadRecord(w.Proxy.ReadRecord(proxy.StatePath(w.Home, w.Environ)))
+	recorded := proxy.ReadRecord(w.Proxy.ReadRecord(proxy.StatePath(w.Home, w.Environ))).Port
 	command, hint := proxy.DashboardPlan(exe, recorded, w.health(recorded))
 	if command == nil {
 		fmt.Fprintln(w.Err, hint)

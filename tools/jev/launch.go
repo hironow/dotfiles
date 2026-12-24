@@ -92,21 +92,41 @@ func (w World) piHome() string {
 	return filepath.Join(w.Home, ".pi", "agent")
 }
 
-// extensionReady says whether the key may be handed to the Pi extension. It is
-// handed over only when the file in the Pi home is our own link, or our source
-// byte for byte: a copy that merely keeps our first line is someone else's.
+// extensionReady says whether the key may be handed to the Pi extension, and
+// says out loud why not when it may not. It is handed over only when the file
+// in the Pi home is our own link, or our source byte for byte: a copy that
+// merely keeps our first line is not the code we are about to trust with a key.
+//
+// The quiet cases are the ones that bite. After a `git pull` that changes the
+// extension, every launch finds a stale copy until `just deploy` runs, and the
+// Jev route would go dead without a word.
 func (w World) extensionReady() bool {
 	source := filepath.Join(w.Checkout, "config", "pi", "extensions", "jev-sonnet-fallback.ts")
 	destination := filepath.Join(w.piHome(), "extensions", "jev-sonnet-fallback.ts")
 	wanted, err := w.Files.Read(source)
 	if err != nil {
+		fmt.Fprintf(w.Err, "Jev: cannot read the extension source (%v); no key for Pi\n", err)
 		return false
 	}
 	placed, err := w.Files.Placed(destination, source)
 	if err != nil {
+		fmt.Fprintf(w.Err, "Jev: cannot read %s (%v); no key for Pi\n", destination, err)
 		return false
 	}
-	return piagent.OurFile(wanted, placed)
+	switch piagent.ExtensionKeyState(wanted, placed) {
+	case piagent.ExtensionCurrent:
+		return true
+	case piagent.ExtensionStale:
+		fmt.Fprintf(w.Err, "Jev: %s is ours but not this checkout's source; "+
+			"no key for Pi. Run `just pi-extensions-install`\n", destination)
+	case piagent.ExtensionMissing:
+		fmt.Fprintf(w.Err, "Jev: %s is not installed; no key for Pi. "+
+			"Run `just pi-extensions-install`\n", destination)
+	default:
+		fmt.Fprintf(w.Err, "Jev: %s is not ours; no key for Pi. Move it aside, "+
+			"then run `just pi-extensions-install`\n", destination)
+	}
+	return false
 }
 
 // codexAgentsReady says whether the Jev-aware Codex agents are in the Pi home,

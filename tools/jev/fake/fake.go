@@ -334,6 +334,11 @@ type Proxy struct {
 	PortErr error
 	// Healthy is the port a proxy answers on.
 	Healthy int
+	// HealthyAfter is how many probes must pass before Healthy answers, so a
+	// test can let a proxy come up while a launch waits for it.
+	HealthyAfter int
+	// Probes counts every /health call.
+	Probes int
 	// Started is the proxy this launch started, if any.
 	Started *Call
 	// StartErr, when set, is the failure to start it.
@@ -375,7 +380,8 @@ func (p *Proxy) Start(command []string, env map[string]string, logPath string) (
 }
 
 func (p *Proxy) Health(port int) proxy.Health {
-	if port != 0 && port == p.Healthy {
+	p.Probes++
+	if port != 0 && port == p.Healthy && p.Probes > p.HealthyAfter {
 		return proxy.Health{Service: proxy.Service, Ready: true}
 	}
 	return proxy.Health{}

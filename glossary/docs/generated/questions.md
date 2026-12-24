@@ -17,11 +17,8 @@
 
 ## Jev の起動と配備
 
-<!-- questions: 2; with-counterexample: 1; outside-model: 1 -->
+<!-- questions: 0; with-counterexample: 0; outside-model: 0 -->
 <!-- industry: classified: 0; researched: 0 -->
 
-| # | 質問 | 用語 | 根拠 | 業界 |
-|---|---|---|---|---|
-| 1 | 起こす前に記録しても、落ちた proxy がまだ用意の途中なら、次の起動はそれを見つけられない。記録に process の素性も書いて、生きている間は待つか? 待つと、その 1 本は proxy 無しで動く。さらに、素性が別の process に回ると、どの起動も proxy を起こさなくなる | 記録, 見つけられない proxy, 中断, proxy 無しの起動 | 業務側への質問。空白を示す反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy`, `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` | 未分類 |
-| 2 | 鍵ファイルの権限を読めない機体で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか? | 鍵ファイル, 権限の判定 | 業務側への質問。モデルで示せない理由: どちらも起動は止めない。うるささと、気づかなさのどちらを取るかは、使う人が決める | 未分類 |
+未決定の主張はない。
 

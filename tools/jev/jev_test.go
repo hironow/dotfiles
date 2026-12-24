@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/jev/fake"
 	"github.com/hironow/dotfiles/tools/jev/internal/effort"
@@ -186,7 +187,7 @@ func TestAProxyThatIsAlreadyThereIsReused(t *testing.T) {
 	m := newMachine()
 	m.Environ = map[string]string{}
 	m.host.Install("headroom", "/usr/bin/headroom")
-	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] = proxy.WriteRecord(5555)
+	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
 
 	if port := m.proxyPort(nil); port != 5555 {
@@ -194,6 +195,63 @@ func TestAProxyThatIsAlreadyThereIsReused(t *testing.T) {
 	}
 	if m.proxy.Started != nil {
 		t.Fatal("a second proxy was started")
+	}
+}
+
+// The gap the model showed: a launch killed while its proxy was still coming
+// up leaves a proxy no later launch would ever look at. With the moment in the
+// record, the next launch waits for that very port instead of starting a
+// second one (glossary: Spec/proxy_handover.qnt, waits_for_record).
+func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
+	m := newMachine()
+	m.Environ = map[string]string{}
+	m.host.Install("headroom", "/usr/bin/headroom")
+	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] =
+		proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Healthy = 5555
+	m.proxy.HealthyAfter = 3 // it answers on the fourth probe
+
+	if port := m.proxyPort(nil); port != 5555 {
+		t.Fatalf("port = %d, want the recorded 5555", port)
+	}
+	if m.proxy.Started != nil {
+		t.Fatal("a second proxy was started while the first was coming up")
+	}
+	if len(m.clock.Slept) == 0 {
+		t.Fatal("the launch did not wait at all")
+	}
+	if !strings.Contains(m.err.String(), "still starting") {
+		t.Fatalf("stderr = %q, want one line about waiting", m.err.String())
+	}
+}
+
+// The cost of waiting: when nothing ever comes up, the launch waits out what is
+// left of the limit, then clears the dead record and starts its own proxy.
+func TestARecordedPortThatNeverComesUpIsClearedThenReplaced(t *testing.T) {
+	m := newMachine()
+	m.Environ = map[string]string{}
+	m.host.Install("headroom", "/usr/bin/headroom")
+	state := filepath.ToSlash(proxy.StatePath(home, m.Environ))
+	m.proxy.Records[state] = proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Port = 4321
+	m.proxy.Healthy = 4321 // only the proxy we start ourselves answers
+
+	if port := m.proxyPort(nil); port != 4321 {
+		t.Fatalf("port = %d, want our own 4321", port)
+	}
+	if m.proxy.Started == nil {
+		t.Fatal("no proxy of our own was started")
+	}
+	var waited time.Duration
+	for _, d := range m.clock.Slept {
+		waited += d
+	}
+	// The limit is inclusive, so the last poll may fall one interval past it.
+	if waited > readyWait+readyPoll {
+		t.Fatalf("waited %v, longer than the limit %v", waited, readyWait)
+	}
+	if !strings.Contains(string(m.proxy.Records[state]), "4321") {
+		t.Fatalf("record = %q, want the port we started", m.proxy.Records[state])
 	}
 }
 
@@ -294,6 +352,68 @@ func piMachine(t *testing.T) *machine {
 		"---\ncommand: \"@JEV@\"\nargs: [\"@COMMAND@\"]\n---\n")
 	m.files.Dirs[filepath.ToSlash(filepath.Join(home, ".pi/agent/npm/node_modules/pi-blackhole"))] = true
 	return m
+}
+
+// After a `git pull` that moves the extension, the copy in the Pi home still
+// carries our first line but is no longer our source. The launch must hand it
+// no key and say so, with the command that puts it right: a silent Jev route
+// is the fault this move set out to remove.
+func TestAStaleExtensionCopyGetsNoKeyAndOneLineOfWhy(t *testing.T) {
+	source := filepath.Join(checkout, "config/pi/extensions/jev-sonnet-fallback.ts")
+	destination := filepath.Join(home, ".pi/agent/extensions/jev-sonnet-fallback.ts")
+	for name, c := range map[string]struct {
+		text string
+		says string
+	}{
+		"our older copy": {piagent.ExtensionMarker + "jev-sonnet-fallback\nold()\n", "not this checkout's source"},
+		"someone's file": {"// mine\n", "is not ours"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine()
+			m.Environ["TYPESAFE_API_KEY"] = "secret-key"
+			m.oracle.Answers = hard
+			m.host.Install("pi", "/usr/bin/pi")
+			m.host.Says("pi", fake.Result{Stdout: "ready\n"})
+			m.files.Put(source, piagent.ExtensionMarker+"jev-sonnet-fallback\nconst a = 1\n")
+			m.files.Put(destination, c.text)
+
+			m.run([]string{"launch", "pi", "write", "a", "lock"}, strings.NewReader(""))
+
+			if m.host.Replaced == nil {
+				t.Fatal("the launch stopped instead of going on without the key")
+			}
+			if _, handed := m.host.Replaced.Env["JEV_KEY_HANDOFF"]; handed {
+				t.Fatal("the key was handed to an extension that is not our source")
+			}
+			if !strings.Contains(m.err.String(), c.says) {
+				t.Fatalf("stderr = %q, want it to say %q", m.err.String(), c.says)
+			}
+			if !strings.Contains(m.err.String(), "just pi-extensions-install") {
+				t.Fatalf("stderr = %q, want the recovery command", m.err.String())
+			}
+		})
+	}
+}
+
+// The one case that does hand the key over: our source, byte for byte.
+func TestTheCurrentExtensionCopyGetsTheKey(t *testing.T) {
+	m := newMachine()
+	m.Environ["TYPESAFE_API_KEY"] = "secret-key"
+	m.oracle.Answers = hard
+	m.host.Install("pi", "/usr/bin/pi")
+	m.host.Says("pi", fake.Result{Stdout: "ready\n"})
+	text := piagent.ExtensionMarker + "jev-sonnet-fallback\nconst a = 1\n"
+	m.files.Put(filepath.Join(checkout, "config/pi/extensions/jev-sonnet-fallback.ts"), text)
+	m.files.Put(filepath.Join(home, ".pi/agent/extensions/jev-sonnet-fallback.ts"), text)
+
+	m.run([]string{"launch", "pi", "write", "a", "lock"}, strings.NewReader(""))
+
+	if m.host.Replaced == nil {
+		t.Fatal("the launch did not start Pi")
+	}
+	if m.host.Replaced.Env["JEV_KEY_HANDOFF"] != "secret-key" {
+		t.Fatal("our own source got no key")
+	}
 }
 
 func TestVerifyRefusesAnUnknownTarget(t *testing.T) {

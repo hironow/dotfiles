@@ -190,15 +190,52 @@ func Placement(sourceText string, placed Placed, symlinks bool) Action {
 	return Refuse
 }
 
-// OurFile says whether the key may be handed to the extension at this
-// destination: our own link, or a copy that is byte for byte the source. The
-// marker alone is not enough, because a copy that keeps the marker and changes
-// the rest would then receive the key.
-func OurFile(sourceText string, placed Placed) bool {
+// Current says whether what sits at a destination is the source we ship right
+// now: our own link, or a copy that is byte for byte the source. The marker
+// alone is not enough, because a copy that keeps the marker and changes the
+// rest would then pass.
+func Current(sourceText string, placed Placed) bool {
 	if placed.Link {
 		return placed.LinkToSource
 	}
 	return placed.File && placed.Text == sourceText
+}
+
+// ExtensionState is what sits at the extension's destination, as far as a
+// launch can tell. Only Current receives the key.
+type ExtensionState string
+
+// What a launch finds at the extension's destination.
+const (
+	// ExtensionCurrent: our link, or the source byte for byte.
+	ExtensionCurrent ExtensionState = "current"
+	// ExtensionStale: ours by its first line, but not the source we ship now.
+	// Our own copy from before a `git pull`, and a copy someone edited under
+	// our marker, look the same here; neither gets the key.
+	ExtensionStale ExtensionState = "stale"
+	// ExtensionForeign: a file, or a link, that is not ours at all.
+	ExtensionForeign ExtensionState = "foreign"
+	// ExtensionMissing: nothing is there.
+	ExtensionMissing ExtensionState = "missing"
+)
+
+// ExtensionKeyState decides whether the key may be handed over, and when it may
+// not, which of the three reasons it is. The reasons differ in what cures them,
+// so a launch can say one useful line instead of going quiet.
+func ExtensionKeyState(sourceText string, placed Placed) ExtensionState {
+	if Current(sourceText, placed) {
+		return ExtensionCurrent
+	}
+	if placed.Link {
+		return ExtensionForeign
+	}
+	if !placed.File {
+		return ExtensionMissing
+	}
+	if strings.HasPrefix(placed.Text, firstLine(sourceText)+"\n") {
+		return ExtensionStale
+	}
+	return ExtensionForeign
 }
 
 // RetiredExtension says whether a leftover extension, one no current source

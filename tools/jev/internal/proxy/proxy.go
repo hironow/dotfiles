@@ -4,10 +4,12 @@
 package proxy
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	json "github.com/goccy/go-json"
 )
@@ -67,30 +69,49 @@ func LockPath(home string, environ map[string]string) string {
 	return filepath.Join(StateDir(home, environ), "headroom.lock")
 }
 
-// Record is what a launch writes down so the next one can find the proxy. It is
-// only a hint: every launch re-checks /health before it routes anything.
+// Record is what a launch writes down so the next one can find the proxy: the
+// port, and the moment it started waiting for that port to come up. It is only
+// a hint about the port: every launch re-checks /health before it routes
+// anything. The moment is what tells a later launch whether a port that does
+// not answer yet is still worth waiting for, or is dead.
 type Record struct {
 	Port int `json:"port"`
+	// Started is RFC 3339. An empty or unreadable value reads as "long ago",
+	// so an old record from before this field never makes a launch wait.
+	Started string `json:"started,omitempty"`
 }
 
-// ReadRecord reads the recorded port, or 0 when there is no usable hint.
-func ReadRecord(data []byte) int {
+// ReadRecord reads the record, or the zero value when there is no usable hint.
+func ReadRecord(data []byte) Record {
 	var record Record
 	if err := json.Unmarshal(data, &record); err != nil {
-		return 0
+		return Record{}
 	}
 	if record.Port <= 0 || record.Port >= 65536 {
-		return 0
+		return Record{}
 	}
-	return record.Port
+	return record
+}
+
+// Fresh says whether the record is younger than the limit: the proxy it names
+// may still be starting up. A record without a readable moment is never fresh.
+func (r Record) Fresh(now time.Time, limit time.Duration) bool {
+	if r.Port <= 0 || r.Started == "" {
+		return false
+	}
+	started, err := time.Parse(time.RFC3339, r.Started)
+	if err != nil {
+		return false
+	}
+	return !now.After(started.Add(limit))
 }
 
 // WriteRecord is the record's contents. The shell writes it to a temporary file
 // in the same directory and renames it, so a concurrent reader never sees half
 // a file.
-func WriteRecord(port int) []byte {
-	data, err := json.Marshal(Record{Port: port})
-	if err != nil { // A struct of one int cannot fail to encode.
+func WriteRecord(port int, started time.Time) []byte {
+	data, err := json.Marshal(Record{Port: port, Started: started.Format(time.RFC3339)})
+	if err != nil { // A struct of an int and a string cannot fail to encode.
 		return []byte(`{"port":0}`)
 	}
 	return data
@@ -142,17 +163,26 @@ const (
 	Reuse
 	// Start: start a proxy of our own, then record it.
 	Start
+	// Wait: the recorded port does not answer yet, but the record is younger
+	// than the limit, so a proxy may still be coming up there. Wait for that
+	// port instead of starting a second proxy nobody would ever find. This is
+	// the common case: Ctrl-C while a proxy was starting, then j-cc again.
+	Wait
 )
 
 // Choose decides what to do, given whether headroom is installed, what the
-// record says, and what the recorded port answered. The reason is shown to the
-// user when the launch goes direct.
-func Choose(exe string, recorded int, health Health) (Action, int, string) {
+// record says, what the recorded port answered, and how old the record is. The
+// reason is shown to the user when the launch goes direct or waits.
+func Choose(exe string, record Record, health Health, now time.Time,
+	limit time.Duration) (Action, int, string) {
 	switch {
 	case exe == "":
 		return Direct, 0, "headroom not found; launching without it"
-	case recorded > 0 && health.IsHeadroom():
-		return Reuse, recorded, ""
+	case record.Port > 0 && health.IsHeadroom():
+		return Reuse, record.Port, ""
+	case record.Port > 0 && record.Fresh(now, limit):
+		return Wait, record.Port, fmt.Sprintf(
+			"a headroom proxy is still starting on port %d; waiting for it", record.Port)
 	default:
 		return Start, 0, ""
 	}

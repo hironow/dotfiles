@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/proxy"
 )
@@ -38,13 +39,40 @@ func TestTheRecordIsOnlyAHint(t *testing.T) {
 		"a recorded port":             {`{"port": 4321}`, 4321},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := proxy.ReadRecord([]byte(c.data)); got != c.want {
+			if got := proxy.ReadRecord([]byte(c.data)).Port; got != c.want {
 				t.Errorf("ReadRecord = %d, want %d", got, c.want)
 			}
 		})
 	}
-	if got := proxy.ReadRecord(proxy.WriteRecord(4321)); got != 4321 {
-		t.Errorf("a written record read back as %d", got)
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if got := proxy.ReadRecord(proxy.WriteRecord(4321, at)); got.Port != 4321 {
+		t.Errorf("a written record read back as %d", got.Port)
+	}
+}
+
+// The moment in the record is what tells a later launch whether a port that
+// does not answer yet may still be coming up. A record without a readable
+// moment, including every record written before this field existed, is old.
+func TestOnlyAYoungRecordIsWorthWaitingFor(t *testing.T) {
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	limit := time.Minute
+	for name, c := range map[string]struct {
+		record proxy.Record
+		now    time.Time
+		want   bool
+	}{
+		"written a moment ago":    {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(time.Second), true},
+		"exactly at the limit":    {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit), true},
+		"one second over":         {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit + time.Second), false},
+		"a record with no moment": {proxy.Record{Port: 4321}, at, false},
+		"a moment we cannot read": {proxy.Record{Port: 4321, Started: "yesterday"}, at, false},
+		"no port":                 {proxy.Record{Started: at.Format(time.RFC3339)}, at, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := c.record.Fresh(c.now, limit); got != c.want {
+				t.Errorf("Fresh = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
@@ -69,28 +97,36 @@ func TestOnlyAReadyHeadroomProxyIsReused(t *testing.T) {
 }
 
 func TestChoose(t *testing.T) {
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	limit := time.Minute
+	// young is a record written a second ago; old one written long before.
+	young := proxy.Record{Port: 4321, Started: at.Add(-time.Second).Format(time.RFC3339)}
+	old := proxy.Record{Port: 4321, Started: at.Add(-time.Hour).Format(time.RFC3339)}
 	for name, c := range map[string]struct {
-		exe      string
-		recorded int
-		health   proxy.Health
-		want     proxy.Action
-		port     int
+		exe    string
+		record proxy.Record
+		health proxy.Health
+		want   proxy.Action
+		port   int
 	}{
-		"headroom is not installed":  {"", 4321, ready(), proxy.Direct, 0},
-		"the recorded proxy answers": {"headroom", 4321, ready(), proxy.Reuse, 4321},
-		"nothing is recorded":        {"headroom", 0, proxy.Health{}, proxy.Start, 0},
-		"the recorded proxy is gone": {"headroom", 4321, proxy.Health{}, proxy.Start, 0},
-		"the recorded port holds something else": {
-			"headroom", 4321, proxy.Health{Service: "other", Ready: true}, proxy.Start, 0,
+		"headroom is not installed":  {"", young, ready(), proxy.Direct, 0},
+		"the recorded proxy answers": {"headroom", young, ready(), proxy.Reuse, 4321},
+		"nothing is recorded":        {"headroom", proxy.Record{}, proxy.Health{}, proxy.Start, 0},
+		// The gap the model found: a proxy killed while it was still starting.
+		// The next launch waits for that port instead of leaving it lost.
+		"a young record that does not answer yet": {"headroom", young, proxy.Health{}, proxy.Wait, 4321},
+		"an old record that does not answer":      {"headroom", old, proxy.Health{}, proxy.Start, 0},
+		"an old record holding something else": {
+			"headroom", old, proxy.Health{Service: "other", Ready: true}, proxy.Start, 0,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			action, port, reason := proxy.Choose(c.exe, c.recorded, c.health)
+			action, port, reason := proxy.Choose(c.exe, c.record, c.health, at, limit)
 			if action != c.want || port != c.port {
 				t.Errorf("Choose = (%v, %d), want (%v, %d)", action, port, c.want, c.port)
 			}
-			if (action == proxy.Direct) != (reason != "") {
-				t.Errorf("going direct must come with a reason, got %q", reason)
+			if (action == proxy.Direct || action == proxy.Wait) != (reason != "") {
+				t.Errorf("going direct or waiting must come with a reason, got %q", reason)
 			}
 		})
 	}

@@ -61,14 +61,16 @@
 |---|---|---|---|
 | 反例あり | 用意できてから記録する設計(移行前の Python)では、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `now.settledNoLostProxy` |
 | 反例あり | 鍵で 1 つに限っても、用意できてから記録する限り、中断した起動が残した proxy は見つけられないままになる | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.settledNoLostProxy` |
-| 反例あり | 鍵で 1 つに限れば、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.atMostOneProxy` |
-| 反例あり | いまのコード(鍵で 1 つに限り、起こす前に port を記録する)では、中断した起動が残した proxy は、いつでも次の起動が見つける | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy` |
-| 反例あり | いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである | 中断, proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
-| 証明済み | 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.settledNoLostProxy` |
-| 証明済み | 同じ設計で、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.atMostOneProxy` |
-| 反例あり | 直接書き込む配備では、書きかけのものが残らない | 配備, 中断 | Quint 反例: `Spec/extension_placement.qnt` `exists_only.noTornWrite` |
-| 反例あり | 直接書き込む配備では、中断しても、もう一度動かせば直る | 配備, 中断, 人のファイル | Quint 反例: `Spec/extension_placement.qnt` `exists_only.rerunRecovers` |
+| 反例あり | 鍵で 1 つに限れば、1 台の machine で動いている proxy は多くても 1 つになる | 中断, proxy, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.atMostOneProxy` |
+| 反例あり | 起こす前に port を記録すれば、中断した起動が残した proxy は、いつでも次の起動が見つける | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy` |
+| 反例あり | 起こす前に port を記録すれば、1 台の machine で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
+| 証明済み | 記録に起こし始めた時刻も書き、待ちの上限より若い記録の port が答えないときは別の port を選ばずにその port を待てば、起動が全部終わったとき、見つけられない proxy は残らない(仮定: proxy は上限までに用意できるか、そうでなければ process ごと終わる) | 中断, 見つけられない proxy, 記録, 待ちの上限 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `waits_for_record.settledNoLostProxy` |
+| 証明済み | 同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる | 中断, proxy, 記録, 待ちの上限 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `waits_for_record.atMostOneProxy` |
+| 反例あり | その仮定を外し、用意の途中で上限が過ぎうるとすると、同じ設計でも見つけられない proxy が残る | 待ちの上限, 中断, 見つけられない proxy | Quint 反例: `Spec/proxy_handover.qnt` `waits_without_the_assumption.settledNoLostProxy` |
+| 証明済み | 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、仮定を置かなくても、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.settledNoLostProxy` |
+| 証明済み | 同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.atMostOneProxy` |
+| 反例あり | 直接書き込む deploy では、書きかけのものが残らない | 配備, 中断 | Quint 反例: `Spec/extension_placement.qnt` `exists_only.noTornWrite` |
+| 反例あり | 直接書き込む deploy では、中断しても、もう一度動かせば直る | 配備, 中断, 人のファイル | Quint 反例: `Spec/extension_placement.qnt` `exists_only.rerunRecovers` |
 | 証明済み | 一時ファイルに書いてから rename すれば、書きかけのものは残らない | 配備, 中断 | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.noTornWrite` |
 | 証明済み | 一時ファイルに書いてから rename すれば、どこで中断しても、もう一度動かせば直る | 配備, 中断, 人のファイル | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.rerunRecovers` |
-| 未決定 | 起こす前に記録しても、落ちた proxy がまだ用意の途中なら、次の起動はそれを見つけられない。記録に process の素性も書いて、生きている間は待つか? 待つと、その 1 本は proxy 無しで動く。さらに、素性が別の process に回ると、どの起動も proxy を起こさなくなる | 記録, 見つけられない proxy, 中断, proxy 無しの起動 | 業務側への質問。空白を示す反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy`, `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
 

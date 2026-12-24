@@ -130,7 +130,7 @@ func TestAVendoredExtensionIsTakenOverFromTheUpstreamTool(t *testing.T) {
 
 // The key reaches the extension only when the file is ours byte for byte. A
 // copy that keeps our first line and changes the rest is not ours.
-func TestOurFileNeedsTheWholeSourceNotJustTheMarker(t *testing.T) {
+func TestCurrentNeedsTheWholeSourceNotJustTheMarker(t *testing.T) {
 	for name, c := range map[string]struct {
 		placed piagent.Placed
 		want   bool
@@ -143,8 +143,31 @@ func TestOurFileNeedsTheWholeSourceNotJustTheMarker(t *testing.T) {
 		"nothing at all":            {piagent.Placed{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := piagent.OurFile(source, c.placed); got != c.want {
-				t.Errorf("OurFile = %v, want %v", got, c.want)
+			if got := piagent.Current(source, c.placed); got != c.want {
+				t.Errorf("Current = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// A copy of ours from before a `git pull` keeps our first line and no longer
+// matches the source. It gets no key, and it is told apart from a stranger's
+// file, because the two need different words to put right.
+func TestAStaleCopyOfOursIsNeitherCurrentNorForeign(t *testing.T) {
+	for name, c := range map[string]struct {
+		placed piagent.Placed
+		want   piagent.ExtensionState
+	}{
+		"our link":                  {piagent.Placed{Link: true, LinkToSource: true}, piagent.ExtensionCurrent},
+		"the source, byte for byte": {piagent.Placed{File: true, Text: source}, piagent.ExtensionCurrent},
+		"our older copy":            {piagent.Placed{File: true, Text: "// dotfiles-managed: jev-sonnet-fallback\nold();\n"}, piagent.ExtensionStale},
+		"another link":              {piagent.Placed{Link: true}, piagent.ExtensionForeign},
+		"someone's file":            {piagent.Placed{File: true, Text: "// mine\n"}, piagent.ExtensionForeign},
+		"nothing at all":            {piagent.Placed{}, piagent.ExtensionMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := piagent.ExtensionKeyState(source, c.placed); got != c.want {
+				t.Errorf("ExtensionKeyState = %q, want %q", got, c.want)
 			}
 		})
 	}

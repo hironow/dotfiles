@@ -15,7 +15,7 @@ namespace Glossary.JevLaunch
 inductive Term where
   | launch | deployment | interruption | directLaunch
   | proxy | launchLock | proxyRecord | healthAnswer | readyDeadline | lostProxy
-  | destination | ourFile | userFile | takeOver | retirement
+  | destination | placedByUs | currentFile | staleFile | userFile | takeOver | retirement
   | keyFile | aclVerdict | keyHandoff | effortChoice
   deriving DecidableEq, Repr
 
@@ -71,21 +71,29 @@ def terms : List (Entry Term Ctx) := [
     gloss := "`~/.pi/agent/extensions/<名前>.ts` のように、1 つのファイルが座る場所。中身は 1 つだけで、持ち主は我々か人のどちらかである",
     defDeps := [deployment],
     anchors := ["tools/jev/pi.go#destination := filepath.Join(agentDir, \"extensions\", name)"] },
-  { id := ourFile, label := "我々のファイル", context := .piHome,
-    gloss := "この checkout の source への symlink か、source と 1 バイトも違わないコピー。1 行目の印だけでは、中身が source と同じとは言えない",
+  { id := placedByUs, label := "我々が置いたファイル", context := .piHome,
+    gloss := "この checkout の source への symlink か、1 行目に我々の印を持つファイル。deploy が置き換えてよく、source が無くなれば退役させてよいのは、これだけである",
     defDeps := [destination],
     anchors := ["tools/jev/internal/piagent/egm.go#ExtensionMarker = "] },
+  { id := currentFile, label := "いまの source と同じファイル", context := .piHome,
+    gloss := "source への symlink か、source と 1 byte も違わないコピー。鍵を渡してよいのはこれだけである。1 行目の印だけでは、中身が source と同じとは言えない",
+    defDeps := [placedByUs],
+    anchors := ["tools/jev/internal/piagent/piagent.go#func Current("] },
+  { id := staleFile, label := "古い我々のコピー", context := .piHome,
+    gloss := "1 行目の印は我々のものだが、いまの source と同じではないコピー。`git pull` のたびに、次の `just deploy` までの間ずっとこの形になる。人が中身だけ書き換えたものと、この時点では見分けられない。deploy はどちらも置き換え、起動はどちらにも鍵を渡さず、理由と直し方を 1 行出す",
+    defDeps := [placedByUs, currentFile],
+    anchors := ["tools/jev/launch.go#stale"] },
   { id := userFile, label := "人のファイル", context := .piHome,
-    gloss := "置き場所に在る、我々のものでない中身。配備は決して置き換えず、理由を出して次の置き場所に進む",
-    defDeps := [destination, ourFile],
+    gloss := "置き場所に在る、我々が置いたのではない中身。deploy は決して置き換えず、退役もさせず、理由を出して次の置き場所に進む",
+    defDeps := [destination, placedByUs],
     anchors := ["tools/jev/pi.go#refusing to replace "] },
   { id := takeOver, label := "引き取り", context := .piHome,
     gloss := "上流の道具(`rtk init`)がそのまま書いたファイルを、我々のものに置き換えること。中身が上流の書いたものと同じときだけ認める",
-    defDeps := [destination, ourFile],
+    defDeps := [destination, placedByUs],
     anchors := ["tools/jev/internal/piagent/piagent.go#TakeOver Action = \"take-over\""] },
   { id := retirement, label := "退役", context := .piHome,
     gloss := "source の無くなった拡張を、置き場所から消すこと。我々が置いたと印で分かるものだけを消す",
-    defDeps := [destination, ourFile],
+    defDeps := [destination, placedByUs],
     anchors := ["tools/jev/pi.go#func (w World) retireExtensions("] },
 
   -- 鍵
@@ -98,8 +106,8 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [keyFile],
     anchors := ["tools/jev/internal/keyfile/keyfile.go#func WindowsPrivate("] },
   { id := keyHandoff, label := "鍵の受け渡し", context := .piHome,
-    gloss := "Pi の拡張にだけ、環境変数で鍵を 1 回渡すこと。拡張は読み込みの直後に環境から消すので、bash の道具にも子の session にも見えない。渡してよいのは、置いてある拡張が我々のファイルのときだけである",
-    defDeps := [keyFile, ourFile],
+    gloss := "Pi の拡張にだけ、環境変数で鍵を 1 回渡すこと。拡張は読み込みの直後に環境から消すので、bash の道具にも子の session にも見えない。渡してよいのは、置いてある拡張がいまの source と同じファイルのときだけである。確かめた時と Pi がそれを読む時は別なので、その間に差し替えられないことまでは約束しない",
+    defDeps := [keyFile, currentFile],
     anchors := ["tools/jev/internal/launch/launch.go#JEV_KEY_HANDOFF",
                 "config/pi/extensions/jev-sonnet-fallback.ts#JEV_KEY_HANDOFF",
                 "tools/jev/launch.go#func (w World) extensionReady() bool {"] },
@@ -270,7 +278,7 @@ def claims : List (Claim Term) := [
 
   -- proxy: 移行前の Python(鍵が無く、用意できてから記録する)
   { about := [proxy, launch, launchLock],
-    statement := "鍵が無く、用意できてから記録する設計(移行前の Python)では、1 台の機体で動いている proxy は多くても 1 つである",
+    statement := "鍵が無く、用意できてから記録する設計(移行前の Python)では、1 台の machine で動いている proxy は多くても 1 つである",
     verdict := .counterexample, evidence := .violated (handover "now" "atMostOneProxy") },
   { about := [proxy, launchLock, launch],
     statement := "鍵が無い設計(移行前の Python)では、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである",
@@ -287,64 +295,88 @@ def claims : List (Claim Term) := [
     statement := "鍵で 1 つに限っても、用意できてから記録する限り、中断した起動が残した proxy は見つけられないままになる",
     verdict := .counterexample, evidence := .violated (handover "locked" "settledNoLostProxy") },
   { about := [interruption, proxy, launchLock],
-    statement := "鍵で 1 つに限れば、1 台の機体で動いている proxy は多くても 1 つになる",
+    statement := "鍵で 1 つに限れば、1 台の machine で動いている proxy は多くても 1 つになる",
     verdict := .counterexample, evidence := .violated (handover "locked" "atMostOneProxy") },
 
-  -- proxy: 鍵で 1 つに限り、起こす前に記録する(いまの Go のコード)
+  -- proxy: 起こす前に port を記録する
   { about := [interruption, lostProxy, proxyRecord],
-    statement := "いまのコード(鍵で 1 つに限り、起こす前に port を記録する)では、中断した起動が残した proxy は、いつでも次の起動が見つける",
+    statement := "起こす前に port を記録すれば、中断した起動が残した proxy は、いつでも次の起動が見つける",
     verdict := .counterexample, evidence := .violated (handover "recorded_first" "settledNoLostProxy") },
   { about := [interruption, proxy, proxyRecord],
-    statement := "いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである",
+    statement := "起こす前に port を記録すれば、1 台の machine で動いている proxy は多くても 1 つになる",
     verdict := .counterexample, evidence := .violated (handover "recorded_first" "atMostOneProxy") },
 
-  -- proxy: 記録に素性も書く
+  -- proxy: 記録に時刻も書き、若い記録の port を待つ(いまの Go が入れた設計)
+  { about := [interruption, lostProxy, proxyRecord, readyDeadline],
+    statement := "記録に起こし始めた時刻も書き、待ちの上限より若い記録の port が答えないときは別の port を選ばずにその port を待てば、起動が全部終わったとき、見つけられない proxy は残らない(仮定: proxy は上限までに用意できるか、そうでなければ process ごと終わる)",
+    verdict := .proved, evidence := .holds (handover "waits_for_record" "settledNoLostProxy") },
+  { about := [interruption, proxy, proxyRecord, readyDeadline],
+    statement := "同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる",
+    verdict := .proved, evidence := .holds (handover "waits_for_record" "atMostOneProxy") },
+  { about := [launchLock, launch, proxy],
+    statement := "同じ設計で、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである",
+    verdict := .proved, evidence := .holds (handover "waits_for_record" "noTwoInFlight") },
+  { about := [proxyRecord, healthAnswer, directLaunch],
+    statement := "同じ設計で、通すのは `/health` が headroom として答えた proxy だけである",
+    verdict := .proved, evidence := .holds (handover "waits_for_record" "usesOnlyReadyProxy") },
+  { about := [readyDeadline, interruption, lostProxy],
+    statement := "その仮定を外し、用意の途中で上限が過ぎうるとすると、同じ設計でも見つけられない proxy が残る",
+    verdict := .counterexample,
+    evidence := .violated (handover "waits_without_the_assumption" "settledNoLostProxy") },
+  { about := [readyDeadline, proxy],
+    statement := "同じく仮定を外すと、1 台の machine で動いている proxy が 2 つになりうる",
+    verdict := .counterexample,
+    evidence := .violated (handover "waits_without_the_assumption" "atMostOneProxy") },
+  { about := [proxyRecord, healthAnswer],
+    statement := "記録を信じて `/health` で確かめ直さずに通すと、まだ用意できていない proxy に通してしまう",
+    verdict := .counterexample,
+    evidence := .violated (handover "trusts_the_record" "usesOnlyReadyProxy") },
+
+  -- proxy: 記録に素性も書く(比べた設計。入れていない)
   { about := [interruption, lostProxy, proxyRecord, launchLock],
-    statement := "記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、起動が全部終わったとき、見つけられない proxy は残らない",
+    statement := "記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、仮定を置かなくても、見つけられない proxy は残らない",
     verdict := .proved, evidence := .holds (handover "recorded_with_identity" "settledNoLostProxy") },
   { about := [interruption, proxy, proxyRecord],
-    statement := "同じ設計で、1 台の機体で動いている proxy は多くても 1 つになる",
+    statement := "同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる",
     verdict := .proved, evidence := .holds (handover "recorded_with_identity" "atMostOneProxy") },
-  { about := [proxyRecord, healthAnswer, directLaunch],
-    statement := "どの設計でも、通すのは `/health` が headroom として答えた proxy だけで、記録の指す port にほかの program がいても通さない",
-    verdict := .proved, evidence := .holds (handover "recorded_with_identity" "usesOnlyReadyProxy") },
 
-  -- Pi の home: いまの判定と直接の書き込み
-  { about := [keyHandoff, ourFile, destination],
-    statement := "置き場所にファイルが在るかだけで渡しても、鍵が渡るのは我々のファイルのときだけである",
+  -- Pi の home: 移行前の判定と直接の書き込み
+  { about := [keyHandoff, currentFile, destination],
+    statement := "置き場所にファイルが在るかだけで渡しても、鍵が渡るのはいまの source と同じファイルのときだけである",
     verdict := .counterexample,
     evidence := .violated (placement "exists_only" "keyOnlyToOwnExtension") },
   { about := [deployment, interruption],
-    statement := "直接書き込む配備では、書きかけのものが残らない",
+    statement := "直接書き込む deploy では、書きかけのものが残らない",
     verdict := .counterexample, evidence := .violated (placement "exists_only" "noTornWrite") },
   { about := [deployment, interruption, userFile],
-    statement := "直接書き込む配備では、中断しても、もう一度動かせば直る",
+    statement := "直接書き込む deploy では、中断しても、もう一度動かせば直る",
     verdict := .counterexample, evidence := .violated (placement "exists_only" "rerunRecovers") },
 
-  -- Pi の home: 直した設計
-  { about := [keyHandoff, ourFile],
-    statement := "source と 1 バイトも違わないときだけ渡せば、鍵が渡るのは我々のファイルのときだけになる",
-    verdict := .proved, evidence := .holds (placement "owned" "keyOnlyToOwnExtension") },
+  -- Pi の home: 印だけで鍵を渡す設計
+  { about := [keyHandoff, placedByUs, staleFile],
+    statement := "1 行目の印だけで鍵を渡しても、鍵が渡るのはいまの source と同じファイルのときだけである",
+    verdict := .counterexample,
+    evidence := .violated (placement "marked_only" "keyOnlyToOwnExtension") },
+
+  -- Pi の home: 置き換えの判定を持たない設計
   { about := [userFile, destination, deployment],
-    statement := "人がいつ置き場所にファイルを置いても、配備はそれを置き換えず、退役もさせない",
+    statement := "「我々が置いたか」を見ない deploy でも、人のファイルは置き換えも退役もされない",
+    verdict := .counterexample,
+    evidence := .violated (placement "replaces_anything" "userFileUntouched") },
+
+  -- Pi の home: 直した設計
+  { about := [keyHandoff, currentFile],
+    statement := "source への link か、source と 1 byte も違わないときだけ渡せば、鍵が渡るのはいまの source と同じファイルのときだけになる",
+    verdict := .proved, evidence := .holds (placement "owned" "keyOnlyToOwnExtension") },
+  { about := [userFile, destination, deployment, placedByUs],
+    statement := "我々が置いたと分かるものしか置き換えず、退役もさせなければ、人がいつ置き場所にファイルを置いても、deploy はそれを触らない",
     verdict := .proved, evidence := .holds (placement "owned" "userFileUntouched") },
   { about := [deployment, interruption],
     statement := "一時ファイルに書いてから rename すれば、書きかけのものは残らない",
     verdict := .proved, evidence := .holds (placement "owned" "noTornWrite") },
   { about := [deployment, interruption, userFile],
     statement := "一時ファイルに書いてから rename すれば、どこで中断しても、もう一度動かせば直る",
-    verdict := .proved, evidence := .holds (placement "owned" "rerunRecovers") },
-
-  -- 問い
-  { about := [proxyRecord, lostProxy, interruption, directLaunch],
-    statement := "起こす前に記録しても、落ちた proxy がまだ用意の途中なら、次の起動はそれを見つけられない。記録に process の素性も書いて、生きている間は待つか? 待つと、その 1 本は proxy 無しで動く。さらに、素性が別の process に回ると、どの起動も proxy を起こさなくなる",
-    verdict := .undecided,
-    evidence := .question [handover "recorded_first" "settledNoLostProxy",
-                           handover "recorded_first" "atMostOneProxy"] },
-  { about := [keyFile, aclVerdict],
-    statement := "鍵ファイルの権限を読めない機体で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか?",
-    verdict := .undecided,
-    evidence := .questionOutsideModel "どちらも起動は止めない。うるささと、気づかなさのどちらを取るかは、使う人が決める" }
+    verdict := .proved, evidence := .holds (placement "owned" "rerunRecovers") }
 ]
 
 def book : Book Term Ctx :=
