@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,25 +65,6 @@ func LinuxArgs(distro, binary string, env map[string]string) []string {
 		}
 	}
 	return append(args, "sh", "-c", `exec "$(wslpath -u "$0")" runner`, strings.ReplaceAll(binary, `\`, "/"))
-}
-
-// WindowsArgs are the arguments of powershell.exe that run the script for the
-// runner of Windows itself.
-func WindowsArgs(script string, env map[string]string) []string {
-	args := []string{
-		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
-		"-Retention", cmp.Or(env[varRetention], defaultRetention), "-KeepTagPrefix", cmp.Or(env[varKeepTag], defaultKeepTag),
-	}
-	if env[varForce] == "1" {
-		args = append(args, "-Force")
-	}
-	if podmanOnly(env) {
-		args = append(args, "-PodmanOnly")
-	}
-	if env[varDryRun] == "1" {
-		args = append(args, "-DryRun")
-	}
-	return args
 }
 
 // podmanOnly also reads the name that the variable had before.

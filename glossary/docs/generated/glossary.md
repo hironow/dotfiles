@@ -9,44 +9,47 @@
 | 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
 |---|---|---|---|---|---|
 | runner の置き場所 | `runnerInstall` | runner | GitHub Actions の runner を入れたフォルダー。`_work`、`_diag`、`bin` を持つ。1 台の machine に、Windows のものと WSL のものが 1 つずつ在りうる |  |  |
-| job | `job` | runner | runner が 1 回に受け持つ仕事。動いている間は `Runner.Worker` という process が見える。いつ始まるかは GitHub が決め、掃除からは止められない | runner の置き場所 |  |
+| job | `job` | runner | runner が 1 回に受け持つ仕事。動いている間は `Runner.Worker` という process が見える。Windows では、その program のファイル名 `Runner.Worker.exe` で見える。いつ始まるかは GitHub が決め、掃除からは止められない | runner の置き場所 |  |
 | ほかの job | `foreignJob` | runner | 掃除を起こした job ではない、動いている job。掃除の process の先祖に、その `Runner.Worker` がいない | job |  |
-| job の検査 | `jobCheck` | runner | いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである。`runner_gc_win.ps1` は、誰が起こしても、ほかの job だけを数える | job, ほかの job |  |
-| 分からない | `unknownAnswer` | runner | process の一覧が取れず、job がいるとも、いないとも言えない答え。`disk-gc` は区別して止まる。`runner_gc_win.ps1` は、失敗を捨てて「いない」と読む | job の検査 |  |
+| job の検査 | `jobCheck` | runner | いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。一覧は、Unix では `ps`、Windows では OS に直接たずねて取る。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである | job, ほかの job |  |
+| 分からない | `unknownAnswer` | runner | process の一覧が取れず、job がいるとも、いないとも言えない答え。一覧が全部そろっていなければ、そう読む。`disk-gc` は区別して、何も消さずに止まる | job の検査 |  |
 | 掃除の対象 | `target` | cleanup | 消してよいかを判断する単位。フォルダー 1 つ、container 1 つ、image 1 つなど。job が使っている間に消してはいけない |  |  |
 | workspace | `workspace` | cleanup | repo 1 つの checkout と、build がその中に書いたもの。runner の `_work/<repo>`。runner 自身のフォルダー(`_actions`、`_diag`、`_PipelineMapping`、`_temp`、`_tool`、`_update`)は含まない | runner の置き場所, job, 掃除の対象 |  |
-| toolcache の version | `toolVersion` | cleanup | `setup-*` が入れた道具の version 1 つ。`_work/_tool/<道具>/<version>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。Windows の掃除は、これを消さない | runner の置き場所, 掃除の対象 |  |
+| toolcache の version | `toolVersion` | cleanup | `setup-*` が入れた道具の version 1 つ。`_work/_tool/<道具>/<version>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。中身だけを消すと、入っているのに使えない状態になるので、version のフォルダーごと消す。どちらの OS も同じ core を通る | runner の置き場所, 掃除の対象 |  |
 | 系列 | `toolSeries` | cleanup | toolcache の version の、major と minor までが同じ集まり。`1.25.8` と `1.25.11` は、同じ `1.25` の系列である。新しい順に 5 つの系列を残し、それぞれの中でいちばん新しい version だけを残す(`RUNNER_GC_TOOLCACHE_KEEP`) | toolcache の version |  |
-| runner の古い version | `supersededRunner` | cleanup | runner の自動更新が残した `bin.<version>`、`externals.<version>`、installer の archive、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<version>` と `externals.<version>` は、いま動いている runner そのものなので消さない。その置き方のとき、Linux は残りの 2 つも消さない。Windows は、installer の archive と `_work/_update` を消す | runner の置き場所, 掃除の対象 |  |
+| runner の古い version | `supersededRunner` | cleanup | runner の自動更新が残した `bin.<version>`、`externals.<version>`、installer の archive(Unix は `.tar.gz`、Windows は `.zip`)、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<version>`、`externals.<version>`、`_work/_update` は、いま動いている runner そのものかもしれないので、どちらの OS も消さない。installer の archive は runner の一部ではないので、link と関係なく消す | runner の置き場所, 掃除の対象 |  |
 | 開発用の cache | `devCache` | cleanup | uv、bun、cargo、Go などが、もう一度取りに行けるものを置く場所。人の作業と job が同じものを使う。人が `just disk-gc` を動かしたときだけ消す | 掃除の対象 |  |
 | 診断の記録 | `diagLog` | cleanup | runner が `_diag` に書く記録。job の失敗を後から調べる、ただ 1 つの手がかりなので、7 日は残す | runner の置き場所, 掃除の対象 |  |
+| 一時ファイル | `scratchFile` | cleanup | job が `_work/_temp` に書いた一時のファイルとフォルダー。runner は job ごとに作り直すが、取り消された job の分は残る。Windows の runner だけが使う。Linux の runner は、disk 上の別のフォルダーを `TMPDIR` に使う。診断の記録と同じ日数だけ残す | runner の置き場所, 掃除の対象, 診断の記録 |  |
+| 置き去りのプログラム | `renamedProgram` | cleanup | bun の導入が、使用中で上書きできずに名前を変えて残した `*.stale-*`。1 つが数十 MB あり、bun 自身の掃除は次の導入のときにしか動かない。変えたばかりのものは、まだ process が握っているので、1 日より古いものだけを消す。Windows だけにある | 掃除の対象 |  |
 | job の使用 | `folderUse` | cleanup | job が、掃除の対象を開いてから job が終わるまでの間。どの対象を使っているかを書き残す仕組みは、コードには無い。掃除に分かるのは、job がいるかどうかだけである | job, 掃除の対象 |  |
 | 使用の印 | `lastUsedMark` | cleanup | workspace の中の `.runner-gc-last-used`。job の終わりに付くので、job の最中には付かない。印が無ければ、フォルダーの更新時刻で代える | workspace, job |  |
-| 保存期間 | `retention` | cleanup | この時間より新しい対象は消さない。`RUNNER_GC_RETENTION`、既定は 2 時間。workspace は使用の印から、container と image は作られた時刻から数える。`disk-gc` は 1 回だけ読み、読めない値なら何も消さない。`runner_gc_win.ps1` は 2 か所で読み、読み方が違う | 掃除の対象, 使用の印 |  |
+| 保存期間 | `retention` | cleanup | この時間より新しい対象は消さない。`RUNNER_GC_RETENTION`、既定は 2 時間。workspace は使用の印から、container と image は作られた時刻から数える。`disk-gc` は、どの OS でも 1 回だけ読む。読めない値と、1970 年より前になる値では、何も消さずに理由を出す | 掃除の対象, 使用の印 |  |
 | container | `container` | podman | Podman の container。止まっていて、保存期間より前に作られたものだけを、強制せずに消す。検査の後で動き出したものは、Podman が断る | 掃除の対象, 保存期間 |  |
-| image | `image` | podman | Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す | 掃除の対象, 保存期間, container |  |
+| image | `image` | podman | Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、name を最後の 1 つまで 1 つずつ外してから、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す。強制はしない | 掃除の対象, 保存期間, container |  |
+| image の name | `imageName` | podman | image に付いた tag(`podman image inspect` の `RepoTags`)。name が 2 つ以上ある image を、Podman は強制せずには消さない。掃除は、最後に見たときに在った name を、最後の 1 つを残して 1 つずつ外し、外した name を log に出してから、ID で image を消す。残した 1 つは image と一緒に消える。残すのは、最後に見た後に name が増えたとき、Podman 自身に断らせるためである。もう一度見たときに name が増えていれば、1 つも外さない。digest で取ったときの参照(`RepoDigests`)は name として数えられるが、`untag` も `rmi` も「tag not known」と断るので外せない(Podman 5.7.0 で確かめた)。その image は rmi の答えに従い、断られれば残る | image |  |
 | 保護の tag | `keepTag` | podman | `keep/` で始まる tag。1 つでも付いていれば、image を残す(`RUNNER_GC_KEEP_TAG_PREFIX`) | image |  |
 | 掃除 | `sweep` | cleanup | 対象を一覧にし、残すか消すかを決め、消す 1 回の動き。job がいれば、何も消さずに終わる | 掃除の対象, job の検査 |  |
 | job の終わりの掃除 | `jobEndSweep` | cleanup | job が終わるたびに、runner の hook が起こす掃除。`Runner.Worker` の中から呼ばれるので、その job を数えない。0 以外で終わると、job の失敗になる。だから Linux の hook は、掃除が失敗しても 0 で終わる | 掃除, job, ほかの job |  |
 | 毎時の掃除 | `hourlySweep` | cleanup | job が来ない間にもたまる分を、1 時間に 1 回消す掃除。Linux は systemd の timer、Windows は task が起こす | 掃除 |  |
 | dry run | `dryRun` | cleanup | 消すはずのものを出すだけで、何も消さない掃除 | 掃除 |  |
-| 強制 | `force` | cleanup | job がいても掃除を進める指定。Linux では、Podman の段だけに効く。Windows では、workspace の前の検査も飛ばす。直した設計には無い。`disk-gc caches` も持たない。Linux では別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`) | 掃除, job の検査 |  |
+| 強制 | `force` | cleanup | job がいても掃除を進める指定(`RUNNER_GC_FORCE`)。どちらの OS でも、Podman の段だけに効く。フォルダーの段には効かない。`disk-gc caches` は、この指定を持たない。別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`) | 掃除, job の検査 |  |
 | 掃除の中断 | `sweepInterruption` | cleanup | 掃除が、フォルダーを消している途中で止まること。task の 30 分の上限、再起動、`wsl --shutdown` で起きる。job は、その後も始まる | 掃除 |  |
 | 消しかけのフォルダー | `tornFolder` | cleanup | 中身の一部だけが消えたフォルダー。toolcache の version では、中身が欠けたまま `<arch>.complete` だけが残りうる。コードには、これを見分ける仕組みが無い | 掃除の対象, 掃除 |  |
-| ごみ置き場 | `trash` | cleanup | 消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。`disk-gc` が使う。Windows の runner の掃除には、まだ無い | 掃除の対象, 掃除 |  |
-| 掃除の鍵 | `sweepLock` | cleanup | 同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、そのごみ置き場を使うものを、何も消さずに終わる。`disk-gc` が使う。Windows の runner の掃除には、まだ無い | 掃除, ごみ置き場 |  |
-| ごみ置き場への移動 | `retirement` | cleanup | フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。`disk-gc` が使う。ただし、`mise prune` は自分で消すので、通らない。Windows の runner の掃除には、まだ無い | ごみ置き場, job の検査, 分からない, job の使用 |  |
+| ごみ置き場 | `trash` | cleanup | 消すと決めたフォルダーを、消し終わるまで置く場所。元と同じ disk に置く。job は、この中を見ない。どちらの OS の掃除も使う | 掃除の対象, 掃除 |  |
+| 掃除の鍵 | `sweepLock` | cleanup | 同じごみ置き場を使う掃除を、同時に 1 つに限るもの。job の検査より先に取り、掃除の process が終わるか落ちると、OS が外す。取れなかった掃除は、そのごみ置き場を使うものを、何も消さずに終わる。どちらの OS の掃除も使う。Unix は `flock`、Windows は共有を許さずに開いたファイルで取る | 掃除, ごみ置き場 |  |
+| ごみ置き場への移動 | `retirement` | cleanup | フォルダーを rename でごみ置き場へ移し、job の検査をもう一度してから消すこと。job がいるか、分からなければ、元の場所へ戻す。job がもう同じ場所に作り直していれば、戻さずに置いておく。どちらの OS の掃除も使う。ただし、`mise prune` は自分で消すので、通らない | ごみ置き場, job の検査, 分からない, job の使用 |  |
 
 ### 主張
 
 | 判定 | 主張 | 用語 | 証拠 |
 |---|---|---|---|
 | 証明済み | 用語集に、ID の重なり、無い語への参照、循環する定義は無い | 掃除, 掃除の対象, job | Lean: `Glossary.DiskCleanup.terms_wellFormed` |
-| 反例あり | いまのコードで、同じ保存期間の値は、どの段でも同じ長さに読まれる(コードから写した読み方で比べた) | 保存期間 | Lean (否定を証明): `Glossary.DiskCleanup.readings_differ` |
-| 証明済み | いまのコードで、単位を付けた整数(0 で始まらないもの)なら、1970 年より前にならない長さでは、どの段でも同じ長さに読まれる(コードから写した読み方で比べた) | 保存期間 | Lean: `Glossary.DiskCleanup.readings_agree` |
-| 反例あり | いまの Windows の runner の掃除(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない | 掃除, job の検査, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `in_place.contentKept` |
-| 反例あり | いまの Windows の runner の掃除では、job は、消しかけのフォルダーを開かない | 掃除, 消しかけのフォルダー, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `in_place.neverOpensTorn` |
-| 反例あり | いまの Windows の runner の掃除では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない | 掃除の中断, 消しかけのフォルダー | Quint 反例: `Spec/folder_removal.qnt` `in_place.restIsWhole` |
+| 反例あり | 元の Windows の掃除で、同じ保存期間の値は、どの段でも同じ長さに読まれた(コードから写した読み方で比べた) | 保存期間 | Lean (否定を証明): `Glossary.DiskCleanup.readings_differ` |
+| 証明済み | 元の Windows の掃除でも、単位を付けた整数(0 で始まらないもの)なら、1970 年より前にならない長さでは、どの段でも同じ長さに読まれた(コードから写した読み方で比べた) | 保存期間 | Lean: `Glossary.DiskCleanup.readings_agree` |
+| 反例あり | 元の設計(検査してから、その場で消す)では、job が使っているフォルダーの中身は消されない | 掃除, job の検査, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `in_place.contentKept` |
+| 反例あり | 元の設計では、job は、消しかけのフォルダーを開かない | 掃除, 消しかけのフォルダー, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `in_place.neverOpensTorn` |
+| 反例あり | 元の設計では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない | 掃除の中断, 消しかけのフォルダー | Quint 反例: `Spec/folder_removal.qnt` `in_place.restIsWhole` |
 | 証明済み | 直した設計(同時に動く掃除を 1 つに限り、ごみ置き場へ移し、調べ直してから消す)では、掃除がいつ中断しても、job が使っているフォルダーの中身は消されない | ごみ置き場への移動, 掃除の鍵, ごみ置き場, job の検査, job の使用, 掃除の中断 | Quint + TLC 全状態: `Spec/folder_removal.qnt` `retired.contentKept` |
 | 証明済み | 直した設計では、job は、消しかけのフォルダーを開かない | ごみ置き場への移動, ごみ置き場, 消しかけのフォルダー, job の使用 | Quint + TLC 全状態: `Spec/folder_removal.qnt` `retired.neverOpensTorn` |
 | 証明済み | 直した設計では、掃除が中断しても、元の場所に消しかけのフォルダーは残らない | ごみ置き場への移動, ごみ置き場, 消しかけのフォルダー, 掃除の中断 | Quint + TLC 全状態: `Spec/folder_removal.qnt` `retired.restIsWhole` |
@@ -60,6 +63,28 @@
 | 反例あり | 直した設計で、job の途中の step が起こした掃除がその job を数えなくても、job が使っているフォルダーの中身は消されない | ごみ置き場への移動, ほかの job, 開発用の cache | Quint 反例: `Spec/folder_removal.qnt` `retired_caller_ignored.contentKept` |
 | 反例あり | 直した設計では、job が使っているフォルダーは、いつも元の場所に在る | ごみ置き場への移動, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathKept` |
 | 反例あり | 直した設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る | ごみ置き場への移動, job の使用, 掃除の中断 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathBackAfterSweep` |
+| 証明済み | いまの手順では、name が 2 つ以上残っている image は消えない(最後の 1 つを残して外してから、ID で消す) | image, image の name | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.oneNameAtMost` |
+| 証明済み | いまの手順では、最後に見たときに在った数より多くの name は外さない | image の name | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.onlySeenNamesGo` |
+| 証明済み | いまの手順では、もう一度見たときに、初めに見たときより name が増えていれば、1 つも外さない(増えた name は、job か人が付けたものである) | image の name, 保護の tag, job | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.noNameGoesWhenItGrew` |
+| 証明済み | いまの手順では、最後に見たときに name が在った image は、その後に name が増えれば消えない | image, image の name, job | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.gainedStays` |
+| 証明済み | いまの手順では、最後に見たときに name が在った image は、その後に保護の tag が付けば消えない | image, image の name, 保護の tag | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.protectedLaterStays` |
+| 証明済み | いまの手順では、最後に見たときに name が在った image は、消えずに残るなら name を 1 つは持っている | image, image の name, container | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.stayingKeepsAName` |
+| 証明済み | いまの手順(image を見る、job を調べる、container を全部見る、image をもう一度見る、最後の 1 つを残して name を外す、強制せずに消す)では、container が使っている image は消えない | image, container | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.usedStays` |
+| 証明済み | いまの手順では、保存期間より新しい image も、ちょうど保存期間の image も消えない | image, 保存期間 | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.youngStays` |
+| 証明済み | いまの手順では、最後に見たときに情報を読めなかった image は消えない | image | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.unreadStays` |
+| 証明済み | いまの手順では、最後に見たときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.seenProtectedStays` |
+| 証明済み | いまの手順では、job を調べたときに job が動いていれば、image は消えない(強制を除く) | image, job の検査, job | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.busyStays` |
+| 証明済み | いまの手順では、tag の無い親の image は、一緒には消えない | image | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.parentStays` |
+| 反例あり | Podman に強制して消させても、container が使っている image は消えない | image, container | Quint 反例: `Spec/podman_image.qnt` `one_image_forced.usedStays` |
+| 反例あり | `--no-prune` を付けずに消しても、tag の無い親の image は、一緒には消えない | image | Quint 反例: `Spec/podman_image.qnt` `one_image_pruning.parentStays` |
+| 反例あり | 消す直前にもう一度見なくても、job を調べたときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image_looked_at_once.earlierProtectedStays` |
+| 反例あり | もう一度見たときに初めの数と比べなくても、その間に name が増えた image からは、1 つも外さない | image の name, job | Quint 反例: `Spec/podman_image.qnt` `one_image_untags_blindly.noNameGoesWhenItGrew` |
+| 反例あり | 最後の 1 つの name も外してから消しても、最後に見たときに name が在った image は、その後に保護の tag が付けば消えない | image, image の name, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image_untags_all.protectedLaterStays` |
+| 反例あり | 最後の 1 つの name も外してから消しても、最後に見たときに name が在った image は、消えずに残るなら name を 1 つは持っている | image, image の name, container | Quint 反例: `Spec/podman_image.qnt` `one_image_untags_all.stayingKeepsAName` |
+| 反例あり | いまの手順では、消す瞬間に保護の tag が付いている image は消えない(name の無かった image に、最後に見た後で初めて付いた場合を含む) | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image.protectedStays` |
+| 反例あり | いまの手順では、最後に見た後に name が増えた image は、name を 1 つも失わない | image の name, job | Quint 反例: `Spec/podman_image.qnt` `one_image.gainedLosesNone` |
+| 反例あり | いまの手順では、job が取り、これから使う image は消えない | image, job | Quint 反例: `Spec/podman_image.qnt` `one_image.neededStays` |
+| 未決定 | job の検査と削除の間(ごく短い)に始まった job が、古い image を使おうとして、container を作る前に失うことがある。job は取り直すか、失敗する。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか? | image, job, job の検査 | 業務側への質問。空白を示す反例: `Spec/podman_image.qnt` `one_image.neededStays` |
 | 未決定 | 検査と移動の間(ごく短い)に始まった job は、使い始めたフォルダーの場所を失って、失敗しうる。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか? | ごみ置き場への移動, job, job の使用 | 業務側への質問。空白を示す反例: `Spec/folder_removal.qnt` `retired.pathKept`, `Spec/folder_removal.qnt` `retired.pathBackAfterSweep` |
 | 未決定 | ある道具について、workflow が使う系列が 5 つを超えたら、消えた系列は job のたびに取り直しになる。残す数は、誰が、何を見て決めるか? | 系列, toolcache の version | 業務側への質問。モデルで示せない理由: どの系列を使うかは各 repo の workflow に書いてあり、runner の中からは見えない |
 | 未決定 | job の検査が失敗し続けると、掃除は何も消さず、いつか disk が埋まる。何回続いたら、誰に知らせるか? | 分からない, job の検査, 掃除 | 業務側への質問。モデルで示せない理由: 知らせる相手と、待ってよい回数は、運用の決めごとである |

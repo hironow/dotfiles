@@ -165,30 +165,64 @@ func InUse(containers []Container, image string) bool {
 }
 
 // MayRemoveImage reads what `podman image inspect` printed about an image, and
-// says whether it is old and not protected. It returns the tag that keeps it.
-func (r Rules) MayRemoveImage(id, inspected string) (ok bool, keptBy string) {
+// says whether it is old and not protected. It returns the tag that keeps it,
+// and the names it carries: Podman removes an image with more than one name
+// only after the names are gone.
+func (r Rules) MayRemoveImage(id, inspected string) (ok bool, keptBy string, names []string) {
 	var found []struct {
 		ID       string `json:"Id"`
 		Created  string
 		RepoTags []*string
 	}
 	if err := json.Unmarshal([]byte(inspected), &found); err != nil || len(found) != 1 {
-		return false, ""
+		return false, "", nil
 	}
 	image := found[0]
 	if named, err := ImageID(image.ID); err != nil || named != id || image.RepoTags == nil || !r.old(readTime(image.Created)) {
-		return false, ""
+		return false, "", nil
 	}
 	prefix := localName(r.KeepTagPrefix)
 	for _, tag := range image.RepoTags {
 		if tag == nil || !isTag(*tag) {
-			return false, ""
+			return false, "", nil
 		}
 		if strings.HasPrefix(localName(*tag), prefix) {
-			return false, *tag
+			return false, *tag, nil
+		}
+		names = append(names, *tag)
+	}
+	return prefix != "", "", names
+}
+
+// AddedName returns the first name that an image carries now and did not carry
+// at the look. Such a name belongs to somebody else — a job that pulled the
+// image again, or a person who protected it — so no name of that image goes.
+func AddedName(seen, carried []string) string {
+	for _, name := range carried {
+		if !slices.Contains(seen, name) {
+			return name
 		}
 	}
-	return prefix != "", ""
+	return ""
+}
+
+// LastNameApart parts the names of an image that goes: the others are taken
+// away one by one, and the last one stays for Podman to remove along with the
+// image. An image without a name has neither.
+func LastNameApart(names []string) (others, last []string) {
+	at := max(0, len(names)-1)
+	return names[:at], names[at:]
+}
+
+// Reason is what Podman complained about, as one line of the log: the first
+// line, and no more than it needs.
+func Reason(complaint string) string {
+	const most = 200
+	line, _, _ := strings.Cut(strings.TrimSpace(complaint), "\n")
+	if letters := []rune(strings.TrimSpace(line)); len(letters) > most {
+		return string(letters[:most]) + "..."
+	}
+	return strings.TrimSpace(line)
 }
 
 // localName drops the "localhost/" that Podman puts before a tag without a

@@ -171,17 +171,19 @@ func StagedUpdate(work []Entry, current []string, now time.Time) []string {
 
 // SupersededRunner picks what updates of the runner left in its folder. The
 // current versions are the targets of the links bin and externals. One is "" when
-// there is no such link: then nobody knows which folder the runner lives in.
+// there is no such link: then nobody knows which folder the runner lives in, so
+// no folder goes. The archive that the installer unpacked is no part of the
+// runner, so it goes either way.
 func SupersededRunner(entries []Entry, current []string, now time.Time) (folders, archives []string) {
-	if slices.Contains(current, "") {
-		return nil, nil
-	}
+	known := !slices.Contains(current, "")
 	for _, e := range entries {
 		version := strings.HasPrefix(e.Name, "bin.") || strings.HasPrefix(e.Name, "externals.")
-		archive := strings.HasPrefix(e.Name, "actions-runner-") && strings.HasSuffix(e.Name, ".tar.gz")
+		// The installer of Unix leaves a .tar.gz, that of Windows a .zip.
+		archive := strings.HasPrefix(e.Name, "actions-runner-") &&
+			(strings.HasSuffix(e.Name, ".tar.gz") || strings.HasSuffix(e.Name, ".zip"))
 		switch {
 		case !replacedLongAgo(e.Changed, now):
-		case version && e.Kind == Folder && !slices.Contains(current, e.Name):
+		case version && known && e.Kind == Folder && !slices.Contains(current, e.Name):
 			folders = append(folders, e.Name)
 		case archive && e.Kind == File:
 			archives = append(archives, e.Name)

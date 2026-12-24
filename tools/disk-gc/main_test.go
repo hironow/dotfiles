@@ -531,17 +531,18 @@ func TestHangs(t *testing.T) {
 // The real adapter, on a program that every system of this repo has.
 func TestAProgramThatDoesNotRunIsNoAnswer(t *testing.T) {
 	var system installed
-	if out, code := system.Output(time.Minute, "git", "--version"); code != 0 || !strings.HasPrefix(out, "git version") {
-		t.Errorf("git: %q, exit %d", out, code)
+	if out, problem, code := system.Output(time.Minute, "git", "--version"); code != 0 || !strings.HasPrefix(out, "git version") || problem != "" {
+		t.Errorf("git: %q, complained %q, exit %d", out, problem, code)
 	}
-	if _, code := system.Output(time.Minute, "git", "no-such-command"); code != 1 {
-		t.Errorf("a failing program: exit %d", code)
+	// What a program complains about is the only trace of why it refused.
+	if _, problem, code := system.Output(time.Minute, "git", "no-such-command"); code != 1 || !strings.Contains(problem, "no-such-command") {
+		t.Errorf("a failing program: complained %q, exit %d", problem, code)
 	}
-	if _, code := system.Output(time.Minute, "no-such-program"); code != -1 {
+	if _, _, code := system.Output(time.Minute, "no-such-program"); code != -1 {
 		t.Errorf("a missing program: exit %d", code)
 	}
 	t.Setenv("DISK_GC_TEST_HANGS", "1")
-	if _, code := system.Output(500*time.Millisecond, os.Args[0], "-test.run=^TestHangs$"); code != -1 {
+	if _, _, code := system.Output(500*time.Millisecond, os.Args[0], "-test.run=^TestHangs$"); code != -1 {
 		t.Errorf("a program past its limit: exit %d", code)
 	}
 	var shown strings.Builder

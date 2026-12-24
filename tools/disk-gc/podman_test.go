@@ -65,13 +65,18 @@ func TestOldContainersAndImagesGoAndTheOthersStay(t *testing.T) {
 			image("g", aged, "localhost/keep/model:latest"), image("h", aged, "one:latest", "two:latest"),
 		})
 	out, code := h.run(t)
-	const want = "container b, container c, container d, image b, image c, image d, image e, image g, image h"
+	const want = "container b, container c, container d, image b, image c, image d, image e, image g"
 	if got := h.left(); code != 0 || got != want {
 		t.Errorf("exit %d, left %s\n%s", code, got, out)
 	}
 	for _, said := range []string{
 		"podman: removed container " + fake.ID("a"), "podman: removed image " + fake.ID("a"), "podman: removed image " + fake.ID("f"),
-		"image " + fake.ID("g") + " stays (localhost/keep/model:latest)", "image " + fake.ID("h") + " stays; Podman refused",
+		"image " + fake.ID("g") + " stays (localhost/keep/model:latest)",
+		// An image with more than one name goes as well: every name but the
+		// last goes first, and the log says which, so that a person can put
+		// them back. The last one goes with the image.
+		"image " + fake.ID("h") + ": the name one:latest is gone (put it back: podman tag " + fake.ID("h") + " one:latest)",
+		"podman: removed image " + fake.ID("h") + `, with the names ["two:latest"]`,
 	} {
 		if !strings.Contains(out, said) {
 			t.Errorf("no %q in\n%s", said, out)
@@ -115,6 +120,53 @@ func TestWhatChangesDuringASweepOfPodmanStays(t *testing.T) {
 			out, code := h.run(t)
 			if code != 0 || seen < c.times || !strings.Contains(h.left(), "image a") {
 				t.Errorf("exit %d after %d times, left %s\n%s", code, seen, h.left(), out)
+			}
+		})
+	}
+}
+
+// Between the last look and the removal nobody looks again, so Podman itself is
+// the last guard: it refuses an image with two names, and one that a container
+// uses. The guard holds only while the image still carries a name of its own,
+// and an image that stays must not come out of the sweep without one.
+func TestAChangeAfterTheLastLookLeavesTheImageAndAName(t *testing.T) {
+	for name, c := range map[string]struct {
+		names  []string
+		change func(h *host)
+		keeps  string
+	}{
+		"a tag protects an image with one name": {[]string{"one:1"}, func(h *host) {
+			h.fakes.Podman.Images[0].Tags = append(h.fakes.Podman.Images[0].Tags, "localhost/keep/model:1")
+		}, "localhost/keep/model:1"},
+		"a tag protects an image with two names": {[]string{"one:1", "two:2"}, func(h *host) {
+			h.fakes.Podman.Images[0].Tags = append(h.fakes.Podman.Images[0].Tags, "localhost/keep/model:1")
+		}, "localhost/keep/model:1"},
+		"a container starts on an image with one name": {[]string{"one:1"}, func(h *host) {
+			h.fakes.Podman.Containers = append(h.fakes.Podman.Containers, container("n", "a", "running", time.Now()))
+		}, "one:1"},
+		"a container starts on an image with two names": {[]string{"one:1", "two:2"}, func(h *host) {
+			h.fakes.Podman.Containers = append(h.fakes.Podman.Containers, container("n", "a", "running", time.Now()))
+		}, "two:2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := engineHost(t, nil, []fake.Image{image("a", aged, c.names...)})
+			looks, changed := 0, false
+			h.fakes.Podman.Before = func(command string) {
+				if strings.HasPrefix(command, "image inspect ") {
+					looks++
+					return
+				}
+				if looks == 2 && !changed {
+					changed = true
+					c.change(h)
+				}
+			}
+			out, code := h.run(t)
+			if code != 0 || !changed || !strings.Contains(h.left(), "image a") {
+				t.Fatalf("exit %d, changed %v, left %s\n%s", code, changed, h.left(), out)
+			}
+			if tags := h.fakes.Podman.Images[0].Tags; !slices.Contains(tags, c.keeps) {
+				t.Errorf("the image stays with the names %q, without %s\n%s", tags, c.keeps, out)
 			}
 		})
 	}
@@ -187,7 +239,7 @@ func TestAnAnswerCountsForNothingWhenPodmanFailed(t *testing.T) {
 			h.fakes.Podman.Containers = nil
 		}
 		before := h.left()
-		answer, _ := h.fakes.Output(0, "podman", strings.Fields(command)...)
+		answer, _, _ := h.fakes.Output(0, "podman", strings.Fields(command)...)
 		if answer == "" {
 			t.Fatalf("%s: the fake says nothing", command)
 		}
@@ -258,5 +310,64 @@ func TestRootSweepsThePodmanOfEachRunnerAsItsUser(t *testing.T) {
 		if len(h.there()) != 0 {
 			t.Errorf("%s: the rest of the sweep did not go on: %q", name, h.there())
 		}
+	}
+}
+
+// A name that nobody saw belongs to somebody else, so the image keeps every
+// name it has. Only a sweep that saw every name may take them away.
+func TestAnImageThatGainedANameKeepsAllOfThem(t *testing.T) {
+	h := engineHost(t, nil, []fake.Image{image("a", aged, "one:1")})
+	seen := 0
+	h.fakes.Podman.Before = func(command string) {
+		if strings.HasPrefix(command, "image inspect ") {
+			if seen++; seen == 2 {
+				h.fakes.Podman.Images[0].Tags = []string{"one:1", "two:2"}
+			}
+		}
+	}
+	out, code := h.run(t)
+	if code != 0 || h.left() != "image a" || !slices.Equal(h.fakes.Podman.Images[0].Tags, []string{"one:1", "two:2"}) {
+		t.Errorf("exit %d, left %s, names %q\n%s", code, h.left(), h.fakes.Podman.Images[0].Tags, out)
+	}
+	if !strings.Contains(out, "carries the name two:2, which the look did not see") {
+		t.Errorf("does not say which name\n%s", out)
+	}
+}
+
+// The last wait comes before the second look, and the second look directly
+// before the first name goes: whatever started in between is still seen.
+func TestTheSecondLookSitsBetweenTheWaitAndTheFirstName(t *testing.T) {
+	h := engineHost(t, nil, []fake.Image{image("a", aged, "one:1", "two:2")})
+	var order []string
+	h.fakes.Jobs = func(int) fake.Answer {
+		order = append(order, "the wait")
+		return fake.Answer{Out: noJob}
+	}
+	h.fakes.Podman.Before = func(command string) {
+		for _, part := range []string{"ps ", "image inspect ", "untag ", "rmi "} {
+			if strings.HasPrefix(command, part) {
+				order = append(order, strings.TrimSpace(part))
+			}
+		}
+	}
+	if out, code := h.run(t); code != 0 || h.left() != "" {
+		t.Errorf("exit %d, left %s\n%s", code, h.left(), out)
+	}
+	at := slices.Index(order, "untag")
+	if at < 4 || !slices.Equal(order[at-3:at], []string{"the wait", "ps", "image inspect"}) {
+		t.Errorf("the order was %q", order)
+	}
+}
+
+// Podman says why it refused, and a person needs that reason.
+func TestWhatPodmanComplainedAboutIsInTheLog(t *testing.T) {
+	h := engineHost(t, nil, []fake.Image{image("a", aged, "one:1")})
+	h.fakes.Answers["podman rmi --no-prune "+fake.ID("a")] = fake.Answer{
+		Err:  "Error: image is in use by a container\ntime=\"2026-12-24\" level=error\n",
+		Code: 2,
+	}
+	out, _ := h.run(t)
+	if !strings.Contains(out, "stays; Podman: Error: image is in use by a container") || strings.Contains(out, "level=error") {
+		t.Errorf("the reason is not one line\n%s", out)
 	}
 }

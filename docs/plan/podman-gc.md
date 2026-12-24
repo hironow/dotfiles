@@ -4,9 +4,10 @@ ADR 0067 authorizes this narrower image/container GC policy. It does **not**
 retain ADR 0035's automatic build-cache growth guarantee. No real inventory,
 engine, machine, package manager, or service is used by the simulations.
 
-The Linux side is `disk-gc runner` (`tools/disk-gc`, Go) since 2026-12. The findings and the
-receipts below were made with the Bash script that it replaced. The Windows side is still
-`scripts/runner_gc_win.ps1`, and the Python harness now replays only that.
+Both sides are `disk-gc runner` (`tools/disk-gc`, Go) since 2026-12. The findings and the
+receipts below were made with the Bash and PowerShell scripts that it replaced; those scripts, and
+the Python harness that replayed them, are gone. The Go tests and the glossary carry the same
+checks now.
 
 ## What was found and how
 
@@ -22,140 +23,64 @@ receipts below were made with the Bash script that it replaced. The Windows side
 
 ## Model and implementation boundaries
 
-`scripts/spec/podman_image_gc.qnt` models one candidate and its parent. Its
-`Safety` contains only required properties. The initial observation and final
-observation are separate actions. A keep alias, metadata failure or foreign job
-may appear before final inspection. A container reference may appear after final
-inspection; nonforced engine removal refuses it. Equality at the retention
-threshold retains the image: deletion requires age **greater than** 7200 seconds.
+`glossary/Spec/podman_image.qnt` models one image and its parent, and
+`just glossary-check` checks every reachable state. The first look at the image, the look at the
+containers, the check for a job, the second look, and the removal are separate steps. A protection
+tag, a container, a job, or a failed read may come between any two of them. An image exactly as old
+as the retention stays. The claims, and the gaps that remain, are in
+[the generated glossary](../../glossary/docs/generated/glossary.md) and in
+[the findings](../../glossary/docs/findings.md).
 
-| Model property/action | Go guard (`tools/disk-gc`) | PowerShell guard / I/O boundary | PowerShell tests in `test_podman_gc_simulation.py` |
-| --- | --- | --- | --- |
-| `ForeignJobProtection` | `runner.Check`; `podmanMayGoOn` before every removal | `Test-ForeignWorker`, ancestry exclusion, recheck | `test_real_script_replay_scenarios`, `test_powershell_public_gc_replay` |
-| `ConfigurationProtection` | `readRetention`: digits only, bound before multiplication; a mistake stops every stage | `Get-PodmanCutoff`: decimal digit bound before integral conversion, clock exception/range checks | `test_invalid_or_excessive_retention_retains_both_inventories`, `test_decimal_leading_zeros_and_explicit_zero_collect` |
-| `AgeProtection` | `Rules.old`: parsed Created `< Cutoff` | `Test-PodmanImageEligible`: parsed Created `< Cutoff` | `test_real_script_two_hour_boundary`, `test_non_string_created_is_kept` |
-| `MetadataProtection` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image | guarded CLI result, strict JSON/property checks, exceptions retain remaining inventory | `test_malformed_or_different_full_image_identity_retained`, `test_different_full_image_identity_fails_closed` |
-| `ObservedKeepProtection`, `observe` | `localName` applied to each RepoTag; second image inspect | ordinal prefix comparison on every normalized RepoTag; second inspect | `late_keep` replay |
-| `ReferenceProtection`, `acquireReference` | `containers` read again, `InUse`; nonforced `podman rmi` | `Get-PodmanContainers`; nonforced guarded rmi | `test_mixed_native_reference_protection` |
-| `ParentProtection` | explicit `rmi --no-prune` | guarded `@('rmi', '--no-prune', ...)` | `test_powershell_public_gc_replay` |
-| `DeletePrecondition`, `remove` | `podmanImage`: all guards before individual rmi | all guards before individual guarded rmi | `test_real_script_replay_scenarios` |
+| Model property/action | Go guard (`tools/disk-gc`) |
+| --- | --- |
+| `busyStays` | `runner.Check`; `podmanMayGoOn` before every removal |
+| (outside the model: the sweep stops before these steps) | `readRetention`: digits only, bound before multiplication; a mistake stops every stage |
+| `youngStays` | `Rules.old`: parsed Created `< Cutoff` |
+| `unreadStays` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image |
+| `seenProtectedStays`, `lookAgain` | `localName` applied to each RepoTag; second image inspect |
+| `usedStays` | `containers` read again, `InUse`; nonforced `podman rmi` |
+| `noNameGoesWhenItGrew` | `AddedName` compares the two looks |
+| `gainedStays`, `protectedLaterStays`, `stayingKeepsAName` | `LastNameApart`: the last name stays on, so nonforced `podman rmi` refuses an image that gained one |
+| `parentStays` | explicit `rmi --no-prune` |
+| `remove` | `podmanImage`: all guards before individual rmi |
 
 The Go guards have their tests in `tools/disk-gc/internal/podman/podman_test.go` (the rules) and
 `tools/disk-gc/podman_test.go` (whole sweeps against the fake Podman in `tools/disk-gc/fake`).
 
-The scripted `*Test` runs include the old forced-removal/parent-pruning
-counterexample (`forceParentCounterexampleTest`). That test explicitly asserts
-**not** Safety after an unsafe command; the unsafe action is never in normal
-`step`. It is not an exception added to Safety. The normal simulation checks
-Safety after every step. Quint sampling is bounded bug finding, not exhaustive
-verification or proof of arbitrary real-engine behavior.
+The model also shows what each guard is for. Forced removal, removal without `--no-prune`, and a
+sweep without the second look each have a counterexample, and so has a sweep that takes the last name
+away before it removes the image.
 
 ## Seed replay of actual code
 
-The Python harness launches the complete `runner_gc_win.ps1` with
-`-PodmanOnly` when `pwsh` is available. `DOTFILES_TEST_PWSH` (older name:
-`PODMAN_GC_TEST_PWSH`) picks another PowerShell, such as `powershell.exe` for
-Windows PowerShell 5.1, which runs the GC in production; one that is not an
-executable fails the run instead of skipping. Each run prints the PowerShell
-version and edition it used. It does not copy or extract selectors.
-Only external I/O is replaced. PowerShell process discovery, clock
-and Start-Process are stubbed; a JSON-backed fake supplies CLI responses and a fake
-process replays timeout/tree-kill behavior.
-On Windows the replay runs in its temp directory and passes `PATHEXT`
-(without it, PowerShell opens the fake engine in a new window and reads no
-output), `SystemDrive`, temp and profile directories, and
-`-ExecutionPolicy Bypass`, as `disk-gc` does.
+A Python harness used to replay the whole PowerShell script against a fake engine, with a seed per
+run. It went with the script. What it proved now lives in Go:
 
-The fake checks deletion preconditions, foreign-job/age/metadata/observed-keep
-protection, reference preservation and a designated fresh parent after every
-engine I/O boundary. It records policy violations against actual deletion
-witnesses; this oracle never selects candidates. It requires the final image inspection immediately
-before rmi, rejects forced or cascading removal, and refuses a new reference or
-multiple tags without escalation. Image enumeration, inspection and container
-reference wire representations vary independently over full bare/prefixed IDs;
-the fake adapter resolves identity only, never eligibility. Malformed IDs and
-mismatched inspection IDs retain resources, while eligible native-shaped images
-must actually be collected. Container inspection identity remains separate.
-Malformed JSON IDs ending in newline or NUL are rejected; PowerShell uses
-absolute regex anchors.
+- `tools/disk-gc/internal/podman/podman_test.go` holds the rules: image IDs in every spelling,
+  `Created` values that cannot be read, every `RepoTag` against the protecting prefix, and a
+  container inventory that one unreadable answer keeps whole.
+- `tools/disk-gc/podman_test.go` runs whole sweeps against the fake engine in `tools/disk-gc/fake`,
+  which refuses what the real one refuses without `--force`: an image that a container uses, or that
+  has a second tag. A job, a tag or a new container can appear between any two steps.
+- `tools/disk-gc/internal/runner/settings_test.go` holds the reading of the retention, including
+  leading zeros (`08h`, `000120m`), explicit zero, and values so large that they reach back before
+  1970.
 
-The age oracle uses Python arbitrary-precision integers to interpret configured
-durations and signed-range clocks independently of the scripts. Actual image
-**and stopped-container** deletion witnesses are checked after every engine I/O.
-Regressions cover overflowing hours, huge h/m/d/s counts,
-leading zeros (including `08h`/`0007200s`), and explicit zero. Excessive duration
-means before the Unix epoch and retains both inventories. PowerShell's old
-`AddSeconds` range exception already failed closed: no equivalent unsafe PS
-integer-overflow deletion was demonstrated. Its new integral bound avoids
-floating-point duration parsing and aligns the retain-before-epoch policy.
+No test connects to a real engine, and none needs PowerShell any more.
 
-No subprocess can fall through to a real
-engine. PowerShell exits before filesystem janitors. HOME/profile
-and state are disposable. Assertions include the scenario and full CLI trace.
+## Compatible names
 
-```bash
-uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py
-# Every fault x keep x fresh x ID-spelling combination (96) instead of the covering set.
-PODMAN_GC_FULL_SWEEP=1 uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k scenarios
-# Required Windows/isolated PowerShell acceptance: absent pwsh fails explicitly.
-PODMAN_GC_REQUIRE_PWSH=1 uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k powershell
-# The same cases on a chosen PowerShell (powershell.exe = Windows PowerShell 5.1).
-DOTFILES_TEST_PWSH=/path/to/pwsh uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k powershell
-```
-
-Default coverage is 32 seeds. Missing `pwsh` is reported as unverified/skipped unless
-the explicit required-platform gate above is selected. It is not PowerShell
-acceptance. PowerShell 5.1 ASCII/source-compatibility checks run independently of
-runtime availability.
-
-`test-podman-gc-compat.yaml` runs `Get-PodmanJson` on native Windows PowerShell
-5.1 (`tests/powershell/get_podman_json_51.ps1`): `Created` in UTC, with an
-offset, and with nanoseconds stays the wire string; a one-element inspection
-comes back as the object itself, with `RepoTags` still an array (5.1's
-`ConvertFrom-Json` writes a top-level JSON array as one `Object[]`); and a bad
-reply throws. The full replays run on native 5.1 with
-`DOTFILES_TEST_PWSH=powershell.exe`, outside CI. The real watchdog and engine
-remain platform acceptance work. The same workflow runs the PowerShell replays on
-PowerShell 7.4.22, which is not supported. Its `ConvertFrom-Json` has no
-`-DateKind`: a `Created` it reads as a date becomes `DateTime`, and the replays
-expect the GC to keep that item. A form it does not read as a date, such as
-nanoseconds, stays a string and passes the usual checks.
-
-## Parent integration contract
-
-The parent reports this formal recipe is already wired in its separate worktree;
-this lane does not edit the shared justfile or require a new interface snippet.
-The integration contract remains **one** pinned variable
-(the existing canonical host/image pin remains unchanged):
-
-```just
-QUINT := "mise x npm:@informalsystems/quint@0.33.0 -- quint"
-```
-
-Keep the following required recipe, and `just spec-check` before the final success
-line of `check`. No checker absence or failed loop iteration is a success.
-The TypeScript evaluator is explicitly selected; it needs no downloaded Rust
-backend or optional Apalache/JVM verifier.
-
-```just
-[group('Lint')]
-spec-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for spec in scripts/spec/*.qnt; do
-        {{QUINT}} typecheck "$spec"
-        {{QUINT}} test "$spec" --backend typescript --max-samples 100
-        {{QUINT}} run "$spec" --backend typescript --invariant Safety --max-samples 1000 --max-steps 12 --seed 565 --verbosity 1
-    done
-    {{UV_RUN}} --group dev pytest -q tests/unit/test_podman_gc_simulation.py
-```
-
-Caller names: `RUNNER_GC_DOCKER_ONLY=1` → `RUNNER_GC_PODMAN_ONLY=1`,
-`-SkipDocker` → `-SkipPodman`, `-DockerTimeoutSec N` → `-PodmanTimeoutSec N`.
-Deprecated aliases remain restrictive and still use only Podman. The root justfile describes cleanup of stopped Podman containers and
+`RUNNER_GC_DOCKER_ONLY=1` means `RUNNER_GC_PODMAN_ONLY=1`. The old switches of the Windows script
+(`-SkipDocker`, `-SkipPodman`, `-DockerTimeoutSec`, `-PodmanTimeoutSec`) do nothing any more. The
+launcher `scripts/runner_gc_win.ps1` still accepts them, because an older installation may pass them:
+it says that `-SkipPodman` is gone, and ignores the others.
+The variable that remains is restrictive and still uses only Podman. The root justfile describes cleanup of stopped Podman containers and
 individually selected aged images, explicitly excluding build/mount cache.
 
 ## Remediation regression receipts
+
+This section records how the shell and PowerShell sweep was repaired. Both are gone, and so are the
+tests named here: `tools/disk-gc` holds the same cases in Go (see "Seed replay of actual code").
 
 Before production fixes, the full-digest structural fixture baseline passed
 12 tests. The two selected public-script regressions then failed real assertions:
@@ -181,13 +106,11 @@ required on this host; that failure is not PowerShell acceptance.
 
 ## Exclusions and remaining acceptance
 
-- Quint's `configurationOk` abstracts fail-closed configuration/clock validation;
-  mathematical integers do not model machine overflow. Concrete full-ID
-  representations/JSON/date parsing are also omitted from the abstraction.
-  The Go tests and the fake-I/O regressions, not Quint, check those details.
+- The model leaves out how the retention, the image IDs, JSON, and dates are read. The Go tests and
+  the fake-I/O regressions check those.
 - Arbitrary third-party retag **after** final inspection is not atomically fenced.
 - Foreign-job checks are point-in-time observations, not a global lock. The
-  existing explicit FORCE override is outside `ForeignJobProtection` in the model.
+  existing explicit FORCE override is outside the model.
 - Unchanged workspace, toolcache, apt/journal, WSL compaction and disk-cache
   policies are outside the new image-GC model. The dry run of both sides covers
   every stage.

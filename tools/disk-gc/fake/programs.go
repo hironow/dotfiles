@@ -7,9 +7,11 @@ import (
 	"time"
 )
 
-// Answer is what a program prints, and its exit code.
+// Answer is what a program prints, what it complains about, and its exit code.
 type Answer struct {
-	Out  string
+	Out string
+	// Err is what the program complained about when it failed.
+	Err  string
 	Code int
 }
 
@@ -42,27 +44,27 @@ func (p *Programs) Has(name string) bool {
 }
 
 // Output answers a command line. One that it does not know did not run.
-func (p *Programs) Output(_ time.Duration, name string, args ...string) (out string, code int) {
+func (p *Programs) Output(_ time.Duration, name string, args ...string) (out, problem string, code int) {
 	line := strings.Join(append([]string{name}, args...), " ")
 	if line == p.JobQuestion {
 		p.Checks++
 		answer := p.Jobs(p.Checks)
-		return answer.Out, answer.Code
+		return answer.Out, answer.Err, answer.Code
 	}
 	p.Ran = append(p.Ran, line)
 	if answer, known := p.Answers[line]; known {
-		return answer.Out, answer.Code
+		return answer.Out, answer.Err, answer.Code
 	}
 	if name == "podman" && p.Podman != nil {
 		answer := p.Podman.answer(args)
-		return answer.Out, answer.Code
+		return answer.Out, answer.Err, answer.Code
 	}
-	return "", -1
+	return "", "", -1
 }
 
 // Show answers in the same way, and prints to w.
 func (p *Programs) Show(w io.Writer, name string, args ...string) (code int) {
-	out, code := p.Output(0, name, args...)
+	out, _, code := p.Output(0, name, args...)
 	_, _ = io.WriteString(w, out)
 	return code
 }

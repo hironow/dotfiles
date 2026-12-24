@@ -291,117 +291,8 @@ def test_empty_marker_fails_before_any_engine_or_pytest_probe(
     assert not (sandbox / "pytest.json").exists()
 
 
-@pytest.fixture
-def model_project(sandbox: Path, test_project: Path) -> Path:
-    models = test_project / "scripts" / "spec"
-    models.mkdir(parents=True)
-    (models / "podman_image_gc.qnt").write_text("module fixture {}\n", encoding="utf-8")
-    (sandbox / "bin" / "mise").write_text(
-        f"#!{sys.executable}\n"
-        "import json, os, sys\nfrom pathlib import Path\n"
-        "args = sys.argv[1:]\n"
-        "with Path(os.environ['HOME'], 'mise.jsonl').open('a', encoding='utf-8') as f:\n"
-        "    f.write(json.dumps(args) + '\\n')\n"
-        "cmd = args[args.index('--') + 1:]\n"
-        "os.execvp(cmd[0], cmd)\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    checker = sandbox / "bin" / "quint"
-    checker.write_text(
-        f"#!{sys.executable}\n"
-        "import json, os, sys\nfrom pathlib import Path\n"
-        "with Path(os.environ['HOME'], 'quint.jsonl').open('a', encoding='utf-8') as f:\n"
-        "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-        "raise SystemExit(31 if os.environ['MODE'] == sys.argv[1] + '_error' else 0)\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    checker.chmod(0o755)
-    return test_project
-
-
-def test_formal_gate_runs_pinned_models_then_actual_script_simulation(
-    sandbox: Path, model_project: Path
-) -> None:
-    result = _run(sandbox, recipe="spec-check", project=model_project)
-    assert result.returncode == 0, result.stdout + result.stderr
-    checks = [
-        json.loads(line)
-        for line in (sandbox / "quint.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    model = "scripts/spec/podman_image_gc.qnt"
-    assert checks == [
-        ["typecheck", model],
-        ["test", model, "--backend", "typescript", "--max-samples", "100"],
-        [
-            "run",
-            model,
-            "--backend",
-            "typescript",
-            "--invariant",
-            "Safety",
-            "--max-samples",
-            "1000",
-            "--max-steps",
-            "12",
-            "--seed",
-            "565",
-            "--verbosity",
-            "1",
-        ],
-    ]
-    tools = [
-        json.loads(line)
-        for line in (sandbox / "mise.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    assert all(
-        row[:4] == ["x", "npm:@informalsystems/quint@0.35.0", "--", "quint"]
-        for row in tools[:3]
-    )
-    audit = json.loads((sandbox / "pytest.json").read_text(encoding="utf-8"))
-    # one worker per core, as `just test-unit` runs the same file (the
-    # simulation is about half of check-except-go's time when serial)
-    assert audit["args"][:7] == [
-        "run",
-        "--frozen",
-        "--group",
-        "dev",
-        "--with",
-        "pytest-xdist==3.8.0",
-        "pytest",
-    ]
-    assert audit["args"][7:9] == ["-n", "auto"]
-    assert "tests/unit/test_podman_gc_simulation.py" in audit["args"]
-    assert not (sandbox / "podman.log").exists()
-
-
-@pytest.mark.parametrize(
-    "mode", ["typecheck_error", "test_error", "run_error", "pytest_error"]
-)
-def test_formal_gate_does_not_suppress_checker_or_simulation_failures(
-    sandbox: Path, model_project: Path, mode: str
-) -> None:
-    result = _run(sandbox, recipe="spec-check", project=model_project, mode=mode)
-    assert result.returncode != 0
-    if mode != "pytest_error":
-        assert not (sandbox / "pytest.json").exists()
-
-
-def test_formal_gate_refuses_an_empty_model_inventory(
-    sandbox: Path, model_project: Path
-) -> None:
-    (model_project / "scripts/spec/podman_image_gc.qnt").unlink()
-    result = _run(sandbox, recipe="spec-check", project=model_project)
-    assert result.returncode != 0
-    assert not (sandbox / "quint.jsonl").exists()
-    assert not (sandbox / "pytest.json").exists()
-
-
-@pytest.mark.parametrize("spec_status", [0, 23])
-def test_strict_check_propagates_the_formal_gate(
-    sandbox: Path, spec_status: int
-) -> None:
+@pytest.mark.parametrize("leg_status", [0, 23])
+def test_strict_check_propagates_a_failed_leg(sandbox: Path, leg_status: int) -> None:
     just = shutil.which("just")
     assert just
     justfile = sandbox / "justfile"
@@ -416,7 +307,7 @@ def test_strict_check_propagates_the_formal_gate(
         '#!/bin/sh\nprintf "%s %s\\n" "${PARENT_RECIPE}" "$*" >> "$HOME/dispatch"\n'
         'case "$*" in\n'
         '  check-except-go) PARENT_RECIPE=$1 exec "$REAL_JUST" --justfile "$HOME/justfile" "$1" ;;\n'
-        '  spec-check) exit "$SPEC_STATUS" ;;\n'
+        '  rttm-check) exit "$LEG_STATUS" ;;\n'
         "esac\n",
         encoding="utf-8",
     )
@@ -428,16 +319,16 @@ def test_strict_check_propagates_the_formal_gate(
         justfile=justfile,
         env_overrides={
             "REAL_JUST": just,
-            "SPEC_STATUS": str(spec_status),
+            "LEG_STATUS": str(leg_status),
             "PARENT_RECIPE": "check",
         },
     )
     calls = (sandbox / "dispatch").read_text(encoding="utf-8").splitlines()
     assert calls.count("check check-except-go") == 1
-    assert calls.count("check-except-go spec-check") == 1
-    assert (result.returncode == 0) == (spec_status == 0), result.stderr
-    if spec_status:
-        assert calls[-1] == "check-except-go spec-check"
+    assert calls.count("check-except-go rttm-check") == 1
+    assert (result.returncode == 0) == (leg_status == 0), result.stderr
+    if leg_status:
+        assert calls[-1] == "check-except-go rttm-check"
     else:
         assert calls[-2:] == ["check go-lint", "check go-test"]
 
