@@ -6,10 +6,13 @@ and an argument they do not know have to stop them before they look at a home.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import agent_mcp
 import claude_homes
