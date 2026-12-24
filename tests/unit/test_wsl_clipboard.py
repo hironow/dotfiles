@@ -150,4 +150,3 @@ def test_failures_are_visible(sandbox: Path, failed: str) -> None:
         assert (sandbox / "apt.log").read_text(encoding="utf-8").splitlines() == [
             "update"
         ]
-

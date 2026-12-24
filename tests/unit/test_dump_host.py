@@ -29,7 +29,6 @@ SCRIPT = ROOT / "scripts" / "dump_host.sh"
 HOSTS = ("harness", "macbook", "windows")
 
 
-
 def _dump(
     tmp_path: Path,
     hosts: tuple[str, ...] = HOSTS,
