@@ -72,11 +72,11 @@ func TestOldContainersAndImagesGoAndTheOthersStay(t *testing.T) {
 	for _, said := range []string{
 		"podman: removed container " + fake.ID("a"), "podman: removed image " + fake.ID("a"), "podman: removed image " + fake.ID("f"),
 		"image " + fake.ID("g") + " stays (localhost/keep/model:latest)",
-		// An image with more than one name goes as well: its names go first,
-		// and the log says which, so that a person can put them back.
+		// An image with more than one name goes as well: every name but the
+		// last goes first, and the log says which, so that a person can put
+		// them back. The last one goes with the image.
 		"image " + fake.ID("h") + ": the name one:latest is gone (put it back: podman tag " + fake.ID("h") + " one:latest)",
-		"image " + fake.ID("h") + ": the name two:latest is gone",
-		"podman: removed image " + fake.ID("h"),
+		"podman: removed image " + fake.ID("h") + `, with the names ["two:latest"]`,
 	} {
 		if !strings.Contains(out, said) {
 			t.Errorf("no %q in\n%s", said, out)
@@ -120,6 +120,53 @@ func TestWhatChangesDuringASweepOfPodmanStays(t *testing.T) {
 			out, code := h.run(t)
 			if code != 0 || seen < c.times || !strings.Contains(h.left(), "image a") {
 				t.Errorf("exit %d after %d times, left %s\n%s", code, seen, h.left(), out)
+			}
+		})
+	}
+}
+
+// Between the last look and the removal nobody looks again, so Podman itself is
+// the last guard: it refuses an image with two names, and one that a container
+// uses. The guard holds only while the image still carries a name of its own,
+// and an image that stays must not come out of the sweep without one.
+func TestAChangeAfterTheLastLookLeavesTheImageAndAName(t *testing.T) {
+	for name, c := range map[string]struct {
+		names  []string
+		change func(h *host)
+		keeps  string
+	}{
+		"a tag protects an image with one name": {[]string{"one:1"}, func(h *host) {
+			h.fakes.Podman.Images[0].Tags = append(h.fakes.Podman.Images[0].Tags, "localhost/keep/model:1")
+		}, "localhost/keep/model:1"},
+		"a tag protects an image with two names": {[]string{"one:1", "two:2"}, func(h *host) {
+			h.fakes.Podman.Images[0].Tags = append(h.fakes.Podman.Images[0].Tags, "localhost/keep/model:1")
+		}, "localhost/keep/model:1"},
+		"a container starts on an image with one name": {[]string{"one:1"}, func(h *host) {
+			h.fakes.Podman.Containers = append(h.fakes.Podman.Containers, container("n", "a", "running", time.Now()))
+		}, "one:1"},
+		"a container starts on an image with two names": {[]string{"one:1", "two:2"}, func(h *host) {
+			h.fakes.Podman.Containers = append(h.fakes.Podman.Containers, container("n", "a", "running", time.Now()))
+		}, "two:2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := engineHost(t, nil, []fake.Image{image("a", aged, c.names...)})
+			looks, changed := 0, false
+			h.fakes.Podman.Before = func(command string) {
+				if strings.HasPrefix(command, "image inspect ") {
+					looks++
+					return
+				}
+				if looks == 2 && !changed {
+					changed = true
+					c.change(h)
+				}
+			}
+			out, code := h.run(t)
+			if code != 0 || !changed || !strings.Contains(h.left(), "image a") {
+				t.Fatalf("exit %d, changed %v, left %s\n%s", code, changed, h.left(), out)
+			}
+			if tags := h.fakes.Podman.Images[0].Tags; !slices.Contains(tags, c.keeps) {
+				t.Errorf("the image stays with the names %q, without %s\n%s", tags, c.keeps, out)
 			}
 		})
 	}

@@ -35,7 +35,7 @@ The two Windows tasks launch through `run-hidden.exe` so no window appears on th
 Check status with `just status`, which runs `disk-gc status` and only reads.
 It shows the timers, tasks, services and hooks of both sides, says whether the runner accepts the hook and whether it refused one since the hook was last set, and then asks GitHub what it sees.
 On Windows it reads Task Scheduler with `schtasks` and the services with `sc`, and takes only the numbers they carry: the words beside them are written in the language of the machine.
-The distro answers for its own side: `disk-gc status` runs inside it, and hands over its runners with `disk-gc status --identities`, so that the server is asked once per owner.
+The distro answers for its own side: `disk-gc status --side` runs inside it and prints only that side, and `disk-gc status --identities` hands over its runners, so that the server is asked once per owner.
 
 ## Hook registration
 
@@ -84,9 +84,10 @@ Image IDs accept only a full 64-character lowercase hex string or the same prefi
 - Images are checked for creation time, all `RepoTags`, and container references. Images whose info fails to fetch or parse are kept. Image info is re-read right before deletion.
 - Creation time `Created` is read as the raw string written by Podman; a value in another shape is kept as unknown age. Both operating systems read it the same way now, so no PowerShell version decides it any more.
 - If any alias matches `RUNNER_GC_KEEP_TAG_PREFIX` (default `keep/`), the entire image is kept. `keep/model:latest` and `localhost/keep/model:latest` match the same protection; arbitrary prefixes and registry-qualified names work.
-- An image that carries more than one name goes as well (owner's decision, 2026-12-24). Podman refuses to remove such an image by ID, and `--force` would take the containers that use it along, so GC takes the names the last look saw away one by one with `podman untag <ID> <name>` and then removes the image with `podman rmi --no-prune <ID>`. No forced removal, and no cascading parent-image removal.
-- The second look at the containers and at the names comes after the last job check and directly before the first name goes. A name that the look did not see — a `keep/` name above all — keeps every name of that image, and nothing is removed.
-- The log names every name that went, so you can put one back with `podman tag <ID> <name>`. If Podman refuses half way, the image stays with the names that are left, and the next sweep finishes the work.
+- An image that carries more than one name goes as well (owner's decision, 2026-12-24). Podman refuses to remove such an image by ID, and `--force` would take the containers that use it along, so GC takes every name but the last away one by one with `podman untag <ID> <name>` and then removes the image with `podman rmi --no-prune <ID>`, which takes the last name along. No forced removal, and no cascading parent-image removal.
+- The second look at the containers and at the names comes after the last job check and directly before the first change. A name that appeared between the two looks — a `keep/` name above all — keeps every name of that image, and nothing is removed.
+- After the second look nobody looks again, and Podman itself is the guard: without `--force` it refuses an image that a container uses, and one that carries two names. That is why the last name stays on until the end. A name or a container that appears this late keeps the image, which then still has a name; the names that went before are in the log. The one exception is an image that had no name at all at the second look: a tag that appears after it does not save it.
+- The log names every name that went before the image, so you can put one back with `podman tag <ID> <name>`, and the name that went with it. If Podman refuses half way, the image stays with the names that are left, and the next sweep finishes the work.
 - A name that was pulled by digest (`ghcr.io/...@sha256:...`) is not in `RepoTags`, and Podman 5.7.0 refuses to take it away (`tag not known`), so GC leaves it to the final `rmi`. If Podman refuses there, the image stays and the log carries Podman's own reason.
 - An image that is rejected because a container appeared is left alone.
 

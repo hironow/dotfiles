@@ -229,6 +229,19 @@ func TestANameThatWasNotSeenBelongsToSomebodyElse(t *testing.T) {
 	}
 }
 
+func TestTheLastNameOfAnImageIsPartedFromTheOthers(t *testing.T) {
+	for name, c := range map[string]struct{ names, others, last []string }{
+		"no name":     {nil, nil, nil},
+		"one name":    {[]string{"a:1"}, nil, []string{"a:1"}},
+		"two names":   {[]string{"a:1", "b:2"}, []string{"a:1"}, []string{"b:2"}},
+		"three names": {[]string{"a:1", "b:2", "c:3"}, []string{"a:1", "b:2"}, []string{"c:3"}},
+	} {
+		if others, last := LastNameApart(c.names); !slices.Equal(others, c.others) || !slices.Equal(last, c.last) {
+			t.Errorf("%s: %q and %q", name, others, last)
+		}
+	}
+}
+
 func TestTheReasonOfPodmanIsOneBoundedLine(t *testing.T) {
 	for name, c := range map[string]struct{ complaint, want string }{
 		"one line":     {"Error: it is in use\n", "Error: it is in use"},

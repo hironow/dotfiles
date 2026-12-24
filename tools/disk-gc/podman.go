@@ -91,7 +91,7 @@ func (s *runnerSweep) podmanContainers(rules podman.Rules) error {
 }
 
 // podmanImage looks at the image twice. The second look comes after the last
-// wait and directly before the first name goes, so that a container, or a name,
+// wait and directly before the first change, so that a container, or a name,
 // that appeared in between still keeps the image.
 func (s *runnerSweep) podmanImage(rules podman.Rules, id string) error {
 	seen, ok := s.mayRemoveImage(rules, id)
@@ -117,16 +117,19 @@ func (s *runnerSweep) podmanImage(rules podman.Rules, id string) error {
 	return nil
 }
 
-// removeImage takes the names of an image away one by one and then removes it
-// by its ID. Podman refuses an image that has more than one name, and --force
-// would take the containers that use it along, which is the last guard against
-// a job that has just started.
+// removeImage takes every name but the last away, one by one, and then removes
+// the image by its ID, which takes the last name along. --force would take the
+// containers that use it along as well. Without it Podman is the last guard
+// against what happened since the last look: it refuses an image that a
+// container uses, and one that carries two names. An image without a name of
+// its own would lose the second of these to a tag that has just appeared.
 func (s *runnerSweep) removeImage(id string, names []string) {
 	if s.settings.DryRun {
 		s.say("DRY-RUN: podman: would remove image %s, names %q", id, names)
 		return
 	}
-	for _, name := range names {
+	others, last := podman.LastNameApart(names)
+	for _, name := range others {
 		if _, problem, code := s.Output(podmanLimit, "podman", "untag", id, name); code != 0 {
 			s.say("podman: image %s keeps the name %s and stays; Podman: %s", id, name, podman.Reason(problem))
 			return
@@ -137,7 +140,7 @@ func (s *runnerSweep) removeImage(id string, names []string) {
 		s.say("podman: image %s stays; Podman: %s", id, podman.Reason(problem))
 		return
 	}
-	s.say("podman: removed image %s", id)
+	s.say("podman: removed image %s, with the names %q", id, last)
 }
 
 func (s *runnerSweep) mayRemoveImage(rules podman.Rules, id string) (names []string, ok bool) {

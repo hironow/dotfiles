@@ -39,6 +39,8 @@ as the retention stays. The claims, and the gaps that remain, are in
 | `unreadStays` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image |
 | `seenProtectedStays`, `lookAgain` | `localName` applied to each RepoTag; second image inspect |
 | `usedStays` | `containers` read again, `InUse`; nonforced `podman rmi` |
+| `noNameGoesWhenItGrew` | `AddedName` compares the two looks |
+| `gainedStays`, `protectedLaterStays`, `stayingKeepsAName` | `LastNameApart`: the last name stays on, so nonforced `podman rmi` refuses an image that gained one |
 | `parentStays` | explicit `rmi --no-prune` |
 | `remove` | `podmanImage`: all guards before individual rmi |
 
@@ -46,7 +48,8 @@ The Go guards have their tests in `tools/disk-gc/internal/podman/podman_test.go`
 `tools/disk-gc/podman_test.go` (whole sweeps against the fake Podman in `tools/disk-gc/fake`).
 
 The model also shows what each guard is for. Forced removal, removal without `--no-prune`, and a
-sweep without the second look each have a counterexample.
+sweep without the second look each have a counterexample, and so has a sweep that takes the last name
+away before it removes the image.
 
 ## Seed replay of actual code
 
@@ -68,11 +71,16 @@ No test connects to a real engine, and none needs PowerShell any more.
 ## Compatible names
 
 `RUNNER_GC_DOCKER_ONLY=1` means `RUNNER_GC_PODMAN_ONLY=1`. The old switches of the Windows script
-(`-SkipDocker`, `-SkipPodman`, `-DockerTimeoutSec`, `-PodmanTimeoutSec`) are gone with it.
+(`-SkipDocker`, `-SkipPodman`, `-DockerTimeoutSec`, `-PodmanTimeoutSec`) do nothing any more. The
+launcher `scripts/runner_gc_win.ps1` still accepts them, because an older installation may pass them:
+it says that `-SkipPodman` is gone, and ignores the others.
 The variable that remains is restrictive and still uses only Podman. The root justfile describes cleanup of stopped Podman containers and
 individually selected aged images, explicitly excluding build/mount cache.
 
 ## Remediation regression receipts
+
+This section records how the shell and PowerShell sweep was repaired. Both are gone, and so are the
+tests named here: `tools/disk-gc` holds the same cases in Go (see "Seed replay of actual code").
 
 Before production fixes, the full-digest structural fixture baseline passed
 12 tests. The two selected public-script regressions then failed real assertions:

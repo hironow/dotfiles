@@ -206,6 +206,14 @@ func AddedName(seen, carried []string) string {
 	return ""
 }
 
+// LastNameApart parts the names of an image that goes: the others are taken
+// away one by one, and the last one stays for Podman to remove along with the
+// image. An image without a name has neither.
+func LastNameApart(names []string) (others, last []string) {
+	at := max(0, len(names)-1)
+	return names[:at], names[at:]
+}
+
 // Reason is what Podman complained about, as one line of the log: the first
 // line, and no more than it needs.
 func Reason(complaint string) string {
