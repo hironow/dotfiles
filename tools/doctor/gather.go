@@ -108,9 +108,7 @@ func (d *doctor) report() []machine.Finding {
 	add(machine.Optional("just", d.tool("just", "--version")))
 	add(machine.Optional("uv", d.tool("uv", "--version")))
 	add(machine.Optional("mise", d.tool("mise", "--version")))
-	brew := d.tool("brew", "--version")
-	add(machine.Brew(d.host, brew))
-	add(machine.BrewDocker(d.host, d.brewPackages(brew.Found)))
+	add(d.homebrew())
 	add(machine.Gcloud(d.host, d.tool("gcloud", "--version"), d.windowsGcloud()))
 	add(machine.Pnpm(d.host, d.tool("pnpm", "--version")))
 	add(machine.Optional("npm", d.tool("npm", "--version")))
@@ -160,7 +158,13 @@ func (d *doctor) podmanCompose() []machine.Finding {
 		return machine.PodmanCompose(false, false, "")
 	}
 	out := d.run("podman-compose", "--version")
-	return machine.PodmanCompose(true, out.ExitCode == 0, firstLine(out.Combined()))
+	return machine.PodmanCompose(true, out.ExitCode == 0, out.Combined())
+}
+
+func (d *doctor) homebrew() []machine.Finding {
+	brew := d.tool("brew", "--version")
+	return append(machine.Brew(d.host, brew),
+		machine.BrewDocker(d.host, brew, d.brewPackages(brew.Found))...)
 }
 
 func (d *doctor) brewPackages(found bool) machine.BrewPackages {

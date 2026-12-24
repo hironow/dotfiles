@@ -179,9 +179,10 @@ var dockerPackages = []string{
 }
 
 // BrewDocker names the disallowed Docker packages of a macOS machine,
-// together with the command that removes them.
-func BrewDocker(host Host, packages BrewPackages) []Finding {
-	if host.OS != Darwin {
+// together with the command that removes them. A machine without Homebrew has
+// no packages to name, and Brew has already reported that it is missing.
+func BrewDocker(host Host, brew Tool, packages BrewPackages) []Finding {
+	if host.OS != Darwin || !brew.Found {
 		return nil
 	}
 	if !packages.Readable {
@@ -483,13 +484,25 @@ func distroRoot(root DistroRoot) []Finding {
 // PodmanCompose reports the Compose provider. Being on PATH is not enough:
 // the provider runs inside its mise-managed environment, and a broken one
 // fails only when it is called.
-func PodmanCompose(found, ran bool, version string) []Finding {
+func PodmanCompose(found, ran bool, output string) []Finding {
 	switch {
 	case !found:
 		return one(report.Err, "podman-compose", "missing; install the declared mise tool")
 	case !ran:
 		return one(report.Err, "podman-compose", "provider cannot run; check its mise-managed environment")
 	default:
-		return one(report.OK, "podman-compose", version)
+		return one(report.OK, "podman-compose", onOneLine(output))
 	}
+}
+
+// onOneLine keeps every line of a version answer in one finding:
+// podman-compose names podman's version first and its own after it.
+func onOneLine(output string) string {
+	var kept []string
+	for _, line := range strings.Split(output, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			kept = append(kept, trimmed)
+		}
+	}
+	return strings.Join(kept, "; ")
 }
