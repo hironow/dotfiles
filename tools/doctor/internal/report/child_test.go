@@ -66,6 +66,40 @@ func TestACheckerThatSpeaksForItselfKeepsItsLinesAndIsWatchedAnyway(t *testing.T
 	}
 }
 
+func TestAnExitThatMeansAViolationWasFoundIsAnAnswer(t *testing.T) {
+	t.Parallel()
+	policy := report.Lenient{Name: "ollama-inspection", Ran: true, NotApplicableExit: 3, ViolationExit: 1}
+	cases := []struct {
+		name    string
+		exit    int
+		output  string
+		problem bool
+	}{
+		{"a violation", 1, "ERR  ollama-owner - two owners", false},
+		{"a clean run", 0, "OK   ollama-owner - one owner", false},
+		{"a crash with the same exit", 1, "", true},
+		{"another exit", 2, "ERR  ollama-owner - two owners", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			verdict := policy.Take(report.ChildRun{ExitCode: c.exit, Output: c.output})
+			if got := verdict.Problem != (report.Line{}); got != c.problem {
+				t.Errorf("Problem = %+v, want one: %v", verdict.Problem, c.problem)
+			}
+			if want := strings.Count(c.output, " - "); len(verdict.Lines) != want {
+				t.Errorf("Lines = %+v, want the checker's %d", verdict.Lines, want)
+			}
+		})
+	}
+	// A checker that has no such exit is broken when it does not end with 0.
+	plain := report.Lenient{Name: "ai-tools", Ran: true}.
+		Take(report.ChildRun{ExitCode: 1, Output: "WARN rtk - two copies"})
+	if plain.Problem.Level != report.Warn {
+		t.Errorf("exit 1 of a checker that always ends with 0 = %+v, want a WARN", plain.Problem)
+	}
+}
+
 func TestLinesACheckerPrintsThatCarryNoLevelAreCounted(t *testing.T) {
 	t.Parallel()
 	// doctor.sh drops them, so a traceback among good lines is invisible.

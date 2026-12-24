@@ -17,6 +17,10 @@ type builtChild struct {
 	// source is the checkout the binary must match, under tools/.
 	source string
 	args   []string
+	// offlineVar is the environment variable with which the operator keeps
+	// this checker off the network, by setting it to 1. The checker must
+	// know --offline. Empty means the checker has no such switch.
+	offlineVar string
 	// advisory marks a checker whose error is advice this repository cannot
 	// act on, so it may never fail the run (ADR-0065).
 	advisory bool
@@ -26,10 +30,11 @@ type builtChild struct {
 
 var builtChildren = []builtChild{
 	{
-		name:    "ca",
-		source:  "ca-doctor",
-		args:    []string{"--summary"},
-		missing: "CA check unavailable -- run: just ca-doctor-build; then just doctor (docs/runbook/ca-doctor.md)",
+		name:       "ca",
+		source:     "ca-doctor",
+		args:       []string{"--summary"},
+		offlineVar: "CA_DOCTOR_OFFLINE",
+		missing:    "CA check unavailable -- run: just ca-doctor-build; then just doctor (docs/runbook/ca-doctor.md)",
 	},
 	{
 		name:    "crypto",
@@ -58,6 +63,9 @@ type pythonChild struct {
 	// notApplicableExit is the exit code with which the checker says this
 	// host is outside its policy.
 	notApplicableExit int
+	// violationExit is the exit code with which the checker says it ran and
+	// found an error. Zero means it ends with 0 whatever it found.
+	violationExit int
 }
 
 var pythonChildren = []pythonChild{
@@ -77,6 +85,7 @@ var pythonChildren = []pythonChild{
 		args:              []string{"--check"},
 		unavailable:       "uv missing: Ollama ownership unverified",
 		notApplicableExit: 3,
+		violationExit:     1,
 	},
 }
 
@@ -104,6 +113,9 @@ func (d *doctor) builtChild(child builtChild) []machine.Finding {
 		}}}
 	}
 	args := append([]string{"--source", d.path("tools", child.source)}, child.args...)
+	if child.offlineVar != "" && d.env(child.offlineVar) == "1" {
+		args = append(args, "--offline")
+	}
 	out := d.run(binary, args...)
 	run := report.ChildRun{ExitCode: out.ExitCode, Output: out.Combined()}
 	verdict := report.AcceptChild(child.name, run)
@@ -119,6 +131,7 @@ func (d *doctor) pythonChild(child pythonChild, hasUv bool) []machine.Finding {
 		Ran:               hasUv,
 		Unavailable:       child.unavailable,
 		NotApplicableExit: child.notApplicableExit,
+		ViolationExit:     child.violationExit,
 	}
 	var out port.Output
 	if hasUv {
