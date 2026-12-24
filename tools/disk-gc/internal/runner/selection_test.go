@@ -104,9 +104,11 @@ func TestAReplacedRunnerVersionGoesAfterADay(t *testing.T) {
 	if !slices.Equal(folders, []string{"bin.2.1", "externals.2.1"}) || !slices.Equal(archives, wantArchives) {
 		t.Errorf("folders %q, archives %q", folders, archives)
 	}
-	// Without the links the runner may live in any of these folders.
+	// Without the links the runner may live in any of these folders, so none
+	// of them goes. The archive that the installer left is no part of it.
 	for _, current := range [][]string{{"", ""}, {"bin.2.3", ""}, {"", "externals.2.3"}} {
-		if folders, archives := SupersededRunner(entries, current, now); len(folders)+len(archives) != 0 {
+		folders, archives := SupersededRunner(entries, current, now)
+		if len(folders) != 0 || !slices.Equal(archives, wantArchives) {
 			t.Errorf("links to %q: folders %q, archives %q", current, folders, archives)
 		}
 	}
