@@ -21,7 +21,7 @@ fi
 [ -z "$content" ] && exit 0
 
 # Common high-confidence token shapes (OpenAI / Anthropic / GitHub / AWS /
-# PEM / Slack / GitLab / Google API key). Deliberately minimal — see the
+# PEM / Slack / GitLab / Google API key / Tailscale). Deliberately minimal — see the
 # enforcement playbook: the primary wall is a real secret scanner in CI.
 # Slack requires a digit-led tail: real tokens are digit-led, and the
 # looser class blocked doc placeholders like xoxb-your-token-here.
@@ -34,7 +34,7 @@ fi
 # turned into "no match" (a large write holding a key passed). Here the status
 # is grep's alone. A here-string would do that too, but bash 3.2 writes it to a
 # temp file, and a temp dir it cannot write would skip grep entirely.
-if grep -Eq 'sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[0-9][0-9A-Za-z-]{9,}|glpat-[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{35}' < <(printf '%s' "$content"); then
+if grep -Eq 'sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[0-9][0-9A-Za-z-]{9,}|glpat-[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{35}|tskey-[a-z]+-[0-9A-Za-z]{4,}-[0-9A-Za-z]{4,}' < <(printf '%s' "$content"); then
   echo "BLOCKED: content looks like a live secret (API key / token / private key). Do not commit secrets; use a secret manager and reference via env var." >&2
   exit 2
 fi
