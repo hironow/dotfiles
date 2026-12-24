@@ -157,7 +157,7 @@ function Invoke-Jev {
   param([string]$JevHost, [string[]]$Rest)
   $jev = Join-Path $HOME 'dotfiles/output/jev/jev.exe'
   if (Test-Path -LiteralPath $jev) { & $jev launch $JevHost @Rest; return }
-  Write-Host "Jev: $jev is missing (run just jev-build); starting $JevHost unrouted" -ForegroundColor Yellow
+  Write-Warning "Jev: $jev is missing (run just jev-build); starting $JevHost unrouted"
   $saved = $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY
   $env:TYPESAFE_API_KEY = $null; $env:TYPESAFE_AI_API_KEY = $null
   try { & $JevHost @Rest } finally { $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY = $saved }

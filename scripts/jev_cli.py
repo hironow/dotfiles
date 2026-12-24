@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Ask the Jev binary the EGM questions, so no judgement is written twice.
 
 The EGM pin, the release deploy resolved and what a complete bundle must hold
@@ -29,15 +28,18 @@ def binary() -> Path:
 
 
 def run(*args: str) -> str:
-    """One Jev command, its output as text."""
+    """One Jev command, its output as text. A refusal keeps Jev's own reason:
+    the judgement is made once, in Go, and said once, here."""
     done = subprocess.run(
         [str(binary()), *args],
-        check=True,
+        check=False,
         capture_output=True,
         encoding="utf-8",
         errors="replace",
         env=os.environ.copy(),
     )
+    if done.returncode != 0:
+        raise ValueError(done.stderr.strip() or f"jev {' '.join(args)} failed")
     return done.stdout
 
 

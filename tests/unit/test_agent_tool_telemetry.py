@@ -14,7 +14,7 @@ and because a tool that reads only the general opt-out must see it too.
 
 Every one of these sources covers processes a shell or Claude Code starts. A
 headroom process started by something else carries them EXPLICITLY instead
-(`scripts/jev_headroom.py`'s proxy), because the proxy reads neither Claude's
+(the proxy `jev` starts), because the proxy reads neither Claude's
 settings nor an interactive shell's mise env. `just doctor` then reads all
 three sources back off this machine (`scripts/ai_tools_check.py`), and asks
 headroom itself whether its beacon is on.
@@ -32,22 +32,9 @@ TELEMETRY_OFF = {
     "DO_NOT_TRACK": "1",
 }
 
-# What a headroom process must carry, wherever it was started from.
-HEADROOM_OFF = {k: v for k, v in TELEMETRY_OFF.items() if k != "RTK_TELEMETRY_DISABLED"}
-
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import ai_tools_check
-import jev_headroom as hr
-
-
-def test_the_proxy_process_carries_them_whatever_it_inherited() -> None:
-    """The proxy is not started by a shell or by Claude Code, so none of the
-    sources above reaches it: j-cc sets them on the process itself, and an
-    inherited `on` must not win."""
-    env = hr.proxy_env({"HEADROOM_BEACON": "on", "DO_NOT_TRACK": "0", "PATH": "p"})
-    assert {name: env.get(name) for name in HEADROOM_OFF} == HEADROOM_OFF
-    assert env["PATH"] == "p", "the rest of the environment passes through"
 
 
 def test_the_doctor_checks_the_same_switches_this_test_declares() -> None:

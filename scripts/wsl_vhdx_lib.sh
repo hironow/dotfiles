@@ -59,7 +59,7 @@ wsl_vhdx_facts() {
 # SIDs WSL itself adds (NT VIRTUAL MACHINE\<vm>, and an AppContainer SID that
 # only narrows access). Everything else - Users, Authenticated Users, Everyone,
 # a sandbox group, another account - is not. An allowlist, like
-# scripts/jev_core.py's windows_acl_is_private: a denylist misses whatever SID
+# tools/jev's keyfile.WindowsPrivate: a denylist misses whatever SID
 # this machine happens to mint.
 _wsl_vhdx_trusted() { # $1 sid, $2 user sid
   case "$1" in

@@ -1,9 +1,11 @@
 # 分かったこと: Jev の起動と配備
 
 `Glossary/JevLaunch.lean`、`Spec/proxy_handover.qnt`、`Spec/extension_placement.qnt` で確かめたこと。
-対象は `scripts/jev_core.py`、`scripts/jev_launch.py`、`scripts/jev_headroom.py`、
-`scripts/install_pi_extensions.py` で、用語集を書いたときは、どれも変えていない。
-直した設計は [docs/plan/go-cli-migration.md](../../docs/plan/go-cli-migration.md) の
+用語集を書いたときの対象は Python(`scripts/jev_core.py`、`scripts/jev_launch.py`、
+`scripts/jev_headroom.py`、`scripts/install_pi_extensions.py`)で、どれも変えていなかった。
+その後、同じ振る舞いを `tools/jev` の Go に移し、ここで直した設計のうち
+**鍵・起こす前の記録・中身で見る置き換え・rename による書き込み**を入れた。移した先は
+[docs/plan/go-cli-migration.md](../../docs/plan/go-cli-migration.md) の
 「段階 3 の 2 つ目: Jev の起動と検証」にある。
 
 ## 1. proxy の受け渡し(`Spec/proxy_handover.qnt`)
@@ -13,25 +15,26 @@
 
 | 設計 | 動いている proxy は 1 つ以下 | 途中にいる起動は 1 つ以下 | 終わったとき、見つけられない proxy は無い |
 | --- | --- | --- | --- |
-| いまのコード(鍵なし・用意できてから記録) | 反例 | 反例 | 反例 |
+| 移行前の Python(鍵なし・用意できてから記録) | 反例 | 反例 | 反例 |
 | 鍵で 1 つに限る | 反例 | 成り立つ | 反例 |
-| さらに、起こす前に port を記録 | 反例 | 成り立つ | 反例 |
+| さらに、起こす前に port を記録(**いまの Go**) | 反例 | 成り立つ | 反例 |
 | さらに、記録に proxy の素性も書く | 成り立つ | 成り立つ | 成り立つ |
 
 読み取れること。
 
-1. いまのコードは、同じ瞬間に始めた 2 本が、それぞれ proxy を起こす。片方は誰にも使われない。
+1. 移行前の Python は、同じ瞬間に始めた 2 本が、それぞれ proxy を起こす。片方は誰にも使われない。
 2. 鍵は、同時に起きるのを止めるだけで、**中断**には効かない。起動が「起こした」あと
    「記録する」前に死ぬと、その proxy はどの記録も指さないまま生き続ける。
 3. **起こす前に port を記録しても、穴は閉じない。** 記録された port の proxy が、まだ
    用意の途中(`/health` が答えない)だと、次の起動はそれを「いない」と読み、別の port を選ぶ。
-   残った方は、誰にも見つけられない。
+   残った方は、誰にも見つけられない。いまの Go はここまでを入れてあるので、この隙間が残っている。
 4. 閉じるには、記録に proxy の素性(process)も書き、その process が生きている間は別の port を
    選ばない、までが要る。代わりに、用意の途中に来た 1 本は proxy 無しで動く。素性が別の
-   process に回ると、どの起動も proxy を起こさなくなる。これは未決の問いにした。
+   process に回ると、どの起動も proxy を起こさなくなる。これは未決の問いにしたままで、
+   いまの Go も入れていない。
 
 どの設計でも、`/health` が headroom として答えた proxy しか使わない
-(`usesOnlyReadyProxy` は、いまのコードでも成り立つ)。
+(`usesOnlyReadyProxy` は、移行前の Python でも成り立っていた)。
 
 ## 2. 拡張の置き場所(`Spec/extension_placement.qnt`)
 
@@ -41,18 +44,19 @@
 
 | 設計 | 鍵は我々の拡張にしか渡らない | 人のファイルは触られない | 書きかけが残らない | 中断してもやり直せば直る |
 | --- | --- | --- | --- | --- |
-| 在るかだけ見る・直接書く | 反例 | 成り立つ | 反例 | 反例 |
-| 中身が source と同じか見る・一時ファイル経由で書く | 成り立つ | 成り立つ | 成り立つ | 成り立つ |
+| 在るかだけ見る・直接書く(移行前の Python) | 反例 | 成り立つ | 反例 | 反例 |
+| 中身が source と同じか見る・一時ファイル経由で書く(**いまの Go**) | 成り立つ | 成り立つ | 成り立つ | 成り立つ |
 
 読み取れること。
 
-1. いまの `jev_launch.extension_installed()` は、`jev-sonnet-fallback.ts` が**ファイルとして在るか**
-   しか見ない。人が同じ名前で別のものを置けば、鍵はそれに渡る。
+1. 移行前の `jev_launch.extension_installed()` は、`jev-sonnet-fallback.ts` が**ファイルとして在るか**
+   しか見なかった。人が同じ名前で別のものを置けば、鍵はそれに渡る。いまの
+   `World.extensionReady` は、source への link か、1 バイトも違わないコピーのときだけ渡す。
 2. 1 行目の印だけでも足りない。印を写した別の中身に、鍵は渡る。source と 1 バイトも違わないことを
    見るまで、この性質は成り立たない。
 3. 設定(`settings.json`)を直に書くと、途中で止まったとき壊れた JSON が残り、
    もう一度動かしても直らない。一時ファイルに書いてから rename すれば、どちらも起きない。
-4. 「人のファイルを置き換えない」は、いまの設計でも成り立っている。壊したくないのはここなので、
+4. 「人のファイルを置き換えない」は、移行前の設計でも成り立っていた。壊したくないのはここなので、
    直した設計でも同じ性質を検査している。
 
 ## 限界
@@ -60,6 +64,7 @@
 - 確かめたのは、この 2 つのモデルの中と、`Glossary/JevLaunch.lean` に写した判定(effort の
   決め方、Windows の ACL の読み方)だけである。「Jev の起動が安全だ」とは言っていない。
 - effort と ACL の判定は、Python から Lean に**写した**ものである。写し間違いは、この用語集では
-  見つからない。`tests/unit/jev_effort_cases.json` の場合を `#guard` で 4 つ止めてある。
+  見つからない。`tests/unit/jev_effort_cases.json` の場合を `#guard` で 4 つ止めてあり、同じ
+  ファイルを Go の `internal/effort` の test も読む。
 - 道具を使わないモデルとの比較はしていない。「モデルが見つけた」とは書かず、
   「コードを読んで気づき、モデルで確かめた」と書く。

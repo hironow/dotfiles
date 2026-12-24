@@ -124,7 +124,7 @@ function fallbackCandidates(exhausted: ReadonlySet<string>, available: readonly 
 const JEV_URL = "https://api.typesafe.ai/v1/systemone";
 const JEV_TIMEOUT_MS = 5000;
 const MAX_STATE_CHARS = 8000;
-// Same questions and thresholds as scripts/jev_launch.py (tests/unit/jev_effort_cases.json
+// Same questions and thresholds as tools/jev (tests/unit/jev_effort_cases.json
 // keeps both in step). Jev answers atomic questions; this code combines them.
 const QUESTIONS = {
   difficulty: {

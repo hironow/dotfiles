@@ -27,7 +27,7 @@ const (
 	ClaudePlugins = "dump/harness/claude-plugins.json"
 	PiPackages    = "dump/harness/pi-packages.json"
 	SkillLock     = "dump/harness/skill-lock.json"
-	JevEGMPins   = "tools/jev/internal/piagent/egm.go"
+	JevEGMPins    = "tools/jev/internal/piagent/egm.go"
 )
 
 // DeclarationFiles names the inputs needed to load declared items.
@@ -213,7 +213,7 @@ func Check(it Item, t Target, up Upstream) error {
 				}
 			}
 			if len(missing) > 0 {
-				return fmt.Errorf("egm %s changed its layout (missing %s); agent-bump cannot move it: change the required files in scripts/install_pi_extensions.py and the four EGM pins together in one PR, then run the deploy installers (docs/runbook/egm.md)",
+				return fmt.Errorf("egm %s changed its layout (missing %s); agent-bump cannot move it: change the required files in tools/jev/internal/piagent and the four EGM pins together in one PR, then run the deploy installers (docs/runbook/egm.md)",
 					t.Version, strings.Join(missing, ", "))
 			}
 		}

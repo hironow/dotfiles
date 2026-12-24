@@ -108,7 +108,7 @@ Following [Anthropic's Sonnet 5.5 recommendations](https://platform.claude.com/d
 If Jev is unreachable or its response cannot be parsed, it also falls back to `medium`.
 NaN, infinity, and values that overflow when converted to a number are rejected.
 If strict structure probability is validly 0.7 or higher, `high` is selected even if the difficulty value is invalid.
-Thresholds live in `scripts/jev_core.py`, and the Pi extension uses the same values (`tests/unit/jev_effort_cases.json` verifies parity).
+Thresholds live in `tools/jev/internal/effort`, and the Pi extension uses the same values (`tests/unit/jev_effort_cases.json` verifies parity).
 
 ## Per-worker selection
 
@@ -132,7 +132,7 @@ Claude Code's Agent tool has no effort parameter; a subagent's effort is fixed p
 So `j-cc` injects the following two items only for new sessions (via `--settings` and `--agents`, without changing global config; see "Resuming a previous session" above for why they are omitted on resume).
 
 - `worker-medium` and `worker-high`: worker definitions differing only in effort
-- `PreToolUse` hook (`scripts/jev_claude_hook.py`): rewrites default worker launches to whichever definition Jev selected
+- `PreToolUse` hook (`jev hook agent`): rewrites default worker launches to whichever definition Jev selected
 
 Only launches whose `subagent_type` is `general-purpose`, `worker`, or unset are rewritten.
 `Explore`, custom agents, and launches with an explicit `model` are left untouched.
@@ -166,7 +166,7 @@ Jev is asked four questions in one call: the same two questions as for effort le
 
 If strict structure is needed (0.7 or higher), Sol steps up to `high` and Astra steps up to `medium`.
 Because Astra costs far more per unit than Sol, it is chosen only when confidence is high.
-Thresholds live in `scripts/jev_core.py` and are pinned against real cases in `tests/unit/jev_codex_cases.json`.
+Thresholds live in `tools/jev/internal/effort` and are pinned against real cases in `tests/unit/jev_codex_cases.json`.
 
 ### From Claude Code
 
@@ -248,7 +248,7 @@ Starting two `j-cc` sessions nearly simultaneously may start two proxies (each u
 The headroom version is pinned (`config/mise/config.toml`) and bumped manually.
 After bumping, verify two invariants with `just doctor`.
 `headroom-telemetry` checks that headroom itself reports beacon off (`headroom telemetry --json`).
-`headroom-cli` checks that `headroom proxy --help` lists the flags passed by `jev_headroom.proxy_command`.
+`headroom-cli` checks that `headroom proxy --help` lists the flags passed by `proxy.Command` in `tools/jev`.
 `/health`'s response shape is checked by `headroom-proxy` when a proxy is running (if the shape changes, `j-cc` waits for the proxy and then launches without headroom).
 Verify the Codex worker path with `just jev-headroom-verify`.
 
@@ -397,7 +397,7 @@ just jev-headroom-verify rtk      # Both headroom and rtk in one session (works 
 It starts a verification-only proxy on a free port, logs request messages to a temporary directory, and stops the proxy and deletes the logs afterward.
 Pointing at that proxy, it runs one non-interactive (`claude -p`) session with the same environment and hooks as `j-cc` and launches one plain worker.
 It judges from the proxy log (marker in the session's and worker's first messages) and the hook log, without relying on the model's reply.
-For Codex verification, it runs the real `jev_codex_exec.py` and makes it reuse the verification proxy via the state file (`JEV_HEADROOM_STATE_DIR`).
+For Codex verification, it runs the real `jev codex-exec` and makes it reuse the verification proxy via the state file (`JEV_HEADROOM_STATE_DIR`).
 Although headroom does not log Codex (Responses API) request messages, it logs the client as `codex`, which the check counts (only this runner uses the verification proxy).
 For `rtk` verification, it runs a session with the same environment as `j-cc` in an empty temporary directory and has Bash run `ls -la` once.
 It passes (`PASS`) if the proxy log has a request from that session and rtk's own count in that directory (`rtk gain -p`) is at least 1 (only Claude's rtk hook can increment the latter).

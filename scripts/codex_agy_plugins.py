@@ -3,7 +3,7 @@
 Also removes the plugins Codex must not keep (CODEX_BANNED).
 
 Claude Code and Pi read EGM from their declarations (claude_plugins.py,
-install_pi_extensions.py). Codex and Antigravity have none, so this step
+`jev pi install`). Codex and Antigravity have none, so this step
 follows the Pi pin: Codex's marketplace at the same tag, and Antigravity from
 the verified Pi bundle. `just deploy` runs it after the Pi step; a machine
 without the CLI is skipped. --check reports what either lacks and changes

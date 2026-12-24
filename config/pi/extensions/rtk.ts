@@ -1,7 +1,7 @@
 // dotfiles-managed: rtk
 // Vendored from rtk 1.4.0 (`rtk init -g --agent pi`), https://github.com/rtk-ai/rtk
 // Copyright the rtk authors; Apache License 2.0 (https://github.com/rtk-ai/rtk/blob/master/LICENSE).
-// scripts/install_pi_extensions.py places it in every Pi agent dir, so rtk rewrites
+// `jev pi install` places it in every Pi agent dir, so rtk rewrites
 // bash commands in every Pi session (ADR 0047: dotfiles owns rtk's integration points).
 // Refresh it by regenerating with a newer rtk; keep everything below unmodified.
 // --- upstream rtk.ts follows, unmodified ---

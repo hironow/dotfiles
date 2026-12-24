@@ -11,13 +11,13 @@ import (
 )
 
 // The EGM pins. `just agent-bump egm` rewrites these two lines, and every other
-// EGM pin, together.
-const (
-	// EGMSource is the package and the tag we install.
-	EGMSource = "git:github.com/google/elephant-goldfish-model@v0.2.0"
-	// EGMCommit is the revision that tag must resolve to.
-	EGMCommit = "95a088f4348798a1e0053d026d27d9b4b81ec613"
-)
+// EGM pin, together, so each one stands alone at the start of its line.
+
+// EGMSource is the package and the tag we install.
+const EGMSource = "git:github.com/google/elephant-goldfish-model@v0.2.0"
+
+// EGMCommit is the revision that tag must resolve to.
+const EGMCommit = "95a088f4348798a1e0053d026d27d9b4b81ec613"
 
 // EGMPackage is the package without its tag.
 const EGMPackage = "git:github.com/google/elephant-goldfish-model"

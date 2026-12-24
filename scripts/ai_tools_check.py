@@ -125,7 +125,9 @@ class Facts:
     # a tool not on PATH maps to None
     checks: Mapping[str, Mapping[str, str | None] | None]
     # (recorded port, its /health answer or None); None: no record
-    headroom_proxy: tuple[int, Mapping[str, object] | None] | None
+    # the recorded port, whether it is a ready headroom proxy, whether anything
+    # answered /health there at all, and the keys of what answered
+    headroom_proxy: tuple[int, bool, bool, tuple[str, ...]] | None
     codex_files: Mapping[str, str]  # CODEX_FILES in ~/.codex ("" when absent)
     # What the tools say about themselves (None: no answer)
     rtk_help: str | None  # `rtk --help`
@@ -844,10 +846,10 @@ def gather(home: Path) -> Facts:
         headroom_proxy=None
         if port is None
         else (
-            port,
+            int(port),
             bool(jev.get("proxy_ready")),
             bool(jev.get("proxy_answered")),
-            tuple(jev.get("proxy_keys") or ()),
+            tuple(str(key) for key in jev.get("proxy_keys") or ()),
         ),
         codex_files={name: _text(codex_home / name) for name in CODEX_FILES},
         rtk_help=_run([rtk_exe, "--help"]) if rtk_exe else None,

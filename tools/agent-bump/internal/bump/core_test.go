@@ -60,7 +60,7 @@ func files() map[string]string {
 		ClaudePlugins: claudeJSON,
 		PiPackages:    piJSON,
 		SkillLock:     skillJSON,
-		JevEGMPins:   installerPy,
+		JevEGMPins:    installerPy,
 	}
 }
 
@@ -199,7 +199,7 @@ func TestEGMEditsEveryPinTogether(t *testing.T) {
 	for path, want := range map[string]string{
 		ClaudePlugins: `"google/elephant-goldfish-model#v0.1.2"`,
 		PiPackages:    `"git:github.com/google/elephant-goldfish-model@v0.1.2"`,
-		JevEGMPins:   `EGMCommit = "` + sha + `"`,
+		JevEGMPins:    `EGMCommit = "` + sha + `"`,
 	} {
 		if !strings.Contains(out[path], want) || strings.Contains(out[path], "v0.1.0") {
 			t.Errorf("%s:\n%s", path, out[path])

@@ -2,6 +2,7 @@ package piagent_test
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -336,5 +337,33 @@ func TestEGMContextRefusesMalformedMarkers(t *testing.T) {
 				t.Error("it was accepted")
 			}
 		})
+	}
+}
+
+func TestTheRequiredLayoutIsTheOneV020Ships(t *testing.T) {
+	// The v0.2.0 tree (commit 95a088f) adds the lightweight workflow.
+	var skills []string
+	for _, path := range piagent.RequiredPaths() {
+		if strings.HasPrefix(path, "skills/") {
+			skills = append(skills, path)
+		}
+	}
+	want := []string{
+		"skills/egm-bootstrap/SKILL.md",
+		"skills/egm-brainstorm/SKILL.md",
+		"skills/egm-draft/SKILL.md",
+		"skills/egm-drift-report/SKILL.md",
+		"skills/egm-lite/SKILL.md",
+		"skills/egm-resolve/SKILL.md",
+		"skills/egm-review/SKILL.md",
+		"skills/egm-review-loop/SKILL.md",
+	}
+	sort.Strings(skills)
+	sort.Strings(want)
+	if !slices.Equal(skills, want) {
+		t.Fatalf("skills = %v, want %v", skills, want)
+	}
+	if !slices.Contains(piagent.RequiredPaths(), "agents/inventive_catalyst.md") {
+		t.Fatal("the personas are not required")
 	}
 }

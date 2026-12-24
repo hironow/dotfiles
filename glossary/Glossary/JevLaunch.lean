@@ -29,91 +29,91 @@ def terms : List (Entry Term Ctx) := [
   -- 起動と配備
   { id := launch, label := "起動", context := .jev,
     gloss := "`j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい",
-    anchors := ["scripts/jev_launch.py#def main() -> None:", ".zshrc#j-cc() {"] },
+    anchors := ["tools/jev/launch.go#func (w World) runLaunch(", ".zshrc#j-cc() {"] },
   { id := deployment, label := "配備", context := .piHome,
     gloss := "`just pi-extensions-install` の 1 回。Pi の package、拡張、agent、EGM の bundle を置く。段ごとに進み、どの段でも止まりうる",
-    anchors := ["scripts/install_pi_extensions.py#def install("] },
+    anchors := ["tools/jev/pi.go#func (w World) installPi("] },
   { id := interruption, label := "中断", role := some .stop, context := .jev,
     gloss := "起動か配備が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と配備だけで、起こした proxy と、置いたファイルはその後も残る",
     defDeps := [launch, deployment] },
   { id := directLaunch, label := "proxy 無しの起動", role := some .fallbackChannel, context := .jev,
     gloss := "proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない",
     defDeps := [launch],
-    anchors := ["scripts/jev_headroom.py#launching without it"] },
+    anchors := ["tools/jev/headroom.go#launching without it"] },
 
   -- proxy
   { id := proxy, label := "proxy", role := some .resource, context := .proxy,
     gloss := "headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の機体に 1 つで足りる",
-    anchors := ["scripts/jev_headroom.py#def ensure_proxy("] },
+    anchors := ["tools/jev/headroom.go#func (w World) proxyPort("] },
   { id := launchLock, label := "起動の鍵", role := some .hold, context := .proxy,
-    gloss := "「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。起動が落ちたら OS が外す。いまのコードには無い",
+    gloss := "「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を作って取り、起動が落ちたら OS が外す。鍵が空かない起動は、待たずに proxy 無しで起こす",
     defDeps := [launch, proxy],
-    anchors := ["scripts/jev_headroom.py#there is no lock and no stored PID"] },
+    anchors := ["tools/jev/proxyhost.go#func (proxyHost) Lock(", "tools/jev/headroom.go#release, taken := w.Proxy.Lock("] },
   { id := proxyRecord, label := "記録", role := some .entitlement, context := .proxy,
     gloss := "`~/.cache/jev/headroom.json` に書いた port。次の起動が proxy を見つける唯一の手がかりで、当たりでしかない。使う前に必ず確かめ直す",
     defDeps := [proxy],
-    anchors := ["scripts/jev_headroom.py#def write_state("] },
+    anchors := ["tools/jev/internal/proxy/proxy.go#func WriteRecord("] },
   { id := healthAnswer, label := "`/health` の答え", role := some .externalConfirmation, context := .proxy,
     gloss := "proxy が自分で用意できたという答え。起動の外で決まり、止められず、遅れて来る。決まった形(`service` が `headroom-proxy`、`ready` が真)でなければ、使わない",
     defDeps := [proxy],
-    anchors := ["scripts/jev_headroom.py#def is_headroom("] },
+    anchors := ["tools/jev/internal/proxy/proxy.go#func (h Health) IsHeadroom("] },
   { id := readyDeadline, label := "待ちの上限", role := some .deadline, context := .proxy,
     gloss := "用意できるのを待つ上限。過ぎたら、起こした proxy を止めて proxy 無しで起動する",
     defDeps := [healthAnswer, directLaunch],
-    anchors := ["scripts/jev_headroom.py#wait_seconds: float = 60.0"] },
+    anchors := ["tools/jev/headroom.go#const readyWait = 60 * time.Second"] },
   { id := lostProxy, label := "見つけられない proxy", context := .proxy,
     gloss := "動いているのに、どの記録も指していない proxy。誰も使わず、誰も止めず、port と memory を持ち続ける",
     defDeps := [proxy, proxyRecord],
-    anchors := ["scripts/jev_headroom.py#may each start a proxy"] },
+    anchors := ["tools/jev/headroom.go#and starts its own"] },
 
   -- Pi の home
   { id := destination, label := "置き場所", role := some .resource, context := .piHome,
     gloss := "`~/.pi/agent/extensions/<名前>.ts` のように、1 つのファイルが座る場所。中身は 1 つだけで、持ち主は我々か人のどちらかである",
     defDeps := [deployment],
-    anchors := ["scripts/install_pi_extensions.py#destination = agent_dir / "] },
+    anchors := ["tools/jev/pi.go#destination := filepath.Join(agentDir, \"extensions\", name)"] },
   { id := ourFile, label := "我々のファイル", context := .piHome,
     gloss := "この checkout の source への symlink か、source と 1 バイトも違わないコピー。1 行目の印だけでは、中身が source と同じとは言えない",
     defDeps := [destination],
-    anchors := ["scripts/install_pi_extensions.py#EXTENSION_MARKER = "] },
+    anchors := ["tools/jev/internal/piagent/egm.go#ExtensionMarker = "] },
   { id := userFile, label := "人のファイル", context := .piHome,
     gloss := "置き場所に在る、我々のものでない中身。配備は決して置き換えず、理由を出して次の置き場所に進む",
     defDeps := [destination, ourFile],
-    anchors := ["scripts/install_pi_extensions.py#refusing to replace "] },
+    anchors := ["tools/jev/pi.go#refusing to replace "] },
   { id := takeOver, label := "引き取り", context := .piHome,
     gloss := "上流の道具(`rtk init`)がそのまま書いたファイルを、我々のものに置き換えること。中身が上流の書いたものと同じときだけ認める",
     defDeps := [destination, ourFile],
-    anchors := ["scripts/install_pi_extensions.py#take-over"] },
+    anchors := ["tools/jev/internal/piagent/piagent.go#TakeOver Action = \"take-over\""] },
   { id := retirement, label := "退役", context := .piHome,
     gloss := "source の無くなった拡張を、置き場所から消すこと。我々が置いたと印で分かるものだけを消す",
     defDeps := [destination, ourFile],
-    anchors := ["scripts/install_pi_extensions.py#def _retire_extensions("] },
+    anchors := ["tools/jev/pi.go#func (w World) retireExtensions("] },
 
   -- 鍵
   { id := keyFile, label := "鍵ファイル", context := .jev,
     gloss := "`~/.config/jev/env`(無ければ `~/.env`)。`TYPESAFE_API_KEY` の行を持つ。他人が読めるなら使わない。読み込むだけで、shell として実行はしない",
     defDeps := [launch],
-    anchors := ["scripts/jev_launch.py#KEY_FILES = "] },
+    anchors := ["tools/jev/key.go#var keyFiles = []string{"] },
   { id := aclVerdict, label := "権限の判定", context := .jev,
     gloss := "鍵ファイルを使ってよいかの判定。POSIX では、持ち主が自分で、group と other に権限が無いこと。Windows では、持ち主と Allow の ACE が全部、自分か SYSTEM か Administrators であること",
     defDeps := [keyFile],
-    anchors := ["scripts/jev_core.py#def windows_acl_is_private("] },
+    anchors := ["tools/jev/internal/keyfile/keyfile.go#func WindowsPrivate("] },
   { id := keyHandoff, label := "鍵の受け渡し", context := .piHome,
     gloss := "Pi の拡張にだけ、環境変数で鍵を 1 回渡すこと。拡張は読み込みの直後に環境から消すので、bash の道具にも子の session にも見えない。渡してよいのは、置いてある拡張が我々のファイルのときだけである",
     defDeps := [keyFile, ourFile],
-    anchors := ["scripts/jev_core.py#JEV_KEY_HANDOFF",
+    anchors := ["tools/jev/internal/launch/launch.go#JEV_KEY_HANDOFF",
                 "config/pi/extensions/jev-sonnet-fallback.ts#JEV_KEY_HANDOFF",
-                "scripts/jev_launch.py#def extension_installed()"] },
+                "tools/jev/launch.go#func (w World) extensionReady() bool {"] },
   { id := effortChoice, label := "effort の決め方", context := .jev,
     gloss := "Jev の答えから effort を決める規則。構造の厳しさを先に見て、0.7 以上なら high。そうでなければ difficulty を見て、確信度が 0.5 未満なら medium、score が 1.5 以上なら high、ほかは medium",
     defDeps := [launch],
-    anchors := ["scripts/jev_core.py#def effort_from_answers("] }
+    anchors := ["tools/jev/internal/effort/effort.go#func FromAnswers("] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
 
 /-! ## effort の決め方
 
-`jev_core.effort_from_answers` を写した。小数は 100 倍の整数で書く(0.7 は 70)。使えない値
+`effort.FromAnswers`(移行前は `jev_core.effort_from_answers`)を写した。小数は 100 倍の整数で書く(0.7 は 70)。使えない値
 (欠け、真偽値、NaN、無限、数にならないもの)は `none` にした。判定は、構造の厳しさを先に見る。 -/
 
 structure Answers where
@@ -198,7 +198,7 @@ def currentReads : Dacl → List String
 def aceAllowed (user owner sid : String) : Bool :=
   decide ((if sid = "S-1-3-4" then owner else sid) ∈ trusted user)
 
-/-- いまの判定(`jev_core.windows_acl_is_private`)。 -/
+/-- いまの判定(`keyfile.WindowsPrivate`)。 -/
 def currentPrivate (user owner : String) (d : Dacl) : Bool :=
   decide (owner ∈ trusted user) && (currentReads d).all (aceAllowed user owner)
 
@@ -268,15 +268,15 @@ def claims : List (Claim Term) := [
       (∀ user owner aces, repairedPrivate user owner (.allow aces) = true → owner ∈ trusted user)
       (fun user owner aces h => repaired_needs_a_trusted_owner user owner aces h) },
 
-  -- proxy: いまのコード(鍵が無く、用意できてから記録する)
+  -- proxy: 移行前の Python(鍵が無く、用意できてから記録する)
   { about := [proxy, launch, launchLock],
-    statement := "いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである",
+    statement := "鍵が無く、用意できてから記録する設計(移行前の Python)では、1 台の機体で動いている proxy は多くても 1 つである",
     verdict := .counterexample, evidence := .violated (handover "now" "atMostOneProxy") },
   { about := [proxy, launchLock, launch],
-    statement := "いまのコードでは、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである",
+    statement := "鍵が無い設計(移行前の Python)では、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである",
     verdict := .counterexample, evidence := .violated (handover "now" "noTwoInFlight") },
   { about := [interruption, lostProxy, proxyRecord],
-    statement := "いまのコードでは、起動が全部終わったとき、見つけられない proxy は残らない",
+    statement := "用意できてから記録する設計(移行前の Python)では、起動が全部終わったとき、見つけられない proxy は残らない",
     verdict := .counterexample, evidence := .violated (handover "now" "settledNoLostProxy") },
 
   -- proxy: 鍵で 1 つに限る
@@ -290,12 +290,12 @@ def claims : List (Claim Term) := [
     statement := "鍵で 1 つに限れば、1 台の機体で動いている proxy は多くても 1 つになる",
     verdict := .counterexample, evidence := .violated (handover "locked" "atMostOneProxy") },
 
-  -- proxy: 起こす前に記録する
+  -- proxy: 鍵で 1 つに限り、起こす前に記録する(いまの Go のコード)
   { about := [interruption, lostProxy, proxyRecord],
-    statement := "起こす前に port を記録すれば、中断した起動が残した proxy は、いつでも次の起動が見つける",
+    statement := "いまのコード(鍵で 1 つに限り、起こす前に port を記録する)では、中断した起動が残した proxy は、いつでも次の起動が見つける",
     verdict := .counterexample, evidence := .violated (handover "recorded_first" "settledNoLostProxy") },
   { about := [interruption, proxy, proxyRecord],
-    statement := "起こす前に port を記録すれば、1 台の機体で動いている proxy は多くても 1 つになる",
+    statement := "いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである",
     verdict := .counterexample, evidence := .violated (handover "recorded_first" "atMostOneProxy") },
 
   -- proxy: 記録に素性も書く

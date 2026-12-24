@@ -11,7 +11,7 @@ module proxy_handover {
   // true: 「確かめる・選ぶ・起こす・記録する」を鍵で 1 つに限る。鍵は、起動が落ちたら外れる。
   const LOCK: bool
   // true: 起こす前に、使うつもりの port を記録に書く。
-  // false: 用意できたのを見てから書く(いまのコード)。
+  // false: 用意できたのを見てから書く(移行前の Python)。
   const RECORD_FIRST: bool
   // true: 記録は proxy の素性も持ち、記録された proxy が生きている間は、別の port を選ばない。
   const RECORD_IDENTITY: bool
@@ -177,7 +177,7 @@ module proxy_handover {
     LAUNCHES.forall(l => using.get(l) == "none" or port.get(using.get(l)) == "up")
 }
 
-// いまのコード: 鍵が無く、用意できてから記録する。
+// 移行前の Python: 鍵が無く、用意できてから記録する。
 module now {
   import proxy_handover(LOCK = false, RECORD_FIRST = false, RECORD_IDENTITY = false).*
 
@@ -225,7 +225,7 @@ module locked {
       .expect(live("p1") and live("p2"))
 }
 
-// 鍵で 1 つに限り、起こす前に port を記録する。
+// いまのコード(Go): 鍵で 1 つに限り、起こす前に port を記録する。
 module recorded_first {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false).*
 

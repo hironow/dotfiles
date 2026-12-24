@@ -75,7 +75,7 @@
 | 中断 | `interruption` | jev | 起動か配備が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と配備だけで、起こした proxy と、置いたファイルはその後も残る | 起動, 配備 |  |
 | proxy 無しの起動 | `directLaunch` | jev | proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない | 起動 |  |
 | proxy | `proxy` | proxy | headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の機体に 1 つで足りる |  |  |
-| 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。起動が落ちたら OS が外す。いまのコードには無い | 起動, proxy |  |
+| 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を作って取り、起動が落ちたら OS が外す。鍵が空かない起動は、待たずに proxy 無しで起こす | 起動, proxy |  |
 | 記録 | `proxyRecord` | proxy | `~/.cache/jev/headroom.json` に書いた port。次の起動が proxy を見つける唯一の手がかりで、当たりでしかない。使う前に必ず確かめ直す | proxy |  |
 | `/health` の答え | `healthAnswer` | proxy | proxy が自分で用意できたという答え。起動の外で決まり、止められず、遅れて来る。決まった形(`service` が `headroom-proxy`、`ready` が真)でなければ、使わない | proxy |  |
 | 待ちの上限 | `readyDeadline` | proxy | 用意できるのを待つ上限。過ぎたら、起こした proxy を止めて proxy 無しで起動する | `/health` の答え, proxy 無しの起動 |  |
@@ -99,14 +99,14 @@
 | 証明済み | 構造の厳しさがそれに満たないとき、difficulty が使えなければ medium になる(コードから写した判定で確かめた) | effort の決め方 | Lean: `Glossary.JevLaunch.unusable_difficulty_is_medium` |
 | 反例あり | いまの Windows の判定は、直した判定と同じ答えを出す(コードから写した判定で比べた) | 鍵ファイル, 権限の判定 | Lean (否定を証明): `Glossary.JevLaunch.verdicts_differ` |
 | 証明済み | 直した判定が「他人は読めない」と答えるのは、持ち主が自分か SYSTEM か Administrators のときだけである | 鍵ファイル, 権限の判定 | Lean: `Glossary.JevLaunch.repaired_needs_a_trusted_owner` |
-| 反例あり | いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである | proxy, 起動, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `now.atMostOneProxy` |
-| 反例あり | いまのコードでは、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである | proxy, 起動の鍵, 起動 | Quint 反例: `Spec/proxy_handover.qnt` `now.noTwoInFlight` |
-| 反例あり | いまのコードでは、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `now.settledNoLostProxy` |
+| 反例あり | 鍵が無く、用意できてから記録する設計(移行前の Python)では、1 台の機体で動いている proxy は多くても 1 つである | proxy, 起動, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `now.atMostOneProxy` |
+| 反例あり | 鍵が無い設計(移行前の Python)では、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである | proxy, 起動の鍵, 起動 | Quint 反例: `Spec/proxy_handover.qnt` `now.noTwoInFlight` |
+| 反例あり | 用意できてから記録する設計(移行前の Python)では、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `now.settledNoLostProxy` |
 | 証明済み | 鍵で 1 つに限ると、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つになる | 起動の鍵, 起動, proxy | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `locked.noTwoInFlight` |
 | 反例あり | 鍵で 1 つに限っても、用意できてから記録する限り、中断した起動が残した proxy は見つけられないままになる | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.settledNoLostProxy` |
 | 反例あり | 鍵で 1 つに限れば、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 起動の鍵 | Quint 反例: `Spec/proxy_handover.qnt` `locked.atMostOneProxy` |
-| 反例あり | 起こす前に port を記録すれば、中断した起動が残した proxy は、いつでも次の起動が見つける | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy` |
-| 反例あり | 起こす前に port を記録すれば、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
+| 反例あり | いまのコード(鍵で 1 つに限り、起こす前に port を記録する)では、中断した起動が残した proxy は、いつでも次の起動が見つける | 中断, 見つけられない proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.settledNoLostProxy` |
+| 反例あり | いまのコードでは、1 台の機体で動いている proxy は多くても 1 つである | 中断, proxy, 記録 | Quint 反例: `Spec/proxy_handover.qnt` `recorded_first.atMostOneProxy` |
 | 証明済み | 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばなければ、起動が全部終わったとき、見つけられない proxy は残らない | 中断, 見つけられない proxy, 記録, 起動の鍵 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.settledNoLostProxy` |
 | 証明済み | 同じ設計で、1 台の機体で動いている proxy は多くても 1 つになる | 中断, proxy, 記録 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.atMostOneProxy` |
 | 証明済み | どの設計でも、通すのは `/health` が headroom として答えた proxy だけで、記録の指す port にほかの program がいても通さない | 記録, `/health` の答え, proxy 無しの起動 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `recorded_with_identity.usesOnlyReadyProxy` |

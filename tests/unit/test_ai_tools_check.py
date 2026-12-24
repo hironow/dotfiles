@@ -42,7 +42,6 @@ RTK_TELEMETRY = """Telemetry status:
   enabled:       no
   env override:  RTK_TELEMETRY_DISABLED=1 (blocked)
 """
-HEALTH = {"service": "headroom-proxy", "ready": True}
 PROXY_HELP = """Usage: headroom proxy [OPTIONS]
 
   Start the optimization proxy server.
@@ -346,10 +345,11 @@ def test_a_codex_check_that_cannot_run_warns() -> None:
 
 
 def test_the_proxy_state_is_shown_but_never_a_problem() -> None:
-    running = _facts(headroom_proxy=(4321, HEALTH))
+    running = _facts(headroom_proxy=(4321, True, True, ("ready", "service")))
     assert _levels(running)["headroom-proxy"] == "OK"
     assert "4321" in _detail(running, "headroom-proxy")
-    assert _levels(_facts(headroom_proxy=(4321, None)))["headroom-proxy"] == "OK"
+    silent = _facts(headroom_proxy=(4321, False, False, ()))
+    assert _levels(silent)["headroom-proxy"] == "OK"
     assert _levels(_facts(headroom_proxy=None))["headroom-proxy"] == "OK"
 
 
@@ -423,7 +423,7 @@ def test_a_headroom_proxy_without_host_and_port_flags_warns() -> None:
         headroom_proxy_help=PROXY_HELP.replace("--port INTEGER", "--listen ADDR")
     )
     assert _levels(facts)["headroom-cli"] == "WARN"
-    assert "proxy_command" in _detail(facts, "headroom-cli")
+    assert "tools/jev" in _detail(facts, "headroom-cli")
 
 
 def test_upstream_checks_wait_for_the_tool_itself() -> None:
@@ -465,9 +465,9 @@ def test_rtk_1_4_nix_is_recorded_as_a_fixed_tool_proxy() -> None:
 
 def test_a_proxy_answering_health_in_a_new_shape_warns() -> None:
     # j-cc would never recognise it: each launch waits, then goes direct
-    facts = _facts(headroom_proxy=(4321, {"status": "ok"}))
+    facts = _facts(headroom_proxy=(4321, False, True, ("status",)))
     assert _levels(facts)["headroom-proxy"] == "WARN"
-    assert "jev_headroom.is_headroom" in _detail(facts, "headroom-proxy")
+    assert "status" in _detail(facts, "headroom-proxy")
 
 
 def test_only_jcc_routes_through_headroom_by_default() -> None:

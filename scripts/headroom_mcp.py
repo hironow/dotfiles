@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Register headroom's MCP server in every Claude home, with its egress pinned.
 
-headroom reaches Claude Code two ways. The proxy (scripts/jev_headroom.py, j-cc
+headroom reaches Claude Code two ways. The proxy (tools/jev, j-cc
 only) compresses everything a session sends; this is the other one, and it is
 the one every home gets: an MCP server offering headroom_compress,
 headroom_retrieve and headroom_stats as tools the agent calls on demand. If the

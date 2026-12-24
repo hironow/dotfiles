@@ -71,25 +71,26 @@
 
 | 用語 | ID | ファイル | そこにあるべき文字列 |
 |---|---|---|---|
-| 起動 | `launch` | `scripts/jev_launch.py` | `def main() -> None:` |
+| 起動 | `launch` | `tools/jev/launch.go` | `func (w World) runLaunch(` |
 | 起動 | `launch` | `.zshrc` | `j-cc() {` |
-| 配備 | `deployment` | `scripts/install_pi_extensions.py` | `def install(` |
-| proxy 無しの起動 | `directLaunch` | `scripts/jev_headroom.py` | `launching without it` |
-| proxy | `proxy` | `scripts/jev_headroom.py` | `def ensure_proxy(` |
-| 起動の鍵 | `launchLock` | `scripts/jev_headroom.py` | `there is no lock and no stored PID` |
-| 記録 | `proxyRecord` | `scripts/jev_headroom.py` | `def write_state(` |
-| `/health` の答え | `healthAnswer` | `scripts/jev_headroom.py` | `def is_headroom(` |
-| 待ちの上限 | `readyDeadline` | `scripts/jev_headroom.py` | `wait_seconds: float = 60.0` |
-| 見つけられない proxy | `lostProxy` | `scripts/jev_headroom.py` | `may each start a proxy` |
-| 置き場所 | `destination` | `scripts/install_pi_extensions.py` | `destination = agent_dir / ` |
-| 我々のファイル | `ourFile` | `scripts/install_pi_extensions.py` | `EXTENSION_MARKER = ` |
-| 人のファイル | `userFile` | `scripts/install_pi_extensions.py` | `refusing to replace ` |
-| 引き取り | `takeOver` | `scripts/install_pi_extensions.py` | `take-over` |
-| 退役 | `retirement` | `scripts/install_pi_extensions.py` | `def _retire_extensions(` |
-| 鍵ファイル | `keyFile` | `scripts/jev_launch.py` | `KEY_FILES = ` |
-| 権限の判定 | `aclVerdict` | `scripts/jev_core.py` | `def windows_acl_is_private(` |
-| 鍵の受け渡し | `keyHandoff` | `scripts/jev_core.py` | `JEV_KEY_HANDOFF` |
+| 配備 | `deployment` | `tools/jev/pi.go` | `func (w World) installPi(` |
+| proxy 無しの起動 | `directLaunch` | `tools/jev/headroom.go` | `launching without it` |
+| proxy | `proxy` | `tools/jev/headroom.go` | `func (w World) proxyPort(` |
+| 起動の鍵 | `launchLock` | `tools/jev/proxyhost.go` | `func (proxyHost) Lock(` |
+| 起動の鍵 | `launchLock` | `tools/jev/headroom.go` | `release, taken := w.Proxy.Lock(` |
+| 記録 | `proxyRecord` | `tools/jev/internal/proxy/proxy.go` | `func WriteRecord(` |
+| `/health` の答え | `healthAnswer` | `tools/jev/internal/proxy/proxy.go` | `func (h Health) IsHeadroom(` |
+| 待ちの上限 | `readyDeadline` | `tools/jev/headroom.go` | `const readyWait = 60 * time.Second` |
+| 見つけられない proxy | `lostProxy` | `tools/jev/headroom.go` | `and starts its own` |
+| 置き場所 | `destination` | `tools/jev/pi.go` | `destination := filepath.Join(agentDir, "extensions", name)` |
+| 我々のファイル | `ourFile` | `tools/jev/internal/piagent/egm.go` | `ExtensionMarker = ` |
+| 人のファイル | `userFile` | `tools/jev/pi.go` | `refusing to replace ` |
+| 引き取り | `takeOver` | `tools/jev/internal/piagent/piagent.go` | `TakeOver Action = "take-over"` |
+| 退役 | `retirement` | `tools/jev/pi.go` | `func (w World) retireExtensions(` |
+| 鍵ファイル | `keyFile` | `tools/jev/key.go` | `var keyFiles = []string{` |
+| 権限の判定 | `aclVerdict` | `tools/jev/internal/keyfile/keyfile.go` | `func WindowsPrivate(` |
+| 鍵の受け渡し | `keyHandoff` | `tools/jev/internal/launch/launch.go` | `JEV_KEY_HANDOFF` |
 | 鍵の受け渡し | `keyHandoff` | `config/pi/extensions/jev-sonnet-fallback.ts` | `JEV_KEY_HANDOFF` |
-| 鍵の受け渡し | `keyHandoff` | `scripts/jev_launch.py` | `def extension_installed()` |
-| effort の決め方 | `effortChoice` | `scripts/jev_core.py` | `def effort_from_answers(` |
+| 鍵の受け渡し | `keyHandoff` | `tools/jev/launch.go` | `func (w World) extensionReady() bool {` |
+| effort の決め方 | `effortChoice` | `tools/jev/internal/effort/effort.go` | `func FromAnswers(` |
 

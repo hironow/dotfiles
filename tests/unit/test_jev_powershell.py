@@ -39,11 +39,13 @@ def test_powershell_function_syntax() -> None:
         errors="replace",
     )
     assert result.returncode == 0, result.stderr
+    # Without the binary the host still starts, with the task forwarded.
     invoke = (
-        "function mise { $global:seen = @($args) }; "
+        "function Test-Path { $false }; "  # no binary: take the fallback
+        "function pi { $global:seen = @($args) }; "
         "Invoke-Expression $env:JEV_FUNCTIONS; "
         "j-pi 'hello world'; "
-        "if ($global:seen[-1] -ne 'hello world' -or $global:seen[0] -ne 'exec') { exit 1 }"
+        "if ($global:seen[-1] -ne 'hello world') { exit 1 }"
     )
     called = subprocess.run(
         [pwsh, "-NoProfile", "-Command", invoke],
@@ -60,14 +62,14 @@ def test_powershell_function_syntax() -> None:
 @pytest.mark.parametrize(
     ("call", "forwarded"),
     [
-        ("j-cc -r abc 'next step'", ["claude", "-r", "abc", "next step"]),
-        ("j-pi --continue", ["pi", "--continue"]),
-        ("j-cc --resume=abc", ["claude", "--resume=abc"]),
+        ("j-cc -r abc 'next step'", ["-r", "abc", "next step"]),
+        ("j-pi --continue", ["--continue"]),
+        ("j-cc --resume=abc", ["--resume=abc"]),
     ],
 )
 def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -> None:
     # A function without a param block leaves -r / --continue in $args, so
-    # they reach jev_launch.py as the hosts would read them
+    # they reach the host as it would read them
     pwsh = resolve_pwsh(os.environ)
     if not pwsh:
         pytest.skip("PowerShell unavailable; Windows CI runs this")
@@ -76,7 +78,11 @@ def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -
         "\nPOWERSHELL", 1
     )[0]
     invoke = (
-        "function mise { $global:seen = @($args) }; "
+        "$WarningPreference = 'SilentlyContinue'; "
+        "function Test-Path { $false }; "  # no binary: take the fallback
+        "function claude { $global:seen = @($args) }; "
+        "function Test-Path { $false }; "  # no binary: take the fallback
+        "function pi { $global:seen = @($args) }; "
         "Invoke-Expression $env:JEV_FUNCTIONS; "
         f"{call}; "
         f"($global:seen | Select-Object -Last {len(forwarded)}) -join '|'"
@@ -98,7 +104,9 @@ def test_the_zsh_launchers_are_short_names(tmp_path: Path) -> None:
     output = run_zsh(
         tmp_path,
         r"""
-python3() { printf '%s\0' "$@"; }
+mkdir -p "$HOME/dotfiles/output/jev"
+printf '#!/bin/sh\nprintf "%s\\0" "$0" "$@"\n' > "$HOME/dotfiles/output/jev/jev"
+chmod +x "$HOME/dotfiles/output/jev/jev"
 source "$1"
 (( $+functions[j-cc] && $+functions[j-pi] )) || exit 41
 (( ! $+functions[jev-claude] && ! $+functions[jev-pi] )) || exit 42
@@ -106,14 +114,16 @@ j-cc 'two words' '' '日本語 ✅'
 j-pi 'two words' '' '日本語 ✅'
 """,
     )
-    launcher = str(tmp_path / "home/dotfiles/scripts/jev_launch.py")
+    launcher = str(tmp_path / "home/dotfiles/output/jev/jev")
     assert output.split("\0") == [
         launcher,
+        "launch",
         "claude",
         "two words",
         "",
         "日本語 ✅",
         launcher,
+        "launch",
         "pi",
         "two words",
         "",
