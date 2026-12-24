@@ -90,28 +90,62 @@ func (s *runnerSweep) podmanContainers(rules podman.Rules) error {
 	return nil
 }
 
-// podmanImage looks at the image twice: a job may have pulled it again, or a
-// person may have protected it, while the containers were read.
+// podmanImage looks at the image twice. The second look comes after the last
+// wait and directly before the first name goes, so that a container, or a name,
+// that appeared in between still keeps the image.
 func (s *runnerSweep) podmanImage(rules podman.Rules, id string) error {
-	if !s.mayRemoveImage(rules, id) {
+	seen, ok := s.mayRemoveImage(rules, id)
+	if !ok {
+		return nil
+	}
+	if !s.podmanMayGoOn() {
 		return nil
 	}
 	containers, err := s.containers()
 	if err != nil {
 		return err
 	}
-	if !podman.InUse(containers, id) && s.podmanMayGoOn() && s.mayRemoveImage(rules, id) {
-		s.podmanRemove("image", id, "rmi", "--no-prune", id)
+	carried, ok := s.mayRemoveImage(rules, id)
+	if podman.InUse(containers, id) || !ok {
+		return nil
 	}
+	if added := podman.AddedName(seen, carried); added != "" {
+		s.say("podman: image %s stays: it carries the name %s, which the look did not see", id, added)
+		return nil
+	}
+	s.removeImage(id, carried)
 	return nil
 }
 
-func (s *runnerSweep) mayRemoveImage(rules podman.Rules, id string) bool {
-	ok, keptBy := rules.MayRemoveImage(id, s.askPodman("image", "inspect", id))
+// removeImage takes the names of an image away one by one and then removes it
+// by its ID. Podman refuses an image that has more than one name, and --force
+// would take the containers that use it along, which is the last guard against
+// a job that has just started.
+func (s *runnerSweep) removeImage(id string, names []string) {
+	if s.settings.DryRun {
+		s.say("DRY-RUN: podman: would remove image %s, names %q", id, names)
+		return
+	}
+	for _, name := range names {
+		if _, problem, code := s.Output(podmanLimit, "podman", "untag", id, name); code != 0 {
+			s.say("podman: image %s keeps the name %s and stays; Podman: %s", id, name, podman.Reason(problem))
+			return
+		}
+		s.say("podman: image %s: the name %s is gone (put it back: podman tag %s %s)", id, name, id, name)
+	}
+	if _, problem, code := s.Output(podmanLimit, "podman", "rmi", "--no-prune", id); code != 0 {
+		s.say("podman: image %s stays; Podman: %s", id, podman.Reason(problem))
+		return
+	}
+	s.say("podman: removed image %s", id)
+}
+
+func (s *runnerSweep) mayRemoveImage(rules podman.Rules, id string) (names []string, ok bool) {
+	ok, keptBy, names := rules.MayRemoveImage(id, s.askPodman("image", "inspect", id))
 	if keptBy != "" {
 		s.say("podman: image %s stays (%s)", id, keptBy)
 	}
-	return ok
+	return names, ok
 }
 
 // podmanMayGoOn checks for a job, unless the settings say to go on under one.
@@ -124,8 +158,8 @@ func (s *runnerSweep) podmanRemove(kind, id string, args ...string) {
 		s.say("DRY-RUN: podman: would remove %s %s", kind, id)
 		return
 	}
-	if _, _, code := s.Output(podmanLimit, "podman", args...); code != 0 {
-		s.say("podman: %s %s stays; Podman refused", kind, id)
+	if _, problem, code := s.Output(podmanLimit, "podman", args...); code != 0 {
+		s.say("podman: %s %s stays; Podman: %s", kind, id, podman.Reason(problem))
 		return
 	}
 	s.say("podman: removed %s %s", kind, id)
