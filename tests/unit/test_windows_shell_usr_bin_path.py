@@ -67,19 +67,21 @@ def _host_bash() -> str:
     return shutil.which("bash") or "/usr/bin/bash"
 
 
-def _run_mechanism(recipe: str) -> subprocess.CompletedProcess[str]:
+def _run_mechanism(recipe: str, *positional: str) -> subprocess.CompletedProcess[str]:
     """Run the Windows shell argv against a recipe body, portably.
 
     On non-Windows hosts /usr/bin/sh is dash (no pipefail) and there is no
     msys sh, so the interpreter is substituted with bash; the *mechanism*
-    (prelude + inner -c "$0" contract) is what is under test.
+    (prelude + inner -c "$0" contract) is what is under test. `positional`
+    is what just adds after the line for a `[positional-arguments]` recipe:
+    the recipe name, then its arguments.
     """
     bash = _host_bash()
     argv = _windows_shell_argv()
     argv[-1] = argv[-1].replace("exec /usr/bin/sh", f'exec "{bash}"')
     argv[0] = bash
     return subprocess.run(
-        [*argv, recipe],
+        [*argv, recipe, *positional],
         capture_output=True,
         text=True,
         check=False,
@@ -100,6 +102,15 @@ def test_mechanism_keeps_dash_c_contract() -> None:
     zero, argc = res.stdout.rsplit("|", 1)
     assert "printf" not in zero, "$0 must be the shell, not the recipe text"
     assert argc == "0"
+
+
+def test_mechanism_passes_positional_arguments() -> None:
+    # As `bash -c` on Unix: $0 is the recipe name, then each argument whole.
+    res = _run_mechanism(
+        'printf "%s|%s" "$0" "$#"; printf "|%s" "$@"', "demo", "a b", "--flag=x"
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == "demo|2|a b|--flag=x"
 
 
 def test_mechanism_keeps_errexit_and_pipefail() -> None:
