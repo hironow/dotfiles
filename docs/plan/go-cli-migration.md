@@ -307,17 +307,17 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **job の一覧は、OS にそのまま聞く。** Windows には `ps` が無い。`tasklist` は親の process を出さないので、`--job-end` の先祖の除外ができない。`CreateToolhelp32Snapshot`(標準ライブラリの `syscall`)で 1 回だけ取る。一覧の終わり以外で止まったら「分からない」と読む。core は、Unix の文字列と Windows の snapshot の両方から同じ `Snapshot` を受け取る。
 - **Windows にだけある段を 2 つ足す。** `_work/_temp`(取り消された job の一時ファイル。Linux の runner は disk 上の別の `TMPDIR` を使う)と、bun が名前を変えて残した `%USERPROFILE%\.bun\bin\*.stale-*`(1 日より古いもの)。どちらも元の script にあった。どちらも、ほかの段と同じく job を調べてから消す。フォルダーは消す手順を通り、ファイルは直接消す。
 - **Windows も toolcache の段を通る。** 元の script は `_work/_tool` を見ていなかった。同じ core を使うので、系列の規則がそのまま効く。
-- **installer の書庫は、`.tar.gz` と `.zip` の両方。** 元は OS ごとに片方だけだった。1 つの規則にする。書庫は runner の一部ではないので、`bin`・`externals` が link かどうかとは関係なく、1 日たてば消す。link が無い機体(素の install)では版のフォルダーだけが残る。元の Windows の script も、link を見ずに書庫を集めていた。
+- **installer の archive は、`.tar.gz` と `.zip` の両方。** 元は OS ごとに片方だけだった。1 つの規則にする。archive は runner の一部ではないので、`bin`・`externals` が link かどうかとは関係なく、1 日たてば消す。link が無い machine(素の install)では version のフォルダーだけが残る。元の Windows の script も、link を見ずに archive を集めていた。
 - **`-SkipPodman` は廃止する。** Podman の段は、job が使うものを消さない。残すと、engine が増えるだけである。launcher は、付けられたら理由を出して無視する。
 - **launcher は、いつも `--job-end` を付ける。** hook の値には引数を書けないので、hook と毎時の task は同じ path を通る。毎時の task の先祖に `Runner.Worker` はいないので、job の検査では差は出ない。差が出るのは WSL distro の側だけで、毎時の Windows task は distro を掃除しない。distro には自分の timer があるので、これでよい(下の「distro の側は、人が起こした掃除だけ」)。`just runner-gc` は binary を直接呼ぶ。
-- **distro の側は、人が起こした掃除だけ。** `Settings.SweepsTheDistro(goos)` が core で決める。条件は Windows であること、`--job-end` でないこと、`RUNNER_GC_ROOT` が無いことの 3 つ。job の終わりごとに distro を起こせば、distro 自身の毎時 timer の横で二重に掃除することになり、`RUNNER_GC_WSL_DISTRO` を持たない runner では毎回失敗を印字する。1 つの install に絞った掃除が、別の機械の runner に手を出すのも誤りである。
-- **launcher は、自分より古い build を止める。** 古い build は Windows の側を launcher を起こして掃除するので、印が無ければ launcher と build が互いを起こし続ける(hook に時間の上限は無い)。launcher は `RUNNER_GC_LAUNCHED=1` を環境に置き、すでに在れば理由を印字して 0 で終わる。pull しただけの機械は、`just runner-gc-install` で build し直すまで Windows の側を消さない。
-- **exe が無い機体では、何も消さずに 0 で終わる。** `git pull` しただけの機体で、job の終わりが失敗しないため。
+- **distro の側は、人が起こした掃除だけ。** `Settings.SweepsTheDistro(goos)` が core で決める。条件は Windows であること、`--job-end` でないこと、`RUNNER_GC_ROOT` が無いことの 3 つ。job の終わりごとに distro を起こせば、distro 自身の毎時 timer の横で二重に掃除することになり、`RUNNER_GC_WSL_DISTRO` を持たない runner では毎回失敗を印字する。1 つの install に絞った掃除が、別の machine の runner に手を出すのも誤りである。
+- **launcher は、自分より古い build を止める。** 古い build は Windows の側を launcher を起こして掃除するので、印が無ければ launcher と build が互いを起こし続ける(hook に時間の上限は無い)。launcher は `RUNNER_GC_LAUNCHED=1` を環境に置き、すでに在れば理由を印字して 0 で終わる。pull しただけの machine は、`just runner-gc-install` で build し直すまで Windows の側を消さない。
+- **exe が無い machine では、何も消さずに 0 で終わる。** `git pull` しただけの machine で、job の終わりが失敗しないため。
 
 ### PR 5 で決めたこと
 
 - **status は読むだけで、いつも 0 で終わる。** 直し方を出す報告なので、赤い行があっても終了コードは変えない。使い方の誤りだけが 2 である。
-- **判定は core に置く。** `internal/status` は、機械が答えた値を受け取り、`OK`・`WARN`・`FAIL`・事実の行を返す。色を付けるのも core である。shell は、programs を呼んで答えを渡すだけにする。
+- **判定は core に置く。** `internal/status` は、machine が答えた値を受け取り、`OK`・`WARN`・`FAIL`・事実の行を返す。色を付けるのも core である。shell は、programs を呼んで答えを渡すだけにする。
 - **Windows の task と service は、`schtasks` と `sc` に聞く。** PowerShell は通さない。日本語の Windows では、どちらの出力も語が訳されるので、読むのは数だけにする(`START_TYPE : 2`、`Last Result` の列、`267009`=実行中、`267011`=未実行)。task の形(trigger、LogonType、起こす program)は、訳されない XML から読む。
 - **task の「実行中」は、語で判定しない。** 元の script は `State -eq 'Running'` を見ていた。訳されるので、二重起動が断られた(`0x800710E0`)ことを OK と読む条件を、「distro が動いている」という効果に変える。
 - **WSL 側は、自分で自分を報告する。** sweep と同じく、Windows は distro の中の Linux の build を `status` で動かし、その出力をそのまま流す。人向けの報告を読み返すことはしない。
@@ -327,7 +327,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 ### PR 6 の分け方(設計)
 
 導入と、task・service・WSL の道具は、`disk-gc` に足さず、**新しい CLI `tools/runner-host`** にする。
-理由は仕事が違うからである。`disk-gc` は job の終わりの hook から動くので、機体を変える道は 1 本も持たせたくない。`runner-host` は task と service と systemd を書き換え、昇格もする。2 つに分ければ、hook が動かす binary に機体を変える code が入らない。
+理由は仕事が違うからである。`disk-gc` は job の終わりの hook から動くので、machine を変える道は 1 本も持たせたくない。`runner-host` は task と service と systemd を書き換え、昇格もする。2 つに分ければ、hook が動かす binary に machine を変える code が入らない。
 
 | 元 | 行き先 | 理由 |
 | --- | --- | --- |
@@ -371,13 +371,13 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **見張りが起こす対象は exe の複製にする。** working tree の file を task に指させない規則は、そのまま持ち越す。
 - **`wsl_compact.sh` と `wsl_fsck.sh` は、いまと同じく助言だけにする。** `wsl --shutdown` も `e2fsck` も、この CLI は実行しない。
 
-#### 試し方(この機体に触らずに)
+#### 試し方(この machine に触らずに)
 
-- **core(`internal/install`、`internal/service`、`internal/wsl`)は pure にする。** 機体が答えた値を受け取り、「書く file の中身」「登録する task の引数」「出す行」を値で返す。テストはその値を見る。
+- **core(`internal/install`、`internal/service`、`internal/wsl`)は pure にする。** machine が答えた値を受け取り、「書く file の中身」「登録する task の引数」「出す行」を値で返す。テストはその値を見る。
 - **shell は fake で動かす。** `schtasks`、`sc`、`wsl.exe`、`reg.exe`、`systemctl` は `fake.Programs` が答える。書き込みは一時フォルダーの本物の file で確かめる(unit、`.env`、payload の複製)。
 - **本物の task・service・昇格は、テストで一度も動かさない。** 代わりに、組み立てた引数の一覧を比べる(いまの `runner.LinuxArgs` のテストと同じ形)。
 - **root か Administrator が要るテストは、書いて skip し、報告に名前を挙げる。**
-- **元との比較は、`--dry-run` の出力と、元の script を読んで作った表で行う。** 元の script は、task も service も本当に作るので、この機体では動かさない。
+- **元との比較は、`--dry-run` の出力と、元の script を読んで作った表で行う。** 元の script は、task も service も本当に作るので、この machine では動かさない。
 
 #### 進め方
 

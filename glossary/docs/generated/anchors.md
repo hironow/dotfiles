@@ -23,11 +23,11 @@
 | 分からない | `unknownAnswer` | `tools/disk-gc/internal/runner/jobs.go` | `return cleanup.Unknown` |
 | 分からない | `unknownAnswer` | `tools/disk-gc/processes_windows.go` | `errors.Is(err, syscall.ERROR_NO_MORE_FILES)` |
 | workspace | `workspace` | `tools/disk-gc/internal/runner/selection.go` | `"_actions", "_diag", "_PipelineMapping", "_temp", "_tool", "_update", cleanup.Trash:` |
-| toolcache の版 | `toolVersion` | `tools/disk-gc/runner.go` | `func (s *runnerSweep) supersededTools(` |
+| toolcache の version | `toolVersion` | `tools/disk-gc/runner.go` | `func (s *runnerSweep) supersededTools(` |
 | 系列 | `toolSeries` | `tools/disk-gc/internal/runner/selection.go` | `func series(version string) string {` |
 | 系列 | `toolSeries` | `tools/disk-gc/internal/runner/settings.go` | `cmp.Or(env[varKeepSeries], "5")` |
-| runner の古い版 | `supersededRunner` | `tools/disk-gc/internal/runner/selection.go` | `changed.Before(now.Add(-24 * time.Hour))` |
-| runner の古い版 | `supersededRunner` | `tools/disk-gc/internal/runner/selection.go` | `strings.HasSuffix(e.Name, ".zip")` |
+| runner の古い version | `supersededRunner` | `tools/disk-gc/internal/runner/selection.go` | `changed.Before(now.Add(-24 * time.Hour))` |
+| runner の古い version | `supersededRunner` | `tools/disk-gc/internal/runner/selection.go` | `strings.HasSuffix(e.Name, ".zip")` |
 | 開発用の cache | `devCache` | `tools/disk-gc/internal/cleanup/cleanup.go` | `func (h Host) DevCaches() []string {` |
 | 開発用の cache | `devCache` | `tools/disk-gc/internal/cleanup/cleanup.go` | `func GoCaches(out string)` |
 | 診断の記録 | `diagLog` | `tools/disk-gc/internal/runner/settings.go` | `cmp.Or(env[varLogDays], "7")` |
@@ -51,8 +51,8 @@
 | job の終わりの掃除 | `jobEndSweep` | `scripts/install_runner_gc_win.ps1` | `$hookKey = 'ACTIONS_RUNNER_HOOK_JOB_COMPLETED'` |
 | 毎時の掃除 | `hourlySweep` | `scripts/install_runner_gc.sh` | `OnCalendar=hourly` |
 | 毎時の掃除 | `hourlySweep` | `scripts/install_runner_gc_win.ps1` | `-RepetitionInterval (New-TimeSpan -Hours 1)` |
-| 予行 | `dryRun` | `tools/disk-gc/internal/runner/settings.go` | `env[varDryRun] == "1"` |
-| 予行 | `dryRun` | `tools/disk-gc/runner.go` | `DRY-RUN: %s: would remove %s` |
+| dry run | `dryRun` | `tools/disk-gc/internal/runner/settings.go` | `env[varDryRun] == "1"` |
+| dry run | `dryRun` | `tools/disk-gc/runner.go` | `DRY-RUN: %s: would remove %s` |
 | 強制 | `force` | `tools/disk-gc/main.go` | あってはならない: `ALLOW_BUSY` |
 | 強制 | `force` | `tools/disk-gc/internal/runner/dispatch.go` | `return s.Force || s.DryRun` |
 | 強制 | `force` | `tools/disk-gc/internal/runner/settings.go` | `s.Install != "" && env[varAllowBusy] == "1"` |
