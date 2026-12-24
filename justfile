@@ -366,7 +366,7 @@ ci-audit *args:
       )
     fi
     if [ "$named" -eq 0 ]; then
-      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-podman-gc-compat.yaml test-just.yaml)
+      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-just.yaml)
     fi
     if [ "$explicit_repo" -eq 0 ]; then
       repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
