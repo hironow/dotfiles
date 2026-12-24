@@ -81,15 +81,20 @@ podman.go	runnerSweep.podman	podman.CheckEngine(s.askPodman("info", "--format", 
 podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podmanContainers	if s.podmanMayGoOn()	nesting	A last look for a job right before each removal; the core gives the answer.
 podman.go	runnerSweep.podmanContainers	s.podmanMayGoOn()	branch	A last look for a job right before each removal; the core gives the answer.
-podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn()	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
-podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn() && s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
-podman.go	runnerSweep.podmanImage	!s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
+podman.go	runnerSweep.podmanImage	!ok	branch	The core says whether the image may go; when it may not, nothing happens.
+podman.go	runnerSweep.podmanImage	!s.podmanMayGoOn()	branch	The last wait: the core read the job check, and the second look comes after it.
+podman.go	runnerSweep.podmanImage	added != ""	branch	The core names a name that the look did not see; then no name of that image goes.
+podman.go	runnerSweep.podmanImage	podman.InUse(containers, id) || !ok	branch	Both answers are the core's, read again after the wait and before the first name goes.
 podman.go	runnerSweep.podmanMayGoOn	s.settings.PodmanIgnoresJobs() || s.mayGoOn("podman")	branch	The core says when a job does not matter; otherwise the processes are read.
 podman.go	runnerSweep.podmanOfOwners	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
 podman.go	runnerSweep.podmanOfOwners	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 podman.go	runnerSweep.podmanOfOwners	runner.PodmanArgsFor(name, owner, home, s.self)	pingpong	The system names the user only after the core picked whom to ask for.
 podman.go	runnerSweep.podmanRemove	code != 0	branch	Podman refuses what a job took meanwhile; that is reported and stops nothing.
 podman.go	runnerSweep.podmanRemove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+podman.go	runnerSweep.removeImage	code != 0	branch	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	code != 0	branch	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	if code != 0	nesting	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	s.settings.DryRun	branch	A dry run says what would go and runs no command of Podman.
 runner.go	runRunner	!s.settings.PodmanOnly	branch	The core read the setting; the other stages are left out as asked.
 runner.go	runRunner	range installs	nesting	Every runner of the machine is swept in turn.
 runner.go	runRunner	s.settings.ExitCodeOfAMistake()	pingpong	The hook stamps its workspace even when a setting is wrong, and then nothing is deleted.
