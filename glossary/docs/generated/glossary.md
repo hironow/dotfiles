@@ -26,7 +26,8 @@
 | 使用の印 | `lastUsedMark` | cleanup | workspace の中の `.runner-gc-last-used`。job の終わりに付くので、job の最中には付かない。印が無ければ、フォルダーの更新時刻で代える | workspace, job |  |
 | 保存期間 | `retention` | cleanup | この時間より新しい対象は消さない。`RUNNER_GC_RETENTION`、既定は 2 時間。workspace は使用の印から、container と image は作られた時刻から数える。`disk-gc` は、どの OS でも 1 回だけ読む。読めない値と、1970 年より前になる値では、何も消さずに理由を出す | 掃除の対象, 使用の印 |  |
 | container | `container` | podman | Podman の container。止まっていて、保存期間より前に作られたものだけを、強制せずに消す。検査の後で動き出したものは、Podman が断る | 掃除の対象, 保存期間 |  |
-| image | `image` | podman | Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す | 掃除の対象, 保存期間, container |  |
+| image | `image` | podman | Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、見たときに在った name を 1 つずつ外してから、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す。強制はしない | 掃除の対象, 保存期間, container |  |
+| image の name | `imageName` | podman | image に付いた tag(`podman image inspect` の `RepoTags`)。name が 2 つ以上ある image を、Podman は強制せずには消さない。掃除は、最後に見たときに在った name だけを 1 つずつ外し、外した name を log に出してから、ID で image を消す。見たときより name が増えていれば、1 つも外さない。digest で取ったときの参照(`RepoDigests`)は name として数えられるが、`untag` も `rmi` も「tag not known」と断るので外せない(Podman 5.7.0 で確かめた)。その image は name を外した後の rmi の答えに従い、断られれば残る | image |  |
 | 保護の tag | `keepTag` | podman | `keep/` で始まる tag。1 つでも付いていれば、image を残す(`RUNNER_GC_KEEP_TAG_PREFIX`) | image |  |
 | 掃除 | `sweep` | cleanup | 対象を一覧にし、残すか消すかを決め、消す 1 回の動き。job がいれば、何も消さずに終わる | 掃除の対象, job の検査 |  |
 | job の終わりの掃除 | `jobEndSweep` | cleanup | job が終わるたびに、runner の hook が起こす掃除。`Runner.Worker` の中から呼ばれるので、その job を数えない。0 以外で終わると、job の失敗になる。だから Linux の hook は、掃除が失敗しても 0 で終わる | 掃除, job, ほかの job |  |
@@ -62,7 +63,10 @@
 | 反例あり | 直した設計で、job の途中の step が起こした掃除がその job を数えなくても、job が使っているフォルダーの中身は消されない | ごみ置き場への移動, ほかの job, 開発用の cache | Quint 反例: `Spec/folder_removal.qnt` `retired_caller_ignored.contentKept` |
 | 反例あり | 直した設計では、job が使っているフォルダーは、いつも元の場所に在る | ごみ置き場への移動, job の使用 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathKept` |
 | 反例あり | 直した設計では、掃除が終わるか中断した後には、job が使っているフォルダーは元の場所に在る | ごみ置き場への移動, job の使用, 掃除の中断 | Quint 反例: `Spec/folder_removal.qnt` `retired.pathBackAfterSweep` |
-| 証明済み | いまの手順(image を見る、container を全部見る、job を調べる、image をもう一度見る、強制せずに消す)では、container が使っている image は消えない | image, container | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.usedStays` |
+| 証明済み | いまの手順では、name が 1 つでも残っている image は消えない(name を外してから、ID で消す) | image, image の name | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.namesGoFirst` |
+| 証明済み | いまの手順では、最後に見たときに在った数より多くの name は外さない | image の name | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.onlySeenNamesGo` |
+| 証明済み | いまの手順では、最後に見たときより name が増えていれば、1 つも外さない(増えた name は、job か人が付けたものである) | image の name, 保護の tag, job | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.noNameGoesAfterANewOne` |
+| 証明済み | いまの手順(image を見る、job を調べる、container を全部見る、image をもう一度見る、name を外す、強制せずに消す)では、container が使っている image は消えない | image, container | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.usedStays` |
 | 証明済み | いまの手順では、保存期間より新しい image も、ちょうど保存期間の image も消えない | image, 保存期間 | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.youngStays` |
 | 証明済み | いまの手順では、最後に見たときに情報を読めなかった image は消えない | image | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.unreadStays` |
 | 証明済み | いまの手順では、最後に見たときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint + TLC 全状態: `Spec/podman_image.qnt` `one_image.seenProtectedStays` |
@@ -71,6 +75,7 @@
 | 反例あり | Podman に強制して消させても、container が使っている image は消えない | image, container | Quint 反例: `Spec/podman_image.qnt` `one_image_forced.usedStays` |
 | 反例あり | `--no-prune` を付けずに消しても、tag の無い親の image は、一緒には消えない | image | Quint 反例: `Spec/podman_image.qnt` `one_image_pruning.parentStays` |
 | 反例あり | 消す直前にもう一度見なくても、job を調べたときに保護の tag が付いていた image は消えない | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image_looked_at_once.earlierProtectedStays` |
+| 反例あり | 見た数と比べずに name を外しても、最後に見たときより name が増えた image からは、1 つも外さない | image の name, job | Quint 反例: `Spec/podman_image.qnt` `one_image_untags_blindly.noNameGoesAfterANewOne` |
 | 反例あり | いまの手順では、消す瞬間に保護の tag が付いている image は消えない | image, 保護の tag | Quint 反例: `Spec/podman_image.qnt` `one_image.protectedStays` |
 | 反例あり | いまの手順では、job が取り、これから使う image は消えない | image, job | Quint 反例: `Spec/podman_image.qnt` `one_image.neededStays` |
 | 未決定 | job の検査と削除の間(ごく短い)に始まった job が、古い image を使おうとして、container を作る前に失うことがある。job は取り直すか、失敗する。それを受け入れるか、job の始めの hook で掃除と待ち合わせるか? | image, job, job の検査 | 業務側への質問。空白を示す反例: `Spec/podman_image.qnt` `one_image.neededStays` |

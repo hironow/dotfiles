@@ -16,7 +16,7 @@ inductive Term where
   | target | workspace | toolVersion | toolSeries | supersededRunner | devCache | diagLog
   | scratchFile | renamedProgram
   | folderUse | lastUsedMark | retention
-  | container | image | keepTag
+  | container | image | imageName | keepTag
   | sweep | jobEndSweep | hourlySweep | dryRun | force
   | sweepInterruption | tornFolder
   | trash | sweepLock | retirement
@@ -118,9 +118,15 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [target, retention],
     anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) Removable("] },
   { id := image, label := "image", context := .podman,
-    gloss := "Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す",
+    gloss := "Podman の image。保存期間より前に作られ、どの container も使わず、保護の tag が無いものだけを、見たときに在った name を 1 つずつ外してから、ID を 1 つずつ指して消す。情報を 1 つでも読めなければ残す。強制はしない",
     defDeps := [target, retention, container],
-    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) MayRemoveImage("] },
+    anchors := ["tools/disk-gc/internal/podman/podman.go#func (r Rules) MayRemoveImage(",
+                "tools/disk-gc/podman.go#func (s *runnerSweep) removeImage(id string, names []string) {"] },
+  { id := imageName, label := "image の name", context := .podman,
+    gloss := "image に付いた tag(`podman image inspect` の `RepoTags`)。name が 2 つ以上ある image を、Podman は強制せずには消さない。掃除は、最後に見たときに在った name だけを 1 つずつ外し、外した name を log に出してから、ID で image を消す。見たときより name が増えていれば、1 つも外さない。digest で取ったときの参照(`RepoDigests`)は name として数えられるが、`untag` も `rmi` も「tag not known」と断るので外せない(Podman 5.7.0 で確かめた)。その image は name を外した後の rmi の答えに従い、断られれば残る",
+    defDeps := [image],
+    anchors := ["tools/disk-gc/internal/podman/podman.go#func AddedName(seen, carried []string) string {",
+                "tools/disk-gc/podman.go#s.Output(podmanLimit, \"podman\", \"untag\", id, name)"] },
   { id := keepTag, label := "保護の tag", context := .podman,
     gloss := "`keep/` で始まる tag。1 つでも付いていれば、image を残す(`RUNNER_GC_KEEP_TAG_PREFIX`)",
     defDeps := [image],
@@ -311,8 +317,17 @@ def claims : List (Claim Term) := [
     verdict := .counterexample, evidence := .violated (removal "retired" "pathBackAfterSweep") },
 
   -- Podman の image を 1 つ消す手順。Linux と Windows で同じ順に進む
+  { about := [image, imageName],
+    statement := "いまの手順では、name が 1 つでも残っている image は消えない(name を外してから、ID で消す)",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "namesGoFirst") },
+  { about := [imageName],
+    statement := "いまの手順では、最後に見たときに在った数より多くの name は外さない",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "onlySeenNamesGo") },
+  { about := [imageName, keepTag, job],
+    statement := "いまの手順では、最後に見たときより name が増えていれば、1 つも外さない(増えた name は、job か人が付けたものである)",
+    verdict := .proved, evidence := .holds (imageRemoval "one_image" "noNameGoesAfterANewOne") },
   { about := [image, container],
-    statement := "いまの手順(image を見る、container を全部見る、job を調べる、image をもう一度見る、強制せずに消す)では、container が使っている image は消えない",
+    statement := "いまの手順(image を見る、job を調べる、container を全部見る、image をもう一度見る、name を外す、強制せずに消す)では、container が使っている image は消えない",
     verdict := .proved, evidence := .holds (imageRemoval "one_image" "usedStays") },
   { about := [image, retention],
     statement := "いまの手順では、保存期間より新しい image も、ちょうど保存期間の image も消えない",
@@ -340,6 +355,9 @@ def claims : List (Claim Term) := [
   { about := [image, keepTag],
     statement := "消す直前にもう一度見なくても、job を調べたときに保護の tag が付いていた image は消えない",
     verdict := .counterexample, evidence := .violated (imageRemoval "one_image_looked_at_once" "earlierProtectedStays") },
+  { about := [imageName, job],
+    statement := "見た数と比べずに name を外しても、最後に見たときより name が増えた image からは、1 つも外さない",
+    verdict := .counterexample, evidence := .violated (imageRemoval "one_image_untags_blindly" "noNameGoesAfterANewOne") },
 
   -- その手順にも残る隙間
   { about := [image, keepTag],

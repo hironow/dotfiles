@@ -4,3 +4,4 @@ Spec/folder_removal.qnt retired
 Spec/folder_removal.qnt retired_at_job_end
 Spec/folder_removal.qnt retired_without_lock
 Spec/podman_image.qnt one_image
+Spec/podman_image.qnt one_image_untag_fails

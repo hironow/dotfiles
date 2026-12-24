@@ -40,6 +40,9 @@
 | 保存期間 | `retention` | `tools/disk-gc/internal/runner/settings.go` | `func readRetention(` |
 | container | `container` | `tools/disk-gc/internal/podman/podman.go` | `func (r Rules) Removable(` |
 | image | `image` | `tools/disk-gc/internal/podman/podman.go` | `func (r Rules) MayRemoveImage(` |
+| image | `image` | `tools/disk-gc/podman.go` | `func (s *runnerSweep) removeImage(id string, names []string) {` |
+| image の name | `imageName` | `tools/disk-gc/internal/podman/podman.go` | `func AddedName(seen, carried []string) string {` |
+| image の name | `imageName` | `tools/disk-gc/podman.go` | `s.Output(podmanLimit, "podman", "untag", id, name)` |
 | 保護の tag | `keepTag` | `tools/disk-gc/internal/runner/settings.go` | `cmp.Or(env[varKeepTag], defaultKeepTag)` |
 | 掃除 | `sweep` | `tools/disk-gc/runner.go` | `s.say("SKIP: %s", check.Reason())` |
 | 掃除 | `sweep` | `tools/disk-gc/internal/cleanup/cleanup.go` | `a runner job is executing` |
