@@ -1,0 +1,194 @@
+ask.go	World.chooseCodex	key == ""	branch	Without a key nothing may be asked of Jev, so the host's own profile is used.
+ask.go	World.chooseEffort	key == ""	branch	Without a key nothing may be asked of Jev, so the host's own profile is used.
+ask.go	World.sessionEffort	prompt == ""	branch	A resumed session has no task for Jev to judge, so the host's profile stands.
+codexexec.go	World.runCodexExec	err != nil || strings.TrimSpace(message) == ""	branch	Plumbing: what the OS or the program answered, kept out of the core.
+codexexec.go	World.runCodexExec	port := w.proxyPort(nil); port > 0	branch	A launch runs with a proxy or without one; neither stops the host.
+codexexec.go	World.runCodexExec	resolved, found := w.Host.Look(command[0]); found	branch	Whether this machine has the program at all; the work itself is the same either way.
+codexexec.go	World.runCodexExec	result.Code != 0	branch	Plumbing: a program that failed is reported, never read for a verdict.
+facts.go	World.runFacts	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+facts.go	World.runFacts	len(argv) != 1 || argv[0] != "--json"	branch	The command line is read here; a wrong one is refused before any work.
+facts.go	World.runFacts	relative, err := filepath.Rel(w.Home, source); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+facts.go	World.runFacts	source != "" && source != "environment"	branch	What this machine and its files already hold, as the step found them.
+files.go		!info.Mode().IsRegular()	branch	What the file system holds right now; the core decided what to do about it.
+files.go		_, entry := range entries	pingpong	Each item is looked at in turn before anything is written.
+files.go		errors.Is(err, os.ErrNotExist)	branch	Plumbing: what the OS or the program answered, kept out of the core.
+files.go		info.Mode()&os.ModeSymlink != 0	branch	What the file system holds right now; the core decided what to do about it.
+files.go	exitOf	errors.As(err, &exit)	branch	Plumbing: what the OS or the program answered, kept out of the core.
+files_unix.go		!ok	branch	What this machine and its files already hold, as the step found them.
+files_windows.go	Private	entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE	branch	What this machine and its files already hold, as the step found them.
+files_windows.go	Private	err != nil || ownerSID == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+files_windows.go	Private	errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) || (err == nil && acl == nil)	branch	Plumbing: what the OS or the program answered, kept out of the core.
+files_windows.go	Private	index := uint32(0); index < uint32(acl.AceCount); index++	pingpong	Each item is looked at in turn before anything is written.
+headroom.go	World.dashboard	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+headroom.go	World.dashboard	command == nil	branch	Nothing to do is not an error: the step ends without writing.
+headroom.go	World.headroomEnv	host != "claude"	branch	A launch runs with a proxy or without one; neither stops the host.
+headroom.go	World.headroomEnv	port == 0	branch	A launch runs with a proxy or without one; neither stops the host.
+headroom.go	World.headroomEnv	proxy.DashboardWanted(w.Environ) && proxy.CanOpenBrowser(w.Platform, w.Environ)	branch	What this machine and its files already hold, as the step found them.
+headroom.go	World.health	port <= 0	branch	A launch runs with a proxy or without one; neither stops the host.
+headroom.go	World.proxyPort	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+headroom.go	World.proxyPort	!taken	branch	Another launch holds the lock: this one goes direct instead of waiting.
+headroom.go	World.proxyPort	!w.waitReady(running, port)	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+headroom.go	World.proxyPort	proxy.Disabled(w.Environ)	branch	The person turned the proxy off for this launch.
+headroom.go	World.proxyPort	started != nil	branch	Nothing to do is not an error: the step ends without writing.
+headroom.go	World.waitReady	!running.Alive()	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+headroom.go	World.waitReady	!w.Clock.Now().Before(deadline)	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+headroom.go	World.waitReady	w.health(port).IsHeadroom()	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+hook.go	World.appendLog	path == ""	branch	What this machine and its files already hold, as the step found them.
+hook.go	World.runHook	decision == nil	branch	Nothing to do is not an error: the step ends without writing.
+hook.go	World.runHook	request == nil	branch	An ineligible hook input is answered with nothing, so the session goes on.
+hook.go	World.runHook	request.Codex	branch	A Codex worker and a Claude worker ask Jev different questions.
+host.go	Run	errors.As(err, &exit)	branch	Plumbing: what the OS or the program answered, kept out of the core.
+host.go	Run	runner.ProcessState != nil	branch	What the file system holds right now; the core decided what to do about it.
+host.go	environSlice	env == nil	branch	Nothing to do is not an error: the step ends without writing.
+host.go	environSlice	name, value := range env	branch	What this machine and its files already hold, as the step found them.
+host_unix.go		resolved, err := exec.LookPath(program); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+host_windows.go		batch	branch	What this machine and its files already hold, as the step found them.
+host_windows.go		errors.As(err, &exit)	branch	Plumbing: what the OS or the program answered, kept out of the core.
+host_windows.go	batchCommandLine	_, arg := range args	pingpong	Each item is looked at in turn before anything is written.
+host_windows.go	batchCommandLine	strings.ContainsAny(arg, cmdSpecial)	branch	An argument a batch shim would read as an instruction is refused, never mangled.
+host_windows.go	quoteForCmd	arg != "" && !strings.ContainsAny(arg, " \t")	branch	What this machine and its files already hold, as the step found them.
+host_windows.go	resolveProgram	extension != ".cmd" && extension != ".bat"	branch	What this machine and its files already hold, as the step found them.
+host_windows.go	resolveProgram	info, err := os.Stat(native); err == nil && info.Mode().IsRegular()	branch	Plumbing: what the OS or the program answered, kept out of the core.
+key.go	World.jevKey	!private	branch	A key file anyone may read is not used, and the reason is said once.
+key.go	World.jevKey	!w.Files.IsFile(path)	branch	What the file system holds right now; the core decided what to do about it.
+key.go	World.jevKey	_, name := range []string{"TYPESAFE_API_KEY", "TYPESAFE_AI_API_KEY"}	pingpong	Each item is looked at in turn before anything is written.
+key.go	World.jevKey	_, name := range keyFiles	pingpong	Each item is looked at in turn before anything is written.
+key.go	World.jevKey	value := w.Environ[name]; value != ""	branch	What this machine and its files already hold, as the step found them.
+key.go	World.jevKey	w.Home == ""	branch	What this machine and its files already hold, as the step found them.
+key.go	World.permissionRule	w.Platform == "windows"	branch	The two systems spell the permission rule differently.
+launch.go	World.codexAgentsReady	!strings.Contains(text, piagent.YAMLQuoted(w.Self))	branch	What this machine and its files already hold, as the step found them.
+launch.go	World.codexAgentsReady	_, name := range []string{"codex-jev.md", "codex-jev-writer.md"}	pingpong	Each item is looked at in turn before anything is written.
+launch.go	World.piHome	dir := w.Environ["PI_CODING_AGENT_DIR"]; dir != ""	branch	What this machine and its files already hold, as the step found them.
+launch.go	World.piRoute	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+launch.go	World.piRoute	_, route := range launch.Routes()	pingpong	Each item is looked at in turn before anything is written.
+launch.go	World.piRoute	launch.ProviderReady(result.Code, result.Stdout)	branch	What this machine and its files already hold, as the step found them.
+launch.go	World.runLaunch	launch.WireWorkers(parsed)	branch	What this machine and its files already hold, as the step found them.
+launch.go	World.runLaunch	parsed.Host == "pi"	branch	Only Pi needs a provider resolved before it starts.
+launch.go	World.runLaunch	resolved, found := w.Host.Look(command[0]); found	branch	Whether this machine has the program at all; the work itself is the same either way.
+launch.go	shellQuote	word != "" && !strings.ContainsAny(word, " \t\n\"'\\$`&|;<>()*?[]{}#~!")	branch	A plain word is passed as it is; anything else is quoted for a POSIX shell.
+main.go	World.run	len(argv) == 0	branch	The command line is read here; a wrong one is refused before any work.
+main.go	World.run	len(rest) != 1 || rest[0] != "agent"	branch	The command line is read here; a wrong one is refused before any work.
+main.go	World.run	len(rest) != 1 || rest[0] != "dashboard"	branch	The command line is read here; a wrong one is refused before any work.
+main.go	environMap	_, entry := range environ	pingpong	Each item is looked at in turn before anything is written.
+main.go	environMap	found	branch	Whether this machine has the program at all; the work itself is the same either way.
+oracle.go	Ask	err := json.Unmarshal(data, &reply); err != nil || reply.Answers == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+oracle.go	Ask	len(data) > maxAnswer	branch	What this machine and its files already hold, as the step found them.
+oracle.go	Ask	response.StatusCode != http.StatusOK	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.egmClean	strings.TrimSpace(out) != ""	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.extensionNames	_, name := range names	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.extensionNames	strings.HasSuffix(name, ".ts")	branch	Only the files of the kind this step owns are touched.
+pi.go	World.gitOut	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+pi.go	World.gitOut	result.Code != 0	branch	Plumbing: a program that failed is reported, never read for a verdict.
+pi.go	World.installPi	!egmOnly	branch	Which half of the install this run is: EGM only, or everything.
+pi.go	World.installPi	!wantEGM	branch	Which half of the install this run is: EGM only, or everything.
+pi.go	World.installPi	_, name := range names	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.installPi	_, replaced := range piagent.ReplacedSources(source, configured, oldEGM, egmSource)	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.installPi	_, retired := range piagent.RetiredConfigured(configured)	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.installPi	_, source := range sources	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.installPi	egmOnly	branch	Which half of the install this run is: EGM only, or everything.
+pi.go	World.installPi	len(refused) > 0	branch	Every refusal of the run is reported together, after the rest is placed.
+pi.go	World.installPi	lost	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.installPi	name != "" && !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name)))	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.installPi	slices.Contains(configured, source) && !(source == egmSource && !w.Files.IsDir(bundle))	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.installPi	wantEGM	branch	Which half of the install this run is: EGM only, or everything.
+pi.go	World.managedCheckout	!w.Files.IsDir(filepath.Join(root, ".git"))	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.managedCheckout	err == nil && placed.Link	branch	Plumbing: what the OS or the program answered, kept out of the core.
+pi.go	World.pi	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+pi.go	World.pi	result.Code != 0	branch	Plumbing: a program that failed is reported, never read for a verdict.
+pi.go	World.piSettings	!w.Files.IsFile(path)	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.placeEGMGuide	!placed.File || placed.Text != wanted	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.placeEGMGuide	_, name := range []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"}	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.placeEGMGuide	at.Link	branch	What sits at a destination, as the file system says; the core decided what may be replaced.
+pi.go	World.placeEGMGuide	placed.Link || (placed.File && !strings.HasPrefix(placed.Text, piagent.EGMGuideMarker))	branch	What sits at a destination, as the file system says; the core decided what may be replaced.
+pi.go	World.placeEGMGuide	rendered != at.Text	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.placeEGMGuide	w.there(candidate)	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.placeExtension	placed.Link	branch	What sits at a destination, as the file system says; the core decided what may be replaced.
+pi.go	World.placeExtension	symlinks	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.refreshRtk	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+pi.go	World.refreshRtk	init.Code != 0	branch	Plumbing: a program that failed is reported, never read for a verdict.
+pi.go	World.refreshRtk	result.Code != 0 || version == ""	branch	Plumbing: a program that failed is reported, never read for a verdict.
+pi.go	World.renderAgents	!strings.Contains(placed.Text, marker)	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.renderAgents	!strings.HasSuffix(name, ".md")	branch	Only the files of the kind this step owns are touched.
+pi.go	World.renderAgents	_, name := range names	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.renderAgents	egmOnly && stem != "egm-reviewer"	branch	Which half of the install this run is: EGM only, or everything.
+pi.go	World.renderAgents	placed.Link || placed.File	branch	What sits at a destination, as the file system says; the core decided what may be replaced.
+pi.go	World.renderAgents	placed.Text == rendered	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.retireExtensions	!piagent.RetiredExtension(placed, strings.TrimSuffix(name, ".ts"))	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.retireExtensions	!placed.Link && !placed.File	branch	What sits at a destination, as the file system says; the core decided what may be replaced.
+pi.go	World.retireExtensions	!strings.HasSuffix(name, ".ts") || slices.Contains(current, name)	branch	Only the files of the kind this step owns are touched.
+pi.go	World.retireExtensions	!w.Files.IsDir(target)	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.retireExtensions	_, name := range names	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.runPi	_, _, given, _ := piagent.DeployRelease(w.Environ); given	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.runPi	_, arg := range rest	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.runPi	_, path := range piagent.RequiredPaths()	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.runPi	arg != "--egm-only"	branch	The command line is read here; a wrong one is refused before any work.
+pi.go	World.runPi	len(argv) == 0	branch	The command line is read here; a wrong one is refused before any work.
+pi.go	World.runPi	len(rest) != 1 || rest[0] != "--json"	branch	The command line is read here; a wrong one is refused before any work.
+pi.go	World.runPi	len(rest) == 1	branch	The command line is read here; a wrong one is refused before any work.
+pi.go	World.runPi	len(rest) > 1	branch	The command line is read here; a wrong one is refused before any work.
+pi.go	World.there	w.Files.IsDir(path) || w.Files.IsFile(path)	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.verifyEGM	!w.Files.IsFile(filepath.Join(root, filepath.FromSlash(path)))	branch	What the file system holds right now; the core decided what to do about it.
+pi.go	World.verifyEGM	_, path := range piagent.RequiredPaths()	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.verifyEGM	_, record := range strings.Split(flags, "\x00")	pingpong	Each item is looked at in turn before anything is written.
+pi.go	World.verifyEGM	record != "" && record[0] != 'H'	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.verifyEGM	strings.TrimSpace(head) != commit	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.writeTelemetry	key, value := range edits	branch	What this machine and its files already hold, as the step found them.
+pi.go	World.writeTelemetry	len(edits) == 0	branch	Nothing to do is not an error: the step ends without writing.
+proxyhost.go		err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+proxyhost.go		info, statErr := os.Stat(path); statErr == nil && time.Since(info.ModTime()) > readyWait+time.Minute	branch	Plumbing: what the OS or the program answered, kept out of the core.
+proxyhost.go		os.Remove(path) == nil	branch	Nothing to do is not an error: the step ends without writing.
+proxystart_unix.go	Release	s.log != nil	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_unix.go	Stop	s.log != nil	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_unix.go	Stop	s.process != nil	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Alive	s.process == 0	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Release	_, flags := range []uint32{detached | windows.CREATE_BREAKAWAY_FROM_JOB, detached}	pingpong	Each item is looked at in turn before anything is written.
+proxystart_windows.go	Release	err = runner.Start(); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+proxystart_windows.go	Release	job, err := windows.CreateJobObject(nil, nil); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+proxystart_windows.go	Release	s.job != 0	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Release	s.log != nil	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Release	s.process != 0	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Release	windows.AssignProcessToJobObject(job, handle) == nil	branch	Nothing to do is not an error: the step ends without writing.
+proxystart_windows.go	Stop	s.job != 0	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Stop	s.log != nil	branch	A handle this launch opened is closed once, and only when it was opened.
+proxystart_windows.go	Stop	s.process != 0	branch	A handle this launch opened is closed once, and only when it was opened.
+verify.go	World.claudeConfig	dir := w.Environ["CLAUDE_CONFIG_DIR"]; dir != ""	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.claudeExe	exe, found := w.Host.Look("claude"); found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.collectSubagents	!strings.HasPrefix(name, "agent-") || !strings.HasSuffix(name, ".jsonl")	branch	Only the files of the kind this step owns are touched.
+verify.go	World.collectSubagents	_, name := range transcripts	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.collectSubagents	_, project := range names	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.collectSubagents	session == ""	branch	Without a session id there are no records of this run to read.
+verify.go	World.dedicated	!w.waitUntilReady(running, port)	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+verify.go	World.headroomRtk	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.headroomRtk	err == nil && counted.Code == 0	branch	Plumbing: what the OS or the program answered, kept out of the core.
+verify.go	World.headroomRtk	read, ok := verdict.RtkCommands(counted.Stdout); ok	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.headroomTarget	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.headroomTarget	key == ""	branch	Without a key nothing may be asked of Jev, so the host's own profile is used.
+verify.go	World.piRecords	!strings.HasSuffix(artifact, "_meta.json")	branch	Only the files of the kind this step owns are touched.
+verify.go	World.piRecords	!strings.HasSuffix(name, ".jsonl")	branch	Only the files of the kind this step owns are touched.
+verify.go	World.piRecords	!verdict.SameSession(session, cwdName)	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.piRecords	_, artifact := range artifacts	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.piRecords	_, name := range transcripts	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.piRecords	_, session := range names	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.piRecords	err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+verify.go	World.piRecords	meta, ok := verdict.ReadWorkerMeta(text); ok	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.rtkExe	!found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.rtkExe	err != nil || result.Code != 0	branch	Plumbing: what the OS or the program answered, kept out of the core.
+verify.go	World.rtkExe	exe, found := w.Host.Look("rtk"); found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.runVerify	len(argv) == 0	branch	The command line is read here; a wrong one is refused before any work.
+verify.go	World.runVerify	len(argv) > 1	branch	The command line is read here; a wrong one is refused before any work.
+verify.go	World.say	_, line := range report.Evidence	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.say	target != ""	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.verifyHeadroom	_, target := range targets	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.verifyHeadroom	len(targets) == 0	branch	Nothing to do is not an error: the step ends without writing.
+verify.go	World.verifyHeadroom	target != "claude" && target != "codex" && target != "rtk"	branch	The command line is read here; a wrong one is refused before any work.
+verify.go	World.verifyPi	!w.extensionReady()	branch	What this machine and its files already hold, as the step found them.
+verify.go	World.verifyPi	attempt = 1; attempt <= 2; attempt++	pingpong	Each item is looked at in turn before anything is written.
+verify.go	World.verifyPi	exe, found := w.Host.Look("pi"); found	branch	Whether this machine has the program at all; the work itself is the same either way.
+verify.go	World.verifyPi	key == ""	branch	Without a key nothing may be asked of Jev, so the host's own profile is used.
+verify.go	World.verifyPi	len(metas) > 0 || calls > 0 || len(errors) > 0	branch	A probe that recorded nothing at all is tried once more.
+verify.go	World.waitUntilReady	!running.Alive() || !w.Clock.Now().Before(deadline)	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+verify.go	World.waitUntilReady	w.health(port).IsHeadroom()	branch	Whether the proxy is ready, still alive, or out of time: facts from outside this process.
+verify.go	splitLines	text == ""	branch	What this machine and its files already hold, as the step found them.
+world.go	Open	err := runner.Start(); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
+world.go	checkoutOf	dir := environ["DOTFILES_DIR"]; dir != ""	branch	What this machine and its files already hold, as the step found them.
+world.go	realWorld	resolved, err := filepath.EvalSymlinks(self); err == nil	branch	Plumbing: what the OS or the program answered, kept out of the core.
