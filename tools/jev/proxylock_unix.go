@@ -15,10 +15,10 @@ import (
 // staying behind is what makes that work: it is the thing being locked, not
 // the lock itself.
 func (proxyHost) Lock(path string) (func(), bool) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // G703: the launcher's own state directory under the user's home.
 		return func() {}, false
 	}
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // G703: the launcher's own lock file under the user's home.
 	if err != nil {
 		return func() {}, false
 	}

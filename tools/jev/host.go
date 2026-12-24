@@ -35,7 +35,7 @@ func (h host) Run(command []string, env map[string]string, stdin string, timeout
 func (host) RunIn(dir string, command []string, env map[string]string, stdin string, timeout time.Duration) (Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	runner := exec.CommandContext(ctx, command[0], command[1:]...)
+	runner := exec.CommandContext(ctx, command[0], command[1:]...) //nolint:gosec // G204: this port exists to run the command its caller built.
 	runner.Env = environSlice(env)
 	runner.Dir = dir
 	runner.Stdin = strings.NewReader(stdin)

@@ -83,7 +83,7 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 	// Breaking away keeps the proxy; a job that forbids it refuses the flag,
 	// so the plain form is tried next.
 	for _, flags := range []uint32{detached | windows.CREATE_BREAKAWAY_FROM_JOB, detached} {
-		runner = exec.Command(command[0], command[1:]...)
+		runner = exec.Command(command[0], command[1:]...) //nolint:gosec // G204: the headroom proxy this tool exists to start.
 		runner.Env = environSlice(env)
 		runner.Stdout, runner.Stderr = log, log
 		runner.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
@@ -114,7 +114,7 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 	// here: headroom spends its first moments opening a socket, and every
 	// worker it starts later is started from inside the job.
 	handle, err := windows.OpenProcess(
-		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(runner.Process.Pid))
+		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(runner.Process.Pid)) //nolint:gosec // G115: a process id is never negative.
 	if err != nil {
 		return proxy, nil
 	}

@@ -61,7 +61,7 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 	if err != nil {
 		return nil, err
 	}
-	runner := exec.Command(command[0], command[1:]...)
+	runner := exec.Command(command[0], command[1:]...) //nolint:gosec // G204: the headroom proxy this tool exists to start.
 	runner.Env = environSlice(env)
 	runner.Stdin = nil
 	runner.Stdout, runner.Stderr = log, log

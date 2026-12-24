@@ -34,8 +34,8 @@ func (w World) runPi(argv []string) int {
 		fmt.Fprintln(w.Err, piUsage)
 		return 2
 	}
-	rest := argv[1:]
-	switch argv[0] {
+	rest := argv[1:] //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
+	switch argv[0] { //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
 	case "install":
 		egmOnly := false
 		for _, arg := range rest {

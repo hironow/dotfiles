@@ -98,7 +98,9 @@ func (files) Placed(destination, source string) (piagent.Placed, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		stored, err := os.Readlink(destination)
 		if err != nil {
-			return piagent.Placed{Link: true}, nil
+			// A target that cannot be read still leaves a link here, and not
+			// one of ours: the caller must refuse it, never replace it.
+			return piagent.Placed{Link: true}, nil //nolint:nilerr // an unreadable target is the answer, not a failure.
 		}
 		target := piagent.DropExtendedLengthPrefix(stored)
 		return piagent.Placed{Link: true, LinkToSource: filepath.Clean(target) == filepath.Clean(source)}, nil

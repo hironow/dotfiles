@@ -52,7 +52,7 @@ func (w World) runVerify(argv []string) int {
 		fmt.Fprintln(w.Err, verifyUsage)
 		return 2
 	}
-	switch argv[0] {
+	switch argv[0] { //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
 	case "claude":
 		if len(argv) > 1 {
 			fmt.Fprintln(w.Err, verifyUsage)
@@ -66,7 +66,7 @@ func (w World) runVerify(argv []string) int {
 		}
 		return w.say("", w.verifyPi())
 	case "headroom":
-		return w.verifyHeadroom(argv[1:])
+		return w.verifyHeadroom(argv[1:]) //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
 	}
 	fmt.Fprintln(w.Err, verifyUsage)
 	return 2

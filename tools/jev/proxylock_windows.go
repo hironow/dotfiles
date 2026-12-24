@@ -15,7 +15,7 @@ import (
 // is killed leaves the next one nothing to clear. The file staying behind is
 // what makes that work: it is the thing being locked, not the lock itself.
 func (proxyHost) Lock(path string) (func(), bool) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // G703: the launcher's own state directory under the user's home.
 		return func() {}, false
 	}
 	name, err := syscall.UTF16PtrFromString(path)
