@@ -142,7 +142,8 @@ Read from the history and the code, not from the status line.
 | **A2 PowerShell form** | Ran through `pwsh -NoProfile -Command` with a binary path holding `'`, `$`, a backtick, a space and non-ASCII (`a'$ \`日本`), quoted as render writes it (`'` doubled). Pass → exit 0, no output. Deny (exit 0 with the decision on stdout) → exactly **one** deny JSON, with the guard's own reason intact in UTF-8. Failure (exit 7) → the fallback deny JSON **and** exit 0 at the shell, so Codex sees a deny. Binary missing, and a missing path holding `[ ]` → the fallback deny JSON, exit 0, and **no other program ran**; `&` reports the error on stderr (in cp932) without setting `$LASTEXITCODE` from a program, and the `-ne 0` test still fired. Exit 0 with malformed stdout → no fallback, so **Codex fails open**; this is the known case. argv arrived as `[codex][pre][--hook][command-guard]`. |
 | **A3 cmd form** | Ran as the exact command line `cmd.exe /C "<command>"`, written raw (`SysProcAttr.CmdLine`), which is what the plan says Codex writes. Every case matched the PowerShell results: pass, one deny JSON with the reason in UTF-8, the fallback on exit 7, the fallback when the binary is missing, fail-open on malformed stdout, argv intact. **A forward-slash path works in cmd** too. A path holding `%FOO%` expanded, the binary was then not found, and the fallback fired — which is why render refuses `%` and `!`. |
 | **A3, a trap found on the way** | Building that command line with ordinary argv quoting (Go's `exec.Command("cmd.exe", "/C", command)`) **fails every case** with `ファイル名、ディレクトリ名、またはボリューム ラベルの構文が間違っています` or `ネットワーク パスが見つかりません`. Go escapes the inner `"` as `\"`, which cmd does not read back. This is about a Go parent, not about Codex (Rust), but it binds us: **anything of ours that runs the cmd form must write the command line raw.** |
-| **A6 Claude exec form (mechanics)** | The `.exe` ran with no shell from the nasty path. Pass → 0. Block → exit 2 with the reason on stderr, in UTF-8. Failure → exit 7. Malformed stdout → exit 0. Missing binary → the process does not start (`The system cannot find the path specified`). Whether Claude's `onFailure: "block"` turns the last three into a block **needs the owner**. |
+| **A6 Claude exec form (mechanics), first run** | Through a **Go** parent, which is not Claude's starter, so this run does not stand for Claude's launcher. The `.exe` ran with no shell from the nasty path. Pass → 0. Block → exit 2 with the reason on stderr, in UTF-8. Failure → exit 7. Malformed stdout → exit 0. Missing binary → the process does not start (`The system cannot find the path specified`). |
+| **A6 rerun through Bun** (2026-12-24, `winprobe/a6bun.mjs`, bun 1.5.0, stand-in binary, no session) | `child_process.spawnSync` with the hook payload on stdin, which is the shape Claude Code uses. Pass → status 0, nothing written. Block → **status 2, the reason on stderr in UTF-8** (`BLOCKED: npm は禁止 ✓` arrived intact). Failure → status 7 with its stderr. Malformed stdout → status 0 with the garbage on stdout, so it is the harness that decides. Missing binary → `status null`, `error.code = ENOENT`, which is **the same answer as an extensionless name**. Whether Claude's `onFailure: "block"` turns the last three into a block still **needs the owner**: that is a decision inside Claude Code, not a property of the child. |
 | **The stable path, three candidates** | Measured with a running `.exe` underneath (below). |
 
 **The stable path on Windows (item B2), measured.**
@@ -298,10 +299,22 @@ Every place the name appears today, from reading the code:
 | Python | `agent_hook_sync.py:782`, `:793`, `:802`, `:839` | gc's `release_references` and the link reader |
 | Python | `agent_hook_doctor.py:511` | the message text |
 
-**Measured here first (2026-12-24, temp folder, probe binary, `winprobe/extname`)**: a PE file **without** the `.exe` suffix starts on all three routes — Go's `exec.Command` (`CreateProcess` with the exact path), `cmd /C` with a raw command line, and pwsh's `& 'path'`. Exit code 0, no output, with and without the suffix. So the suffix is not needed to run the binary, and the choice is free.
+**The hard reason the suffix stays: the starter.** Claude Code is a Bun program, and Bun and Node start a child through libuv, which resolves a name **by appending `.com` and `.exe`**. It does not run a file whose name has no extension. Measured here (2026-12-24, temp folder, stand-in binary, `winprobe/ab.mjs` and the lead's `extprobe/probe.mjs`), one directory, the same bytes under several names:
 
-- **Keep `.exe` on Windows.** The free choice is not a free change: the renderer refuses a Windows path without the suffix (`internal/registration/path.go:42`), the whole render corpus (`internal/rendercorpus/render.jsonl`, about 200 Windows cases) is written to it, and so is sync's ownership rule (`WINDOWS_STABLE`, `sync_agents.py:83`). One spelling everywhere would mean rewriting all three to gain nothing a person will ever see.
-    - I first wrote the opposite here and built it (`be727094`), then found those three places and reversed it (`2e9ff56b`). The measurement stands; the conclusion drawn from it did not.
+| What is started through `child_process.spawnSync` and `Bun.spawnSync` | Result |
+| --- | --- |
+| the real file `agent-hook.exe` | runs |
+| the same bytes as `agent-hook-copy` (no sibling `.exe`) | **ENOENT** |
+| a symlink `link.exe` → the release | runs |
+| a symlink `link-noext` → the release | **ENOENT** |
+| a missing path | ENOENT (the same error, so the two cannot be told apart) |
+
+So without the suffix every guard of Claude on Windows would be "program not found", for the release file and for the stable link alike.
+
+**Correction of my own earlier measurement.** I reported that an extensionless PE "starts on all three routes" and that the choice was free. Two things were wrong. The six runs went through Go's `exec.Command`, `cmd /C` and pwsh, which call `CreateProcess` with the exact name — they could not see the starter Claude really uses. And the one Bun run that seemed to pass only passed because a **sibling `agent-hook.exe` existed in the same directory**: libuv appended `.exe` and started that one instead. A copy under a name with no `.exe` sibling is ENOENT every time. I built the wrong decision (`be727094`) before reversing it (`2e9ff56b`).
+
+- **Keep `.exe` on Windows**, for the release file and for the stable link. Besides the starter, the renderer refuses a Windows path without the suffix (`internal/registration/path.go:42`), the render corpus (`internal/rendercorpus/render.jsonl`, about 200 Windows cases) is written to it, and so is sync's ownership rule (`WINDOWS_STABLE`, `sync_agents.py:83`).
+- **A test on Windows CI starts the rendered exec form through Bun**, once for the release file and once for the stable link, so that nobody shortens the name again. The failure it must catch looks like a missing program, which is why it has to be a test and not a comment.
 - **One source per side, and nothing else.** Go: `binaryName` is the only producer; `check.go` loses its own `.exe` branch and calls it, and so do the stable link's name and `isRelease`. Python: `agent_hook_wiring.RELEASE_BINARY`, which `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all read. Tests hold `isRelease` to the name the build produces, and the link's name to the binary's.
 - **Downstream still takes the name from the evidence where there is evidence**: the preview path in `agent_hook_sync.py:101` and the comparison harness of the sync port read the path `hookrelease build` prints on stdout, instead of assembling it. A later change of mind about the name then cannot split them.
 - **This changes no release ID.** `cmd/hookrelease` is not in `go list -deps ./cmd/agent-hook`, so the ID's inputs do not see it.
@@ -324,7 +337,7 @@ Every place the name appears today, from reading the code:
 
 ### B8. CI
 
-A Windows job for the Go tests of `tools/agent-hooks` (today Windows code is only vetted, in the Linux job). It runs `go test ./...` on `windows-latest` or the self-hosted Windows runner, plus the new Windows-only tests: the lock, the symlink switch under a running `.exe`, the refusal to wire when a symlink cannot be made, the job object, the DACL check, and the raw cmd command line.
+A Windows job for the Go tests of `tools/agent-hooks` (today Windows code is only vetted, in the Linux job). It runs `go test ./...` on `windows-latest` or the self-hosted Windows runner, plus the new Windows-only tests: the lock, the symlink switch under a running `.exe`, the refusal to wire when a symlink cannot be made, the job object, the DACL check, the raw cmd command line, and **the rendered exec form started through Bun**, for the release file and for the stable link (B5b).
 
 ### B9. The command guard's Windows gap
 
