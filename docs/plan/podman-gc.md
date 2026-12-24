@@ -4,6 +4,10 @@ ADR 0067 authorizes this narrower image/container GC policy. It does **not**
 retain ADR 0035's automatic build-cache growth guarantee. No real inventory,
 engine, machine, package manager, or service is used by the simulations.
 
+The Linux side is `disk-gc runner` (`tools/disk-gc`, Go) since 2026-12. The findings and the
+receipts below were made with the Bash script that it replaced. The Windows side is still
+`scripts/runner_gc_win.ps1`, and the Python harness now replays only that.
+
 ## What was found and how
 
 | Finding | Evidence | Status |
@@ -25,16 +29,19 @@ may appear before final inspection. A container reference may appear after final
 inspection; nonforced engine removal refuses it. Equality at the retention
 threshold retains the image: deletion requires age **greater than** 7200 seconds.
 
-| Model property/action | Unix guard / I/O boundary | PowerShell guard / I/O boundary | Real-code tests in `test_podman_gc_simulation.py` |
+| Model property/action | Go guard (`tools/disk-gc`) | PowerShell guard / I/O boundary | PowerShell tests in `test_podman_gc_simulation.py` |
 | --- | --- | --- | --- |
-| `ForeignJobProtection` | `_foreign_worker`, ancestry exclusion, recheck before removal | `Test-ForeignWorker`, ancestry exclusion, recheck | `test_dry_run_and_foreign_job_do_not_delete`, `test_own_worker_ancestor_is_not_a_foreign_job` |
-| `ConfigurationProtection` | successful clock query, `_decimal`, signed bound, `_retention_secs` digit/lexical bound before arithmetic | `Get-PodmanCutoff`: decimal digit bound before integral conversion, clock exception/range checks | `test_invalid_or_excessive_retention_retains_both_inventories`, `test_invalid_clock_retains_both_inventories`, `test_decimal_leading_zeros_and_explicit_zero_collect` |
-| `AgeProtection` | `_podman_image_eligible`: parsed Created `< PODMAN_CUTOFF` | `Test-PodmanImageEligible`: parsed Created `< Cutoff` | `test_real_script_two_hour_boundary`, `test_invalid_image_metadata_retained` |
-| `MetadataProtection` | strict jq schema, successful container/image enumeration and inspection | guarded CLI result, strict JSON/property checks, exceptions retain remaining inventory | `test_reference_and_metadata_failures_retain_images`, `test_invalid_engine_identity_fails_closed` |
-| `ObservedKeepProtection`, `observe` | `_normalize_keep_name` applied to each RepoTag; second image inspect | ordinal prefix comparison on every normalized RepoTag; second inspect | `test_observed_keep_alias_protects_whole_image`, `late_keep` replay |
-| `ReferenceProtection`, `acquireReference` | fresh independent container reference snapshot; nonforced `podman rmi` | `Get-PodmanContainers`; nonforced guarded rmi | `test_reference_and_metadata_failures_retain_images` (`new_reference`) |
-| `ParentProtection` | explicit `rmi --no-prune` | guarded `@('rmi', '--no-prune', ...)` | `test_successful_child_removal_preserves_fresh_dangling_parent` |
-| `DeletePrecondition`, `remove` | all guards before individual rmi | all guards before individual guarded rmi | `test_public_gc_uses_nonforced_no_parent_prune`, `test_model_and_real_retention_and_guards_lockstep` |
+| `ForeignJobProtection` | `runner.Check`; `podmanMayGoOn` before every removal | `Test-ForeignWorker`, ancestry exclusion, recheck | `test_real_script_replay_scenarios`, `test_powershell_public_gc_replay` |
+| `ConfigurationProtection` | `readRetention`: digits only, bound before multiplication; a mistake stops every stage | `Get-PodmanCutoff`: decimal digit bound before integral conversion, clock exception/range checks | `test_invalid_or_excessive_retention_retains_both_inventories`, `test_decimal_leading_zeros_and_explicit_zero_collect` |
+| `AgeProtection` | `Rules.old`: parsed Created `< Cutoff` | `Test-PodmanImageEligible`: parsed Created `< Cutoff` | `test_real_script_two_hour_boundary`, `test_non_string_created_is_kept` |
+| `MetadataProtection` | `ContainerIDs`, `ReadContainer`, `Rules.MayRemoveImage`: one answer that cannot be read keeps the inventory, or that image | guarded CLI result, strict JSON/property checks, exceptions retain remaining inventory | `test_malformed_or_different_full_image_identity_retained`, `test_different_full_image_identity_fails_closed` |
+| `ObservedKeepProtection`, `observe` | `localName` applied to each RepoTag; second image inspect | ordinal prefix comparison on every normalized RepoTag; second inspect | `late_keep` replay |
+| `ReferenceProtection`, `acquireReference` | `containers` read again, `InUse`; nonforced `podman rmi` | `Get-PodmanContainers`; nonforced guarded rmi | `test_mixed_native_reference_protection` |
+| `ParentProtection` | explicit `rmi --no-prune` | guarded `@('rmi', '--no-prune', ...)` | `test_powershell_public_gc_replay` |
+| `DeletePrecondition`, `remove` | `podmanImage`: all guards before individual rmi | all guards before individual guarded rmi | `test_real_script_replay_scenarios` |
+
+The Go guards have their tests in `tools/disk-gc/internal/podman/podman_test.go` (the rules) and
+`tools/disk-gc/podman_test.go` (whole sweeps against the fake Podman in `tools/disk-gc/fake`).
 
 The scripted `*Test` runs include the old forced-removal/parent-pruning
 counterexample (`forceParentCounterexampleTest`). That test explicitly asserts
@@ -45,23 +52,19 @@ verification or proof of arbitrary real-engine behavior.
 
 ## Seed replay of actual code
 
-The Python harness launches the complete `runner_gc.sh` using its public
-engine-only entrypoint, and launches the complete `runner_gc_win.ps1` with
+The Python harness launches the complete `runner_gc_win.ps1` with
 `-PodmanOnly` when `pwsh` is available. `DOTFILES_TEST_PWSH` (older name:
 `PODMAN_GC_TEST_PWSH`) picks another PowerShell, such as `powershell.exe` for
 Windows PowerShell 5.1, which runs the GC in production; one that is not an
 executable fails the run instead of skipping. Each run prints the PowerShell
 version and edition it used. It does not copy or extract selectors.
-Only external I/O is replaced. Unix process discovery/clock/disk output are
-stubbed; engine commands reach a JSON-backed fake. PowerShell process discovery, clock
-and Start-Process are stubbed; the same fake supplies CLI responses and a fake
+Only external I/O is replaced. PowerShell process discovery, clock
+and Start-Process are stubbed; a JSON-backed fake supplies CLI responses and a fake
 process replays timeout/tree-kill behavior.
-The Unix replay checks that its fakes are loaded, and that `wsl.exe` and
-`powershell.exe` are not on its PATH, before it starts `runner_gc.sh`. On
-Windows the PowerShell replay runs in its temp directory and passes `PATHEXT`
+On Windows the replay runs in its temp directory and passes `PATHEXT`
 (without it, PowerShell opens the fake engine in a new window and reads no
 output), `SystemDrive`, temp and profile directories, and
-`-ExecutionPolicy Bypass`, as `runner_gc.sh` does.
+`-ExecutionPolicy Bypass`, as `disk-gc` does.
 
 The fake checks deletion preconditions, foreign-job/age/metadata/observed-keep
 protection, reference preservation and a designated fresh parent after every
@@ -73,13 +76,13 @@ reference wire representations vary independently over full bare/prefixed IDs;
 the fake adapter resolves identity only, never eligibility. Malformed IDs and
 mismatched inspection IDs retain resources, while eligible native-shaped images
 must actually be collected. Container inspection identity remains separate.
-Malformed JSON IDs ending in newline or NUL are rejected without Bash's raw
-string decoding silently removing them; PowerShell uses absolute regex anchors.
+Malformed JSON IDs ending in newline or NUL are rejected; PowerShell uses
+absolute regex anchors.
 
 The age oracle uses Python arbitrary-precision integers to interpret configured
 durations and signed-range clocks independently of the scripts. Actual image
 **and stopped-container** deletion witnesses are checked after every engine I/O.
-Regressions cover overflowing hours, huge h/m/d/s counts, invalid/failed clocks,
+Regressions cover overflowing hours, huge h/m/d/s counts,
 leading zeros (including `08h`/`0007200s`), and explicit zero. Excessive duration
 means before the Unix epoch and retains both inventories. PowerShell's old
 `AddSeconds` range exception already failed closed: no equivalent unsafe PS
@@ -87,15 +90,12 @@ integer-overflow deletion was demonstrated. Its new integral bound avoids
 floating-point duration parsing and aligns the retain-before-epoch policy.
 
 No subprocess can fall through to a real
-engine. Unix engine-only replay exits before filesystem janitors, with destructive
-commands also stubbed as tripwires. A separate synthetic-root replay checks the
-owner reentry's exact arguments; it stubs runuser and root maintenance I/O, and
-has no workspace/toolcache trees. PowerShell exits before filesystem janitors. HOME/profile
+engine. PowerShell exits before filesystem janitors. HOME/profile
 and state are disposable. Assertions include the scenario and full CLI trace.
 
 ```bash
 uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py
-# Every fault x keep x fresh x ID-spelling combination (96 per platform) instead of the covering set.
+# Every fault x keep x fresh x ID-spelling combination (96) instead of the covering set.
 PODMAN_GC_FULL_SWEEP=1 uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k scenarios
 # Required Windows/isolated PowerShell acceptance: absent pwsh fails explicitly.
 PODMAN_GC_REQUIRE_PWSH=1 uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k powershell
@@ -103,8 +103,7 @@ PODMAN_GC_REQUIRE_PWSH=1 uv run --frozen --group dev pytest -q tests/unit/test_p
 DOTFILES_TEST_PWSH=/path/to/pwsh uv run --frozen --group dev pytest -q tests/unit/test_podman_gc_simulation.py -k powershell
 ```
 
-Default coverage is 32 Unix seeds and 32 PowerShell seeds. Missing `jq` fails the
-required Unix simulation. Missing `pwsh` is reported as unverified/skipped unless
+Default coverage is 32 seeds. Missing `pwsh` is reported as unverified/skipped unless
 the explicit required-platform gate above is selected. It is not PowerShell
 acceptance. PowerShell 5.1 ASCII/source-compatibility checks run independently of
 runtime availability.
@@ -153,12 +152,8 @@ spec-check:
 
 Caller names: `RUNNER_GC_DOCKER_ONLY=1` → `RUNNER_GC_PODMAN_ONLY=1`,
 `-SkipDocker` → `-SkipPodman`, `-DockerTimeoutSec N` → `-PodmanTimeoutSec N`.
-The only pre-migration production occurrence was the root-owner reentry, now
-updated inside `runner_gc.sh`; the shared justfile has no old flags to replace.
-Deprecated aliases remain restrictive and still use only Podman. Existing
-`bash scripts/runner_gc.sh` and installed payload paths are unchanged. The root justfile describes cleanup of stopped Podman containers and
+Deprecated aliases remain restrictive and still use only Podman. The root justfile describes cleanup of stopped Podman containers and
 individually selected aged images, explicitly excluding build/mount cache.
-Unix requires existing `jq`; no new dependency or permanent install is added.
 
 ## Remediation regression receipts
 
@@ -187,15 +182,15 @@ required on this host; that failure is not PowerShell acceptance.
 ## Exclusions and remaining acceptance
 
 - Quint's `configurationOk` abstracts fail-closed configuration/clock validation;
-  mathematical integers do not model Bash machine overflow. Concrete full-ID
+  mathematical integers do not model machine overflow. Concrete full-ID
   representations/JSON/date parsing are also omitted from the abstraction.
-  Public-script fake-I/O regressions, not Quint, check those implementation details.
+  The Go tests and the fake-I/O regressions, not Quint, check those details.
 - Arbitrary third-party retag **after** final inspection is not atomically fenced.
 - Foreign-job checks are point-in-time observations, not a global lock. The
   existing explicit FORCE override is outside `ForeignJobProtection` in the model.
 - Unchanged workspace, toolcache, apt/journal, WSL compaction and disk-cache
-  policies are outside the new image-GC model. Unix dry-run restricts itself to
-  the engine leg; Windows retains its existing full dry-run semantics.
+  policies are outside the new image-GC model. The dry run of both sides covers
+  every stage.
 - Native Podman command semantics, selected owner contexts, machine/socket
   configuration, Windows 5.1 runtime and real timeout termination require the
   parent's isolated/platform acceptance. No child performs live GC, even dry-run.

@@ -5,7 +5,7 @@
 # ------------------------------------------------------------------------------
 # A WSL ext4.vhdx grows to its high-water mark and NEVER shrinks on its own:
 # deleting 100 GB inside the distro leaves the Windows-side file just as large.
-# scripts/runner_gc.sh stops the *growth*; only compaction returns the slack.
+# `just runner-gc` stops the *growth*; only compaction returns the slack.
 #
 # Advisory only, like `just wsl-conf`. Compaction of a non-sparse vhdx needs:
 #   - Administrator (diskpart / Optimize-VHD open the volume directly), and

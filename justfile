@@ -18,14 +18,16 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 # `find` / `sort` / `env` still resolved to the System32/WSL ones. The outer
 # sh therefore prepends /usr/bin (msys-self-relative — no hardcoded Git
 # install path) and execs an inner /usr/bin/sh that runs the recipe with the
-# normal -c contract ($0 = shell, not the recipe text). This is a scoped
+# normal -c contract ($0 = shell, not the recipe text). It hands on "$@" too,
+# so a `[positional-arguments]` recipe gets $0 = recipe name and its arguments
+# as on Unix (without it, Windows dropped them). This is a scoped
 # prepend inside the recipe shell only, not the discouraged blanket
 # PowerShell PATH prepend. Ignored on non-Windows. Requires Git usr\bin on
 # PATH so `sh` itself is found (see `just doctor`). Guard:
 # tests/unit/test_windows_shell_usr_bin_path.py. `[windows]` on `set shell`
 # is the manual's way since just 1.56 (`set windows-shell` is deprecated).
 [windows]
-set shell := ["sh", "-eu", "-o", "pipefail", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/sh -eu -o pipefail -c "$0"']
+set shell := ["sh", "-eu", "-o", "pipefail", "-c", 'PATH="/usr/bin:$PATH"; exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"']
 
 # Script recipes (`[script]`) run through script-interpreter instead of a
 # `#!` line. No shell flags: each recipe keeps its own `set` line. On native
@@ -701,26 +703,26 @@ _disk-gc-build:
 
 # Disk: collect individually eligible Podman images/containers older than 2h,
 # plus apt/journal data. Build/mount-cache reclamation is intentionally omitted.
-# Skips itself while a job is executing.
-# On Windows this dispatches into the WSL distro; needs `runner-gc-install`.
+# Skips itself while a job is executing. On Windows it sweeps the runner in
+# the WSL distro as well, with the build of this checkout.
 [doc('Collect the self-hosted runner disks now (2h retention, job-safe)')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc:
-    bash scripts/runner_gc.sh
+runner-gc: _disk-gc-build
+    @output/disk-gc/disk-gc runner
 
 # Disk: install the runner GC mechanism inside WSL (hourly timer +
 # job-completed hook + journald cap) and, on Windows, the
 # 'dotfiles-wsl-autostart' logon task that restarts the distro's systemd
-# (runner + GC timer) after a reboot. Idempotent; re-run after editing
-# scripts/runner_gc.sh to re-copy the payload. Root-owned, so it runs via
+# (runner + GC timer) after a reboot. Idempotent; re-run after a change of
+# tools/disk-gc to copy the new build. Root-owned, so it runs via
 # `wsl -u root` on Windows.
 [doc('Install runner GC (timer + job hook) and the WSL logon autostart')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc-install: run-hidden-build
+runner-gc-install: run-hidden-build _disk-gc-build
     bash scripts/install_runner_gc.sh
 
 # Runner: build run-hidden, the launcher dotfiles' Windows scheduled tasks
@@ -950,7 +952,7 @@ test-unit *args:
     uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0 pytest -q -ra -n auto --dist loadgroup -p no:cacheprovider {{ args }} tests/unit/
     @echo '✅ Unit tests finished.'
 
-# Test (Windows PowerShell 5.1): the GC (runner_gc.sh calls powershell.exe)
+# Test (Windows PowerShell 5.1): the GC (disk-gc calls powershell.exe)
 # and bootstrap.ps1 on a new machine run on 5.1, which reads some input
 # differently from the pwsh 7 that test-unit uses. Run their tests on 5.1.
 [doc('Test: the GC and bootstrap scripts on Windows PowerShell 5.1')]
@@ -1321,9 +1323,10 @@ agent-hooks-latency *args:
 agent-hooks-build *args:
     cd tools/agent-hooks && mise x -- go run ./cmd/hookrelease "${@:-build}"
 
-# Native Windows: windows-shell hands a recipe no positional arguments (its -c
-# contract), so the arguments are pasted into the line. `id` and a `check` path
-# with no space or quote pass through (docs/plan/agent-hooks-windows.md, B5).
+# Native Windows: the arguments are pasted into the line, because the Windows
+# shell used to hand a recipe no positional arguments. It hands them on now, so
+# this recipe could become the Unix one. `id` and a `check` path with no space
+# or quote pass through (docs/plan/agent-hooks-windows.md, B5).
 # Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).
 [doc('Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).')]
 [group('agents')]

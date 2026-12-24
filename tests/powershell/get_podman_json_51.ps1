@@ -1,5 +1,5 @@
 # Get-PodmanJson from scripts/runner_gc_win.ps1 on Windows PowerShell 5.1, the
-# runtime that runs the GC in production (scripts/runner_gc.sh calls
+# runtime that runs the GC in production (tools/disk-gc calls
 # powershell.exe). Only the function's definition is loaded, through the
 # parser, so nothing else of the script runs; Podman is a stub that returns
 # fixed JSON. Any failure throws, so powershell.exe -File exits non-zero.

@@ -44,7 +44,8 @@ The same rules apply. In addition:
 - For ordinary words, prefer plain words over kango and katakana where a
   plain word exists (「行う」 → the specific verb; 「〜を実施する」 →
   「〜する」). A technical term is different: when you are unsure, write it in
-  English, not as a katakana or coined Japanese word (docs/agents/naming.md).
+  English, not as a katakana or coined Japanese word. docs/agents/naming.md
+  lists the terms that you always write in English.
 - The `japanese-tech-writing` skill has the full rules for technical books and
   long documents.
 

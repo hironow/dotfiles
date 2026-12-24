@@ -3,7 +3,7 @@
     Disk GC for the Windows-native self-hosted GitHub Actions runner (ADR 0035).
 
 .DESCRIPTION
-    The Windows counterpart of scripts/runner_gc.sh. Young containers/images
+    The Windows counterpart of `disk-gc runner` (tools/disk-gc). Young containers/images
     survive based on Created, not last-use time.
     Build/mount cache is deliberately retained (ADR 0067).
 
@@ -367,7 +367,7 @@ $diagCutoff = (Get-Date).AddDays(-$DiagRetentionDays)
 foreach ($root in $runnerRoots) {
     $diag = Join-Path $root '_diag'
     if (Test-Path $diag) {
-        # Wrapped in @() because runner_gc.sh drives this through
+        # Wrapped in @() because disk-gc drives this through
         # powershell.exe (5.1), where a single match comes back as a bare
         # FileInfo with no .Count under StrictMode - and the trim then throws
         # on the log line below. pwsh 7 papers over it, so the tests cannot
