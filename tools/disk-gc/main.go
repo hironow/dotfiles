@@ -39,7 +39,9 @@ import (
 // program did not run, or did not end in time.
 type programs interface {
 	Has(name string) bool
-	Output(limit time.Duration, name string, args ...string) (out string, code int)
+	// Output returns what the program printed, and what it complained about
+	// when it failed.
+	Output(limit time.Duration, name string, args ...string) (out, problem string, code int)
 	// Show lets the program print to w while it runs.
 	Show(w io.Writer, name string, args ...string) (code int)
 }
@@ -51,20 +53,20 @@ func (installed) Has(name string) bool {
 	return err == nil
 }
 
-func (installed) Output(limit time.Duration, name string, args ...string) (out string, code int) {
+func (installed) Output(limit time.Duration, name string, args ...string) (out, problem string, code int) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	var text strings.Builder
+	var text, complaint strings.Builder
 	// Audited: this program writes every name and argument itself; no shell.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: audited above
-	cmd.Stdout = &text
+	cmd.Stdout, cmd.Stderr = &text, &complaint
 	cmd.WaitDelay = time.Second
 	code = exitCode(cmd.Run())
 	if ctx.Err() != nil {
 		code = -1 // stopped at the limit; Windows would report the exit code 1
 	}
-	return text.String(), code
+	return text.String(), complaint.String(), code
 }
 
 func (installed) Show(w io.Writer, name string, args ...string) (code int) {
@@ -272,7 +274,7 @@ func list(dir string) (names []string, err error) {
 
 func (s *sweep) jobCheck() cleanup.JobCheck {
 	question := s.host.JobQuestion()
-	out, code := s.Output(30*time.Second, question[0], question[1:]...)
+	out, _, code := s.Output(30*time.Second, question[0], question[1:]...)
 	return s.host.ReadJobCheck(out, code)
 }
 
@@ -296,7 +298,7 @@ func (s *sweep) clean() bool {
 			return false
 		}
 		// mise deletes by itself, so nothing can look a second time.
-		if _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
+		if _, _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
 			s.say("  mise: pruned unreferenced versions")
 		} else {
 			s.say("  mise: prune failed (non-fatal)")
@@ -321,7 +323,7 @@ func (s *sweep) goCaches() (modules, build string) {
 	if !s.Has("go") {
 		return "", ""
 	}
-	out, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
+	out, _, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
 	modules, build = cleanup.GoCaches(filepath.ToSlash(out))
 	if !filepath.IsAbs(modules) {
 		return "", ""

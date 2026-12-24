@@ -187,7 +187,7 @@ func TestAnAnswerCountsForNothingWhenPodmanFailed(t *testing.T) {
 			h.fakes.Podman.Containers = nil
 		}
 		before := h.left()
-		answer, _ := h.fakes.Output(0, "podman", strings.Fields(command)...)
+		answer, _, _ := h.fakes.Output(0, "podman", strings.Fields(command)...)
 		if answer == "" {
 			t.Fatalf("%s: the fake says nothing", command)
 		}

@@ -33,7 +33,7 @@ func (s *runnerSweep) podman() {
 		s.say("podman: %v; every image stays", err)
 		return
 	}
-	list, code := s.Output(podmanLimit, "podman", "images", "--quiet", "--no-trunc")
+	list, _, code := s.Output(podmanLimit, "podman", "images", "--quiet", "--no-trunc")
 	if code != 0 {
 		s.say("podman: cannot list the images; every image stays")
 		return
@@ -49,7 +49,7 @@ func (s *runnerSweep) podman() {
 // askPodman returns what Podman printed, or nothing if it failed: what it printed
 // before an error is no answer.
 func (s *runnerSweep) askPodman(args ...string) string {
-	out, code := s.Output(podmanLimit, "podman", args...)
+	out, _, code := s.Output(podmanLimit, "podman", args...)
 	if code != 0 {
 		return ""
 	}
@@ -59,7 +59,7 @@ func (s *runnerSweep) askPodman(args ...string) string {
 // containers reads every container. Without one of them nobody knows which
 // images are in use.
 func (s *runnerSweep) containers() (containers []podman.Container, err error) {
-	list, code := s.Output(podmanLimit, "podman", "ps", "--all", "--quiet", "--no-trunc")
+	list, _, code := s.Output(podmanLimit, "podman", "ps", "--all", "--quiet", "--no-trunc")
 	if code != 0 {
 		return nil, errors.New("cannot list the containers")
 	}
@@ -124,7 +124,7 @@ func (s *runnerSweep) podmanRemove(kind, id string, args ...string) {
 		s.say("DRY-RUN: podman: would remove %s %s", kind, id)
 		return
 	}
-	if _, code := s.Output(podmanLimit, "podman", args...); code != 0 {
+	if _, _, code := s.Output(podmanLimit, "podman", args...); code != 0 {
 		s.say("podman: %s %s stays; Podman refused", kind, id)
 		return
 	}

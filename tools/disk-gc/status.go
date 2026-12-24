@@ -56,7 +56,7 @@ func (r *report) heading(format string, args ...any) {
 // ask runs one program and returns what it wrote, with the zero bytes of
 // UTF-16 removed: wsl.exe and schtasks both answer in it.
 func (r *report) ask(name string, args ...string) (text string, code int) {
-	out, code := r.Output(askLimit, name, args...)
+	out, _, code := r.Output(askLimit, name, args...)
 	return strings.ReplaceAll(out, "\x00", ""), code
 }
 

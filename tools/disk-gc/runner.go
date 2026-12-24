@@ -359,7 +359,7 @@ func (s *runnerSweep) system() {
 			continue
 		}
 		result := "done"
-		if _, code := s.Output(systemLimit, command[0], command[1:]...); code != 0 {
+		if _, _, code := s.Output(systemLimit, command[0], command[1:]...); code != 0 {
 			result = fmt.Sprintf("failed with %d (non-fatal)", code)
 		}
 		s.say("%s: %s", command[0], result)
