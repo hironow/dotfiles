@@ -174,18 +174,26 @@ func (r *report) task(name string) status.Task {
 	return task
 }
 
-// installs finds the runners of this side and reads what their logs say about
-// the hook that this sweep is installed as.
-func (r *report) installs() (found []status.Install) {
+// folders are the runners of this side.
+func (r *report) folders() (found []string) {
 	for _, pattern := range r.installsAt {
 		marks, _ := filepath.Glob(filepath.Join(pattern, runner.InstallMark(r.goos)))
 		for _, mark := range marks {
-			at := filepath.Dir(mark)
-			one := status.Install{At: at}
-			one.Hook = status.ReadHook(read(filepath.Join(at, ".env")))
-			one.Rejected, one.Since = r.jobs(at, one.Hook)
-			found = append(found, one)
+			found = append(found, filepath.Dir(mark))
 		}
+	}
+	return found
+}
+
+// installs reads what the logs of each runner say about the hook that this
+// sweep is installed as. The logs of the jobs are read, so only the report
+// asks for this.
+func (r *report) installs() (found []status.Install) {
+	for _, at := range r.folders() {
+		one := status.Install{At: at}
+		one.Hook = status.ReadHook(read(filepath.Join(at, ".env")))
+		one.Rejected, one.Since = r.jobs(at, one.Hook)
+		found = append(found, one)
 	}
 	return found
 }
@@ -219,8 +227,8 @@ func (r *report) identity(at string) (name, url string) {
 // locals are the runners of this side, for the side that asks the server.
 func (r *report) locals() (locals []status.Local) {
 	listeners := status.Listeners(r.names())
-	for _, install := range r.installs() {
-		name, url := r.identity(install.At)
+	for _, at := range r.folders() {
+		name, url := r.identity(at)
 		if name == "" || url == "" {
 			continue
 		}

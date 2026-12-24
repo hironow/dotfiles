@@ -131,6 +131,8 @@ runner.go	runnerSweep.system	if !s.Has(command[0])	nesting	A tool that is not in
 runner.go	runnerSweep.system	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 runner.go	runnerSweep.system	if s.settings.DryRun	nesting	A dry run says what it would run.
 runner.go	runnerSweep.system	s.settings.DryRun	branch	A dry run says what it would run.
+status.go	report.folders	range marks	nesting	A pattern matches several installs, and each one is read on its own.
+status.go	report.folders	runner.InstallMark(r.goos)	pingpong	A pattern matches several installs, and each one is read on its own.
 status.go	report.github	!asked	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	!failed[scope]	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	!r.Has("gh")	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
@@ -141,8 +143,6 @@ status.go	report.github	if !failed[scope]	nesting	One listing answers for every 
 status.go	report.github	if failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	len(locals) == 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	status.ReadSeen(answer)	pingpong	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
-status.go	report.installs	range marks	nesting	A pattern matches several installs, and each one is read on its own.
-status.go	report.installs	runner.InstallMark(r.goos)	pingpong	A pattern matches several installs, and each one is read on its own.
 status.go	report.installs	status.ReadHook(read(filepath.Join(at, ".env")))	pingpong	A pattern matches several installs, and each one is read on its own.
 status.go	report.jobs	status.Rejection(hook)	pingpong	The logs of the jobs are read one by one; only the sentence that names this hook counts.
 status.go	report.linuxSide	status.ReadCount(keepalive)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
