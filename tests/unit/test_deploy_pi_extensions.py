@@ -2,7 +2,6 @@
 
 import os
 import re
-import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +11,6 @@ from _bash_hook import bash_path, resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
-JUSTFILE = (ROOT / "justfile").read_text(encoding="utf-8")
 STEPS_BLOCK = DEPLOY[
     DEPLOY.index("AGENT_STEPS='") : DEPLOY.index('case "$(uname -s)" in')
 ]
@@ -38,22 +36,40 @@ needs_posix = pytest.mark.skipif(
 )
 
 
-def _steps() -> list[tuple[str, str]]:
-    # read the assignment as the shell does: a step's text may hold '"'"'
-    assignment = STEPS_BLOCK[: STEPS_BLOCK.index("\nrun_agent_steps()")]
-    (token,) = shlex.split(assignment)
-    body = token.removeprefix("AGENT_STEPS=")
-    return [
-        (script, recipe)
-        for script, recipe, *_what in (line.split() for line in body.splitlines())
-    ]
+JUST = shutil.which("just")
+needs_just = pytest.mark.skipif(JUST is None, reason="needs just")
 
 
-def test_the_agent_step_references_exist() -> None:
-    for script, recipe in _steps():
-        if script != "jev":
-            assert (ROOT / "scripts" / script).is_file()
-        assert re.search(rf"^{re.escape(recipe)}\b.*:", JUSTFILE, re.MULTILINE), recipe
+def _just(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(JUST), "--justfile", str(ROOT / "justfile"), *args],
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+@needs_just
+def test_every_recovery_recipe_a_failed_step_names_can_be_run() -> None:
+    # just itself resolves the name, so this asks the task runner, not the file.
+    for recipe in RECOVERY_RECIPES:
+        done = _just("--show", recipe)
+        assert done.returncode == 0, f"{recipe}: {done.stderr}"
+
+
+@needs_just
+def test_the_jev_recipes_build_the_binary_before_they_run_it() -> None:
+    # `just agent-bump egm` rewrites the EGM pin in Go and then runs these two.
+    # Without the build first they would install the binary from before the
+    # bump and report success, which is the one failure nobody would notice.
+    for recipe in ("pi-extensions-install", "jev"):
+        done = _just("--dry-run", recipe)
+        assert done.returncode == 0, f"{recipe}: {done.stderr}"
+        printed = done.stderr + done.stdout
+        build = printed.index("go build -trimpath -o ../../output/jev/")
+        assert build < printed.index("output/jev/jev"), printed
 
 
 def _isolated_deploy(
