@@ -14,7 +14,7 @@ import (
 
 func writeLogDay(t *testing.T, state string, day time.Time, content []byte) {
 	t.Helper()
-	logs := filepath.Join(state, "dotfiles", "agent-hooks", "logs")
+	logs := logsink.LogsDir(state)
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -107,7 +107,7 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q; want the pass", exit, stdout)
 	}
 	// then its line is in today's file there, private to the user
-	day := filepath.Join(state, "dotfiles", "agent-hooks", "logs", time.Now().UTC().Format("2006-01-02")+".jsonl")
+	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
 	data, err := os.ReadFile(day)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 	if line.Harness != "claude" || line.Hook != "command-guard" || line.Outcome != "pass" || len(line.Project) != 16 {
 		t.Errorf("line %+v; want claude's command guard passing, with the project hashed", line)
 	}
-	for _, path := range []string{day, filepath.Join(state, "dotfiles", "agent-hooks", "salt")} {
+	for _, path := range []string{day, filepath.Join(logsink.Dir(state), "salt")} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -150,7 +150,7 @@ func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
 	if exit, _, _ := runIn(t, state, payload, "claude", "pre", "--hook", "command-guard"); exit != 0 {
 		t.Fatalf("hook run exit %d", exit)
 	}
-	day := filepath.Join(state, "dotfiles", "agent-hooks", "logs", time.Now().UTC().Format("2006-01-02")+".jsonl")
+	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
 	real, err := os.ReadFile(day)
 	if err != nil {
 		t.Fatal(err)

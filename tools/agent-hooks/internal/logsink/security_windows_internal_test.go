@@ -64,11 +64,11 @@ func setDACL(t *testing.T, descriptor *testSecurityDescriptor, present bool, dac
 // newACL returns an access list of its own, and the storage it lives in,
 // which the caller must keep alive. uint32 storage gives the alignment an
 // ACL needs.
-func newACL(t *testing.T, sids ...string) (uintptr, []uint32) {
+func newACL(t *testing.T, sids ...string) (unsafe.Pointer, []uint32) {
 	t.Helper()
 	storage := make([]uint32, 256)
-	acl := uintptr(unsafe.Pointer(&storage[0]))
-	ok, _, err := procInitializeAcl.Call(acl, uintptr(len(storage)*4), aclRevision)
+	acl := unsafe.Pointer(&storage[0])
+	ok, _, err := procInitializeAcl.Call(uintptr(acl), uintptr(len(storage)*4), aclRevision)
 	if ok == 0 {
 		t.Fatalf("InitializeAcl: %v", err)
 	}
@@ -78,7 +78,7 @@ func newACL(t *testing.T, sids ...string) (uintptr, []uint32) {
 			t.Fatalf("StringToSid(%q): %v", text, err)
 		}
 		ok, _, callErr := procAddAccessAllowedAce.Call(
-			acl, aclRevision, genericAll, uintptr(unsafe.Pointer(sid)))
+			uintptr(acl), aclRevision, genericAll, uintptr(unsafe.Pointer(sid)))
 		if ok == 0 {
 			t.Fatalf("AddAccessAllowedAce(%q): %v", text, callErr)
 		}
@@ -95,7 +95,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	}
 	t.Run("absent", func(t *testing.T) {
 		descriptor := newDescriptor(t)
-		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		err := checkDACL(unsafe.Pointer(descriptor), owner)
 		if err == nil || !strings.Contains(err.Error(), "no access list") {
 			t.Fatalf("checkDACL = %v, want a refusal", err)
 		}
@@ -103,7 +103,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("null", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		setDACL(t, descriptor, true, 0)
-		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		err := checkDACL(unsafe.Pointer(descriptor), owner)
 		if err == nil || !strings.Contains(err.Error(), "NULL") {
 			t.Fatalf("checkDACL = %v, want a refusal", err)
 		}
@@ -111,8 +111,8 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t)
-		setDACL(t, descriptor, true, acl)
-		if err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner); err != nil {
+		setDACL(t, descriptor, true, uintptr(acl))
+		if err := checkDACL(unsafe.Pointer(descriptor), owner); err != nil {
 			t.Fatalf("checkDACL = %v, want it accepted", err)
 		}
 		runtime.KeepAlive(storage)
@@ -120,8 +120,8 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("this user and the allowed accounts", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t, owner, "S-1-5-18", "S-1-5-32-544")
-		setDACL(t, descriptor, true, acl)
-		if err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner); err != nil {
+		setDACL(t, descriptor, true, uintptr(acl))
+		if err := checkDACL(unsafe.Pointer(descriptor), owner); err != nil {
 			t.Fatalf("checkDACL = %v, want it accepted", err)
 		}
 		runtime.KeepAlive(storage)
@@ -129,8 +129,8 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("someone else", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t, owner, everyone)
-		setDACL(t, descriptor, true, acl)
-		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		setDACL(t, descriptor, true, uintptr(acl))
+		err := checkDACL(unsafe.Pointer(descriptor), owner)
 		if err == nil || !strings.Contains(err.Error(), everyone) {
 			t.Fatalf("checkDACL = %v, want a refusal naming %s", err, everyone)
 		}
@@ -183,5 +183,64 @@ func TestRestrictSecurityTakesTheAccessListBack(t *testing.T) {
 	defer file.Close()
 	if err := checkSecurity(file, owner); err != nil {
 		t.Fatalf("the day file's access list = %v", err)
+	}
+}
+
+// TestTheSinkLeavesTheReleasesAlone: on Windows the release directory is
+// LOCALAPPDATA/dotfiles/agent-hooks (hookrelease's dataRoot), so a sink
+// that narrowed that name would hand its access list down to every release
+// as well. The sink keeps a directory of its own.
+func TestTheSinkLeavesTheReleasesAlone(t *testing.T) {
+	owner, err := CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	releases := filepath.Join(base, "dotfiles", "agent-hooks", "releases", "0123456789abcdef")
+	if err := os.MkdirAll(releases, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Stands in for the entry LOCALAPPDATA hands down on this machine.
+	grant := exec.Command("icacls.exe", base, "/grant", "*"+everyone+":(OI)(CI)(R)") //nolint:gosec // a directory this test made
+	if out, err := grant.CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+	sink, err := OpenFileSink(base, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	release, err := os.Open(releases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
+	if err := checkSecurity(release, owner); err == nil || !strings.Contains(err.Error(), everyone) {
+		t.Fatalf("the release's access list was rewritten: %v", err)
+	}
+	logs, err := os.Open(filepath.Join(base, "dotfiles", PrivateDir, "logs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logs.Close()
+	if err := checkSecurity(logs, owner); err != nil {
+		t.Fatalf("the log directory is not narrowed: %v", err)
+	}
+}
+
+func TestAnAdministratorMayOwnTheLog(t *testing.T) {
+	// An elevated run can leave Administrators as the owner of what it
+	// made. Those accounts already reach every file on the machine, and
+	// the access list allows them, so the owner check allows them too.
+	for found, want := range map[string]bool{
+		"S-1-5-21-1-2-3-1001": true,
+		"S-1-5-18":            true,
+		"S-1-5-32-544":        true,
+		"S-1-1-0":             false,
+		"S-1-5-21-1-2-3-1002": false,
+	} {
+		if got := ownerAllowed(found, "S-1-5-21-1-2-3-1001"); got != want {
+			t.Errorf("ownerAllowed(%s) = %v, want %v", found, got, want)
+		}
 	}
 }

@@ -287,6 +287,8 @@ As built (`internal/launch/job_windows.go`, `machine_windows.go`):
 - **Files inherit the narrowed list** from the directory they are made in, so only the two private directories are rewritten. A file whose list is wider is refused rather than rewritten; on Windows there are no log files older than this PR for that to happen to.
 - **The rewrite goes by name, the check by handle.** `ReOpenFile` refuses a directory handle (measured on this machine: access denied for `READ_CONTROL` as well as `WRITE_DAC`, with and without `FILE_FLAG_BACKUP_SEMANTICS`), so the new list is written with `SetNamedSecurityInfoW`. The check right after reads it back through the handle the sink holds, so a directory swapped under the name in between does not pass.
 - **Never hand `SetNamedSecurityInfo` a null list.** It means "everyone, in full", not "nobody" — the second case of the table above. The code refuses to call it with an empty list.
+- **The sink narrows only the directory it alone uses** (corrected after review round 2). On Windows both `logsink` and `cmd/hookrelease` start at `%LOCALAPPDATA%`, so both resolved to `…\dotfiles\agent-hooks`, and the narrowed list is inheritable: the sink would have rewritten the access list of every release binary under it. The sink's own directory is therefore `…\dotfiles\agent-hook-log` on Windows (`logsink.PrivateDir`, with `logsink.Dir` and `logsink.LogsDir` as the only way to build the path). POSIX keeps `agent-hooks`, where the sink's directory was never shared. `TestTheSinkLeavesTheReleasesAlone` puts a release tree beside the log, grants `*S-1-1-0` on the base, opens the sink and requires the release's list to be untouched.
+- **An allowed account may also be the owner.** An elevated run creates a directory owned by the local Administrators group, not by the user. The owner check accepts this user or an account on the same allowed list the DACL uses (`ownerAllowed`), so an elevated first run does not lock the log out of every later unelevated run.
 
 The Jev port applies the same rule to its key file. Same wording there, **copied code, not a shared module**: the modules are separate and a cross-module `require` would change `go.mod`, which re-IDs every release.
 
@@ -433,12 +435,10 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
 | The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
-| The file log, with the owner and the access list (B4) | `3174f7fd` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows |
-
-| The build recipe (B5) | this commit | the Windows `set shell` passes the arguments on, so one `agent-hooks-build` serves both OSes |
-
-| The Windows CI job (B8) | this commit | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
-| Doctor's read-only Windows lines | this commit | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
+| The file log, with the owner and the access list (B4) | `3174f7fd`, this commit | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. This commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
+| The build recipe (B5) | `cb9779c6` | the Windows `set shell` passes the arguments on, so one `agent-hooks-build` serves both OSes |
+| The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
+| Doctor's read-only Windows lines | `da9395e4` | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
 
 W1's parts are all in. What is left before the PR: `core-shell-gate`, the mutation sweep for what this PR touched, and the full gate.
 

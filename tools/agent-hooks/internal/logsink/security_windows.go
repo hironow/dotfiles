@@ -122,6 +122,15 @@ func checkDirectoryOwner(dir *os.File, info os.FileInfo, path, name string, owne
 	return nil
 }
 
+// ownerAllowed is who may own the log. An elevated run can leave
+// Administrators as the owner of what it made, and then an ordinary session
+// would find the log unusable for ever. SYSTEM and Administrators already
+// reach every file on this machine, and the access list allows them, so the
+// owner may be one of them as well as this user.
+func ownerAllowed(found, owner Owner) bool {
+	return found == owner || allowedAccounts[found]
+}
+
 // wrongOwner is the one answer of checkSecurity that no rewrite can mend.
 type wrongOwner struct{ found string }
 
@@ -159,7 +168,10 @@ func checkFileLinks(file *os.File, _ os.FileInfo, name string) error {
 // apart here: a NULL DACL grants everyone full access while holding no
 // entry at all, so "no foreign entry" alone would pass it.
 func checkSecurity(file *os.File, owner Owner) error {
-	var ownerSID, descriptor uintptr
+	// The descriptor and the pointers into it are kept as unsafe.Pointer,
+	// never as uintptr: a uintptr turned back into a pointer is not a
+	// reference, and go vet refuses it.
+	var ownerSID, descriptor unsafe.Pointer
 	status, _, _ := procGetSecurityInfo.Call(
 		file.Fd(),
 		seFileObject,
@@ -173,22 +185,22 @@ func checkSecurity(file *os.File, owner Owner) error {
 	if status != 0 {
 		return fmt.Errorf("read the security descriptor: %w", syscall.Errno(status))
 	}
-	defer func() { _, _, _ = procLocalFree.Call(descriptor) }()
+	defer func() { _, _, _ = procLocalFree.Call(uintptr(descriptor)) }()
 	found, err := sidString(ownerSID)
 	if err != nil {
 		return err
 	}
-	if found != owner {
+	if !ownerAllowed(found, owner) {
 		return wrongOwner{found: found}
 	}
 	return checkDACL(descriptor, owner)
 }
 
-func checkDACL(descriptor uintptr, owner Owner) error {
+func checkDACL(descriptor unsafe.Pointer, owner Owner) error {
 	var present, defaulted int32
-	var dacl uintptr
+	var dacl unsafe.Pointer
 	ok, _, callErr := procGetSecurityDescriptorDacl.Call(
-		descriptor,
+		uintptr(descriptor),
 		uintptr(unsafe.Pointer(&present)),
 		uintptr(unsafe.Pointer(&dacl)),
 		uintptr(unsafe.Pointer(&defaulted)),
@@ -199,7 +211,7 @@ func checkDACL(descriptor uintptr, owner Owner) error {
 	if present == 0 {
 		return fmt.Errorf("the security descriptor carries no access list")
 	}
-	if dacl == 0 {
+	if dacl == nil {
 		return fmt.Errorf("the access list is NULL, which grants everyone full access")
 	}
 	count, err := aceCount(dacl)
@@ -218,10 +230,10 @@ func checkDACL(descriptor uintptr, owner Owner) error {
 	return nil
 }
 
-func aceCount(dacl uintptr) (uint32, error) {
+func aceCount(dacl unsafe.Pointer) (uint32, error) {
 	var size aclSizeInformationData
 	ok, _, callErr := procGetAclInformation.Call(
-		dacl,
+		uintptr(dacl),
 		uintptr(unsafe.Pointer(&size)),
 		unsafe.Sizeof(size),
 		aclSizeInformation,
@@ -233,26 +245,26 @@ func aceCount(dacl uintptr) (uint32, error) {
 	return size.AceCount, nil
 }
 
-func aceSID(dacl uintptr, index uint32) (string, error) {
-	var ace uintptr
-	ok, _, callErr := procGetAce.Call(dacl, uintptr(index), uintptr(unsafe.Pointer(&ace)))
+func aceSID(dacl unsafe.Pointer, index uint32) (string, error) {
+	var ace unsafe.Pointer
+	ok, _, callErr := procGetAce.Call(uintptr(dacl), uintptr(index), uintptr(unsafe.Pointer(&ace)))
 	if ok == 0 {
 		return "", fmt.Errorf("read access list entry %d: %w", index, callErr)
 	}
-	header := (*aceHeader)(unsafe.Pointer(ace)) //nolint:govet // the entry is inside the descriptor
+	header := (*aceHeader)(ace)
 	if header.AceType != accessAllowedAceType && header.AceType != accessDeniedAceType {
 		// Other kinds of entry hold their SID elsewhere, so this code
 		// cannot tell whom they name. Refusing is the safe answer.
 		return "", fmt.Errorf("access list entry %d is of kind %d, which this check cannot read", index, header.AceType)
 	}
-	return sidString(ace + aceSIDOffset)
+	return sidString(unsafe.Add(ace, aceSIDOffset))
 }
 
-func sidString(sid uintptr) (string, error) {
-	if sid == 0 {
+func sidString(sid unsafe.Pointer) (string, error) {
+	if sid == nil {
 		return "", fmt.Errorf("the security descriptor names nobody")
 	}
-	text, err := (*syscall.SID)(unsafe.Pointer(sid)).String() //nolint:govet // the SID is inside the descriptor
+	text, err := (*syscall.SID)(sid).String()
 	if err != nil {
 		return "", fmt.Errorf("read a SID: %w", err)
 	}
@@ -277,14 +289,14 @@ func restrictSecurity(path string, owner Owner) error {
 		return err
 	}
 	// A null list here would mean "everyone, in full", not "nobody".
-	if acl == 0 {
+	if acl == nil {
 		return fmt.Errorf("the new access list is empty")
 	}
 	status, _, _ := procSetNamedSecurityInfo.Call(
 		uintptr(unsafe.Pointer(name)),
 		seFileObject,
 		daclSecurityInformation|protectedDaclSecurityInformation,
-		0, 0, acl, 0,
+		0, 0, uintptr(acl), 0,
 	)
 	runtime.KeepAlive(storage)
 	runtime.KeepAlive(name)
@@ -296,12 +308,12 @@ func restrictSecurity(path string, owner Owner) error {
 
 // ownerOnlyACL builds the list restrictSecurity writes. It returns the
 // storage as well, which the caller keeps alive until the list is written.
-func ownerOnlyACL(owner Owner) (uintptr, []uint32, error) {
+func ownerOnlyACL(owner Owner) (unsafe.Pointer, []uint32, error) {
 	storage := make([]uint32, 128)
-	acl := uintptr(unsafe.Pointer(&storage[0]))
-	ok, _, callErr := procInitializeAcl.Call(acl, uintptr(len(storage)*4), aclRevision)
+	acl := unsafe.Pointer(&storage[0])
+	ok, _, callErr := procInitializeAcl.Call(uintptr(acl), uintptr(len(storage)*4), aclRevision)
 	if ok == 0 {
-		return 0, nil, fmt.Errorf("make an access list: %w", callErr)
+		return nil, nil, fmt.Errorf("make an access list: %w", callErr)
 	}
 	accounts := []string{owner}
 	for account := range allowedAccounts {
@@ -311,13 +323,13 @@ func ownerOnlyACL(owner Owner) (uintptr, []uint32, error) {
 	for _, account := range accounts {
 		sid, err := syscall.StringToSid(account)
 		if err != nil {
-			return 0, nil, fmt.Errorf("read the SID %s: %w", account, err)
+			return nil, nil, fmt.Errorf("read the SID %s: %w", account, err)
 		}
 		ok, _, callErr := procAddAccessAllowedAceEx.Call(
-			acl, aclRevision, objectInheritAce|containerInheritAce, genericAll,
+			uintptr(acl), aclRevision, objectInheritAce|containerInheritAce, genericAll,
 			uintptr(unsafe.Pointer(sid)))
 		if ok == 0 {
-			return 0, nil, fmt.Errorf("add %s to the access list: %w", account, callErr)
+			return nil, nil, fmt.Errorf("add %s to the access list: %w", account, callErr)
 		}
 	}
 	return acl, storage, nil

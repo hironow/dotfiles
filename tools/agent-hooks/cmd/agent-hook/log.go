@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -90,7 +89,7 @@ func printLog(args []string, stdout, stderr io.Writer, lookupEnv func(string) (s
 		return 1
 	}
 	// OpenFileSink makes what is missing; a reader should not.
-	logs := filepath.Join(base, "dotfiles", "agent-hooks", "logs")
+	logs := logsink.LogsDir(base)
 	if _, err := os.Lstat(logs); errors.Is(err, fs.ErrNotExist) {
 		if *summary {
 			return printSummary(stdout, logline.Summarize(*days, nil, 0))

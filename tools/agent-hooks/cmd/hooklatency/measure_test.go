@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,7 +60,7 @@ func (r *recordingCommands) Run(command string, _ []byte) (answer, time.Duration
 		}
 	}
 	if binary {
-		dir := filepath.Join(r.state, "dotfiles", "agent-hooks", "logs")
+		dir := logsink.LogsDir(r.state)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return answer{}, 0, err
 		}

@@ -241,7 +241,7 @@ func (m measurement) sample(p preparedCase, binary bool) (answer, string, time.D
 }
 
 func countLogLines(state string) (int, error) {
-	paths, err := filepath.Glob(filepath.Join(state, "dotfiles", "agent-hooks", "logs", "*.jsonl"))
+	paths, err := filepath.Glob(filepath.Join(logsink.LogsDir(state), "*.jsonl"))
 	if err != nil {
 		return 0, err
 	}

@@ -18,7 +18,7 @@ type FileSink struct {
 	random func([]byte) error
 }
 
-// OpenFileSink opens base/dotfiles/agent-hooks/logs and checks the owned levels.
+// OpenFileSink opens the logs under Dir(base) and checks the owned levels.
 // The base is made when missing and is not checked. owner is the required owner.
 func OpenFileSink(base string, owner Owner) (*FileSink, error) {
 	if err := os.MkdirAll(base, 0o700); err != nil {
@@ -34,7 +34,7 @@ func OpenFileSink(base string, owner Owner) (*FileSink, error) {
 		return nil, err
 	}
 	defer dotfiles.Close()
-	hooks, err := openDirectory(dotfiles, "agent-hooks", owner, true)
+	hooks, err := openDirectory(dotfiles, PrivateDir, owner, true)
 	if err != nil {
 		return nil, err
 	}
