@@ -80,7 +80,7 @@ func checkDirectory(parent, root *os.Root, name string, owner Owner, private boo
 	if !private {
 		return nil
 	}
-	return checkDirectoryOwner(dir, info, name, owner)
+	return checkDirectoryOwner(dir, info, root.Name(), name, owner)
 }
 
 func checkName(parent *os.Root, name string, opened os.FileInfo) error {

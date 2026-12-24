@@ -1,0 +1,187 @@
+//go:build windows
+
+package logsink
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"unsafe"
+)
+
+// The pieces needed to build a descriptor by hand, so that each of the four
+// answers of GetSecurityDescriptorDacl can be put to checkDACL. Nothing here
+// touches a real file.
+var (
+	procInitializeSecurityDescriptor = advapi32.NewProc("InitializeSecurityDescriptor")
+	procSetSecurityDescriptorDacl    = advapi32.NewProc("SetSecurityDescriptorDacl")
+	procAddAccessAllowedAce          = advapi32.NewProc("AddAccessAllowedAce")
+)
+
+const (
+	securityDescriptorRevision = 1
+	everyone                   = "S-1-1-0"
+)
+
+type testSecurityDescriptor struct {
+	Revision byte
+	Sbz1     byte
+	Control  uint16
+	Owner    uintptr
+	Group    uintptr
+	Sacl     uintptr
+	Dacl     uintptr
+}
+
+func newDescriptor(t *testing.T) *testSecurityDescriptor {
+	t.Helper()
+	descriptor := &testSecurityDescriptor{}
+	ok, _, err := procInitializeSecurityDescriptor.Call(
+		uintptr(unsafe.Pointer(descriptor)), securityDescriptorRevision)
+	if ok == 0 {
+		t.Fatalf("InitializeSecurityDescriptor: %v", err)
+	}
+	return descriptor
+}
+
+func setDACL(t *testing.T, descriptor *testSecurityDescriptor, present bool, dacl uintptr) {
+	t.Helper()
+	flag := uintptr(0)
+	if present {
+		flag = 1
+	}
+	ok, _, err := procSetSecurityDescriptorDacl.Call(
+		uintptr(unsafe.Pointer(descriptor)), flag, dacl, 0)
+	if ok == 0 {
+		t.Fatalf("SetSecurityDescriptorDacl: %v", err)
+	}
+}
+
+// newACL returns an access list of its own, and the storage it lives in,
+// which the caller must keep alive. uint32 storage gives the alignment an
+// ACL needs.
+func newACL(t *testing.T, sids ...string) (uintptr, []uint32) {
+	t.Helper()
+	storage := make([]uint32, 256)
+	acl := uintptr(unsafe.Pointer(&storage[0]))
+	ok, _, err := procInitializeAcl.Call(acl, uintptr(len(storage)*4), aclRevision)
+	if ok == 0 {
+		t.Fatalf("InitializeAcl: %v", err)
+	}
+	for _, text := range sids {
+		sid, err := syscall.StringToSid(text)
+		if err != nil {
+			t.Fatalf("StringToSid(%q): %v", text, err)
+		}
+		ok, _, callErr := procAddAccessAllowedAce.Call(
+			acl, aclRevision, genericAll, uintptr(unsafe.Pointer(sid)))
+		if ok == 0 {
+			t.Fatalf("AddAccessAllowedAce(%q): %v", text, callErr)
+		}
+	}
+	return acl, storage
+}
+
+// TestCheckDACLTellsTheFourCasesApart is the rule of B4: a missing access
+// list and a NULL one are not the same answer, and an empty one is safe.
+func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
+	owner, err := CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("absent", func(t *testing.T) {
+		descriptor := newDescriptor(t)
+		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		if err == nil || !strings.Contains(err.Error(), "no access list") {
+			t.Fatalf("checkDACL = %v, want a refusal", err)
+		}
+	})
+	t.Run("null", func(t *testing.T) {
+		descriptor := newDescriptor(t)
+		setDACL(t, descriptor, true, 0)
+		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		if err == nil || !strings.Contains(err.Error(), "NULL") {
+			t.Fatalf("checkDACL = %v, want a refusal", err)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		descriptor := newDescriptor(t)
+		acl, storage := newACL(t)
+		setDACL(t, descriptor, true, acl)
+		if err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner); err != nil {
+			t.Fatalf("checkDACL = %v, want it accepted", err)
+		}
+		runtime.KeepAlive(storage)
+	})
+	t.Run("this user and the allowed accounts", func(t *testing.T) {
+		descriptor := newDescriptor(t)
+		acl, storage := newACL(t, owner, "S-1-5-18", "S-1-5-32-544")
+		setDACL(t, descriptor, true, acl)
+		if err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner); err != nil {
+			t.Fatalf("checkDACL = %v, want it accepted", err)
+		}
+		runtime.KeepAlive(storage)
+	})
+	t.Run("someone else", func(t *testing.T) {
+		descriptor := newDescriptor(t)
+		acl, storage := newACL(t, owner, everyone)
+		setDACL(t, descriptor, true, acl)
+		err := checkDACL(uintptr(unsafe.Pointer(descriptor)), owner)
+		if err == nil || !strings.Contains(err.Error(), everyone) {
+			t.Fatalf("checkDACL = %v, want a refusal naming %s", err, everyone)
+		}
+		runtime.KeepAlive(storage)
+	})
+}
+
+// TestRestrictSecurityTakesTheAccessListBack is the Windows answer to the
+// POSIX restrict: a directory anyone else can reach is narrowed to this
+// user, not refused. LOCALAPPDATA on a machine with Codex's sandbox groups
+// hands down such a list to everything made under it.
+func TestRestrictSecurityTakesTheAccessListBack(t *testing.T) {
+	owner, err := CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "logs")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// *S-1-1-0 is Everyone, named by its SID because the account's name
+	// differs with the system's language.
+	grant := exec.Command("icacls.exe", path, "/grant", "*"+everyone+":(OI)(CI)(R)") //nolint:gosec // a directory this test made
+	if out, err := grant.CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := checkSecurity(dir, owner); err == nil || !strings.Contains(err.Error(), everyone) {
+		t.Fatalf("checkSecurity = %v, want it to name %s", err, everyone)
+	}
+	if err := restrictSecurity(path, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSecurity(dir, owner); err != nil {
+		t.Fatalf("checkSecurity after the rewrite = %v", err)
+	}
+	// What is made inside it afterwards inherits the narrowed list.
+	child := filepath.Join(path, "2026-12-24.jsonl")
+	if err := os.WriteFile(child, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := checkSecurity(file, owner); err != nil {
+		t.Fatalf("the day file's access list = %v", err)
+	}
+}

@@ -280,6 +280,14 @@ As built (`internal/launch/job_windows.go`, `machine_windows.go`):
 | true | no, zero ACEs | empty DACL: nobody has access | safe (and the log then fails to open, which is reported as itself) |
 | true | no, some ACEs | entries | safe only when every entry's SID is this user or a system account on the allowed list |
 
+**What this machine showed, and what changed because of it.** `%LOCALAPPDATA%` here grants a local group that Codex's sandbox made (`CodexSandboxUsers`) read and execute, and every directory made under it inherits that. A check that only reports and refuses would have turned the file log off on this machine for good. So the rule follows the POSIX side, which does not refuse a wide mode either — it narrows it:
+
+- **The owner is checked and never rewritten.** A directory somebody else owns is not this user's log: that is refused, and no rewrite is tried.
+- **An access list that reaches further is narrowed**, to this user, SYSTEM and the local Administrators group, with inheritance from above cut off (`PROTECTED_DACL_SECURITY_INFORMATION`). This is what `restrict` is on POSIX (`acl_other.go`, `acl_darwin.go`). The list is then read back, and only a list that now passes opens the log. The two allowed accounts already reach every file on the machine, so naming them takes nothing away.
+- **Files inherit the narrowed list** from the directory they are made in, so only the two private directories are rewritten. A file whose list is wider is refused rather than rewritten; on Windows there are no log files older than this PR for that to happen to.
+- **The rewrite goes by name, the check by handle.** `ReOpenFile` refuses a directory handle (measured on this machine: access denied for `READ_CONTROL` as well as `WRITE_DAC`, with and without `FILE_FLAG_BACKUP_SEMANTICS`), so the new list is written with `SetNamedSecurityInfoW`. The check right after reads it back through the handle the sink holds, so a directory swapped under the name in between does not pass.
+- **Never hand `SetNamedSecurityInfo` a null list.** It means "everyone, in full", not "nobody" — the second case of the table above. The code refuses to call it with an empty list.
+
 The Jev port applies the same rule to its key file. Same wording there, **copied code, not a shared module**: the modules are separate and a cross-module `require` would change `go.mod`, which re-IDs every release.
 
 **No new dependency.** `golang.org/x/sys/windows` would be the comfortable way, but `go.mod` and `go.sum` are inputs of the release ID (`cmd/hookrelease/build.go`, `inputs()`), so adding it re-IDs every release on every machine and forces a switch everywhere. The lazy-DLL route costs more code and no churn. If the dependency is wanted anyway, it belongs in its own PR, so the re-ID is a decision of its own.
@@ -306,7 +314,7 @@ Every place the name appears today, from reading the code:
 | Python | `agent_hook_sync.py:782`, `:793`, `:802`, `:839` | gc's `release_references` and the link reader |
 | Python | `agent_hook_doctor.py:511` | the message text |
 | Python | `ai_tools_check.py:317` | `command.endswith("/agent-hook")`, which never matches the Windows registration (backslashes and `.exe`). **Fixed in W1** (`d5531df6`): the last segment against the name, both spellings |
-| Go | `cmd/hooklatency/measure.go:52` | builds its own stand-in at `<root>/agent-hook`. Unreachable on Windows today: `cmd/hooklatency/main.go:36` refuses the OS because there is no file log there yet. **B4 lifts that refusal, so the name moves with it** |
+| Go | `cmd/hooklatency/measure.go:52` | builds its own stand-in at `<root>/agent-hook`. Unreachable on Windows today: `cmd/hooklatency/main.go:36` refuses the OS. **B4 took the file log out of that refusal but left the refusal standing**, because every sample still runs through `/bin/sh` (`cmd/hooklatency/process.go:37`), which native Windows has not. The message now says that. The stand-in name is already built from `binaryName`, so nothing else moves |
 
 **The hard reason the suffix stays: the starter.** Claude Code is a Bun program, and Bun and Node start a child through libuv, which resolves a name **by appending `.com` and `.exe`**. It does not run a file whose name has no extension. Measured here (2026-12-24, temp folder, stand-in binary, `winprobe/ab.mjs` and the lead's `extprobe/probe.mjs`), one directory, the same bytes under several names:
 
@@ -369,6 +377,7 @@ An input of the release ID is the file list of `go list -deps ./cmd/agent-hook` 
 - A change to a file that every target compiles (`logsink.go`, `base.go`, anything else `cmd/agent-hook` imports) re-IDs **every release on every machine**: each machine builds and switches once at its next sync, through the journal and the lock, and keeps the old release until gc.
 - `cmd/hookrelease` itself, the recipes, the Python and the docs are not inputs.
 - W1 keeps its changes inside `_windows.go` files wherever it can. **The PR text states which of the two happened, and what each machine sees at its next sync.** No new dependency (B4), because `go.mod` would re-ID everything.
+- **As built, B4 re-IDs every release on every machine.** The file log turned out to be the same code on both sides apart from its security check, so its body moved into files with no build tag (`internal/logsink/filesink.go`, `days.go`, `salt.go`). Those are inputs for every target. Each machine therefore builds and switches once at its next sync, through the journal and the lock, and keeps the old release until gc. The alternative, a second copy of 350 lines under a `_windows.go` name to spare the re-ID, buys one build and costs two places to fix every later bug.
 
 ### The PRs
 
@@ -406,9 +415,10 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The release binary's name (B5b) | `be727094`, reversed by `2e9ff56b` | `.exe` stays on Windows; everything derives it |
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
-| The watchdog's job object (B3) | this commit | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
+| The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
+| The file log, with the owner and the access list (B4) | this commit | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows |
 
-Still to do in W1: the file log with owner and DACL (B4), the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
+Still to do in W1: the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
 
 Found on the way, to be fixed inside W1:
 

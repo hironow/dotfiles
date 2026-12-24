@@ -22,7 +22,7 @@ func openFlags(flags int) int { return flags | syscall.O_NONBLOCK }
 // any access the mode gives others. On macOS an ACL could reach past the
 // mode bits, and its inheritable entries would pass to every file made in
 // the directory (restrict).
-func checkDirectoryOwner(dir *os.File, info os.FileInfo, name string, owner Owner) error {
+func checkDirectoryOwner(dir *os.File, info os.FileInfo, _, name string, owner Owner) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.IsDir() || int64(stat.Uid) != int64(owner) {
 		return fmt.Errorf("%s: directory owner or type is unsafe", name)

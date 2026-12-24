@@ -44,7 +44,7 @@ func commandResult(t *testing.T, command string, args ...string) (int, string, s
 
 func TestCLIWithRealProcesses(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no file log yet")
+		t.Skip("hooklatency measures through /bin/sh")
 	}
 	root := t.TempDir()
 	tool := filepath.Join(root, "hooklatency")

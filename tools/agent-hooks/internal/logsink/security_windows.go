@@ -6,36 +6,338 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"slices"
+	"syscall"
+	"unsafe"
 )
 
 // Owner is who a log file and its directories must belong to: a SID in its
-// string form, which is what the security descriptor of a file carries.
+// string form, which is what a security descriptor carries. POSIX compares
+// user IDs; Windows has no file mode to narrow, so the check is the owner
+// plus the whole DACL.
 type Owner = string
 
-// CurrentOwner reports that the file log is not on Windows yet.
-func CurrentOwner() (Owner, error) { return "", windowsFileLogError() }
+// The accounts a log directory may name besides its owner. Both already
+// have every file on the machine, so an entry for them takes nothing away:
+// SYSTEM, and the local Administrators group.
+var allowedAccounts = map[string]bool{"S-1-5-18": true, "S-1-5-32-544": true}
+
+const (
+	seFileObject             = 1
+	ownerSecurityInformation = 0x00000001
+	daclSecurityInformation  = 0x00000004
+	aclSizeInformation       = 2
+	accessAllowedAceType     = 0
+	accessDeniedAceType      = 1
+	// The SID of an ACCESS_ALLOWED_ACE or ACCESS_DENIED_ACE begins right
+	// after the 4-byte header and the 4-byte access mask.
+	aceSIDOffset            = 8
+	lockfileFailImmediately = 0x00000001
+	lockfileExclusiveLock   = 0x00000002
+
+	// What restrictSecurity needs to write a list of its own.
+	aclRevision                      = 2
+	genericAll                       = 0x10000000
+	objectInheritAce                 = 0x01
+	containerInheritAce              = 0x02
+	protectedDaclSecurityInformation = 0x80000000
+)
+
+var (
+	advapi32                      = syscall.NewLazyDLL("advapi32.dll")
+	procGetSecurityInfo           = advapi32.NewProc("GetSecurityInfo")
+	procGetSecurityDescriptorDacl = advapi32.NewProc("GetSecurityDescriptorDacl")
+	procGetAclInformation         = advapi32.NewProc("GetAclInformation")
+	procGetAce                    = advapi32.NewProc("GetAce")
+	procSetNamedSecurityInfo      = advapi32.NewProc("SetNamedSecurityInfoW")
+	procInitializeAcl             = advapi32.NewProc("InitializeAcl")
+	procAddAccessAllowedAceEx     = advapi32.NewProc("AddAccessAllowedAceEx")
+
+	logKernel32    = syscall.NewLazyDLL("kernel32.dll")
+	procLocalFree  = logKernel32.NewProc("LocalFree")
+	procLockFileEx = logKernel32.NewProc("LockFileEx")
+)
+
+type aclSizeInformationData struct {
+	AceCount      uint32
+	AclBytesInUse uint32
+	AclBytesFree  uint32
+}
+
+type aceHeader struct {
+	AceType  uint8
+	AceFlags uint8
+	AceSize  uint16
+}
+
+// CurrentOwner is the user this process runs as.
+func CurrentOwner() (Owner, error) {
+	token, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return "", fmt.Errorf("open this process's token: %w", err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return "", fmt.Errorf("read this process's user: %w", err)
+	}
+	sid, err := user.User.Sid.String()
+	if err != nil {
+		return "", fmt.Errorf("read this process's user: %w", err)
+	}
+	return sid, nil
+}
 
 // openFlags adds nothing: Windows has no O_NONBLOCK.
 func openFlags(flags int) int { return flags }
 
-// checkDirectoryOwner reports that the file log is not on Windows yet.
-func checkDirectoryOwner(_ *os.File, _ os.FileInfo, _ string, _ Owner) error {
-	return windowsFileLogError()
+// checkDirectoryOwner requires a directory this user owns, and takes the
+// access list back to this user when it reaches further, as the POSIX side
+// takes a mode back to 0700. The owner itself is not something to fix: a
+// directory somebody else owns is not this user's log.
+//
+// Taking it back is not a nicety here. On a machine with Codex's sandbox
+// groups, LOCALAPPDATA grants one of them read and execute, and every
+// directory made under it inherits that. Refusing would leave the file log
+// off on such a machine for good.
+func checkDirectoryOwner(dir *os.File, info os.FileInfo, path, name string, owner Owner) error {
+	if !info.IsDir() {
+		return fmt.Errorf("%s: directory owner or type is unsafe", name)
+	}
+	err := checkSecurity(dir, owner)
+	if err == nil {
+		return nil
+	}
+	var wrong wrongOwner
+	if errors.As(err, &wrong) {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if restrictErr := restrictSecurity(path, owner); restrictErr != nil {
+		return fmt.Errorf("%s: %w", name, errors.Join(err, restrictErr))
+	}
+	if err := checkSecurity(dir, owner); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
 }
 
-// checkFileOwner reports that the file log is not on Windows yet.
-func checkFileOwner(_ *os.File, _ os.FileInfo, _ string, _ Owner) error {
-	return windowsFileLogError()
+// wrongOwner is the one answer of checkSecurity that no rewrite can mend.
+type wrongOwner struct{ found string }
+
+func (w wrongOwner) Error() string { return "owner is " + w.found + ", not this user" }
+
+// checkFileOwner requires a regular file this user owns whose DACL reaches
+// no further.
+func checkFileOwner(file *os.File, info os.FileInfo, name string, owner Owner) error {
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s: file owner or type is unsafe", name)
+	}
+	if err := checkSecurity(file, owner); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
 }
 
-// checkFileLinks reports that the file log is not on Windows yet.
-func checkFileLinks(_ *os.File, _ os.FileInfo, _ string) error {
-	return windowsFileLogError()
+// checkFileLinks refuses a second name for the file, as a hard link to it
+// would let its holder read the log after the sink's own checks.
+func checkFileLinks(file *os.File, _ os.FileInfo, name string) error {
+	var data syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &data); err != nil {
+		return fmt.Errorf("%s: read the file's links: %w", name, err)
+	}
+	if data.NumberOfLinks != 1 {
+		return extraLinks
+	}
+	return nil
 }
 
-// lockSalt reports that the file log is not on Windows yet.
-func lockSalt(_ *os.File) error { return windowsFileLogError() }
+// checkSecurity reads the open object's owner and DACL and requires that
+// only the owner and the allowed accounts appear.
+//
+// A missing DACL and a NULL DACL are two different answers and are told
+// apart here: a NULL DACL grants everyone full access while holding no
+// entry at all, so "no foreign entry" alone would pass it.
+func checkSecurity(file *os.File, owner Owner) error {
+	var ownerSID, descriptor uintptr
+	status, _, _ := procGetSecurityInfo.Call(
+		file.Fd(),
+		seFileObject,
+		ownerSecurityInformation|daclSecurityInformation,
+		uintptr(unsafe.Pointer(&ownerSID)),
+		0,
+		0,
+		0,
+		uintptr(unsafe.Pointer(&descriptor)),
+	)
+	if status != 0 {
+		return fmt.Errorf("read the security descriptor: %w", syscall.Errno(status))
+	}
+	defer func() { _, _, _ = procLocalFree.Call(descriptor) }()
+	found, err := sidString(ownerSID)
+	if err != nil {
+		return err
+	}
+	if found != owner {
+		return wrongOwner{found: found}
+	}
+	return checkDACL(descriptor, owner)
+}
 
-func windowsFileLogError() error {
-	return fmt.Errorf("file log is not on Windows yet: %w", errors.ErrUnsupported)
+func checkDACL(descriptor uintptr, owner Owner) error {
+	var present, defaulted int32
+	var dacl uintptr
+	ok, _, callErr := procGetSecurityDescriptorDacl.Call(
+		descriptor,
+		uintptr(unsafe.Pointer(&present)),
+		uintptr(unsafe.Pointer(&dacl)),
+		uintptr(unsafe.Pointer(&defaulted)),
+	)
+	if ok == 0 {
+		return fmt.Errorf("read the access list: %w", callErr)
+	}
+	if present == 0 {
+		return fmt.Errorf("the security descriptor carries no access list")
+	}
+	if dacl == 0 {
+		return fmt.Errorf("the access list is NULL, which grants everyone full access")
+	}
+	count, err := aceCount(dacl)
+	if err != nil {
+		return err
+	}
+	for index := range count {
+		sid, err := aceSID(dacl, index)
+		if err != nil {
+			return err
+		}
+		if sid != owner && !allowedAccounts[sid] {
+			return fmt.Errorf("the access list names %s besides this user", sid)
+		}
+	}
+	return nil
+}
+
+func aceCount(dacl uintptr) (uint32, error) {
+	var size aclSizeInformationData
+	ok, _, callErr := procGetAclInformation.Call(
+		dacl,
+		uintptr(unsafe.Pointer(&size)),
+		unsafe.Sizeof(size),
+		aclSizeInformation,
+	)
+	runtime.KeepAlive(&size)
+	if ok == 0 {
+		return 0, fmt.Errorf("read the access list's size: %w", callErr)
+	}
+	return size.AceCount, nil
+}
+
+func aceSID(dacl uintptr, index uint32) (string, error) {
+	var ace uintptr
+	ok, _, callErr := procGetAce.Call(dacl, uintptr(index), uintptr(unsafe.Pointer(&ace)))
+	if ok == 0 {
+		return "", fmt.Errorf("read access list entry %d: %w", index, callErr)
+	}
+	header := (*aceHeader)(unsafe.Pointer(ace)) //nolint:govet // the entry is inside the descriptor
+	if header.AceType != accessAllowedAceType && header.AceType != accessDeniedAceType {
+		// Other kinds of entry hold their SID elsewhere, so this code
+		// cannot tell whom they name. Refusing is the safe answer.
+		return "", fmt.Errorf("access list entry %d is of kind %d, which this check cannot read", index, header.AceType)
+	}
+	return sidString(ace + aceSIDOffset)
+}
+
+func sidString(sid uintptr) (string, error) {
+	if sid == 0 {
+		return "", fmt.Errorf("the security descriptor names nobody")
+	}
+	text, err := (*syscall.SID)(unsafe.Pointer(sid)).String() //nolint:govet // the SID is inside the descriptor
+	if err != nil {
+		return "", fmt.Errorf("read a SID: %w", err)
+	}
+	return text, nil
+}
+
+// restrictSecurity gives the directory an access list of its own, holding
+// this user and the allowed accounts and nothing else, and stops it from
+// inheriting more. Everything made inside it afterwards inherits that list.
+//
+// The handle the sink holds was opened for reading, and ReOpenFile refuses
+// a directory handle, so the list has to be written by name. The check that
+// follows reads it back through the handle the sink keeps, so a directory
+// swapped under the name in between is caught there.
+func restrictSecurity(path string, owner Owner) error {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return fmt.Errorf("read the path: %w", err)
+	}
+	acl, storage, err := ownerOnlyACL(owner)
+	if err != nil {
+		return err
+	}
+	// A null list here would mean "everyone, in full", not "nobody".
+	if acl == 0 {
+		return fmt.Errorf("the new access list is empty")
+	}
+	status, _, _ := procSetNamedSecurityInfo.Call(
+		uintptr(unsafe.Pointer(name)),
+		seFileObject,
+		daclSecurityInformation|protectedDaclSecurityInformation,
+		0, 0, acl, 0,
+	)
+	runtime.KeepAlive(storage)
+	runtime.KeepAlive(name)
+	if status != 0 {
+		return fmt.Errorf("write the access list: %w", syscall.Errno(status))
+	}
+	return nil
+}
+
+// ownerOnlyACL builds the list restrictSecurity writes. It returns the
+// storage as well, which the caller keeps alive until the list is written.
+func ownerOnlyACL(owner Owner) (uintptr, []uint32, error) {
+	storage := make([]uint32, 128)
+	acl := uintptr(unsafe.Pointer(&storage[0]))
+	ok, _, callErr := procInitializeAcl.Call(acl, uintptr(len(storage)*4), aclRevision)
+	if ok == 0 {
+		return 0, nil, fmt.Errorf("make an access list: %w", callErr)
+	}
+	accounts := []string{owner}
+	for account := range allowedAccounts {
+		accounts = append(accounts, account)
+	}
+	slices.Sort(accounts)
+	for _, account := range accounts {
+		sid, err := syscall.StringToSid(account)
+		if err != nil {
+			return 0, nil, fmt.Errorf("read the SID %s: %w", account, err)
+		}
+		ok, _, callErr := procAddAccessAllowedAceEx.Call(
+			acl, aclRevision, objectInheritAce|containerInheritAce, genericAll,
+			uintptr(unsafe.Pointer(sid)))
+		if ok == 0 {
+			return 0, nil, fmt.Errorf("add %s to the access list: %w", account, callErr)
+		}
+	}
+	return acl, storage, nil
+}
+
+// lockSalt takes the salt lock without waiting. The lock goes when the file
+// is closed.
+func lockSalt(lock *os.File) error {
+	var overlapped syscall.Overlapped
+	ok, _, callErr := procLockFileEx.Call(
+		lock.Fd(),
+		lockfileExclusiveLock|lockfileFailImmediately,
+		0,
+		1,
+		0,
+		uintptr(unsafe.Pointer(&overlapped)),
+	)
+	runtime.KeepAlive(&overlapped)
+	if ok == 0 {
+		return fmt.Errorf("take the salt lock: %w", callErr)
+	}
+	return nil
 }
