@@ -29,6 +29,7 @@ RECOVERY_RECIPES = (
     "claude-plugins-install",
     "headroom-mcp-register",
     "agent-mcp-install",
+    "doctor-build",
 )
 
 needs_posix = pytest.mark.skipif(

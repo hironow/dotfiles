@@ -470,8 +470,12 @@ def sweep_python(binary: Path, digest: str, module: Path, workers: int) -> None:
 def stage_python(destination: Path) -> None:
     scripts = destination / "scripts"
     tests = destination / "tests/unit"
+    harness = destination / "dump/harness"
     scripts.mkdir(parents=True)
     tests.mkdir(parents=True)
+    harness.mkdir(parents=True)
+    # The adapters read the declared agent homes when they are imported.
+    _snapshot(ROOT / "dump/harness/agent-homes.json", harness / "agent-homes.json")
     # Include the adapters and their sibling imports, never cached bytecode.
     for source in (ROOT / "scripts").iterdir():
         if source.suffix == ".py":

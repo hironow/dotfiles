@@ -2,8 +2,9 @@
 """The Claude homes dotfiles manages, and what a per-home script shares.
 
 claude_plugins and headroom_mcp visit every existing home and drive Claude
-Code's own CLI there; ai_tools_check reads each home's settings. The home
-names live here once, in the order the scripts report them.
+Code's own CLI there; ai_tools_check reads each home's settings. The homes
+themselves are declared in dump/harness/agent-homes.json; this module takes
+the Claude ones, in the declared order, and adds what a per-home script does.
 """
 
 import os
@@ -13,15 +14,10 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+import agent_homes
 from doctor_lines import Line, failed, fmt
 
-NAMES = (
-    ".claude",
-    ".claude-work-a",
-    ".claude-work-b",
-    ".claude-work-c",
-    ".claude-work-d",
-)
+NAMES = agent_homes.folders(kind="claude")
 
 
 def existing(home: Path) -> list[Path]:

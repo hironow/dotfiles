@@ -624,6 +624,21 @@ step_hk_shim() {
   esac
 }
 
+step_doctor_build() {
+  # The doctor is a built binary and never compiles while it diagnoses, so
+  # the install leaves a build behind. A machine without Go yet is told what
+  # to run instead of failing the install.
+  if ! command -v just >/dev/null 2>&1; then
+    echo "[install] step_doctor_build: just not on PATH yet; run 'just doctor-build' after opening a new shell"
+    return 0
+  fi
+  if just doctor-build; then
+    echo "[install] step_doctor_build: output/doctor is up to date"
+  else
+    echo "[install] step_doctor_build: build failed; run 'just doctor-build' after 'mise install'" >&2
+  fi
+}
+
 # ---- Drive ----------------------------------------------------------
 
 step_homebrew
@@ -645,5 +660,6 @@ step_wsl_clipboard
 step_zsh
 step_sheldon
 step_hk_shim
+step_doctor_build
 
 echo "[install] done (DOTFILES_OS=${DOTFILES_OS})"

@@ -586,6 +586,7 @@ def selfcheck_project(sandbox: Path) -> Path:
         '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/just.log"\n'
         'case "$*" in\n'
         '  --version) echo "just 1.59.0" ;;\n'
+        '  doctor-build) [ "$MODE" != build_error ] || exit 22 ;;\n'
         '  doctor) echo "Doctor fixture healthy" ;;\n'
         '  validate-path-duplicates) echo "No duplicates" ;;\n'
         '  "test-mark validate") [ "$MODE" != pytest_error ] || exit 21 ;;\n'
@@ -605,10 +606,24 @@ def test_requested_selfcheck_tests_use_the_required_podman_marker_path(
         sandbox, recipe="self-check", args=("yes",), project=selfcheck_project
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (sandbox / "just.log").read_text(encoding="utf-8").splitlines()[
-        -1
-    ] == "test-mark validate"
+    assert (sandbox / "just.log").read_text(encoding="utf-8").splitlines() == [
+        "--version",
+        "doctor-build",
+        "doctor",
+        "validate-path-duplicates",
+        "test-mark validate",
+    ]
     assert "skip tests" not in result.stdout
+
+
+def test_selfcheck_fails_when_the_doctor_cannot_be_built(
+    sandbox: Path, selfcheck_project: Path
+) -> None:
+    result = _run(
+        sandbox, recipe="self-check", project=selfcheck_project, mode="build_error"
+    )
+    assert result.returncode != 0
+    assert "doctor build failed" in result.stdout
 
 
 def test_requested_selfcheck_tests_propagate_failure(

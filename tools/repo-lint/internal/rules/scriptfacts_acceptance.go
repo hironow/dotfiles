@@ -65,20 +65,24 @@ func installerEvidence(files map[string]string) []string {
 	return out
 }
 
+// psProfileFactsScript reads the profile state for the doctor; the doctor
+// itself is a binary and holds no copy of the managed blocks.
+const psProfileFactsScript = "scripts/ps_profile_facts.sh"
+
 func psProfileFacts() Rule {
-	return factRule("ps-profile-facts", "deploy, clean and doctor resolve PowerShell profiles and account for legacy managed blocks",
-		[]string{deployScriptPath, cleanScriptPath, doctorScript}, []scriptFact{
+	return factRule("ps-profile-facts", "deploy, clean and the profile reader resolve PowerShell profiles and account for legacy managed blocks",
+		[]string{deployScriptPath, cleanScriptPath, psProfileFactsScript}, []scriptFact{
 			// tests/unit/test_ps_profile_path.py
 			fact("test_scripts_resolve_profile_instead_of_hardcoding", profileResolution),
 			fact("test_clean_also_sweeps_legacy_profile", has(cleanScriptPath, "ps_profile_legacy")),
-			fact("test_doctor_warns_on_stale_legacy_blocks", has(doctorScript, "ps_profile_legacy", "win-profile-legacy")),
+			fact("the profile reader finds the legacy profile too", has(psProfileFactsScript, "ps_profile_legacy", "legacy-blocks")),
 			fact("test_clean_removes_every_block_deploy_writes", profileBlockRemovals),
 		})
 }
 
 func profileResolution(files map[string]string) []string {
 	var out []string
-	for _, p := range []string{deployScriptPath, cleanScriptPath, doctorScript} {
+	for _, p := range []string{deployScriptPath, cleanScriptPath, psProfileFactsScript} {
 		out = append(out, has(p, "ps_profile_lib.sh", "resolve_ps_profile")(files)...)
 		out = append(out, lacks(p, `ps_profile="$HOME/Documents/PowerShell`)(files)...)
 	}
