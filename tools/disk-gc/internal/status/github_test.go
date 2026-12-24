@@ -36,10 +36,16 @@ func TestTheServerDecidesWhetherARunnerIsReachable(t *testing.T) {
 		"online":         {[]Seen{{"win box", "online", false}}, true, Good, "win box: online"},
 		"busy":           {[]Seen{{"win box", "online", true}}, true, Good, "win box: online (busy)"},
 		"a lost session": {[]Seen{{"win box", "offline", false}}, true, Broken, "a lost session"},
-		"down on both ends": {[]Seen{{"win box", "offline", false}}, false, Note,
-			"the leg above already carries the alarm"},
-		"deleted on the server": {[]Seen{{"another box", "online", false}}, true, Broken,
-			"not in the runner list of GitHub"},
+		"down on both ends": {
+			[]Seen{{"win box", "offline", false}},
+			false, Note,
+			"the leg above already carries the alarm",
+		},
+		"deleted on the server": {
+			[]Seen{{"another box", "online", false}},
+			true, Broken,
+			"not in the runner list of GitHub",
+		},
 		"nothing listed": {nil, true, Broken, "not in the runner list of GitHub"},
 	} {
 		t.Run(name, func(t *testing.T) {

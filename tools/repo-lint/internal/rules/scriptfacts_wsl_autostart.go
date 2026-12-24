@@ -1,7 +1,5 @@
 package rules
 
-import ()
-
 // autostartPs1 is the logon payload that boots the runner's WSL distro and
 // stays attached as its keepalive client.
 const autostartPs1 = "scripts/wsl_autostart.ps1"
