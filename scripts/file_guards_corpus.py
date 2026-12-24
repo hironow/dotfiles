@@ -261,6 +261,12 @@ CONTENTS = [
     "AIza" + "B" * 34,
     "AIza" + "B" * 35,
     "AIza" + "-" * 35,
+    "tskey-auth-" + "a" * 4 + "-" + "a" * 4,
+    "tskey-auth-" + "a" * 3 + "-" + "a" * 4,
+    "tskey-auth-" + "a" * 4 + "-" + "a" * 3,
+    "tskey-api-" + "k1CNTRL-" + "Z9" * 16,
+    "tskey-" + "aaaa-aaaa",
+    "TSKEY-auth-" + "aaaa-aaaa",
     # where the shape sits
     "key=AKIA" + "A" * 16 + "!",
     "xAKIA" + "A" * 16,
