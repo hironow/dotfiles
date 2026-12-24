@@ -18,16 +18,20 @@ import (
 // package only, and never its data. pi-observational-memory was retired
 // because npm:pi-blackhole includes observational memory and refuses to load
 // next to it.
-var RetiredPackages = []string{
-	"npm:@ollama/pi-web-search",
-	"npm:remote-pi",
-	"npm:pi-memory",
-	"npm:pi-observational-memory",
+func RetiredPackages() []string {
+	return []string{
+		"npm:@ollama/pi-web-search",
+		"npm:remote-pi",
+		"npm:pi-memory",
+		"npm:pi-observational-memory",
+	}
 }
 
 // TelemetryOff is Pi's own metrics, off on every machine (ADR 0058): the
 // anonymous install report and the opt-in analytics share nothing.
-var TelemetryOff = map[string]bool{"enableInstallTelemetry": false, "enableAnalytics": false}
+func TelemetryOff() map[string]bool {
+	return map[string]bool{"enableInstallTelemetry": false, "enableAnalytics": false}
+}
 
 // NpmName is the npm package a Pi source names, without its pin, or an empty
 // string for a source that is not an npm package. The version follows the `@`
@@ -81,7 +85,7 @@ func OldEGM(configured []string, egmSource string) []string {
 // bare or pinned to a version.
 func RetiredConfigured(configured []string) []string {
 	var found []string
-	for _, retired := range RetiredPackages {
+	for _, retired := range RetiredPackages() {
 		for _, name := range configured {
 			if name == retired || strings.HasPrefix(name, retired+"@") {
 				found = append(found, retired)
@@ -116,7 +120,7 @@ func ConfiguredSources(settings map[string]any) []string {
 // TelemetryEdits are the telemetry keys to write; none when they are already off.
 func TelemetryEdits(settings map[string]any) map[string]bool {
 	edits := map[string]bool{}
-	for key, want := range TelemetryOff {
+	for key, want := range TelemetryOff() {
 		if set, ok := settings[key].(bool); !ok || set != want {
 			edits[key] = want
 		}

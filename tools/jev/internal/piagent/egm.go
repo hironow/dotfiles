@@ -40,19 +40,25 @@ const (
 
 // Skill directories are skills/egm-<name> since v0.1.1 (v0.1.0: egm_<name>);
 // the names the agents call did not change.
-var egmSkills = []string{
-	"bootstrap", "brainstorm", "draft", "drift-report",
-	"lite", "resolve", "review", "review-loop",
+func egmSkills() []string {
+	return []string{
+		"bootstrap", "brainstorm", "draft", "drift-report",
+		"lite", "resolve", "review", "review-loop",
+	}
 }
 
-var egmPersonas = []string{
-	"bootstrap_orchestrator", "codebase_details", "comprehension", "design_critic",
-	"implementation_readiness", "inventive_catalyst", "structural", "style",
-	"synthesizer", "zoom_out",
+func egmPersonas() []string {
+	return []string{
+		"bootstrap_orchestrator", "codebase_details", "comprehension", "design_critic",
+		"implementation_readiness", "inventive_catalyst", "structural", "style",
+		"synthesizer", "zoom_out",
+	}
 }
 
-var egmStandards = []string{
-	"feature-spec", "heilmeier", "implementation-readiness", "re-implementation", "zoom-out",
+func egmStandards() []string {
+	return []string{
+		"feature-spec", "heilmeier", "implementation-readiness", "re-implementation", "zoom-out",
+	}
 }
 
 // RequiredPaths are the files an EGM bundle must hold. `just agent-bump egm`
@@ -67,22 +73,27 @@ func RequiredPaths() []string {
 		".claude-plugin/plugin.json",
 		".agents/plugins/marketplace.json",
 	}
-	for _, name := range egmSkills {
+	for _, name := range egmSkills() {
 		paths = append(paths, "skills/egm-"+name+"/SKILL.md")
 	}
-	for _, name := range egmPersonas {
+	for _, name := range egmPersonas() {
 		paths = append(paths, "agents/"+name+".md")
 	}
-	for _, name := range egmStandards {
+	for _, name := range egmStandards() {
 		paths = append(paths, "resources/document_standards/"+name+"-standard.md")
 	}
 	return paths
 }
 
-var (
-	stableTag  = regexp.MustCompile(`^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$`)
-	fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
-)
+// stableTag says whether a tag is a stable vX.Y.Z, and fullCommit whether a
+// revision is a full lowercase hash.
+func stableTag(tag string) bool {
+	return regexp.MustCompile(`^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$`).MatchString(tag)
+}
+
+func fullCommit(commit string) bool {
+	return regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit)
+}
 
 // errRelease says the pair of environment variables is unusable.
 var errRelease = errors.New("DOTFILES_EGM_TAG and DOTFILES_EGM_COMMIT require a stable vX.Y.Z tag and its full lowercase commit hash")
@@ -95,8 +106,8 @@ func DeployRelease(environ map[string]string) (string, string, bool, error) {
 	if !hasTag && !hasCommit {
 		return "", "", false, nil
 	}
-	if !hasTag || !hasCommit || !stableTag.MatchString(tag) ||
-		!fullCommit.MatchString(commit) || commit == strings.Repeat("0", 40) {
+	if !hasTag || !hasCommit || !stableTag(tag) ||
+		!fullCommit(commit) || commit == strings.Repeat("0", 40) {
 		return "", "", true, errRelease
 	}
 	return tag, commit, true, nil

@@ -63,7 +63,9 @@ var (
 
 // sessionFlags are the hosts' own flags that pick an earlier session, spelled
 // as each host spells them. Only Claude Code's --resume takes a value.
-var sessionFlags = []string{"-c", "--continue", "-r", "--resume"}
+func sessionFlags() []string {
+	return []string{"-c", "--continue", "-r", "--resume"}
+}
 
 // Launch is what the user asked for: the host, the prompt, and the host's flags
 // that pick an earlier session (empty for a new one).
@@ -98,7 +100,7 @@ func ParseArgs(argv []string) (Launch, error) {
 }
 
 func isSessionFlag(word string) bool {
-	for _, flag := range sessionFlags {
+	for _, flag := range sessionFlags() {
 		if word == flag {
 			return true
 		}
@@ -253,7 +255,9 @@ func ClaudeSettings(hookCommand string) Settings {
 
 // rewritableTypes are the default worker types. A named specialist or an
 // explicit model stays as the caller chose it.
-var rewritableTypes = []string{"general-purpose", "worker", ""}
+func rewritableTypes() []string {
+	return []string{"general-purpose", "worker", ""}
+}
 
 // PlanAgentRewrite returns the delegated call to run instead, or nil to leave
 // the launch alone. The returned input replaces the whole original, so every
@@ -265,7 +269,7 @@ func PlanAgentRewrite(toolInput map[string]any, effort string) map[string]any {
 	if chosen(toolInput["model"]) {
 		return nil
 	}
-	if !contains(rewritableTypes, named(toolInput["subagent_type"])) {
+	if !contains(rewritableTypes(), named(toolInput["subagent_type"])) {
 		return nil
 	}
 	planned := maps.Clone(toolInput)
@@ -274,20 +278,25 @@ func PlanAgentRewrite(toolInput map[string]any, effort string) map[string]any {
 }
 
 // codexAgentTypes are the agent types that run on Codex.
-var codexAgentTypes = []string{"codex:codex-rescue", "codex-rescue"}
+func codexAgentTypes() []string {
+	return []string{"codex:codex-rescue", "codex-rescue"}
+}
 
-var explicitCodexFlag = regexp.MustCompile(`(^|\s)--(model|effort)([=\s]|$)`)
+// explicitCodexFlag says whether a prompt already names a model or an effort.
+func explicitCodexFlag(prompt string) bool {
+	return regexp.MustCompile(`(^|\s)--(model|effort)([=\s]|$)`).MatchString(prompt)
+}
 
 // PlanCodexRewrite hands a Codex worker a model and an effort, or returns nil.
 // The plugin's wrapper forwards --model and --effort written in the request, so
 // the flags go in front of the prompt. Anything the caller already chose wins.
 func PlanCodexRewrite(toolInput map[string]any, model, effort string) map[string]any {
 	kind, _ := toolInput["subagent_type"].(string)
-	if !contains(codexAgentTypes, kind) {
+	if !contains(codexAgentTypes(), kind) {
 		return nil
 	}
 	prompt, ok := toolInput["prompt"].(string)
-	if !ok || explicitCodexFlag.MatchString(prompt) {
+	if !ok || explicitCodexFlag(prompt) {
 		return nil
 	}
 	planned := maps.Clone(toolInput)
@@ -380,17 +389,19 @@ func (r Request) Decide(model, effort string) Decision {
 // ---- Codex workers ----
 
 // Sandboxes are the sandboxes a Codex worker may run in.
-var Sandboxes = []string{"read-only", "workspace-write"}
+func Sandboxes() []string {
+	return []string{"read-only", "workspace-write"}
+}
 
 // Sandbox reads the requested sandbox; read-only unless one is named.
 func Sandbox(argv []string) (string, error) {
 	if len(argv) == 0 {
 		return "read-only", nil
 	}
-	if len(argv) == 2 && argv[0] == "--sandbox" && contains(Sandboxes, argv[1]) {
+	if len(argv) == 2 && argv[0] == "--sandbox" && contains(Sandboxes(), argv[1]) {
 		return argv[1], nil
 	}
-	return "", fmt.Errorf("usage: jev codex-exec [--sandbox %s]", strings.Join(Sandboxes, "|"))
+	return "", fmt.Errorf("usage: jev codex-exec [--sandbox %s]", strings.Join(Sandboxes(), "|"))
 }
 
 // ExecCommand runs `codex exec` the way pi-subagents' own adapter runs it, plus
@@ -398,8 +409,8 @@ func Sandbox(argv []string) (string, error) {
 // --ignore-user-config leaves only the command line to set it, and this config
 // key (not OPENAI_BASE_URL alone) is what moves ChatGPT-login traffic.
 func ExecCommand(model, effort, sandbox, finalMessagePath, baseURL string) ([]string, error) {
-	if !contains(Sandboxes, sandbox) {
-		return nil, fmt.Errorf("sandbox must be one of %s", strings.Join(Sandboxes, ", "))
+	if !contains(Sandboxes(), sandbox) {
+		return nil, fmt.Errorf("sandbox must be one of %s", strings.Join(Sandboxes(), ", "))
 	}
 	command := []string{
 		"codex", "exec", "--json", "--color", "never",

@@ -108,7 +108,7 @@ func TestACodexWorkerWithAnUnknownSandboxIsRefused(t *testing.T) {
 	if code := m.run([]string{"codex-exec", "--sandbox", "none"}, strings.NewReader("")); code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
-	if !strings.Contains(m.err.String(), launch.Sandboxes[0]) {
+	if !strings.Contains(m.err.String(), launch.Sandboxes()[0]) {
 		t.Fatalf("stderr = %q, want the sandboxes there are", m.err)
 	}
 }
