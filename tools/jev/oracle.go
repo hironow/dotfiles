@@ -28,7 +28,20 @@ type oracle struct {
 }
 
 func newOracle() oracle {
-	return oracle{url: effort.URL, client: &http.Client{Timeout: jevTimeout}}
+	return oracle{url: effort.URL, client: &http.Client{
+		Timeout: jevTimeout,
+		// Never follow a redirect. The default client would send the body
+		// again, and the key with it whenever the new address is the same
+		// host or a subdomain of it. The Jev API answers at one address, so a
+		// redirect is an answer we cannot use, not a detour to take.
+		CheckRedirect: noRedirect,
+	}}
+}
+
+// noRedirect hands the redirect itself back as the answer, so Ask sees the
+// status and refuses it.
+func noRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // The errors this adapter returns. They are shown to the user, so none of them
