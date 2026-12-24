@@ -93,13 +93,9 @@ TARGETS = (
     ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/gcloud-auth-check", ("authcheck",)),
-    Target(
-        "tools/jev",
-        ("effort", "keyfile", "launch", "piagent", "proxy", "verdict"),
-        (".",),
-        # Turns bytes into values and back; it reads nothing itself.
-        pure_imports=("github.com/goccy/go-json",),
-    ),
+    # tools/jev is not registered yet. Its decision list and its survivor lists
+    # are not written, so registering it would claim a gate that never ran. The
+    # work it needs is in docs/plan/go-cli-migration.md.
     Target("tools/gcp-cost-audit", ("costaudit",)),
     Target(
         "tools/headroom-compress-measure",
