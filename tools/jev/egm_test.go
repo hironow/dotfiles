@@ -47,7 +47,6 @@ func bundle(t *testing.T) (*machine, string) {
 		"DOTFILES_EGM_TAG": "v0.2.0", "DOTFILES_EGM_COMMIT": head,
 		"PATH": os.Getenv("PATH"), "SYSTEMROOT": os.Getenv("SYSTEMROOT"),
 	}
-	m.World.Environ = m.Environ
 	return m, root
 }
 
