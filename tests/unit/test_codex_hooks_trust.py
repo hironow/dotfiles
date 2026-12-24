@@ -26,6 +26,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+from agent_hook_release import RELEASE_BINARY
+
 import codex_hooks_trust as trust
 from agent_hook_codex_plan import codex_guards
 
@@ -515,7 +517,7 @@ def _environment(tmp_path: Path) -> dict[str, str]:
 
 
 def _link(tmp_path: Path) -> Path:
-    link = tmp_path / "data/dotfiles/agent-hooks/current/codex/agent-hook"
+    link = tmp_path / "data/dotfiles/agent-hooks/current/codex" / RELEASE_BINARY
     link.parent.mkdir(parents=True)
     link.write_text("release", encoding="utf-8")
     return link
@@ -580,7 +582,7 @@ def test_without_a_render_only_the_scripts_are_trusted_and_a_warn_says_why(
     tmp_path: Path, make_link: bool, render: FakeRender, why: str
 ) -> None:
     home = _with_hooks_json(_home(tmp_path), [R["PreToolUse"][1]])
-    link = tmp_path / "data/dotfiles/agent-hooks/current/codex/agent-hook"
+    link = tmp_path / "data/dotfiles/agent-hooks/current/codex" / RELEASE_BINARY
     if make_link:
         _link(tmp_path)
     guards, warning = trust.guards_to_trust(

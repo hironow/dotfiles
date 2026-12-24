@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 from uuid import uuid4
 
-from agent_hook_release import Outcome, run
+from agent_hook_release import RELEASE_BINARY, Outcome, run
 
 
 def _home_key(key: str) -> str:
@@ -208,14 +208,6 @@ def write_whole(disk: Disk, path: Path, data: bytes) -> None:
 # makes it.
 STATE_MODE = 0o700
 LINK_MODE = 0o755
-
-# The release binary's file name on this machine, and the stable link's.
-# Go's binaryName (cmd/hookrelease/build.go) spells it on that side, and
-# everything here reads it from this one place, so the two cannot drift
-# apart. Windows keeps the .exe suffix, as the renderer and sync's
-# ownership rule (WINDOWS_STABLE) require.
-RELEASE_BINARY = "agent-hook.exe" if sys.platform == "win32" else "agent-hook"
-
 
 def ensure_directories(disk: Disk, path: Path, *, mode: int) -> None:
     """Create each missing directory, with mode (less the umask), and durably

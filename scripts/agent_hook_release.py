@@ -10,6 +10,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -24,11 +25,22 @@ CHECK_TIMEOUT = 300
 OUTPUT_LIMIT = 65536
 PIPE_GRACE = 1
 # A release file, as hookrelease makes it: <data>/dotfiles/agent-hooks/
-# releases/<16 lowercase hex>/agent-hook, on POSIX. Doctor and gc match a
-# resolved path with it, apart from sync's ownership rule, which names what a
-# registration may hold.
+# releases/<16 lowercase hex>/agent-hook, and agent-hook.exe on Windows.
+# Doctor and gc match a resolved path with it, apart from sync's ownership
+# rule, which names what a registration may hold. A resolved Windows path
+# starts with a drive letter, as `WINDOWS_STABLE` in sync_agents.py already
+# allows: without that prefix every healthy release reads as "no release".
+# The release binary's file name on this machine, and the stable link's.
+# Go's binaryName (cmd/hookrelease/build.go) spells it on that side, and
+# everything here reads it from this one place, so the two cannot drift
+# apart. Windows keeps the .exe suffix, which the renderer, sync's
+# ownership rule (WINDOWS_STABLE) and the starter all require: Bun and
+# Node resolve a child by appending .com and .exe.
+RELEASE_BINARY = "agent-hook.exe" if sys.platform == "win32" else "agent-hook"
+
 RELEASE_FILE = re.compile(
-    r"/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook"
+    r"(?:[A-Za-z]:)?/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/"
+    + re.escape(RELEASE_BINARY)
 )
 
 

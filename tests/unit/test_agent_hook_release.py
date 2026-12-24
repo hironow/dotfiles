@@ -212,3 +212,41 @@ def test_run_without_input_gives_eof_instead_of_inheriting_stdin() -> None:
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout == b"eof"
+
+
+def test_release_file_matches_a_windows_path() -> None:
+    """Doctor fullmatches a resolved path against RELEASE_FILE. On Windows
+    that path starts with a drive letter, so a pattern anchored at `/` calls
+    every healthy release "no release"."""
+    name = release.RELEASE_BINARY
+    drive = f"C:/Users/someone/AppData/Local/dotfiles/agent-hooks/releases/0123456789abcdef/{name}"
+    rooted = f"/home/someone/.local/share/dotfiles/agent-hooks/releases/0123456789abcdef/{name}"
+    assert release.RELEASE_FILE.fullmatch(drive)
+    assert release.RELEASE_FILE.fullmatch(rooted)
+
+
+def test_release_file_carries_this_machines_binary_name() -> None:
+    """The pattern names the binary of the machine it runs on: Windows keeps
+    the .exe suffix, because the starter (Bun and Node, through libuv) finds
+    a child only by appending .com and .exe."""
+    import sys as _sys
+
+    assert release.RELEASE_BINARY == (
+        "agent-hook.exe" if _sys.platform == "win32" else "agent-hook"
+    )
+    other = "agent-hook" if _sys.platform == "win32" else "agent-hook.exe"
+    assert not release.RELEASE_FILE.fullmatch(
+        f"C:/x/dotfiles/agent-hooks/releases/0123456789abcdef/{other}"
+    )
+
+
+def test_release_file_still_refuses_what_is_not_a_release() -> None:
+    name = release.RELEASE_BINARY
+    for path in (
+        f"C:/x/dotfiles/agent-hooks/releases/0123456789abcde/{name}",  # 15 digits
+        f"C:/x/dotfiles/agent-hooks/releases/0123456789ABCDEF/{name}",  # uppercase
+        "C:/x/dotfiles/agent-hooks/releases/0123456789abcdef/other.exe",
+        f"C:/x/dotfiles/agent-hooks/current/claude/{name}",
+        f"dotfiles/agent-hooks/releases/0123456789abcdef/{name}",  # relative
+    ):
+        assert not release.RELEASE_FILE.fullmatch(path), path
