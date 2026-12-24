@@ -81,7 +81,6 @@ def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -
         "$WarningPreference = 'SilentlyContinue'; "
         "function Test-Path { $false }; "  # no binary: take the fallback
         "function claude { $global:seen = @($args) }; "
-        "function Test-Path { $false }; "  # no binary: take the fallback
         "function pi { $global:seen = @($args) }; "
         "Invoke-Expression $env:JEV_FUNCTIONS; "
         f"{call}; "
@@ -105,7 +104,7 @@ def test_the_zsh_launchers_are_short_names(tmp_path: Path) -> None:
         tmp_path,
         r"""
 mkdir -p "$HOME/dotfiles/output/jev"
-printf '#!/bin/sh\nprintf "%s\\0" "$0" "$@"\n' > "$HOME/dotfiles/output/jev/jev"
+printf '#!/bin/sh\nprintf "%%s\\0" "$0" "$@"\n' > "$HOME/dotfiles/output/jev/jev"
 chmod +x "$HOME/dotfiles/output/jev/jev"
 source "$1"
 (( $+functions[j-cc] && $+functions[j-pi] )) || exit 41
