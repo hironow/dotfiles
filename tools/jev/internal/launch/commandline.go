@@ -35,7 +35,8 @@ const Overview = `usage: jev <command> [...]
   pi egm-release --json      the EGM tag and commit in force
   pi egm-required-paths      the files an EGM bundle must hold
   pi refresh-rtk             re-vendor rtk's Pi extension
-  facts --json               what the doctor asks about this machine`
+  facts --json --source <dir>  what the doctor asks about this machine, and
+                             whether this build matches the source in <dir>`
 
 // ReadCommand reads the jev command line: what to do, and the arguments that
 // are left for it. The error is what to show the person who typed it.
@@ -54,7 +55,10 @@ func ReadCommand(argv []string) (Verb, []string, error) {
 	case VerbHeadroom:
 		return only(verb, rest, "dashboard")
 	case VerbFacts:
-		return only(verb, rest, "--json")
+		if len(rest) != 3 || rest[0] != "--json" || rest[1] != "--source" {
+			return "", nil, errors.New("usage: jev facts --json --source <dir>")
+		}
+		return verb, rest[2:], nil
 	default:
 		return "", nil, fmt.Errorf("jev: unknown command %q\n%s", argv[0], Overview)
 	}

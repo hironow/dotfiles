@@ -156,27 +156,15 @@ case "$(uname -s)" in
     # var (or ~/.config/jev/env). The block is rewritten on every deploy, so a rename
     # reaches profiles that already carry it.
     ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"
-    if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
-      ps_profile_drop_block "$ps_profile" 'Jev launchers'
+    if ps_profile_jev_unclosed "$ps_profile"; then
+      echo "==> WARNING: PowerShell \$PROFILE has '${ps_jev_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
+    else
+      if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
+        ps_profile_drop_block "$ps_profile" 'Jev launchers'
+      fi
+      { printf '\n'; ps_profile_jev_block; } >> "$ps_profile"
+      echo "==> PowerShell \$PROFILE updated with Jev launchers"
     fi
-    {
-      printf '\n%s\n' "$ps_jev_marker_begin"
-      cat <<'POWERSHELL'
-function Invoke-Jev {
-  param([string]$JevHost, [string[]]$Rest)
-  $jev = Join-Path $HOME 'dotfiles/output/jev/jev.exe'
-  if (Test-Path -LiteralPath $jev) { & $jev launch $JevHost @Rest; return }
-  Write-Warning "Jev: $jev is missing (run just jev-build); starting $JevHost unrouted"
-  $saved = $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY
-  $env:TYPESAFE_API_KEY = $null; $env:TYPESAFE_AI_API_KEY = $null
-  try { & $JevHost @Rest } finally { $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY = $saved }
-}
-function j-cc { Invoke-Jev claude $args }
-function j-pi { Invoke-Jev pi $args }
-POWERSHELL
-      printf '%s\n' "$ps_marker_end"
-    } >> "$ps_profile"
-    echo "==> PowerShell \$PROFILE updated with Jev launchers"
     if command -v mise >/dev/null 2>&1; then
       (export MISE_NODE_COREPACK=0 && run_agent_steps)
     fi

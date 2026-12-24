@@ -95,6 +95,14 @@ class JevKey:
 
 
 @dataclass(frozen=True)
+class JevBuild:
+    """The built `jev` binary, which answers the doctor's questions about Jev."""
+
+    problem: str | None  # why it gave no answer; None when it answered
+    current: bool  # built from the source in this checkout
+
+
+@dataclass(frozen=True)
 class SkillsStore:
     """The committed skills declaration against this machine's store."""
 
@@ -139,6 +147,7 @@ class Facts:
     headroom_proxy_flags: tuple[str, ...]  # flags `jev` passes to `headroom proxy`
     # What j-cc / j-pi need from this machine
     claude_bash: ClaudeBash | None  # None off Windows
+    jev_build: JevBuild
     jev_key: JevKey
     mise_config: MiseConfig
     skills_store: SkillsStore
@@ -180,6 +189,42 @@ def _claude_git_bash(facts: Facts) -> list[Line]:
             )
         ]
     return [("OK", "claude-git-bash", f"Claude Code runs {bash.found}")]
+
+
+def _jev(facts: Facts) -> list[Line]:
+    """What only the built `jev` can say. Without its answer nothing is claimed
+    about the key or the proxy: "no key" would send the owner looking for a key
+    that is there (ADR-0066)."""
+    build = facts.jev_build
+    if build.problem is not None:
+        return [
+            (
+                "WARN",
+                "jev-build",
+                (
+                    f"{build.problem}: run {jev_cli.BUILD}. Until then j-cc / j-pi "
+                    "start without Jev's routing, and jev-key, headroom-cli and "
+                    "headroom-proxy are not checked"
+                ),
+            )
+        ]
+    if not build.current:
+        fresh: Line = (
+            "WARN",
+            "jev-build",
+            (
+                "output/jev/ is older than this checkout, so j-cc, j-pi and the "
+                f"worker hook run old code: {jev_cli.BUILD}"
+            ),
+        )
+    else:
+        fresh = ("OK", "jev-build", "built from this checkout")
+    return [
+        fresh,
+        *_headroom_cli(facts),
+        _headroom_proxy(facts),
+        _jev_key(facts),
+    ]
 
 
 def _jev_key(facts: Facts) -> Line:
@@ -641,15 +686,13 @@ def report(facts: Facts) -> list[Line]:
         *_rtk_telemetry(facts),
         *_headroom_telemetry(facts),
         *_rtk_guard(facts),
-        *_headroom_cli(facts),
         _claude_rtk_hook(facts),
         _pi_extensions(facts),
         _skills_store(facts),
         *_checkers(facts),
-        _headroom_proxy(facts),
         _headroom_routing(facts),
         *_claude_git_bash(facts),
-        _jev_key(facts),
+        *_jev(facts),
     ]
 
 
@@ -789,13 +832,21 @@ def _claude_bash(home: Path, settings: Mapping[str, object]) -> ClaudeBash | Non
     )
 
 
-def _jev_facts() -> dict:
-    """What `jev facts --json` says about this machine. An empty answer means
-    the binary could not be asked; the lines then report what they can."""
+def _jev_facts() -> tuple[JevBuild, Mapping[str, object]]:
+    """What `jev facts` says about this machine, or why it said nothing."""
     try:
-        return json.loads(jev_cli.run("facts", "--json"))
-    except (jev_cli.JevMissing, subprocess.CalledProcessError, OSError, ValueError):
-        return {}
+        facts = json.loads(
+            jev_cli.run("facts", "--json", "--source", str(ROOT / "tools/jev"))
+        )
+    except jev_cli.JevMissing:
+        return JevBuild(problem="output/jev/ holds no jev", current=False), {}
+    except (OSError, ValueError) as error:
+        reason = (str(error).splitlines() or [""])[0]
+        return JevBuild(
+            problem=f"output/jev/ holds a jev that gives no answer ({reason})",
+            current=False,
+        ), {}
+    return JevBuild(problem=None, current=facts.get("build_current") is True), facts
 
 
 def _jev_key_facts(jev: Mapping[str, object]) -> JevKey:
@@ -810,7 +861,7 @@ def gather(home: Path) -> Facts:
     pi_dir = (
         Path(os.environ.get("PI_CODING_AGENT_DIR") or home / ".pi/agent") / "extensions"
     )
-    jev = _jev_facts()
+    jev_build, jev = _jev_facts()
     port = jev.get("proxy_port") or None
     codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex")
     checks = {
@@ -865,6 +916,7 @@ def gather(home: Path) -> Facts:
             arg for arg in jev.get("proxy_command") or () if str(arg).startswith("--")
         ),
         claude_bash=_claude_bash(home, homes.get(".claude", {})),
+        jev_build=jev_build,
         jev_key=_jev_key_facts(jev),
         mise_config=_mise_config_facts(home),
         skills_store=_skills_store_facts(home),

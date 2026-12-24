@@ -9,18 +9,26 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from _ps_profile import needs_bash, run_lib
 from _pwsh import resolve_pwsh
 from _zsh_startup import run_zsh
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 
 
+def _jev_block() -> str:
+    """The block deploy writes into the PowerShell profile."""
+    result = run_lib("ps_profile_jev_block")
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+@needs_bash
 def test_powershell_function_syntax() -> None:
     pwsh = resolve_pwsh(os.environ)
     if not pwsh:
         pytest.skip("PowerShell unavailable; Windows CI runs this")
-    functions = DEPLOY.split("cat <<'POWERSHELL'\n", 1)[1].split("\nPOWERSHELL", 1)[0]
+    functions = _jev_block()
     parser = (
         "$tokens=$null; $errors=$null; "
         "[System.Management.Automation.Language.Parser]::ParseInput($env:JEV_FUNCTIONS, "
@@ -59,6 +67,7 @@ def test_powershell_function_syntax() -> None:
     assert called.returncode == 0, called.stderr
 
 
+@needs_bash
 @pytest.mark.parametrize(
     ("call", "forwarded"),
     [
@@ -74,9 +83,7 @@ def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -
     if not pwsh:
         pytest.skip("PowerShell unavailable; Windows CI runs this")
     env = os.environ.copy()
-    env["JEV_FUNCTIONS"] = DEPLOY.split("cat <<'POWERSHELL'\n", 1)[1].split(
-        "\nPOWERSHELL", 1
-    )[0]
+    env["JEV_FUNCTIONS"] = _jev_block()
     invoke = (
         "$WarningPreference = 'SilentlyContinue'; "
         "function Test-Path { $false }; "  # no binary: take the fallback
@@ -140,6 +147,23 @@ BEGIN = "# >>> dotfiles managed block: Jev launchers >>>"
 END = "# <<< end dotfiles managed block <<<"
 OTHER = "# >>> dotfiles managed block: mise activate >>>\nactivate\n" + END
 STALE = f"{BEGIN}\nfunction jev-claude {{ }}\n{END}"
+
+
+@needs_bash
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_the_state_of_the_block_is_known(tmp_path: Path, eol: str) -> None:
+    current = _jev_block()
+    for state, text in {
+        "current": f"$x = 1\n\n{current}{OTHER}\n",
+        "stale": f"$x = 1\n\n{STALE}\n{OTHER}\n",
+        "absent": f"$x = 1\n{OTHER}\n",
+        "unclosed": f"{BEGIN}\nfunction j-cc {{ }}\n$x = 1\n{OTHER}\n",
+    }.items():
+        profile = tmp_path / f"{state}.ps1"
+        profile.write_bytes(text.replace("\n", eol).encode("utf-8"))
+        result = run_lib(f'ps_profile_jev_state "{profile.as_posix()}"')
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == state
 
 
 def _refresh(profile: str) -> str:

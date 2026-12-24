@@ -1,5 +1,5 @@
-# The `mise activate` managed block of a PowerShell profile (ADR 0024, ADR 0086).
-# Usage: PS_MISE_BLOCK="<current block>" awk -v mode=state|upgrade -f mise_block.awk profile
+# One dotfiles-managed block of a PowerShell profile (ADR 0024, ADR 0086).
+# Usage: PS_BLOCK="<current block>" awk -v name=<its name> -v mode=state|upgrade -f managed_block.awk profile
 #   state:   prints absent, unclosed, current or stale
 #   upgrade: prints the profile with the block replaced by the current one, in
 #            place, every other line kept; exits 3 when the block is absent or
@@ -10,10 +10,10 @@
 # next one would swallow that block and the user's lines before it. Markers are
 # compared without a trailing CR, and a CRLF block is written back with CRLF.
 BEGIN {
-  b = "# >>> dotfiles managed block: mise activate >>>"
+  b = "# >>> dotfiles managed block: " name " >>>"
   e = "# <<< end dotfiles managed block <<<"
   any = "# >>> dotfiles managed block:"
-  n = split(ENVIRON["PS_MISE_BLOCK"], want, "\n")
+  n = split(ENVIRON["PS_BLOCK"], want, "\n")
   state = 0  # 0 before the block, 1 inside it, 2 after it
 }
 { raw = $0; line = raw; cr = sub(/\r$/, "", line) }

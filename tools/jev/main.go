@@ -40,7 +40,7 @@ func (w World) run(argv []string, stdin io.Reader) int {
 	case launch.VerbHeadroom:
 		return w.dashboard()
 	case launch.VerbFacts:
-		return w.runFacts()
+		return w.runFacts(rest[0])
 	case launch.VerbPi:
 		return w.runPi(rest)
 	case launch.VerbVerify:

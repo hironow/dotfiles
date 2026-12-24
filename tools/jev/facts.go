@@ -12,6 +12,9 @@ import (
 // Facts is what the doctor needs to judge this machine's Jev setup. It holds
 // no key: only where one came from and whether its file is safe to use.
 type Facts struct {
+	// BuildCurrent says whether this binary was built from the source the
+	// doctor stands in.
+	BuildCurrent bool `json:"build_current"`
 	// KeySource is "environment", the key file as a path under the home
 	// directory, or empty for none.
 	KeySource string `json:"key_source"`
@@ -43,12 +46,13 @@ type Facts struct {
 
 // runFacts prints what the doctor asks for. The judgements stay with the
 // doctor, so the same rule is never written twice.
-func (w World) runFacts() int {
+func (w World) runFacts(source string) int {
 	_, key := w.jevKey()
 	exe, found := w.Host.Look("headroom")
 	port := w.recordedProxy().Port
 	health := w.Proxy.Health(port)
 	facts := Facts{
+		BuildCurrent:     sourceMatches(source),
 		KeySource:        key.From,
 		KeyPrivate:       key.Private,
 		KeyReadable:      key.Readable,

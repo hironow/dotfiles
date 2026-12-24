@@ -20,7 +20,7 @@ func TestReadCommand(t *testing.T) {
 		"pi install":                 {launch.VerbPi, []string{"install"}},
 		"hook agent":                 {launch.VerbHook, nil},
 		"headroom dashboard":         {launch.VerbHeadroom, nil},
-		"facts --json":               {launch.VerbFacts, nil},
+		"facts --json --source x":    {launch.VerbFacts, []string{"x"}},
 		"help":                       {launch.VerbHelp, nil},
 		"--help":                     {launch.VerbHelp, nil},
 		"-h":                         {launch.VerbHelp, nil},
@@ -36,14 +36,16 @@ func TestReadCommand(t *testing.T) {
 
 func TestACommandLineThatCannotBeReadSaysHowToWriteIt(t *testing.T) {
 	for line, want := range map[string]string{
-		"":                       "usage: jev <command>",
-		"fly":                    `unknown command "fly"`,
-		"hook":                   "usage: jev hook agent",
-		"hook other":             "usage: jev hook agent",
-		"hook agent more":        "usage: jev hook agent",
-		"headroom":               "usage: jev headroom dashboard",
-		"facts":                  "usage: jev facts --json",
-		"facts --json --verbose": "usage: jev facts --json",
+		"":                        "usage: jev <command>",
+		"fly":                     `unknown command "fly"`,
+		"hook":                    "usage: jev hook agent",
+		"hook other":              "usage: jev hook agent",
+		"hook agent more":         "usage: jev hook agent",
+		"headroom":                "usage: jev headroom dashboard",
+		"facts":                   "usage: jev facts --json",
+		"facts --json":            "usage: jev facts --json --source <dir>",
+		"facts --json --from x":   "usage: jev facts --json --source <dir>",
+		"facts --yaml --source x": "usage: jev facts --json --source <dir>",
 	} {
 		t.Run(line, func(t *testing.T) {
 			_, _, err := launch.ReadCommand(strings.Fields(line))
