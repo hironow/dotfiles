@@ -8,6 +8,7 @@
 
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0107 | Whether remember leaves the shared Claude plugin set and is retired once per home (`2026-12-25-remember`) | Tooling | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-15 | Proposed | [PR #834](https://github.com/hironow/dotfiles/pull/834) | - | Recommended: accept as written, the method ADR-0096 used for hookify | [0107](adr/0107-retire-remember-from-the-shared-plugins.md) |
 
 ## Decision log
 
