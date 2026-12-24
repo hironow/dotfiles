@@ -262,6 +262,36 @@ def test_a_home_wired_to_agent_hook_has_the_rtk_hook() -> None:
     assert _levels(_facts(claude_homes=homes))["claude-rtk-hook"] == "OK"
 
 
+# On Windows the registration names the stable link with its real name,
+# `agent-hook.exe`, and with backslashes. A check that compares the end of
+# the command against "/agent-hook" misses it, and doctor then warns about
+# a home that is wired correctly.
+WIRED_RTK_WINDOWS = {
+    "type": "command",
+    "command": "C:\\Users\\u\\AppData\\Local\\dotfiles\\agent-hooks\\current\\claude\\agent-hook.exe",
+    "args": ["claude", "pre", "--hook", "rtk"],
+    "timeout": 30,
+}
+
+
+def test_a_windows_home_wired_to_agent_hook_has_the_rtk_hook() -> None:
+    homes = {
+        ".claude": {
+            "env": TELEMETRY,
+            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [WIRED_RTK_WINDOWS]}]},
+        }
+    }
+    assert _levels(_facts(claude_homes=homes))["claude-rtk-hook"] == "OK"
+
+
+def test_a_command_that_only_ends_in_the_name_is_not_the_link() -> None:
+    hook = {**WIRED_RTK, "command": "/home/u/bin/my-agent-hook"}
+    homes = {
+        ".claude": {"env": TELEMETRY, "hooks": {"PreToolUse": [{"hooks": [hook]}]}}
+    }
+    assert _levels(_facts(claude_homes=homes))["claude-rtk-hook"] == "WARN"
+
+
 @pytest.mark.parametrize(
     "args",
     [

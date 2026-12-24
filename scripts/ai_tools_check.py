@@ -35,6 +35,7 @@ import jev_headroom
 import jev_launch
 import skills_lock
 import windows_env
+from agent_hook_release import RELEASE_BINARY_NAMES
 from doctor_lines import Line, checker_output
 from doctor_output import emit
 
@@ -314,8 +315,18 @@ def _runs_rtk(hook: dict) -> bool:
     """Today's script, or agent-hook's rtk hook."""
     command = hook.get("command", "")
     return "rtk-hook-claude" in command or (
-        hook.get("args") == AGENT_HOOK_RTK_ARGS and command.endswith("/agent-hook")
+        hook.get("args") == AGENT_HOOK_RTK_ARGS and _names_the_link(command)
     )
+
+
+def _names_the_link(command: str) -> bool:
+    """The command is the home's stable link, as sync renders it. Windows
+    writes `...\\agent-hook.exe` with backslashes, so the last segment is
+    compared with the binary's name, not the end of the string. Both
+    spellings count: doctor reads homes, not only this machine's OS."""
+    if not isinstance(command, str) or not command:
+        return False
+    return command.replace("\\", "/").rsplit("/", 1)[-1] in RELEASE_BINARY_NAMES
 
 
 def _claude_rtk_hook(facts: Facts) -> Line:

@@ -37,6 +37,10 @@ PIPE_GRACE = 1
 # ownership rule (WINDOWS_STABLE) and the starter all require: Bun and
 # Node resolve a child by appending .com and .exe.
 RELEASE_BINARY = "agent-hook.exe" if sys.platform == "win32" else "agent-hook"
+# Both spellings, for reading what sync wrote: a check may meet a home of
+# either OS, as sync's own ownership rule does (POSIX_STABLE and
+# WINDOWS_STABLE are both compiled, whatever the machine runs).
+RELEASE_BINARY_NAMES = frozenset({"agent-hook", "agent-hook.exe"})
 
 RELEASE_FILE = re.compile(
     r"(?:[A-Za-z]:)?/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/"
