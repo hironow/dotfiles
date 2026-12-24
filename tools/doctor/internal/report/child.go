@@ -38,6 +38,10 @@ type Lenient struct {
 	// host is outside its policy. It must print nothing with it. Zero means
 	// the checker has no such answer.
 	NotApplicableExit int
+	// ViolationExit is the exit code with which this checker says it ran and
+	// found an error. With at least one line it is an answer, not a crash.
+	// Zero means the checker ends with 0 whatever it found.
+	ViolationExit int
 }
 
 // Take reads one run of a lenient checker.
@@ -57,8 +61,9 @@ func (l Lenient) Take(run ChildRun) ChildVerdict {
 		}}
 	}
 	verdict := ChildVerdict{Accepted: true, Lines: lines, Tally: Count(lines), Unreadable: unreadable}
+	answered := run.ExitCode == 0 || run.ExitCode == l.ViolationExit
 	switch {
-	case run.ExitCode != 0 || len(lines) == 0:
+	case !answered || len(lines) == 0:
 		verdict.Problem = Line{
 			Level:  Warn,
 			Name:   l.Name,

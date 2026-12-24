@@ -40,7 +40,6 @@ Usage: claude_plugins.py [--check] [--egm-only]
 Prints doctor-style OK/WARN lines; exit 1 on a WARN.
 """
 
-import argparse
 import json
 import re
 import shutil
@@ -52,6 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import checker_args
 import claude_homes
 from doctor_lines import fmt
 from jev_cli import JevMissing, deploy_egm_release
@@ -531,23 +531,12 @@ def _cli(claude: str, home: Path, deadline: float | None) -> Cli:
     return claude_homes.runner(claude, home, deadline)
 
 
-def parse_args(argv: Sequence[str]) -> argparse.Namespace:
-    """Exit on --help or an unknown argument: without --check, main() changes
-    every Claude home, so a typo must not get that far."""
-    parser = argparse.ArgumentParser(
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        allow_abbrev=False,
-    )
-    parser.add_argument("--check", action="store_true", help="report only")
+def main(argv: Sequence[str]) -> int:
+    parser = checker_args.parser(__doc__)
     parser.add_argument(
         "--egm-only", action="store_true", help="touch only the EGM declaration"
     )
-    return parser.parse_args(argv)
-
-
-def main(argv: Sequence[str]) -> int:
-    args = parse_args(argv)
+    args = parser.parse_args(argv)
     try:
         declaration = load(DECLARATION)
     except JevMissing as error:

@@ -1,6 +1,7 @@
 package winhost_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -273,6 +274,33 @@ func TestGitsOwnRootIsFoundFromWhereverGitExeSits(t *testing.T) {
 	}
 }
 
+func TestAShimsGitStillNamesItsInstallThroughItsExecPath(t *testing.T) {
+	t.Parallel()
+	// `git --exec-path` answers for the real git, whatever was found on PATH.
+	cases := map[string]string{
+		"C:/Program Files/Git/mingw64/libexec/git-core\r\n":          `C:\Program Files\Git`,
+		"C:/Program Files (x86)/Git/mingw32/libexec/git-core":        `C:\Program Files (x86)\Git`,
+		`C:\Users\x\scoop\apps\git\current\mingw64\libexec\git-core`: `C:\Users\x\scoop\apps\git\current`,
+		"/usr/lib/git-core":           "",
+		"mingw64/libexec/git-core":    "",
+		"C:/Git/mingw64/share/things": "",
+		"":                            "",
+	}
+	for execPath, want := range cases {
+		if got := winhost.GitRootFromExecPath(execPath); got != want {
+			t.Errorf("GitRootFromExecPath(%q) = %q, want %q", execPath, got, want)
+		}
+	}
+}
+
+func TestRunningDistrosAreReadOneNamePerLine(t *testing.T) {
+	t.Parallel()
+	got := winhost.RunningDistros("Ubuntu-26.04\nMy Distro\n\n  \n")
+	if want := []string{"Ubuntu-26.04", "My Distro"}; !slices.Equal(got, want) {
+		t.Errorf("RunningDistros() = %q, want %q", got, want)
+	}
+}
+
 func TestAPersistedPathIsSplitTheWayWindowsReadsIt(t *testing.T) {
 	t.Parallel()
 	got := winhost.SplitPath(`C:\WINDOWS\system32;;C:\Program Files\Git\cmd;`)
@@ -289,12 +317,21 @@ func TestAPersistedPathIsSplitTheWayWindowsReadsIt(t *testing.T) {
 
 func TestWithoutAGitInstallTheWindowsPathChecksSaySoInsteadOfNothing(t *testing.T) {
 	t.Parallel()
-	if findings := winhost.GitInstall(`C:\Program Files\Git`); len(findings) != 0 {
+	if findings := winhost.GitInstall(`C:\Program Files\Git\cmd\git.exe`, `C:\Program Files\Git`); len(findings) != 0 {
 		t.Errorf("a resolved install = %+v, want no line of its own", findings)
 	}
-	line := only(t, winhost.GitInstall(""))
-	if line.Level != report.Warn || line.Name != "win-git-install" {
-		t.Errorf("an unresolved install = %+v, want one WARN", line)
+	missing := only(t, winhost.GitInstall("", ""))
+	if missing.Level != report.Warn || missing.Name != "win-git-install" ||
+		!strings.Contains(missing.Detail, "not on PATH") {
+		t.Errorf("no git at all = %+v, want one WARN that says so", missing)
+	}
+	shim := `C:\Users\x\scoop\shims\git.exe`
+	unknown := only(t, winhost.GitInstall(shim, ""))
+	if unknown.Level != report.Warn || unknown.Name != "win-git-install" {
+		t.Fatalf("a git of an unknown install = %+v, want one WARN", unknown)
+	}
+	if !strings.Contains(unknown.Detail, shim) || strings.Contains(unknown.Detail, "not on PATH") {
+		t.Errorf("detail = %q, want it to name the git that was found, not to deny it", unknown.Detail)
 	}
 }
 

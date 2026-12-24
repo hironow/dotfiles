@@ -33,6 +33,7 @@ from threading import Thread
 from typing import Protocol
 
 import agent_hook_release as release_tools
+import checker_args
 from agent_hook_codex_plan import codex_guards
 from agent_hook_wiring import Roots
 from doctor_lines import Line, failed, fmt
@@ -413,7 +414,7 @@ def trust_lines(trusted: int, found: Sequence[str], expected: int) -> list[Line]
 
 
 def main(argv: Sequence[str]) -> int:
-    check = "--check" in argv
+    check = checker_args.parser(__doc__).parse_args(argv).check
     codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     codex = shutil.which("codex")
     if not codex:

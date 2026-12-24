@@ -185,10 +185,11 @@ func TestBrewIsRequiredOnlyWhereItIsUsed(t *testing.T) {
 
 func TestHomebrewDockerPackagesAreNamedWithTheirUninstallCommand(t *testing.T) {
 	t.Parallel()
-	if findings := machine.BrewDocker(linux, machine.BrewPackages{Readable: true}); len(findings) != 0 {
+	brew := machine.Tool{Found: true, Version: "Homebrew 5.0.0"}
+	if findings := machine.BrewDocker(linux, brew, machine.BrewPackages{Readable: true}); len(findings) != 0 {
 		t.Errorf("brew-docker off macOS = %+v, want no line", findings)
 	}
-	clean := only(t, machine.BrewDocker(mac, machine.BrewPackages{
+	clean := only(t, machine.BrewDocker(mac, brew, machine.BrewPackages{
 		Readable: true,
 		Formulae: []string{"docker", "git", "podman"},
 		Casks:    []string{"firefox"},
@@ -196,7 +197,7 @@ func TestHomebrewDockerPackagesAreNamedWithTheirUninstallCommand(t *testing.T) {
 	if clean.Level != report.OK {
 		t.Errorf("a machine with only the docker client formula = %+v, want OK", clean)
 	}
-	dirty := only(t, machine.BrewDocker(mac, machine.BrewPackages{
+	dirty := only(t, machine.BrewDocker(mac, brew, machine.BrewPackages{
 		Readable: true,
 		Formulae: []string{"docker-compose"},
 		Casks:    []string{"docker", "orbstack"},
@@ -209,7 +210,7 @@ func TestHomebrewDockerPackagesAreNamedWithTheirUninstallCommand(t *testing.T) {
 			t.Errorf("detail = %q, want it to mention %q", dirty.Detail, want)
 		}
 	}
-	onlyCasks := only(t, machine.BrewDocker(mac, machine.BrewPackages{
+	onlyCasks := only(t, machine.BrewDocker(mac, brew, machine.BrewPackages{
 		Readable: true,
 		Formulae: []string{"git"},
 		Casks:    []string{"orbstack"},
@@ -217,9 +218,13 @@ func TestHomebrewDockerPackagesAreNamedWithTheirUninstallCommand(t *testing.T) {
 	if strings.Contains(onlyCasks.Detail, "--formula") {
 		t.Errorf("detail = %q, want no command for formulae when none is disallowed", onlyCasks.Detail)
 	}
-	unreadable := only(t, machine.BrewDocker(mac, machine.BrewPackages{}))
+	unreadable := only(t, machine.BrewDocker(mac, brew, machine.BrewPackages{}))
 	if unreadable.Level != report.Warn || !strings.Contains(unreadable.Detail, "unchecked") {
 		t.Errorf("an unreadable package list = %+v, want a WARN that says it is unchecked", unreadable)
+	}
+	// Without Homebrew there is no list to read, and Brew has already said so.
+	if findings := machine.BrewDocker(mac, machine.Tool{}, machine.BrewPackages{}); len(findings) != 0 {
+		t.Errorf("a Mac without Homebrew = %+v, want no line", findings)
 	}
 }
 
@@ -475,6 +480,11 @@ func TestPodmanComposeMustActuallyRun(t *testing.T) {
 	ok := only(t, machine.PodmanCompose(true, true, "podman-compose version 1.5.0"))
 	if ok.Level != report.OK {
 		t.Errorf("a provider that answers = %+v, want OK", ok)
+	}
+	// podman-compose names podman's version first, then its own.
+	both := only(t, machine.PodmanCompose(true, true, "podman version 6.1.4\r\npodman-compose version 1.6.0\r\n\r\n"))
+	if want := "podman version 6.1.4; podman-compose version 1.6.0"; both.Detail != want {
+		t.Errorf("detail = %q, want both versions on one line: %q", both.Detail, want)
 	}
 	cannotRun := only(t, machine.PodmanCompose(true, false, ""))
 	if cannotRun.Level != report.Err || !strings.Contains(cannotRun.Detail, "mise") {

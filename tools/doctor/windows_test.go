@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -115,4 +116,75 @@ func lineTexts(findings []machine.Finding) []string {
 		texts = append(texts, finding.Line.String())
 	}
 	return texts
+}
+
+// wide writes text the way wsl.exe does: UTF-16LE.
+func wide(text string) string {
+	var out strings.Builder
+	for _, b := range []byte(text) {
+		out.WriteByte(b)
+		out.WriteByte(0)
+	}
+	return out.String()
+}
+
+func TestOnlyDistrosThatAlreadyRunAreAskedAboutTheirRoot(t *testing.T) {
+	t.Parallel()
+	commands := fake.NewCommands()
+	commands.Install("wsl.exe", fake.Reply{Stdout: wide("Ubuntu-26.04\r\nMy Distro\r\n")})
+	d := &doctor{commands: commands, host: machine.Host{OS: machine.Windows}}
+
+	probe := d.wslProbe()
+	if !probe.Listed || len(probe.Roots) != 2 {
+		t.Fatalf("probe = %+v, want both running distros", probe)
+	}
+	calls := commands.Calls()
+	// `-d` boots a stopped distro, so the list must be of running ones only
+	// and must come first.
+	if want := []string{"-l", "--running", "-q"}; !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("first call = %q, want %q", calls[0].Args, want)
+	}
+	for i, distro := range []string{"Ubuntu-26.04", "My Distro"} {
+		if args := calls[i+1].Args; len(args) < 2 || args[0] != "-d" || args[1] != distro {
+			t.Errorf("call %d = %q, want it to ask %q", i+1, args, distro)
+		}
+	}
+	if len(calls) != 3 {
+		t.Errorf("calls = %v, want one for the list and one per running distro", calls)
+	}
+}
+
+func TestNoDistroIsAskedWhenNoneRunsOrTheListFails(t *testing.T) {
+	t.Parallel()
+	for name, reply := range map[string]fake.Reply{
+		"none runs":      {},
+		"the list fails": {Stdout: wide("Ubuntu-26.04\r\n"), ExitCode: 127},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			commands := fake.NewCommands()
+			commands.Install("wsl.exe", reply)
+			d := &doctor{commands: commands, host: machine.Host{OS: machine.Windows}}
+			d.wslProbe()
+			if calls := commands.Calls(); len(calls) != 1 {
+				t.Errorf("calls = %v, want the list and nothing else", calls)
+			}
+		})
+	}
+}
+
+func TestAGitBehindAShimIsFoundByAskingIt(t *testing.T) {
+	t.Parallel()
+	// The fake finds git at a path that says nothing about an install, as a
+	// scoop shim does.
+	commands := fake.NewCommands()
+	commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/current/mingw64/libexec/git-core\n"})
+	d := &doctor{commands: commands, host: machine.Host{OS: machine.Windows}}
+	if _, root := d.gitInstall(); root != `C:\Users\x\scoop\apps\git\current` {
+		t.Errorf("root = %q, want the install behind the shim", root)
+	}
+	none := &doctor{commands: fake.NewCommands(), host: machine.Host{OS: machine.Windows}}
+	if exe, root := none.gitInstall(); exe != "" || root != "" {
+		t.Errorf("without git = %q, %q; want neither", exe, root)
+	}
 }

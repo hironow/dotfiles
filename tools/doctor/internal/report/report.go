@@ -156,7 +156,7 @@ type ChildVerdict struct {
 //
 // A crash, an empty result, an unreadable line or an exit code that does not
 // match the findings must not launder a partial success into a pass. The
-// child's own contract is: exit 0 with at least one finding and no warning or
+// child's own contract is: exit 0 with at least one OK and no warning or
 // error, exit 1 with at least one warning and no error, or exit 2 with at
 // least one error.
 func AcceptChild(name string, run ChildRun) ChildVerdict {
@@ -204,7 +204,7 @@ func (v ChildVerdict) rejected() ChildVerdict {
 func consistent(exitCode int, tally Tally) bool {
 	switch exitCode {
 	case 0:
-		return tally.OK+tally.Info > 0 && tally.Warn == 0 && tally.Err == 0
+		return tally.OK > 0 && tally.Warn == 0 && tally.Err == 0
 	case 1:
 		return tally.Warn > 0 && tally.Err == 0
 	case 2:
