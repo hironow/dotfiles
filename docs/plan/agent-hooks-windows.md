@@ -260,6 +260,13 @@ None of the three may be downgraded to a warning.
 
 `CreateJobObject`, `SetInformationJobObject` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and `AssignProcessToJobObject`, all through `syscall.NewLazyDLL("kernel32.dll")`. Closing the job handle at the deadline kills the whole tree, which is what the POSIX process group gives today. Doctor's own `_run` gets the same treatment when it moves to Go.
 
+As built (`internal/launch/job_windows.go`, `machine_windows.go`):
+
+- `Run` makes the job before it starts anything, sets `cmd.Cancel` to close the job (the default would terminate the child alone), starts the child, and assigns it. The job is closed again at the end of `Run`, so a descendant that outlives a child which exited normally goes too — the same cleanup the POSIX side does with a last signal to the group.
+- **The assignment follows the start, and that window is left open on purpose.** `os/exec` gives out no handle to the child's main thread, so a suspended start cannot be resumed; a toolhelp snapshot that hunts for the thread would be more code and a worse failure (a child left suspended for good). What escapes is only what the child starts in the few microseconds before the assignment. Anything it starts afterwards is in the job already, because a job holds every descendant.
+- **A child that finishes inside that window is not an error.** `AssignProcessToJobObject` then fails with access denied, so the code asks `GetExitCodeProcess` whether the process has ended and treats that as nothing to do. The PID cannot be another process by then: `os/exec` holds the child's own handle until `Wait`.
+- Test (`process_tree_windows_test.go`, Windows only): the fixture is the test binary itself in two modes; the child starts a descendant that keeps appending to a file, then sleeps past the deadline. After `Run` returns the deadline, the file must stop growing. **Nothing lists this machine's processes**, and the fixture has its own brakes (a stop file and a one-minute limit) so that a Red run leaves nothing behind.
+
 ### B4. The file log, with the owner and the DACL
 
 `GetNamedSecurityInfo` and `GetSecurityDescriptorDacl` through `syscall.NewLazyDLL("advapi32.dll")`, plus `syscall.GetCurrentProcessToken` for the user's SID. The check: the log directory's owner is this user, and its DACL holds no entry for anyone else.
@@ -399,8 +406,9 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The release binary's name (B5b) | `be727094`, reversed by `2e9ff56b` | `.exe` stays on Windows; everything derives it |
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
+| The watchdog's job object (B3) | this commit | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
 
-Still to do in W1: the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
+Still to do in W1: the file log with owner and DACL (B4), the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
 
 Found on the way, to be fixed inside W1:
 

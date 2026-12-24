@@ -11,10 +11,18 @@ import (
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/process"
 )
 
-// Run stops the direct child at the earlier command or stage deadline.
+// Run stops the child and everything it started at the earlier command or
+// stage deadline, through a job object.
 func (ExecMachine) Run(command process.Command) (process.Result, error) {
 	ctx, cancel := commandContext(command)
 	defer cancel()
+	job, err := newKillOnCloseJob()
+	if err != nil {
+		return process.Result{}, err
+	}
+	// Whatever ends the command, the job closes last and takes any
+	// descendant with it, as the POSIX side signals the group at the end.
+	defer func() { _ = job.close() }()
 	// Audited: hooks run the programs found on PATH or returned by mise,
 	// with the same arguments as the scripts they replace. Payloads reach
 	// arguments or stdin, never the executable path. No shell is invoked here.
@@ -23,6 +31,9 @@ func (ExecMachine) Run(command process.Command) (process.Result, error) {
 	cmd.Args = command.Args
 	cmd.Dir = command.Dir
 	cmd.WaitDelay = waitDelay
+	// The deadline closes the job instead of terminating the child alone,
+	// which would leave the child's own children running.
+	cmd.Cancel = func() error { return job.close() }
 	if command.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(command.Stdin)
 	}
@@ -31,7 +42,15 @@ func (ExecMachine) Run(command process.Command) (process.Result, error) {
 	if command.Combined {
 		cmd.Stderr = &stdout
 	}
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return process.Result{}, err
+	}
+	if err := job.assign(cmd.Process.Pid); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return process.Result{}, err
+	}
+	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return process.Result{}, ctx.Err()
 	}
