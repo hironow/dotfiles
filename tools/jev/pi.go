@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,96 +22,72 @@ const (
 	rtkTimeout = 2 * time.Minute
 )
 
-const piUsage = `usage: jev pi install [--egm-only] | verify-egm [<dir>] |
-            egm-release --json | egm-required-paths | refresh-rtk`
-
 // runPi puts the Pi home in order, and answers the questions `just deploy` and
 // `just agent-bump egm` ask about the EGM bundle.
 func (w World) runPi(argv []string) int {
-	if len(argv) == 0 {
-		fmt.Fprintln(w.Err, piUsage)
+	home := w.piHome()
+	bundle := filepath.Join(home, filepath.FromSlash(piagent.EGMRelative))
+	command, err := piagent.ParseCommand(argv, bundle)
+	if err != nil {
+		fmt.Fprintln(w.Err, err)
 		return 2
 	}
-	rest := argv[1:] //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
-	switch argv[0] { //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
+	switch command.Name {
 	case "install":
-		egmOnly := false
-		for _, arg := range rest {
-			if arg != "--egm-only" {
-				fmt.Fprintln(w.Err, piUsage)
-				return 2
-			}
-			egmOnly = true
-		}
-		if err := w.installPi(w.piHome(), egmOnly); err != nil {
+		if err := w.installPi(home, command.EGMOnly); err != nil {
 			fmt.Fprintf(w.Err, "Pi extension setup failed: %v\n", err)
 			return 1
 		}
-		return 0
 	case "verify-egm":
-		root := filepath.Join(w.piHome(), filepath.FromSlash(piagent.EGMRelative))
-		if len(rest) == 1 {
-			root = rest[0]
-		} else if len(rest) > 1 {
-			fmt.Fprintln(w.Err, piUsage)
-			return 2
-		}
-		if err := w.verifyEGM(root); err != nil {
+		if err := w.verifyEGM(command.Root); err != nil {
 			fmt.Fprintf(w.Err, "Pi extension setup failed: %v\n", err)
 			return 1
 		}
-		return 0
 	case "egm-release":
-		if len(rest) != 1 || rest[0] != "--json" {
-			fmt.Fprintln(w.Err, piUsage)
-			return 2
-		}
-		tag, commit, err := piagent.Release(w.Environ)
-		if err != nil {
-			fmt.Fprintf(w.Err, "jev: %v\n", err)
-			return 1
-		}
-		// Say where the release came from: a caller that only follows what
-		// deploy resolved must be able to tell that apart from the pin.
-		from := "pinned"
-		if _, _, given, _ := piagent.DeployRelease(w.Environ); given {
-			from = "deploy"
-		}
-		encoded, err := json.Marshal(map[string]string{
-			"tag": tag, "commit": commit, "from": from, "relative": piagent.EGMRelative,
-		})
-		if err != nil {
-			fmt.Fprintf(w.Err, "jev: %v\n", err)
-			return 1
-		}
-		fmt.Fprintln(w.Out, string(encoded))
-		return 0
+		return w.printEGMRelease()
 	case "egm-required-paths":
-		for _, path := range piagent.RequiredPaths() {
-			fmt.Fprintln(w.Out, path)
-		}
-		return 0
+		w.printRequiredPaths()
 	case "refresh-rtk":
 		if err := w.refreshRtk(); err != nil {
 			fmt.Fprintf(w.Err, "jev: %v\n", err)
 			return 1
 		}
-		return 0
 	}
-	fmt.Fprintln(w.Err, piUsage)
-	return 2
+	return 0
 }
 
-// piInstall is the one install run's subject: the sources to put in place, the
-// settings file they are recorded in, and the EGM bundle they point at.
+// printRequiredPaths writes the files an EGM bundle must hold, one per line.
+func (w World) printRequiredPaths() {
+	for _, path := range piagent.RequiredPaths() {
+		fmt.Fprintln(w.Out, path)
+	}
+}
+
+// printEGMRelease writes the release this checkout installs, as JSON.
+func (w World) printEGMRelease() int {
+	tag, commit, from, err := piagent.ReleaseFrom(w.Environ)
+	if err != nil {
+		fmt.Fprintf(w.Err, "jev: %v\n", err)
+		return 1
+	}
+	encoded, err := json.Marshal(map[string]string{
+		"tag": tag, "commit": commit, "from": from, "relative": piagent.EGMRelative,
+	})
+	if err != nil {
+		fmt.Fprintf(w.Err, "jev: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(w.Out, string(encoded))
+	return 0
+}
+
+// piInstall is the one install run's subject: the core's plan, and the paths
+// and the environment the run needs to carry it out.
 type piInstall struct {
-	egmSource    string
+	plan         piagent.InstallPlan
 	settingsPath string
-	configured   []string
-	sources      []string
-	wantEGM      bool
-	oldEGM       []string
 	bundle       string
+	bundleThere  bool
 	env          map[string]string
 }
 
@@ -128,7 +102,7 @@ func (w World) installPi(agentDir string, egmOnly bool) error {
 	if err := w.guardEGMBundle(install); err != nil {
 		return err
 	}
-	if err := w.installPiSources(install, egmOnly); err != nil {
+	if err := w.installPiSources(install); err != nil {
 		return err
 	}
 	if err := w.recoverLostPackages(install, agentDir); err != nil {
@@ -146,7 +120,7 @@ func (w World) installPi(agentDir string, egmOnly bool) error {
 	if err := w.renderAgents(agentDir, egmOnly); err != nil {
 		return err
 	}
-	if install.wantEGM {
+	if install.plan.WantEGM {
 		if err := w.placeEGMGuide(agentDir); err != nil {
 			return err
 		}
@@ -158,33 +132,25 @@ func (w World) installPi(agentDir string, egmOnly bool) error {
 }
 
 // readPiInstall reads the pinned release, the Pi home's settings and the
-// package manifest, and says what this run installs.
+// package manifest, and asks the core what this run installs.
 func (w World) readPiInstall(agentDir string, egmOnly bool) (piInstall, error) {
 	tag, _, err := piagent.Release(w.Environ)
 	if err != nil {
 		return piInstall{}, err
 	}
-	egmSource := piagent.EGMPackage + "@" + tag
 	settingsPath := filepath.Join(agentDir, "settings.json")
 	settings, err := w.piSettings(settingsPath)
 	if err != nil {
 		return piInstall{}, err
 	}
-	configured := piagent.ConfiguredSources(settings)
 	manifest, err := w.Files.Read(filepath.Join(w.Checkout, "dump", "harness", "pi-packages.json"))
 	if err != nil {
 		return piInstall{}, err
 	}
-	sources, err := piagent.Manifest([]byte(manifest), egmSource)
+	plan, err := piagent.PlanInstall([]byte(manifest), tag,
+		piagent.ConfiguredSources(settings), egmOnly)
 	if err != nil {
 		return piInstall{}, err
-	}
-	wantEGM := slices.Contains(sources, egmSource)
-	if egmOnly {
-		if !wantEGM {
-			return piInstall{}, errors.New("EGM is not declared")
-		}
-		sources = []string{egmSource}
 	}
 	absolute, err := filepath.Abs(agentDir)
 	if err != nil {
@@ -192,59 +158,38 @@ func (w World) readPiInstall(agentDir string, egmOnly bool) (piInstall, error) {
 	}
 	env := maps.Clone(w.Environ)
 	env["PI_CODING_AGENT_DIR"] = absolute
+	bundle := filepath.Join(agentDir, filepath.FromSlash(piagent.EGMRelative))
 	return piInstall{
-		egmSource:    egmSource,
+		plan:         plan,
 		settingsPath: settingsPath,
-		configured:   configured,
-		sources:      sources,
-		wantEGM:      wantEGM,
-		oldEGM:       piagent.OldEGM(configured, egmSource),
-		bundle:       filepath.Join(agentDir, filepath.FromSlash(piagent.EGMRelative)),
+		bundle:       bundle,
+		bundleThere:  w.Files.IsDir(bundle),
 		env:          env,
 	}, nil
 }
 
-// guardEGMBundle refuses an EGM bundle that this run must not write over.
+// guardEGMBundle carries out the check the core asks for before this run may
+// write over an EGM bundle that is already in the Pi home.
 func (w World) guardEGMBundle(install piInstall) error {
-	switch {
-	case install.wantEGM && len(install.oldEGM) > 0 && w.there(install.bundle):
-		// `just agent-bump egm` moved the pin: never replace a bundle that
-		// holds local edits.
+	switch piagent.GuardBundle(install.plan, w.there(install.bundle)) {
+	case piagent.GuardClean:
 		return w.egmClean(install.bundle)
-	case install.wantEGM && w.there(install.bundle):
+	case piagent.GuardVerify:
 		return w.verifyEGM(install.bundle)
+	case piagent.GuardNone:
 	}
 	return nil
 }
 
-// installPiSources retires what the manifest dropped and installs what it
-// declares, replacing a configured pin that moved.
-func (w World) installPiSources(install piInstall, egmOnly bool) error {
-	if !egmOnly {
-		for _, retired := range piagent.RetiredConfigured(install.configured) {
-			// The bare name also retires a pin such as npm:pi-web-access@0.37.0.
-			if err := w.pi(install.env, "remove", retired); err != nil {
-				return err
-			}
-		}
-	}
-	for _, source := range install.sources {
-		if slices.Contains(install.configured, source) &&
-			(source != install.egmSource || w.Files.IsDir(install.bundle)) {
-			continue
-		}
-		// A changed pin (added, moved or dropped) replaces the configured one.
-		for _, replaced := range piagent.ReplacedSources(source, install.configured,
-			install.oldEGM, install.egmSource) {
-			if err := w.pi(install.env, "remove", replaced); err != nil {
-				return err
-			}
-		}
-		if err := w.pi(install.env, "install", source); err != nil {
+// installPiSources runs the `pi` calls the core's plan asks for.
+func (w World) installPiSources(install piInstall) error {
+	steps := piagent.InstallSteps(install.plan, install.bundleThere)
+	for _, step := range steps {
+		if err := w.pi(install.env, step...); err != nil {
 			return err
 		}
 	}
-	if install.wantEGM {
+	if install.plan.WantEGM {
 		return w.verifyEGM(install.bundle)
 	}
 	return nil
@@ -256,11 +201,8 @@ func (w World) installPiSources(install piInstall, egmOnly bool) error {
 func (w World) recoverLostPackages(install piInstall, agentDir string) error {
 	npm := filepath.Join(agentDir, "npm", "node_modules")
 	lost := false
-	for _, source := range install.sources {
-		name := piagent.NpmName(source)
-		if name != "" && !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name))) {
-			lost = true
-		}
+	for _, name := range install.plan.NpmDirs {
+		lost = lost || !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name)))
 	}
 	if !lost {
 		return nil
@@ -268,7 +210,7 @@ func (w World) recoverLostPackages(install piInstall, agentDir string) error {
 	if err := w.pi(install.env, "update", "--extensions"); err != nil {
 		return err
 	}
-	if install.wantEGM {
+	if install.plan.WantEGM {
 		// Recovery also reconciles pinned git packages.
 		return w.verifyEGM(install.bundle)
 	}
@@ -344,29 +286,44 @@ func (w World) writeTelemetry(path string) error {
 	return w.Files.Write(path, string(encoded)+"\n")
 }
 
+// tool is the path of an installed command.
+func (w World) tool(name string) (string, error) {
+	exe, found := w.Host.Look(name)
+	if !found {
+		return "", fmt.Errorf("%s is not installed", name)
+	}
+	return exe, nil
+}
+
+// childFailed turns a child's non-zero exit into the error the operator is
+// shown.
+func childFailed(what string, code int, output string) error {
+	if code == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s failed (%d): %s", what, code, strings.TrimSpace(output))
+}
+
 // pi runs one `pi` command in the Pi home this install is working on.
 func (w World) pi(env map[string]string, args ...string) error {
-	exe, found := w.Host.Look("pi")
-	if !found {
-		return errors.New("pi is not installed")
+	exe, err := w.tool("pi")
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(w.Err, "==> pi %s\n", strings.Join(args, " "))
+	spoken := "pi " + strings.Join(args, " ")
+	fmt.Fprintf(w.Err, "==> %s\n", spoken)
 	result, err := w.Host.Run(append([]string{exe}, args...), env, "", piTimeout)
 	if err != nil {
-		return fmt.Errorf("pi %s: %w", strings.Join(args, " "), err)
+		return fmt.Errorf("%s: %w", spoken, err)
 	}
-	if result.Code != 0 {
-		return fmt.Errorf("pi %s failed (%d): %s", strings.Join(args, " "),
-			result.Code, strings.TrimSpace(result.Stderr+result.Stdout))
-	}
-	return nil
+	return childFailed(spoken, result.Code, result.Stderr+result.Stdout)
 }
 
 // gitOut is the output of one git command on a checkout.
 func (w World) gitOut(root string, args ...string) (string, error) {
-	exe, found := w.Host.Look("git")
-	if !found {
-		return "", errors.New("git is not installed")
+	exe, err := w.tool("git")
+	if err != nil {
+		return "", err
 	}
 	command := append([]string{exe, "-C", root}, args...)
 	result, err := w.Host.Run(command, w.Environ, "", gitTimeout)
@@ -415,13 +372,14 @@ func (w World) verifyEGM(root string) error {
 	if err != nil {
 		return err
 	}
+	required := piagent.RequiredPaths()
 	if err := w.managedCheckout(root); err != nil {
 		return err
 	}
-	for _, path := range piagent.RequiredPaths() {
-		if !w.Files.IsFile(filepath.Join(root, filepath.FromSlash(path))) {
-			return fmt.Errorf("EGM bundle is incomplete: %s",
-				filepath.Join(root, filepath.FromSlash(path)))
+	for _, path := range required {
+		whole := filepath.Join(root, filepath.FromSlash(path))
+		if !w.Files.IsFile(whole) {
+			return fmt.Errorf("EGM bundle is incomplete: %s", whole)
 		}
 	}
 	if err := w.egmClean(root); err != nil {
@@ -439,11 +397,9 @@ func (w World) verifyEGM(root string) error {
 	if err != nil {
 		return err
 	}
-	for _, record := range strings.Split(flags, "\x00") {
-		if record != "" && record[0] != 'H' {
-			return fmt.Errorf("EGM checkout has an unsafe index state: %s; "+
-				"sparse/skip-worktree and assume-unchanged entries are not accepted", root)
-		}
+	if piagent.UnsafeIndex(flags) {
+		return fmt.Errorf("EGM checkout has an unsafe index state: %s; "+
+			"sparse/skip-worktree and assume-unchanged entries are not accepted", root)
 	}
 	return nil
 }
@@ -461,18 +417,10 @@ func (w World) placeEGMGuide(agentDir string) error {
 	if err != nil {
 		return err
 	}
-	if placed.Link || (placed.File && !strings.HasPrefix(placed.Text, piagent.EGMGuideMarker)) {
+	if !piagent.OwnGuide(placed) {
 		return fmt.Errorf("refusing to replace user EGM guide: %s", guide)
 	}
-	// Follow Pi's documented precedence; an override must not hide our pointer.
-	context := filepath.Join(agentDir, "AGENTS.md")
-	for _, name := range []string{"AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"} {
-		candidate := filepath.Join(agentDir, name)
-		if w.there(candidate) {
-			context = candidate
-			break
-		}
-	}
+	context := w.piContext(agentDir)
 	at, err := w.Files.Placed(context, "")
 	if err != nil {
 		return err
@@ -488,7 +436,7 @@ func (w World) placeEGMGuide(agentDir string) error {
 	if err != nil {
 		return err
 	}
-	if !placed.File || placed.Text != wanted {
+	if placed.Text != wanted {
 		if err := w.Files.Write(guide, wanted); err != nil {
 			return err
 		}
@@ -499,19 +447,27 @@ func (w World) placeEGMGuide(agentDir string) error {
 	return nil
 }
 
+// piContext is the Pi context file our pointer goes in: the first of Pi's own
+// context names that is there, and AGENTS.md when none is.
+func (w World) piContext(agentDir string) string {
+	names := piagent.ContextNames()
+	context := filepath.Join(agentDir, "AGENTS.md")
+	for _, name := range names {
+		candidate := filepath.Join(agentDir, name)
+		if w.there(candidate) {
+			return candidate
+		}
+	}
+	return context
+}
+
 // extensionNames are the extensions this checkout owns.
 func (w World) extensionNames() ([]string, error) {
 	names, err := w.Files.List(filepath.Join(w.Checkout, "config", "pi", "extensions"))
 	if err != nil {
 		return nil, err
 	}
-	owned := make([]string, 0, len(names))
-	for _, name := range names {
-		if strings.HasSuffix(name, ".ts") {
-			owned = append(owned, name)
-		}
-	}
-	return owned, nil
+	return piagent.OwnExtensions(names), nil
 }
 
 // placeExtension puts one extension into the Pi home. A person's file is never
@@ -527,31 +483,31 @@ func (w World) placeExtension(agentDir, name string) error {
 	if err != nil {
 		return err
 	}
-	symlinks := w.Platform != "windows"
+	symlinks := piagent.Symlinks(w.Platform)
 	switch piagent.Placement(text, placed, symlinks) {
 	case piagent.Keep:
 		return nil
 	case piagent.Refuse:
-		what := "user extension"
-		if placed.Link {
-			what = "unrelated extension symlink"
-		}
-		return fmt.Errorf("refusing to replace %s: %s (not applied)", what, destination)
+		return fmt.Errorf("refusing to replace %s: %s (not applied)",
+			piagent.RefusedKind(placed), destination)
 	case piagent.TakeOver:
 		if err := w.Files.Remove(destination); err != nil {
 			return err
 		}
-		if symlinks {
-			return w.Files.Link(source, destination)
-		}
+		return w.placeFile(source, destination, symlinks)
 	case piagent.Place:
-		if symlinks {
-			return w.Files.Link(source, destination)
-		}
+		return w.placeFile(source, destination, symlinks)
 	case piagent.Refresh:
 	}
-	// Native Windows links need developer mode or elevation, so a copy stands
-	// in for the link there, and a copy of ours is refreshed everywhere.
+	return w.Files.Copy(source, destination)
+}
+
+// placeFile makes the new file. Native Windows links need developer mode or
+// elevation, so a copy stands in for the link there.
+func (w World) placeFile(source, destination string, symlinks bool) error {
+	if symlinks {
+		return w.Files.Link(source, destination)
+	}
 	return w.Files.Copy(source, destination)
 }
 
@@ -567,19 +523,14 @@ func (w World) retireExtensions(agentDir string, current []string) ([]string, er
 	if err != nil {
 		return nil, err
 	}
+	candidates := piagent.RetireCandidates(names, current)
 	var failed []string
-	for _, name := range names {
-		if !strings.HasSuffix(name, ".ts") || slices.Contains(current, name) {
-			continue
-		}
+	for _, name := range candidates {
 		destination := filepath.Join(target, name)
 		source := filepath.Join(w.Checkout, "config", "pi", "extensions", name)
 		placed, err := w.Files.Placed(destination, source)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("could not check or remove %s: %v", destination, err))
-			continue
-		}
-		if !placed.Link && !placed.File {
 			continue
 		}
 		if !piagent.RetiredExtension(placed, strings.TrimSuffix(name, ".ts")) {
@@ -594,49 +545,45 @@ func (w World) retireExtensions(agentDir string, current []string) ([]string, er
 	return failed, nil
 }
 
-// renderAgents writes each agent with this program's own path, so the same
-// agents work on every OS without a shell or a fixed home. A file we wrote is
-// refreshed on every run; a file the person owns is never replaced.
+// renderAgents writes the agents this run renders.
 func (w World) renderAgents(agentDir string, egmOnly bool) error {
-	names, err := w.Files.List(filepath.Join(w.Checkout, "config", "pi", "agents"))
+	dir := filepath.Join(w.Checkout, "config", "pi", "agents")
+	names, err := w.Files.List(dir)
 	if err != nil {
 		return err
 	}
-	for _, name := range names {
-		if !strings.HasSuffix(name, ".md") {
-			continue
-		}
-		stem := strings.TrimSuffix(name, ".md")
-		if egmOnly && stem != "egm-reviewer" {
-			continue
-		}
-		template, err := w.Files.Read(filepath.Join(w.Checkout, "config", "pi", "agents", name))
-		if err != nil {
-			return err
-		}
-		marker := piagent.AgentMarkerFor(stem)
-		rendered := piagent.RenderAgent(template, w.Self, "codex-exec", marker)
-		destination := filepath.Join(agentDir, "agents", name)
-		placed, err := w.Files.Placed(destination, "")
-		if err != nil {
-			return err
-		}
-		if placed.Link || placed.File {
-			if !strings.Contains(placed.Text, marker) {
-				return fmt.Errorf("refusing to replace user agent: %s", destination)
-			}
-			if placed.Text == rendered {
-				continue
-			}
-		}
-		if err := w.Files.Write(destination, rendered); err != nil {
+	todo := piagent.AgentsToRender(names, egmOnly)
+	for _, name := range todo {
+		if err := w.renderAgent(dir, agentDir, name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-var rtkVersion = regexp.MustCompile(`\d+\.\d+\.\d+`)
+// renderAgent writes one agent with this program's own path, so the same agents
+// work on every OS without a shell or a fixed home. A file we wrote is
+// refreshed on every run; a file the person owns is never replaced.
+func (w World) renderAgent(dir, agentDir, name string) error {
+	template, err := w.Files.Read(filepath.Join(dir, name))
+	if err != nil {
+		return err
+	}
+	marker := piagent.AgentMarkerFor(strings.TrimSuffix(name, ".md"))
+	rendered := piagent.RenderAgent(template, w.Self, "codex-exec", marker)
+	destination := filepath.Join(agentDir, "agents", name)
+	placed, err := w.Files.Placed(destination, "")
+	if err != nil {
+		return err
+	}
+	if !piagent.OwnAgent(placed, marker) {
+		return fmt.Errorf("refusing to replace user agent: %s", destination)
+	}
+	if placed.Text == rendered {
+		return nil
+	}
+	return w.Files.Write(destination, rendered)
+}
 
 // refreshRtk re-vendors rtk's own Pi extension from the installed rtk. The
 // installed rtk writes it into a throwaway Pi home; the header of our copy
@@ -648,16 +595,16 @@ func (w World) refreshRtk() error {
 	if err != nil {
 		return err
 	}
-	exe, found := w.Host.Look("rtk")
-	if !found {
-		return errors.New("rtk is not installed")
+	exe, err := w.tool("rtk")
+	if err != nil {
+		return err
 	}
 	result, err := w.Host.Run([]string{exe, "--version"}, w.Environ, "", rtkTimeout)
 	if err != nil {
 		return err
 	}
-	version := rtkVersion.FindString(result.Stdout)
-	if result.Code != 0 || version == "" {
+	version := piagent.RtkVersion(result.Code, result.Stdout)
+	if version == "" {
 		return fmt.Errorf("cannot read rtk's version from %q", result.Stdout)
 	}
 	dir, remove, err := w.Files.TempDir("jev-rtk")
@@ -672,8 +619,8 @@ func (w World) refreshRtk() error {
 	if err != nil {
 		return err
 	}
-	if init.Code != 0 {
-		return fmt.Errorf("rtk init failed (%d): %s", init.Code, strings.TrimSpace(init.Stderr))
+	if err := childFailed("rtk init", init.Code, init.Stderr); err != nil {
+		return err
 	}
 	upstream, err := w.Files.Read(filepath.Join(dir, "extensions", "rtk.ts"))
 	if err != nil {
