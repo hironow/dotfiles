@@ -306,8 +306,6 @@ def test_job_tmpdir_follows_a_linked_runner_dir(tmp_path: Path) -> None:
     )
 
 
-
-
 # ---------------------------------------------------------------------------
 # The launcher of Windows — what the runner's hook and the hourly task start
 #
