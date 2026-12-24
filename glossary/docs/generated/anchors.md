@@ -70,3 +70,21 @@
 | ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func (t *Tree) Retire(names []string)` |
 | ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func (r Retired) PutBack()` |
 
+## agent home への書き込み
+
+| 用語 | ID | ファイル | そこにあるべき文字列 |
+|---|---|---|---|
+| 宣言 | `declaration` | `scripts/skills_lock.py` | `DUMP_RELATIVE = Path("dump/harness/skill-lock.json")` |
+| store | `store` | `scripts/skills_lock.py` | `def agents_store(` |
+| agent home | `agentHome` | `dump/harness/agent-homes.json` | `"folder": ".claude"` |
+| consumer | `consumer` | `scripts/skills_lock.py` | `CONSUMER_HOMES` |
+| 印 | `mark` | `scripts/skills_lock.py` | `def _fingerprint(` |
+| 配置の記録 | `placementRecord` | `scripts/skills_lock.py` | `STATE_FILE = ".skills-lock-state.json"` |
+| 自分の複製 | `ownCopy` | `scripts/skills_lock.py` | `own_copy = (` |
+| 強制 | `force` | `scripts/skills_lock.py` | `"--force",` |
+| 置き換え | `swap` | `scripts/skills_lock.py` | `def _swap_in(` |
+| 置き換えの名前 | `swapNames` | `scripts/skills_lock.py` | `.skills-lock-old"` |
+| 移行 | `migration` | `scripts/claude_plugins.py` | `retired={mid: tuple(ids)` |
+| 確認 | `confirmation` | `scripts/claude_plugins.py` | `def converged_migrations(` |
+| 移行の記録 | `migrationRecord` | `scripts/claude_plugins.py` | `def read_state(` |
+
