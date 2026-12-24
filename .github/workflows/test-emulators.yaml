@@ -57,7 +57,7 @@ jobs:
         run: bash .devcontainer/ci-bootstrap.sh
       - name: Install dependencies from the committed lock
         run: uv sync --all-extras --frozen --group lint
-      # test-just ignores emulator/**; these PRs still need the context guard.
+      # test-just runs on no pull request; these PRs still need the context guard.
       - name: Run the health context confidentiality guard
         working-directory: ${{ github.workspace }}
         run: |
