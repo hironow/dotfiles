@@ -286,12 +286,10 @@ func ProfileLegacy(loaded, legacy string, legacyHasBlocks bool) []machine.Findin
 // in. A shim elsewhere (scoop's shims, for one) tells nothing about the
 // install, so it yields no root.
 // The deeper ones come first: `mingw64\bin` also ends in `bin`.
-var gitSubdirectories = []struct {
-	suffix string
-	depth  int
-}{
-	{`mingw64\bin`, 2}, {`mingw32\bin`, 2}, {`usr\bin`, 2}, {`cmd`, 1}, {`bin`, 1},
-}
+var gitSubdirectories = []string{`mingw64\bin`, `mingw32\bin`, `usr\bin`, `cmd`, `bin`}
+
+// gitExecDirectories are the directories it keeps its internal programs in.
+var gitExecDirectories = []string{`mingw64\libexec\git-core`, `mingw32\libexec\git-core`}
 
 // GitRootFrom returns the root of the Git for Windows install that owns the
 // given git.exe, or an empty string when the path says nothing about one.
@@ -299,18 +297,42 @@ var gitSubdirectories = []struct {
 // itself, bin for the bash a bare command resolves to -- hangs off that root.
 func GitRootFrom(exe string) string {
 	parts := strings.Split(strings.TrimSpace(exe), `\`)
-	dir := parts[:len(parts)-1]
-	for _, candidate := range gitSubdirectories {
-		suffix, depth := candidate.suffix, candidate.depth
+	return rootAbove(parts[:len(parts)-1], gitSubdirectories)
+}
+
+// GitRootFromExecPath returns the same root from what `git --exec-path` says.
+// The git behind a shim answers with its own directory, so this finds an
+// install that the path of the shim does not name.
+func GitRootFromExecPath(execPath string) string {
+	dir := strings.ReplaceAll(strings.TrimSpace(execPath), "/", `\`)
+	return rootAbove(strings.Split(dir, `\`), gitExecDirectories)
+}
+
+// rootAbove takes the first of the known subdirectories off the end of a
+// directory, and returns what is left, or an empty string without a match.
+func rootAbove(dir, subdirectories []string) string {
+	for _, subdirectory := range subdirectories {
+		depth := strings.Count(subdirectory, `\`) + 1
 		if len(dir) < depth {
 			continue
 		}
-		tail := strings.Join(dir[len(dir)-depth:], `\`)
-		if strings.EqualFold(tail, suffix) {
+		if strings.EqualFold(strings.Join(dir[len(dir)-depth:], `\`), subdirectory) {
 			return strings.Join(dir[:len(dir)-depth], `\`)
 		}
 	}
 	return ""
+}
+
+// RunningDistros reads the names `wsl.exe -l --running -q` prints. One line is
+// one name, and a name may hold spaces.
+func RunningDistros(list string) []string {
+	var names []string
+	for _, line := range strings.Split(list, "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // SplitPath reads a persisted PATH into its entries, dropping the empty ones
@@ -328,11 +350,17 @@ func SplitPath(path string) []string {
 // GitInstall reports the Git for Windows install the other Windows checks
 // hang off: cygpath lives in its usr\bin, git.exe in its cmd, and the bash a
 // bare command resolves to in its bin. A resolved install gets no line of its
-// own; an unresolved one must not leave those three checks silent.
-func GitInstall(root string) []machine.Finding {
-	if root != "" {
+// own; an unresolved one must not leave those three checks silent, and it must
+// not say that a git which is on PATH is missing.
+func GitInstall(exe, root string) []machine.Finding {
+	const unverified = "so cygpath, git and the bash a bare command resolves to are unverified"
+	switch {
+	case root != "":
 		return nil
+	case exe == "":
+		return one(report.Warn, "win-git-install", "git is not on PATH, "+unverified)
+	default:
+		return one(report.Warn, "win-git-install",
+			exe+" belongs to no Git for Windows install doctor knows, "+unverified)
 	}
-	return one(report.Warn, "win-git-install",
-		"git is not on PATH, so cygpath, git and the bash a bare command resolves to are unverified")
 }

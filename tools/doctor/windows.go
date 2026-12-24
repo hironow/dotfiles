@@ -15,13 +15,13 @@ var miseManagedClis = []string{"codex", "claude", "copilot", "pi", "rtk", "headr
 // keeps, the profile deploy manages, and the copies that outrank mise.
 func (d *doctor) windows() []machine.Finding {
 	persisted, machinePath := d.persistedPaths()
-	gitRoot := d.gitRoot()
+	gitExe, gitRoot := d.gitInstall()
 
 	var findings []machine.Finding
 	add := func(more []machine.Finding) { findings = append(findings, more...) }
 
 	add(winhost.MachinePath(machinePath))
-	add(winhost.GitInstall(gitRoot))
+	add(winhost.GitInstall(gitExe, gitRoot))
 	if gitRoot != "" {
 		add(winhost.Cygpath(persisted, filepath.Join(gitRoot, "usr", "bin")))
 		add(winhost.GitCmd(persisted, filepath.Join(gitRoot, "cmd")))
@@ -65,13 +65,18 @@ func cleanPath(value string) string {
 	return strings.TrimSpace(strings.ReplaceAll(value, "\r", ""))
 }
 
-// gitRoot is the Git for Windows install that owns the git on PATH.
-func (d *doctor) gitRoot() string {
+// gitInstall is the git on PATH and the Git for Windows install that owns it.
+// The path of a shim (scoop's, for one) says nothing about the install, so
+// that git is asked where its own programs are.
+func (d *doctor) gitInstall() (exe, root string) {
 	exe, err := d.commands.Look("git")
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return winhost.GitRootFrom(exe)
+	if root := winhost.GitRootFrom(exe); root != "" {
+		return exe, root
+	}
+	return exe, winhost.GitRootFromExecPath(d.run("git", "--exec-path").Stdout)
 }
 
 // pathEntries resolves each entry of the Machine PATH, so a scoop junction
@@ -100,7 +105,7 @@ func (d *doctor) wslProbe() machine.WslProbe {
 		return machine.WslProbe{}
 	}
 	probe := machine.WslProbe{Listed: true}
-	for _, distro := range strings.Fields(wideText(list.Stdout)) {
+	for _, distro := range winhost.RunningDistros(wideText(list.Stdout)) {
 		root := d.run("wsl.exe", "-d", distro, "-e", "findmnt", "-no", "FSTYPE,OPTIONS", "/")
 		probe.Roots = append(probe.Roots, machine.DistroRoot{
 			Distro: distro,
