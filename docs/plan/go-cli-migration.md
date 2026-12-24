@@ -333,11 +333,11 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **外すのは、見た name だけ。** 「全部」ではなく、2 回目に見た name を 1 つずつ外す。見たときより name が増えていれば(`keep/` が付いたときなど)、1 つも外さずにその image を残す。`AddedName` が core で決める。
 - **途中で止まったとき。** image は、外した分だけ name が減って残る。それより悪くはならない。外した name は log に出すので、人が `podman tag` で戻せる。次の掃除は、name が無くなった image をそのまま消し終えられる(`RepoTags` が空の配列になるだけで、読めなくはならない)。
 - **Podman 5.7.0 で確かめた事実**(WSL の Ubuntu-26.04 で、`--root`・`--runroot` を分けた storage に `FROM scratch` の image を作って試した。この machine の image には触っていない)。
-  - name が 2 つある image を ID で消そうとすると断る: `unable to delete image "<id>" by digest with more than one tag ([...]): please force removal`。
-  - `untag <id> <tag>` は通り、その repository の digest 参照(`RepoDigests`)も一緒に消える。
-  - digest 参照そのものは外せない。`untag` も `rmi --no-prune` も `<ref>: tag not known` と断る。digest で取った name(`ghcr.io/...@sha256:...`)は `RepoTags` に出ないので、掃除は数えない。name を外した後の `rmi` の答えに従い、断られればその image は残る。
-  - name が 1 つだけになった image は、ID の `rmi --no-prune` が通り、その name も一緒に消える。
-  - name を全部外した image は `RepoTags: []` になり、次の掃除が続きを終えられる。
+    - name が 2 つある image を ID で消そうとすると断る: `unable to delete image "<id>" by digest with more than one tag ([...]): please force removal`。
+    - `untag <id> <tag>` は通り、その repository の digest 参照(`RepoDigests`)も一緒に消える。
+    - digest 参照そのものは外せない。`untag` も `rmi --no-prune` も `<ref>: tag not known` と断る。digest で取った name(`ghcr.io/...@sha256:...`)は `RepoTags` に出ないので、掃除は数えない。name を外した後の `rmi` の答えに従い、断られればその image は残る。
+    - name が 1 つだけになった image は、ID の `rmi --no-prune` が通り、その name も一緒に消える。
+    - name を全部外した image は `RepoTags: []` になり、次の掃除が続きを終えられる。
 - **dry run は、その image を name ごと出す。** `DRY-RUN: podman: would remove image <id>, names ["one:1" "two:2"]`。
 - **Podman が断った理由を log に出す。** 標準エラーの 1 行目を、200 文字まで。ポートを広げて、プログラムの苦情を呼び手が読めるようにした。
 
