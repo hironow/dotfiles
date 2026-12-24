@@ -1,10 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	json "github.com/goccy/go-json"
 
@@ -16,44 +16,46 @@ import (
 func (w World) runLaunch(argv []string) int {
 	parsed, err := launch.ParseArgs(argv)
 	if err != nil {
-		fmt.Fprintln(w.Err, err)
+		w.tell(err.Error())
 		return 2
 	}
 	key, _ := w.jevKey()
-	level := w.sessionEffort(parsed.Prompt, key)
-	fmt.Fprintf(w.Err, "Jev: %s Sonnet 5.5 / %s\n", parsed.Host, level)
+	level := w.sessionEffort(parsed, key)
+	w.tell(fmt.Sprintf("Jev: %s Sonnet 5.5 / %s", parsed.Host, level))
 	model := launch.Sonnet
-	if parsed.Host == "pi" {
+	extension, codexAgents := false, false
+	if parsed.OnPi() {
 		model, err = w.piRoute()
 		if err != nil {
-			fmt.Fprintln(w.Err, err)
+			w.tell(err.Error())
 			return 1
 		}
-		fmt.Fprintf(w.Err, "Pi route: %s\n", model)
+		w.tell("Pi route: " + model)
+		extension, codexAgents = w.extensionReady(), w.codexAgentsReady()
 	}
 	var extra []string
 	if launch.WireWorkers(parsed) {
 		extra, err = w.claudeSessionArgs()
 		if err != nil {
-			fmt.Fprintf(w.Err, "Jev: no worker definitions (%v); launching without them\n", err)
-			extra = nil
+			w.tell(fmt.Sprintf("Jev: no worker definitions (%v); launching without them", err))
 		}
 	}
 	command := launch.Command(parsed.Host, parsed.Prompt, level, model, extra, parsed.Resume)
-	env := w.headroomEnv(parsed.Host, launch.Env(w.Environ, parsed.Host, key,
-		w.extensionReady(), w.codexAgentsReady()))
-	// Resolve the program on PATH ourselves. Windows would otherwise look in
-	// the current directory first, and an executable left in a checkout under
-	// work must never win over the installed one.
-	if resolved, found := w.Host.Look(command[0]); found {
-		command[0] = resolved
-	}
-	code, err := w.Host.Replace(command, env)
+	env := w.headroomEnv(parsed.Host, launch.Env(w.Environ, parsed.Host, key, extension, codexAgents))
+	code, err := w.Host.Replace(w.onPath(command), env)
 	if err != nil {
-		fmt.Fprintf(w.Err, "Jev: cannot start %s (%v)\n", parsed.Host, err)
+		w.tell(fmt.Sprintf("Jev: cannot start %s (%v)", parsed.Host, err))
 		return 1
 	}
 	return code
+}
+
+// onPath names a command's program by the full path it has on PATH. Windows
+// would otherwise look in the current directory first, and an executable left
+// in a checkout under work must never win over the installed one.
+func (w World) onPath(command []string) []string {
+	program, _ := w.Host.Look(command[0])
+	return append([]string{cmp.Or(program, command[0])}, command[1:]...)
 }
 
 // claudeSessionArgs inject the hook and the worker definitions into this
@@ -75,22 +77,12 @@ func (w World) claudeSessionArgs() ([]string, error) {
 // backslashes, so the path is written with forward slashes and quoted for a
 // POSIX shell.
 func (w World) hookCommand() string {
-	return shellQuote(filepath.ToSlash(w.Self)) + " hook agent"
-}
-
-func shellQuote(word string) string {
-	if word != "" && !strings.ContainsAny(word, " \t\n\"'\\$`&|;<>()*?[]{}#~!") {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+	return launch.ShellQuoted(filepath.ToSlash(w.Self)) + " hook agent"
 }
 
 // piHome is the Pi home this machine uses.
 func (w World) piHome() string {
-	if dir := w.Environ["PI_CODING_AGENT_DIR"]; dir != "" {
-		return dir
-	}
-	return filepath.Join(w.Home, ".pi", "agent")
+	return cmp.Or(w.Environ["PI_CODING_AGENT_DIR"], filepath.Join(w.Home, ".pi", "agent"))
 }
 
 // extensionReady says whether the key may be handed to the Pi extension, and
@@ -102,49 +94,35 @@ func (w World) piHome() string {
 // extension, every launch finds a stale copy until `just deploy` runs, and the
 // Jev route would go dead without a word.
 func (w World) extensionReady() bool {
-	source := filepath.Join(w.Checkout, "config", "pi", "extensions", "jev-sonnet-fallback.ts")
+	source := filepath.Join(w.Checkout, filepath.FromSlash(piagent.ExtensionSource))
 	destination := filepath.Join(w.piHome(), "extensions", "jev-sonnet-fallback.ts")
 	wanted, err := w.Files.Read(source)
 	if err != nil {
-		fmt.Fprintf(w.Err, "Jev: cannot read the extension source (%v); no key for Pi\n", err)
+		w.tell(fmt.Sprintf("Jev: cannot read the extension source (%v); no key for Pi", err))
 		return false
 	}
 	placed, err := w.Files.Placed(destination, source)
 	if err != nil {
-		fmt.Fprintf(w.Err, "Jev: cannot read %s (%v); no key for Pi\n", destination, err)
+		w.tell(fmt.Sprintf("Jev: cannot read %s (%v); no key for Pi", destination, err))
 		return false
 	}
-	switch piagent.ExtensionKeyState(wanted, placed) {
-	case piagent.ExtensionCurrent:
-		return true
-	case piagent.ExtensionStale:
-		fmt.Fprintf(w.Err, "Jev: %s is ours but not this checkout's source; "+
-			"no key for Pi. Run `just pi-extensions-install`\n", destination)
-	case piagent.ExtensionMissing:
-		fmt.Fprintf(w.Err, "Jev: %s is not installed; no key for Pi. "+
-			"Run `just pi-extensions-install`\n", destination)
-	default:
-		fmt.Fprintf(w.Err, "Jev: %s is not ours; no key for Pi. Move it aside, "+
-			"then run `just pi-extensions-install`\n", destination)
-	}
-	return false
+	state := piagent.ExtensionKeyState(wanted, placed)
+	w.tell(piagent.KeyAdvice(state, destination, placed)...)
+	return state == piagent.ExtensionCurrent
 }
 
 // codexAgentsReady says whether the Jev-aware Codex agents are in the Pi home,
-// and whether they are the ones this checkout renders. A stale agent points at
-// a program that is gone, so the extension must not send a worker to it.
+// and whether they are the ones this checkout renders.
 func (w World) codexAgentsReady() bool {
-	for _, name := range []string{"codex-jev.md", "codex-jev-writer.md"} {
-		path := filepath.Join(w.piHome(), "agents", name)
-		text, err := w.Files.Read(path)
+	var texts []string
+	for _, name := range piagent.CodexAgents() {
+		text, err := w.Files.Read(filepath.Join(w.piHome(), "agents", name))
 		if err != nil {
 			return false
 		}
-		if !strings.Contains(text, piagent.YAMLQuoted(w.Self)) {
-			return false
-		}
+		texts = append(texts, text)
 	}
-	return true
+	return piagent.AgentsStart(w.Self, texts)
 }
 
 // The reasons a Pi launch cannot pick a route. Both are shown to the operator

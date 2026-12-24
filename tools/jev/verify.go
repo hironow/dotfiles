@@ -366,11 +366,11 @@ func (w World) dedicated(exe string, use func(port int, log, dir string) verdict
 	return use(port, log, dir)
 }
 
-// waitUntilReady is waitReady with the longer deadline a check may wait.
+// waitUntilReady is awaitProxy with the longer deadline a check may wait.
 func (w World) waitUntilReady(running StartedProxy, port int) bool {
 	deadline := w.Clock.Now().Add(proxyWait)
 	for {
-		if w.health(port).IsHeadroom() {
+		if w.Proxy.Health(port).IsHeadroom() {
 			return true
 		}
 		if !running.Alive() || !w.Clock.Now().Before(deadline) {

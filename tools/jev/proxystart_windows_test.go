@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestAProxyThatExitedIsNotAlive pins what waitReady needs: a proxy that dies
+// TestAProxyThatExitedIsNotAlive pins what awaitProxy needs: a proxy that dies
 // at once must be reported gone, so the launch stops waiting for it.
 func TestAProxyThatExitedIsNotAlive(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "state", "headroom-proxy.log")

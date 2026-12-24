@@ -69,7 +69,9 @@ type Result struct {
 type Host interface {
 	// Look resolves a program on PATH. The current directory is never searched.
 	Look(name string) (string, bool)
-	// Run runs a program to completion and collects its output.
+	// Run runs a program to completion and collects its output. One that has
+	// not finished by the timeout is stopped, and that is an error; a timeout of
+	// zero is none.
 	Run(command []string, env map[string]string, stdin string, timeout time.Duration) (Result, error)
 	// RunIn is Run with a working directory of its own.
 	RunIn(dir string, command []string, env map[string]string, stdin string, timeout time.Duration) (Result, error)

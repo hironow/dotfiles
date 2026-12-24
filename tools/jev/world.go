@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/hironow/dotfiles/tools/jev/internal/proxy"
 )
 
 // realClock is time as it passes.
@@ -24,18 +27,7 @@ type browser struct {
 // Open shows the URL, best effort. A failure leaves the URL on the screen, and
 // nothing here may hold up a launch.
 func (b browser) Open(url string) {
-	var command []string
-	switch {
-	case b.environ["WSL_DISTRO_NAME"] != "":
-		// In WSL the browser is Windows': explorer.exe opens a URL there.
-		command = []string{"explorer.exe", url}
-	case b.platform == "windows":
-		command = []string{"rundll32", "url.dll,FileProtocolHandler", url}
-	case b.platform == "darwin":
-		command = []string{"open", url}
-	default:
-		command = []string{"xdg-open", url}
-	}
+	command := proxy.BrowserCommand(b.platform, b.environ, url)
 	program, err := exec.LookPath(command[0])
 	if err != nil {
 		return
@@ -87,8 +79,5 @@ func realWorld() (World, error) {
 // in <checkout>/output/jev/, and DOTFILES_DIR overrides that for a checkout
 // somewhere else.
 func checkoutOf(self string, environ map[string]string) string {
-	if dir := environ["DOTFILES_DIR"]; dir != "" {
-		return dir
-	}
-	return filepath.Dir(filepath.Dir(filepath.Dir(self)))
+	return cmp.Or(environ["DOTFILES_DIR"], filepath.Dir(filepath.Dir(filepath.Dir(self))))
 }

@@ -53,6 +53,24 @@ func newMachine() *machine {
 	return m
 }
 
+// recordKey is where the fake keeps the proxy record.
+func (m *machine) recordKey() string {
+	return filepath.ToSlash(m.proxyFile(proxy.RecordFile))
+}
+
+// recorded is the port the proxy record names now.
+func (m *machine) recorded() int {
+	return proxy.ReadRecord(m.proxy.Records[m.recordKey()]).Port
+}
+
+// withHeadroom is a machine that has headroom and has not turned it off.
+func withHeadroom() *machine {
+	m := newMachine()
+	m.Environ = map[string]string{}
+	m.host.Install("headroom", "/usr/bin/headroom")
+	return m
+}
+
 // hard is an answer Jev gives for a task it judges hard.
 var hard = effort.Answers{"difficulty": map[string]any{"score": 2.0, "confidence": 0.9}}
 
@@ -148,21 +166,123 @@ func TestLaunchRefusesAnEmptyTask(t *testing.T) {
 }
 
 func TestTheProxyPortIsRecordedBeforeTheProxyStarts(t *testing.T) {
-	m := newMachine()
-	m.Environ = map[string]string{}
-	m.host.Install("headroom", "/usr/bin/headroom")
-	m.proxy.Port = 4321
-	m.proxy.StartErr = errors.New("no")
+	m := withHeadroom()
+	m.proxy.Port, m.proxy.Healthy = 4321, 4321
 
-	if port := m.proxyPort(nil); port != 0 {
-		t.Fatalf("port = %d, want none", port)
+	if port := m.proxyPort(func(int) {}); port != 4321 {
+		t.Fatalf("port = %d, want the proxy we started", port)
 	}
-	recorded := m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))]
-	if !strings.Contains(string(recorded), "4321") {
-		t.Fatalf("record = %q, want the port we were about to start", recorded)
+	if atStart := m.proxy.RecordAtStart[m.recordKey()]; !strings.Contains(atStart, "4321") {
+		t.Fatalf("record at the start = %q, want the port we were about to start", atStart)
 	}
 	if !m.proxy.Released {
 		t.Fatal("the launch lock was not released")
+	}
+}
+
+// A record of a proxy that is not there would make the next launch wait for it
+// with the lock in its hand.
+func TestAProxyThatDidNotComeUpLeavesNoRecord(t *testing.T) {
+	for name, c := range map[string]func(*fake.Proxy){
+		"it did not start":       func(p *fake.Proxy) { p.StartErr = errors.New("no") },
+		"it died while starting": func(p *fake.Proxy) { p.Running = &fake.Started{Live: false} },
+		"it never answered":      func(*fake.Proxy) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := withHeadroom()
+			c(m.proxy)
+			if port := m.proxyPort(func(int) {}); port != 0 {
+				t.Fatalf("port = %d, want none", port)
+			}
+			if port := m.recorded(); port != 0 {
+				t.Fatalf("the record still names port %d", port)
+			}
+			if !m.proxy.Released {
+				t.Fatal("the launch lock was not released")
+			}
+			// So the next launch starts its own at once.
+			m.clock.Slept = nil
+			m.proxy.StartErr = errors.New("no")
+			m.proxyPort(func(int) {})
+			if len(m.clock.Slept) != 0 {
+				t.Fatalf("the next launch waited %v for a proxy that is gone", m.clock.Slept)
+			}
+		})
+	}
+}
+
+func TestARecordThatCannotBeClearedIsReported(t *testing.T) {
+	m := withHeadroom()
+	m.forgetProxy()
+	if m.err.Len() != 0 {
+		t.Fatalf("stderr = %q, want nothing to say", m.err)
+	}
+	m.proxy.WriteErr = errors.New("the disk is full")
+	m.forgetProxy()
+	if !strings.Contains(m.err.String(), "the disk is full") {
+		t.Fatalf("stderr = %q, want why the record stayed", m.err)
+	}
+}
+
+func TestAProxyThatCannotBeRecordedIsNotStarted(t *testing.T) {
+	m := withHeadroom()
+	m.proxy.WriteErr = errors.New("the disk is full")
+	if port := m.proxyPort(func(int) {}); port != 0 {
+		t.Fatalf("port = %d, want none", port)
+	}
+	if m.proxy.Started != nil {
+		t.Fatal("a proxy nobody could ever find was started")
+	}
+}
+
+// Several workers that start together all use the proxy that is ready. Only
+// starting one needs the lock.
+func TestAReadyProxyIsUsedWhileAnotherLaunchHoldsTheLock(t *testing.T) {
+	m := withHeadroom()
+	m.proxy.Busy = true
+	m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Healthy = 5555
+
+	if port := m.proxyPort(func(int) {}); port != 5555 {
+		t.Fatalf("port = %d, want the ready 5555", port)
+	}
+	if m.err.Len() != 0 {
+		t.Fatalf("stderr = %q, want nothing to say", m.err)
+	}
+}
+
+// The launch that held the lock readied a proxy just before it let go.
+func TestTheRecordIsLookedAtAgainOnceTheLockIsHeld(t *testing.T) {
+	m := withHeadroom()
+	m.proxy.OnLock = func() {
+		m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
+		m.proxy.Healthy = 5555
+	}
+	if port := m.proxyPort(func(int) {}); port != 5555 {
+		t.Fatalf("port = %d, want the 5555 the other launch readied", port)
+	}
+	if m.proxy.Started != nil {
+		t.Fatal("a second proxy was started")
+	}
+	if !m.proxy.Released {
+		t.Fatal("the launch lock was not released")
+	}
+}
+
+// Another launch may have found the port in the record and be using it already,
+// so a proxy that answers at the very last look is kept (glossary:
+// Spec/proxy_handover.qnt, givesUp).
+func TestAProxyThatAnswersAsItsTimeRunsOutIsKept(t *testing.T) {
+	m := withHeadroom()
+	m.proxy.Port, m.proxy.Healthy = 4321, 4321
+	// Two looks at the empty record, then one look every half second.
+	m.proxy.HealthyAfter = 2 + int(readyWait/readyPoll)
+
+	if port := m.proxyPort(func(int) {}); port != 4321 {
+		t.Fatalf("port = %d, want the proxy that just made it", port)
+	}
+	if m.proxy.Running.Stopped || !m.proxy.Running.Let {
+		t.Fatal("a proxy that answers was stopped")
 	}
 }
 
@@ -172,7 +292,7 @@ func TestADeadProxyIsStoppedAndTheLaunchGoesOn(t *testing.T) {
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Running = &fake.Started{Live: false}
 
-	if port := m.proxyPort(nil); port != 0 {
+	if port := m.proxyPort(func(int) {}); port != 0 {
 		t.Fatalf("port = %d, want none", port)
 	}
 	if !m.proxy.Running.Stopped {
@@ -187,10 +307,10 @@ func TestAProxyThatIsAlreadyThereIsReused(t *testing.T) {
 	m := newMachine()
 	m.Environ = map[string]string{}
 	m.host.Install("headroom", "/usr/bin/headroom")
-	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] = proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
 
-	if port := m.proxyPort(nil); port != 5555 {
+	if port := m.proxyPort(func(int) {}); port != 5555 {
 		t.Fatalf("port = %d, want the recorded 5555", port)
 	}
 	if m.proxy.Started != nil {
@@ -206,11 +326,11 @@ func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
 	m := newMachine()
 	m.Environ = map[string]string{}
 	m.host.Install("headroom", "/usr/bin/headroom")
-	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] = proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
 	m.proxy.HealthyAfter = 3 // it answers on the fourth probe
 
-	if port := m.proxyPort(nil); port != 5555 {
+	if port := m.proxyPort(func(int) {}); port != 5555 {
 		t.Fatalf("port = %d, want the recorded 5555", port)
 	}
 	if m.proxy.Started != nil {
@@ -225,17 +345,17 @@ func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
 }
 
 // The cost of waiting: when nothing ever comes up, the launch waits out what is
-// left of the limit, then clears the dead record and starts its own proxy.
-func TestARecordedPortThatNeverComesUpIsClearedThenReplaced(t *testing.T) {
+// left of the limit, then starts its own proxy.
+func TestARecordedPortThatNeverComesUpIsReplaced(t *testing.T) {
 	m := newMachine()
 	m.Environ = map[string]string{}
 	m.host.Install("headroom", "/usr/bin/headroom")
-	state := filepath.ToSlash(proxy.StatePath(home, m.Environ))
+	state := m.recordKey()
 	m.proxy.Records[state] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Port = 4321
 	m.proxy.Healthy = 4321 // only the proxy we start ourselves answers
 
-	if port := m.proxyPort(nil); port != 4321 {
+	if port := m.proxyPort(func(int) {}); port != 4321 {
 		t.Fatalf("port = %d, want our own 4321", port)
 	}
 	if m.proxy.Started == nil {
@@ -260,7 +380,7 @@ func TestABusyLockMeansNoProxyAndNoWait(t *testing.T) {
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Busy = true
 
-	if port := m.proxyPort(nil); port != 0 {
+	if port := m.proxyPort(func(int) {}); port != 0 {
 		t.Fatalf("port = %d, want none", port)
 	}
 	if m.proxy.Started != nil {
@@ -391,6 +511,46 @@ func TestAStaleExtensionCopyGetsNoKeyAndOneLineOfWhy(t *testing.T) {
 				t.Fatalf("stderr = %q, want the recovery command", m.err.String())
 			}
 		})
+	}
+}
+
+// Claude Code has no Pi extension. A machine without Pi must not hear about one
+// at every launch.
+func TestAClaudeLaunchSaysNothingAboutPi(t *testing.T) {
+	m := newMachine()
+	m.Environ["TYPESAFE_API_KEY"] = "secret-key"
+	m.oracle.Answers = hard
+	m.host.Install("claude", "/usr/bin/claude")
+
+	m.run([]string{"launch", "claude", "write", "a", "lock"}, strings.NewReader(""))
+
+	if strings.Contains(m.err.String(), "Pi") {
+		t.Fatalf("stderr = %q, want nothing about Pi", m.err)
+	}
+}
+
+// A jev built in a worktree finds the link that the main checkout placed. The
+// link is right, so nobody must be told to move it.
+func TestTheLinkOfAnotherCheckoutIsLeftAlone(t *testing.T) {
+	m := newMachine()
+	m.Environ["TYPESAFE_API_KEY"] = "secret-key"
+	m.oracle.Answers = hard
+	m.host.Install("pi", "/usr/bin/pi")
+	m.host.Says("pi", fake.Result{Stdout: "ready\n"})
+	m.files.Put(filepath.Join(checkout, piagent.ExtensionSource), "source")
+	if err := m.files.Link("/home/owner/elsewhere/"+piagent.ExtensionSource,
+		filepath.Join(home, ".pi/agent/extensions/jev-sonnet-fallback.ts")); err != nil {
+		t.Fatal(err)
+	}
+
+	m.run([]string{"launch", "pi", "write", "a", "lock"}, strings.NewReader(""))
+
+	if _, handed := m.host.Replaced.Env["JEV_KEY_HANDOFF"]; handed {
+		t.Fatal("the key was handed to an extension that is not our source")
+	}
+	if !strings.Contains(m.err.String(), "another checkout (/home/owner/elsewhere/") ||
+		strings.Contains(m.err.String(), "Move it aside") {
+		t.Fatalf("stderr = %q, want where the link leads and no word about moving it", m.err)
 	}
 }
 

@@ -23,6 +23,9 @@ module proxy_handover {
   const READY_WITHIN_LIMIT: bool
   // true: 記録された port を、`/health` で確かめ直さずに通す。
   const TRUSTS_RECORD: bool
+  // true: 鍵を取る前に記録と `/health` を見て、答えれば、鍵を取らずに使い回す。
+  // 見てから鍵を取りに行くまでは 1 つの段とした。その間に用意できた proxy は見過ごしうる。
+  const LOOKS_FIRST: bool
 
   pure val LAUNCHES = Set("l1", "l2")
   pure val PORTS = Set("p1", "p2")
@@ -30,7 +33,9 @@ module proxy_handover {
   // 起動の段: "idle" "locked"(始めた) "picked"(port を選んだ) "spawned"(起こした) "done"
   var stage: str -> str
   var picked: str -> str   // その起動が選んだ port。"none" なら未選択
-  var using: str -> str    // 終わった起動が通している port。"none" なら proxy 無し
+  // 終わった起動が通している port。"none" なら proxy 無し。"passed" も proxy 無しだが、
+  // 使える proxy が記録に在ったのに、鍵が空かないというだけで通さなかったもの。
+  var using: str -> str
   var holder: str          // 鍵を持っている起動。"none" なら空き
   var record: str          // 記録された port。"none" なら記録無し
   // port の様子: "none"(空き) "starting"(起こした。まだ答えない) "up"(headroom として答える)
@@ -74,7 +79,17 @@ module proxy_handover {
   // 鍵が空かないので、待たずに proxy 無しで起動する。起動そのものは止めない。
   action goesDirect(l: str): bool = all {
     stage.get(l) == "idle", LOCK, not(lockFree),
-    stage' = stage.set(l, "done"), using' = using.set(l, "none"),
+    LOOKS_FIRST implies not(recordAnswers),
+    stage' = stage.set(l, "done"),
+    using' = using.set(l, if (recordAnswers) "passed" else "none"),
+    holder' = holder, picked' = picked, record' = record, port' = port, expired' = expired,
+  }
+
+  // 鍵を取らずに、記録された port を使い回す。だれが鍵を持っていてもよい。
+  action reusesUnlocked(l: str): bool = all {
+    LOOKS_FIRST,
+    stage.get(l) == "idle", recordAnswers,
+    stage' = stage.set(l, "done"), using' = using.set(l, record),
     holder' = holder, picked' = picked, record' = record, port' = port, expired' = expired,
   }
 
@@ -144,8 +159,10 @@ module proxy_handover {
   }
 
   // あきらめる: 待ちの上限を過ぎた、headroom が無い、空き port が無い。起こしてあれば止める。
+  // 止める直前にもう一度 `/health` を見るので、答えている proxy は止めない。
   action givesUp(l: str): bool = all {
     stage.get(l) == "locked" or stage.get(l) == "spawned",
+    stage.get(l) == "spawned" implies port.get(picked.get(l)) != "up",
     stage' = stage.set(l, "done"), using' = using.set(l, "none"),
     port' = if (stage.get(l) == "spawned") port.set(picked.get(l), "none") else port,
     record' =
@@ -203,7 +220,8 @@ module proxy_handover {
   action step = any {
     nondet l = LAUNCHES.oneOf()
     any {
-      begins(l), goesDirect(l), reuses(l), reusesBlindly(l), spawns(l), spawnFails(l),
+      begins(l), goesDirect(l), reusesUnlocked(l), reuses(l), reusesBlindly(l), spawns(l),
+      spawnFails(l),
       seesReady(l), givesUp(l), launchDies(l), relaunches(l),
     },
     nondet l = LAUNCHES.oneOf()
@@ -224,12 +242,15 @@ module proxy_handover {
   val noTwoInFlight = LAUNCHES.filter(l => inFlight(l)).size() <= 1
   // 通すのは、headroom として答えた proxy だけ。記録は当たりでしかない。
   val usesOnlyReadyProxy =
-    LAUNCHES.forall(l => using.get(l) == "none" or port.get(using.get(l)) == "up")
+    LAUNCHES.forall(l =>
+      Set("none", "passed").contains(using.get(l)) or port.get(using.get(l)) == "up")
+  // 使える proxy が記録に在るとき、起動は必ずそれを通す。
+  val readyProxyIsUsed = LAUNCHES.forall(l => using.get(l) != "passed")
 }
 
 // 移行前の Python: 鍵が無く、用意できてから記録する。
 module now {
-  import proxy_handover(LOCK = false, RECORD_FIRST = false, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false).*
+  import proxy_handover(LOCK = false, RECORD_FIRST = false, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 2 本が同時に始まり、それぞれ自分の proxy を起こす。記録は後から来たほうだけを指す。
   run twoLaunchesStartTwoProxiesTest =
@@ -249,7 +270,7 @@ module now {
 
 // 鍵で 1 つに限る。記録は、用意できてから書く。
 module locked {
-  import proxy_handover(LOCK = true, RECORD_FIRST = false, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false).*
+  import proxy_handover(LOCK = true, RECORD_FIRST = false, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 手順が働くこと: 1 本目が起こし、2 本目は使い回す。
   run theNextLaunchReusesTheProxyTest =
@@ -277,7 +298,7 @@ module locked {
 
 // いまのコード(Go): 鍵で 1 つに限り、起こす前に port を記録する。
 module recorded_first {
-  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false).*
+  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 落ちた後でも、その proxy が答えるようになっていれば、次の起動が見つけて使い回す。
   run theLostProxyIsFoundAgainTest =
@@ -297,7 +318,7 @@ module recorded_first {
 
 // 記録に proxy の素性も書き、記録された proxy が生きている間は別の port を選ばない。
 module recorded_with_identity {
-  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = true, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false).*
+  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = true, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 用意の途中は、次の起動が別の port を選べない。
   run theStartupWindowBlocksASecondProxyTest =
@@ -320,12 +341,12 @@ module recorded_with_identity {
       .expect(using.get("l2") == "p1" and atMostOneProxy)
 }
 
-// いまの Go が入れる設計: 鍵で 1 つに限り、起こす前に port と時刻を記録し、
-// 若い記録の port が答えないときは、別の port を選ばずにその port を待つ。
+// 鍵で 1 つに限り、起こす前に port と時刻を記録し、若い記録の port が答えないときは、
+// 別の port を選ばずにその port を待つ。記録を見るのは、鍵を取った後である。
 // 仮定: 起こした proxy は、待ちの上限までに用意できるか、そうでなければ process ごと終わる。
 module waits_for_record {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false,
-    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = true, TRUSTS_RECORD = false).*
+    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = true, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 若い記録が在る間、次の起動は別の port を選べない。
   run theFreshRecordBlocksASecondProxyTest =
@@ -340,6 +361,14 @@ module waits_for_record {
       .then(becomesReady("p1")).then(reuses("l2"))
       .expect(using.get("l2") == "p1" and record == "p1" and atMostOneProxy)
 
+  // 記録を鍵の後でしか見ないと、使える proxy が在っても、鍵が空かないだけで通さない。
+  run theReadyProxyIsPassedByTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(becomesReady("p1")).then(seesReady("l1"))
+      .then(relaunches("l1")).then(begins("l1"))
+      .then(goesDirect("l2"))
+      .expect(using.get("l2") == "passed" and port.get("p1") == "up")
+
   // 用意できないまま終わった proxy は、上限が過ぎると記録ごと古くなり、次の起動が選び直す。
   run theDeadRecordIsReplacedTest =
     init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
@@ -349,10 +378,36 @@ module waits_for_record {
       .expect(using.get("l2") == "p2" and record == "p2" and atMostOneProxy)
 }
 
+// いまの Go: 同じ設計で、鍵を取る前にも記録を見る。鍵が要るのは、起こすときだけになる。
+module shares_ready {
+  import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false,
+    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = true, TRUSTS_RECORD = false, LOOKS_FIRST = true).*
+
+  // ほかの起動が鍵を持っていても、使える proxy は通せる。
+  run theReadyProxyIsSharedWhileTheLockIsHeldTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(becomesReady("p1")).then(seesReady("l1"))
+      .then(relaunches("l1")).then(begins("l1"))
+      .then(reusesUnlocked("l2"))
+      .expect(holder == "l1" and using.get("l2") == "p1" and atMostOneProxy)
+
+  // 使える proxy が在る間は、鍵が空かないことを理由に proxy 無しにはしない。
+  run aReadyProxyIsNotPassedByTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(becomesReady("p1"))
+      .then(goesDirect("l2").fail())
+
+  // まだ用意できていない間は、いままでどおり待たずに proxy 無しで起動する。
+  run theUnreadyProxyCostsADirectLaunchTest =
+    init.then(begins("l1")).then(picks("l1", "p1")).then(spawns("l1"))
+      .then(goesDirect("l2"))
+      .expect(using.get("l2") == "none")
+}
+
 // 同じ設計から仮定だけ外す。用意の途中で上限が過ぎうると、何が起きるかを見る。
 module waits_without_the_assumption {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false,
-    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false).*
+    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
   // 用意の途中で上限が過ぎ、2 本目が別の port を起こした後で、1 本目が答え始める。
   run theSlowProxyIsLostTest =
@@ -366,7 +421,7 @@ module waits_without_the_assumption {
 // 記録を信じて、`/health` で確かめ直さずに通す設計。
 module trusts_the_record {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false,
-    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = true, TRUSTS_RECORD = true).*
+    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = true, TRUSTS_RECORD = true, LOOKS_FIRST = false).*
 
   // 記録の port を、まだ用意できていないのに通す。
   run theRecordedPortIsTrustedTooSoonTest =

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/effort"
+	"github.com/hironow/dotfiles/tools/jev/internal/launch"
 )
 
 // chooseEffort asks Jev once. No key, no answer, or an answer it cannot use
@@ -45,10 +46,10 @@ func reason(err error) string {
 
 // sessionEffort is the effort for one launch. A session resumed without a
 // prompt has nothing for Jev to judge, so it keeps the host's profile.
-func (w World) sessionEffort(prompt, key string) string {
-	if prompt == "" {
-		fmt.Fprintln(w.Err, "Jev: resuming without a prompt; using Sonnet 5.5 medium")
+func (w World) sessionEffort(asked launch.Launch, key string) string {
+	if !asked.HasTask() {
+		w.tell("Jev: resuming without a prompt; using Sonnet 5.5 medium")
 		return effort.FromAnswers(nil)
 	}
-	return w.chooseEffort(prompt, key)
+	return w.chooseEffort(asked.Prompt, key)
 }

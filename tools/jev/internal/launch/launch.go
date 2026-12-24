@@ -73,6 +73,14 @@ type Launch struct {
 	Resume []string
 }
 
+// OnPi says whether the host is Pi: it needs a provider that can serve the
+// model, and it is the only host with an extension that takes the key.
+func (l Launch) OnPi() bool { return l.Host == "pi" }
+
+// HasTask says whether there is anything for Jev to judge. A session resumed
+// without a prompt has nothing.
+func (l Launch) HasTask() bool { return l.Prompt != "" }
+
 // ParseArgs reads the launcher's arguments. The error carries the message to show.
 func ParseArgs(argv []string) (Launch, error) {
 	if len(argv) < 2 || (argv[0] != "claude" && argv[0] != "pi") {
@@ -327,48 +335,44 @@ type Request struct {
 	Codex bool
 }
 
+// Prompt is what the worker was asked to do.
+func (r Request) Prompt() string {
+	prompt, _ := r.ToolInput["prompt"].(string)
+	return prompt
+}
+
 // Delegation reads the hook's payload. A cheap shape check comes first, so
-// calls that will not move never reach Jev.
-func Delegation(payload map[string]any) *Request {
+// calls that will not move never reach Jev. The second result says whether this
+// one may move.
+func Delegation(payload map[string]any) (Request, bool) {
 	name, _ := payload["tool_name"].(string)
 	if name != "Agent" && name != "Task" {
-		return nil
+		return Request{}, false
 	}
 	toolInput, ok := payload["tool_input"].(map[string]any)
 	if !ok {
-		return nil
+		return Request{}, false
 	}
 	if PlanCodexRewrite(toolInput, "", "") != nil {
-		return &Request{ToolInput: toolInput, Codex: true}
+		return Request{ToolInput: toolInput, Codex: true}, true
 	}
-	if PlanAgentRewrite(toolInput, "medium") != nil {
-		return &Request{ToolInput: toolInput}
-	}
-	return nil
+	return Request{ToolInput: toolInput}, PlanAgentRewrite(toolInput, "medium") != nil
 }
 
-// Decide answers one delegated call, or returns nil to leave it alone.
-func (r Request) Decide(effort, model string) *Decision {
+// Decide answers a delegated call that may move.
+func (r Request) Decide(model, effort string) Decision {
 	if r.Codex {
-		planned := PlanCodexRewrite(r.ToolInput, model, effort)
-		if planned == nil {
-			return nil
-		}
-		return &Decision{
-			Event:  Output(planned),
+		return Decision{
+			Event:  Output(PlanCodexRewrite(r.ToolInput, model, effort)),
 			Record: Record{Kind: "codex-rescue", Model: model, Effort: effort},
 		}
-	}
-	planned := PlanAgentRewrite(r.ToolInput, effort)
-	if planned == nil {
-		return nil
 	}
 	from, _ := r.ToolInput["subagent_type"].(string)
 	if from == "" {
 		from = "general-purpose"
 	}
-	return &Decision{
-		Event:  Output(planned),
+	return Decision{
+		Event:  Output(PlanAgentRewrite(r.ToolInput, effort)),
 		Record: Record{Effort: effort, From: from, To: "worker-" + effort},
 	}
 }

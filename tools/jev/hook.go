@@ -15,7 +15,7 @@ import (
 // sent it. Unlike the launcher it came from, it says why in the hook log, so
 // that a Jev route that has been dead for weeks is visible.
 func (w World) runHook(stdin io.Reader) int {
-	raw, err := io.ReadAll(io.LimitReader(stdin, maxPayload))
+	raw, err := readInput(stdin)
 	if err != nil {
 		w.note("could not read the hook payload", err)
 		return 0
@@ -25,23 +25,18 @@ func (w World) runHook(stdin io.Reader) int {
 		w.note("the hook payload is not an object", err)
 		return 0
 	}
-	request := launch.Delegation(payload)
-	if request == nil {
+	request, found := launch.Delegation(payload)
+	if !found {
 		return 0
 	}
-	prompt, _ := request.ToolInput["prompt"].(string)
-	key, _ := w.jevKey()
-	var decision *launch.Decision
-	if request.Codex {
-		model, level := w.chooseCodex(prompt, key)
-		decision = request.Decide(level, model)
-	} else {
-		decision = request.Decide(w.chooseEffort(prompt, key), "")
-	}
-	if decision == nil {
+	key, source := w.jevKey()
+	if !source.HasLine {
+		// Without a key there is no Jev to ask, and the call stays exactly as
+		// the session made it.
 		return 0
 	}
-	w.record(decision.Record)
+	decision := request.Decide(w.route(request, key))
+	w.appendLog(decision.Record)
 	answer, err := json.Marshal(decision.Event)
 	if err != nil {
 		w.note("could not write the hook answer", err)
@@ -53,14 +48,13 @@ func (w World) runHook(stdin io.Reader) int {
 	return 0
 }
 
-// maxPayload bounds what the hook reads, so a broken caller cannot make it
-// hold a whole machine's memory.
-const maxPayload = 4 << 20
-
-// record writes one line of evidence for the live verification. It never holds
-// the prompt or the key.
-func (w World) record(entry launch.Record) {
-	w.appendLog(entry)
+// route asks Jev how a delegated call should run: the model, for a Codex
+// worker, and the effort.
+func (w World) route(request launch.Request, key string) (string, string) {
+	if request.Codex {
+		return w.chooseCodex(request.Prompt(), key)
+	}
+	return "", w.chooseEffort(request.Prompt(), key)
 }
 
 // Note is a line the hook writes when it did nothing, so that a dead Jev route

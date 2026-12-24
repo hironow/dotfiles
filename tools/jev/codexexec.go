@@ -1,10 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/keyfile"
@@ -15,9 +15,28 @@ import (
 // askTimeout bounds one call to another program that a launch waits for.
 const askTimeout = 5 * time.Second
 
-// codexTimeout bounds one Codex run. A worker that has not finished by then is
-// not going to.
-const codexTimeout = 30 * time.Minute
+// noTimeout is for a Codex run: how long a worker may take is up to whoever
+// started it, and they can end it.
+const noTimeout = 0
+
+// maxInput bounds what is read from standard input, so a broken caller cannot
+// make this hold a whole machine's memory.
+const maxInput = 4 << 20
+
+var errInputTooBig = errors.New("standard input holds more than 4 MiB")
+
+// readInput reads all of standard input, or refuses it. It never hands on the
+// first part of something longer.
+func readInput(stdin io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(stdin, maxInput+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxInput {
+		return nil, errInputTooBig
+	}
+	return data, nil
+}
 
 // runCodexExec is the command runner pi-subagents calls for a Codex worker:
 // the prompt arrives on standard input and the final message leaves on
@@ -26,55 +45,43 @@ const codexTimeout = 30 * time.Minute
 func (w World) runCodexExec(argv []string, stdin io.Reader) int {
 	sandbox, err := launch.Sandbox(argv)
 	if err != nil {
-		fmt.Fprintln(w.Err, err)
+		w.tell(err.Error())
 		return 2
 	}
-	prompt, err := io.ReadAll(io.LimitReader(stdin, maxPayload))
+	prompt, err := readInput(stdin)
 	if err != nil {
-		fmt.Fprintf(w.Err, "jev codex-exec: cannot read the prompt (%v)\n", err)
+		w.tell(fmt.Sprintf("jev codex-exec: cannot take the prompt (%v)", err))
 		return 1
 	}
 	key, _ := w.jevKey()
 	model, level := w.chooseCodex(string(prompt), key)
-	fmt.Fprintf(w.Err, "Jev: codex %s / %s (%s)\n", model, level, sandbox)
+	w.tell(fmt.Sprintf("Jev: codex %s / %s (%s)", model, level, sandbox))
 	w.appendLog(launch.Record{Kind: "codex-exec", Model: model, Effort: level})
 	// Codex is given the model, the effort and the proxy, never the Jev key:
-	// it asks nothing of Jev itself.
-	env := keyfile.Without(w.Environ)
-	baseURL := ""
-	// Through the same proxy a session uses, when one can be had.
-	if port := w.proxyPort(nil); port > 0 {
-		env = proxy.CodexEnv(env, port)
-		baseURL = proxy.CodexBaseURL(port)
-	}
+	// it asks nothing of Jev itself. It goes through the same proxy a session
+	// uses, when one can be had.
+	env, baseURL := proxy.CodexRoute(keyfile.Without(w.Environ), w.proxyPort(func(int) {}))
 	scratch, clean, err := w.Files.TempDir("jev-codex")
 	if err != nil {
-		fmt.Fprintf(w.Err, "jev codex-exec: no scratch directory (%v)\n", err)
+		w.tell(fmt.Sprintf("jev codex-exec: no scratch directory (%v)", err))
 		return 1
 	}
 	defer clean()
 	final := filepath.Join(scratch, "final-message.txt")
 	command, err := launch.ExecCommand(model, level, sandbox, final, baseURL)
 	if err != nil {
-		fmt.Fprintln(w.Err, err)
+		w.tell(err.Error())
 		return 2
 	}
-	if resolved, found := w.Host.Look(command[0]); found {
-		command[0] = resolved
-	}
-	result, err := w.Host.Run(command, env, string(prompt), codexTimeout)
+	result, err := w.Host.Run(w.onPath(command), env, string(prompt), noTimeout)
 	if err != nil {
-		fmt.Fprintf(w.Err, "jev codex-exec: %v\n", err)
+		w.tell(fmt.Sprintf("jev codex-exec: %v", err))
 		return 1
 	}
-	if result.Code != 0 {
-		return result.Code
-	}
-	message, err := w.Files.Read(final)
-	if err != nil || strings.TrimSpace(message) == "" {
-		fmt.Fprintln(w.Err, "codex exec wrote no final message")
-		return 1
-	}
-	fmt.Fprint(w.Out, strings.TrimSpace(message))
-	return 0
+	// A run that failed may have written no final message at all.
+	message, _ := w.Files.Read(final)
+	answer := launch.ReadCodexRun(result.Code, result.Stderr, message)
+	w.tell(answer.Err...)
+	fmt.Fprint(w.Out, answer.Out)
+	return answer.Code
 }

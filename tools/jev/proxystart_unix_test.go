@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestAProxyThatExitedIsNotAlive pins what waitReady needs: a proxy that dies
+// TestAProxyThatExitedIsNotAlive pins what awaitProxy needs: a proxy that dies
 // at once must be reported gone, so the launch stops waiting for it. The
 // launch reaps the child, so a finished proxy is never a zombie that still
 // answers signal 0.

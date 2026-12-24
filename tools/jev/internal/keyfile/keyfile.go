@@ -2,13 +2,16 @@
 // It takes the facts an adapter read from the OS and returns a verdict.
 package keyfile
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Name is the variable a key file sets.
 const Name = "TYPESAFE_API_KEY"
 
 // Names are the variables a key can arrive in, in the order they are read.
-var Names = []string{Name, "TYPESAFE_AI_API_KEY"}
+func Names() []string { return []string{Name, "TYPESAFE_AI_API_KEY"} }
 
 // Without is the environment to hand a child that has no business with the
 // key: the headroom proxy and a Codex worker both route through the proxy and
@@ -18,7 +21,7 @@ func Without(environ map[string]string) map[string]string {
 	for name, value := range environ {
 		child[name] = value
 	}
-	for _, name := range Names {
+	for _, name := range Names() {
 		delete(child, name)
 	}
 	return child
@@ -30,7 +33,7 @@ const ownerRights = "S-1-3-4"
 // trusted are the accounts besides the user that may hold the key file on
 // Windows: SYSTEM and the local Administrators group, which every file in a
 // default profile grants.
-var trusted = []string{"S-1-5-18", "S-1-5-32-544"}
+func trusted() []string { return []string{"S-1-5-18", "S-1-5-32-544"} }
 
 // KeyIn reads the key a file sets, as data. The file is never sourced, so a
 // command in it never runs. An empty result means the file sets no usable key.
@@ -86,15 +89,7 @@ func WindowsPrivate(userSID, ownerSID string, dacl DACL) bool {
 }
 
 func isTrusted(userSID, sid string) bool {
-	if sid == userSID {
-		return true
-	}
-	for _, known := range trusted {
-		if sid == known {
-			return true
-		}
-	}
-	return false
+	return sid == userSID || slices.Contains(trusted(), sid)
 }
 
 // AceVerdict is what one entry of a Windows DACL means for the question "could

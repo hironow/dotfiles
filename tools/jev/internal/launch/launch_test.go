@@ -1,6 +1,7 @@
 package launch_test
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -282,27 +283,24 @@ func TestDelegationPrecedesTheEffortRequest(t *testing.T) {
 		"an input that is not an object": {"tool_name": "Agent", "tool_input": "x"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if request := launch.Delegation(payload); request != nil {
+			if request, found := launch.Delegation(payload); found {
 				t.Errorf("the call reached Jev: %+v", request)
 			}
 		})
 	}
 	for kind, codex := range map[string]bool{"codex-rescue": true, "worker": false} {
-		request := launch.Delegation(map[string]any{
+		request, found := launch.Delegation(map[string]any{
 			"tool_name":  "Agent",
 			"tool_input": map[string]any{"prompt": "x", "subagent_type": kind},
 		})
-		if request == nil || request.Codex != codex {
+		if !found || request.Codex != codex || request.Prompt() != "x" {
 			t.Fatalf("%s: request = %+v", kind, request)
 		}
 		model := ""
 		if codex {
 			model = "model"
 		}
-		decision := request.Decide("high", model)
-		if decision == nil {
-			t.Fatalf("%s: no decision", kind)
-		}
+		decision := request.Decide(model, "high")
 		want := launch.Record{Effort: "high", From: "worker", To: "worker-high"}
 		if codex {
 			want = launch.Record{Kind: "codex-rescue", Model: "model", Effort: "high"}
@@ -310,19 +308,26 @@ func TestDelegationPrecedesTheEffortRequest(t *testing.T) {
 		if decision.Record != want {
 			t.Errorf("%s: record = %+v, want %+v", kind, decision.Record, want)
 		}
+		moved := map[string]any{"prompt": "x", "subagent_type": "worker-high"}
+		if codex {
+			moved = map[string]any{"prompt": "--model model --effort high x", "subagent_type": kind}
+		}
+		if got := decision.Event.Output.UpdatedInput; !maps.Equal(got, moved) {
+			t.Errorf("%s: the call became %v, want %v", kind, got, moved)
+		}
 	}
 }
 
 func TestADefaultWorkerWithoutATypeIsRecordedAsGeneralPurpose(t *testing.T) {
-	request := launch.Delegation(map[string]any{
+	request, found := launch.Delegation(map[string]any{
 		"tool_name":  "Agent",
 		"tool_input": map[string]any{"prompt": "x"},
 	})
-	if request == nil {
+	if !found {
 		t.Fatal("the call did not reach Jev")
 	}
-	decision := request.Decide("medium", "")
-	if decision == nil || decision.Record.From != "general-purpose" {
+	decision := request.Decide("", "medium")
+	if decision.Record.From != "general-purpose" {
 		t.Errorf("record = %+v", decision)
 	}
 }

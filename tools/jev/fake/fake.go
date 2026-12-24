@@ -173,7 +173,7 @@ func (f *Files) Placed(destination, source string) (piagent.Placed, error) {
 		return piagent.Placed{}, ErrMissing
 	}
 	if target, found := f.Links[key(destination)]; found {
-		return piagent.Placed{Link: true, LinkToSource: target == key(source)}, nil
+		return piagent.Placed{Link: true, LinkToSource: target == key(source), LinkTarget: target}, nil
 	}
 	text, found := f.Text[key(destination)]
 	if !found {
@@ -250,6 +250,7 @@ type Call struct {
 	Env     map[string]string
 	Stdin   string
 	Dir     string
+	Timeout time.Duration
 }
 
 // Host runs nothing: it answers from a script and records what was asked.
@@ -303,8 +304,8 @@ func (h *Host) Run(command []string, env map[string]string, stdin string, timeou
 	return h.RunIn("", command, env, stdin, timeout)
 }
 
-func (h *Host) RunIn(dir string, command []string, env map[string]string, stdin string, _ time.Duration) (port.Result, error) {
-	h.Calls = append(h.Calls, Call{Command: command, Env: env, Stdin: stdin, Dir: dir})
+func (h *Host) RunIn(dir string, command []string, env map[string]string, stdin string, timeout time.Duration) (port.Result, error) {
+	h.Calls = append(h.Calls, Call{Command: command, Env: env, Stdin: stdin, Dir: dir, Timeout: timeout})
 	result := h.Default
 	if scripted, found := h.Results[name(command[0])]; found {
 		result = scripted
@@ -325,13 +326,17 @@ func name(path string) string {
 
 // Proxy is a headroom proxy that never runs.
 type Proxy struct {
-	// Busy says another launch holds the lock.
-	Busy bool
+	// Busy says another launch holds the lock. OnLock, when set, is what that
+	// launch did before it let the lock go.
+	Busy   bool
+	OnLock func()
 	// Records is the record at each path.
 	Records map[string][]byte
 	// Port is the free port handed out, and PortErr the failure instead.
 	Port    int
 	PortErr error
+	// WriteErr, when set, is the failure to write a record.
+	WriteErr error
 	// Healthy is the port a proxy answers on.
 	Healthy int
 	// HealthyAfter is how many probes must pass before Healthy answers, so a
@@ -339,8 +344,10 @@ type Proxy struct {
 	HealthyAfter int
 	// Probes counts every /health call.
 	Probes int
-	// Started is the proxy this launch started, if any.
-	Started *Call
+	// Started is the proxy this launch started, if any, and RecordAtStart what
+	// each record held at that moment.
+	Started       *Call
+	RecordAtStart map[string]string
 	// StartErr, when set, is the failure to start it.
 	StartErr error
 	// Running is what the started proxy does.
@@ -358,12 +365,18 @@ func (p *Proxy) Lock(string) (func(), bool) {
 	if p.Busy {
 		return func() {}, false
 	}
+	if p.OnLock != nil {
+		p.OnLock()
+	}
 	return func() { p.Released = true }, true
 }
 
 func (p *Proxy) ReadRecord(path string) []byte { return p.Records[key(path)] }
 
 func (p *Proxy) WriteRecord(path string, data []byte) error {
+	if p.WriteErr != nil {
+		return p.WriteErr
+	}
 	p.Records[key(path)] = data
 	return nil
 }
@@ -373,6 +386,10 @@ func (p *Proxy) FreePort() (int, error) { return p.Port, p.PortErr }
 // Start records the proxy a launch started, and never starts one.
 func (p *Proxy) Start(command []string, env map[string]string, logPath string) (port.StartedProxy, error) {
 	p.Started = &Call{Command: command, Env: env, Dir: logPath}
+	p.RecordAtStart = map[string]string{}
+	for path, record := range p.Records {
+		p.RecordAtStart[path] = string(record)
+	}
 	if p.StartErr != nil {
 		return nil, p.StartErr
 	}

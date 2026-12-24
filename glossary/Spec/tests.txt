@@ -8,6 +8,7 @@ Spec/proxy_handover.qnt locked
 Spec/proxy_handover.qnt recorded_first
 Spec/proxy_handover.qnt recorded_with_identity
 Spec/proxy_handover.qnt waits_for_record
+Spec/proxy_handover.qnt shares_ready
 Spec/proxy_handover.qnt waits_without_the_assumption
 Spec/proxy_handover.qnt trusts_the_record
 Spec/extension_placement.qnt exists_only

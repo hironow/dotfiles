@@ -1,8 +1,8 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
-	"path/filepath"
 
 	json "github.com/goccy/go-json"
 
@@ -12,7 +12,8 @@ import (
 // Facts is what the doctor needs to judge this machine's Jev setup. It holds
 // no key: only where one came from and whether its file is safe to use.
 type Facts struct {
-	// KeySource is "environment", the path of the key file, or empty for none.
+	// KeySource is "environment", the key file as a path under the home
+	// directory, or empty for none.
 	KeySource string `json:"key_source"`
 	// KeyPrivate says whether only the user may read and rewrite that file.
 	KeyPrivate bool `json:"key_private"`
@@ -42,26 +43,13 @@ type Facts struct {
 
 // runFacts prints what the doctor asks for. The judgements stay with the
 // doctor, so the same rule is never written twice.
-func (w World) runFacts(argv []string) int {
-	if len(argv) != 1 || argv[0] != "--json" {
-		fmt.Fprintln(w.Err, "usage: jev facts --json")
-		return 2
-	}
+func (w World) runFacts() int {
 	_, key := w.jevKey()
-	// The doctor names a key file the way a person types it, so a file under
-	// the home directory is reported relative to it.
-	source := key.Source
-	if source != "" && source != "environment" {
-		if relative, err := filepath.Rel(w.Home, source); err == nil {
-			source = filepath.ToSlash(relative)
-		}
-	}
 	exe, found := w.Host.Look("headroom")
-	record := proxy.StatePath(w.Home, w.Environ)
-	port := proxy.ReadRecord(w.Proxy.ReadRecord(record)).Port
-	health := w.health(port)
+	port := w.recordedProxy().Port
+	health := w.Proxy.Health(port)
 	facts := Facts{
-		KeySource:        source,
+		KeySource:        key.From,
 		KeyPrivate:       key.Private,
 		KeyReadable:      key.Readable,
 		KeyLine:          key.HasLine,
@@ -72,14 +60,11 @@ func (w World) runFacts(argv []string) int {
 		HeadroomFound:    found,
 		ExtensionReady:   w.extensionReady(),
 		CodexAgentsReady: w.codexAgentsReady(),
-		StatePath:        filepath.Clean(record),
+		StatePath:        w.proxyFile(proxy.RecordFile),
+		// The flags are a contract the doctor checks against `headroom proxy
+		// --help`, so they are reported even when headroom is not installed.
+		ProxyCommand: proxy.Command(cmp.Or(exe, "headroom"), port),
 	}
-	// The flags are a contract the doctor checks against `headroom proxy
-	// --help`, so they are reported even when headroom is not installed.
-	if !found {
-		exe = "headroom"
-	}
-	facts.ProxyCommand = proxy.Command(exe, port)
 	written, err := json.Marshal(facts)
 	if err != nil {
 		fmt.Fprintf(w.Err, "jev facts: %v\n", err)

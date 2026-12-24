@@ -143,10 +143,11 @@ func Manifest(data []byte, egmSource string) ([]string, error) {
 
 // Placed is what sits at an extension's destination. The zero value is nothing.
 type Placed struct {
-	// Link says the destination is a symlink, and LinkToSource whether it
-	// points at our own source.
+	// Link says the destination is a symlink, LinkToSource whether it points
+	// at our own source, and LinkTarget where it points.
 	Link         bool
 	LinkToSource bool
+	LinkTarget   string
 	// File says the destination is a regular file, and Text holds its content.
 	File bool
 	Text string
@@ -213,6 +214,8 @@ const (
 	// Our own copy from before a `git pull`, and a copy someone edited under
 	// our marker, look the same here; neither gets the key.
 	ExtensionStale ExtensionState = "stale"
+	// ExtensionElsewhere: a link to this extension in another checkout.
+	ExtensionElsewhere ExtensionState = "elsewhere"
 	// ExtensionForeign: a file, or a link, that is not ours at all.
 	ExtensionForeign ExtensionState = "foreign"
 	// ExtensionMissing: nothing is there.
@@ -220,11 +223,14 @@ const (
 )
 
 // ExtensionKeyState decides whether the key may be handed over, and when it may
-// not, which of the three reasons it is. The reasons differ in what cures them,
+// not, which of the reasons it is. The reasons differ in what cures them,
 // so a launch can say one useful line instead of going quiet.
 func ExtensionKeyState(sourceText string, placed Placed) ExtensionState {
 	if Current(sourceText, placed) {
 		return ExtensionCurrent
+	}
+	if placed.Link && ofAnotherCheckout(placed.LinkTarget) {
+		return ExtensionElsewhere
 	}
 	if placed.Link {
 		return ExtensionForeign

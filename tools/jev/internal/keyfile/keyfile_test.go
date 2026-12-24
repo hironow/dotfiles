@@ -145,7 +145,7 @@ func TestTheKeyIsTakenOutOfAChildEnvironment(t *testing.T) {
 		"JEV_HEADROOM":        "on",
 	}
 	child := keyfile.Without(environ)
-	for _, name := range keyfile.Names {
+	for _, name := range keyfile.Names() {
 		if _, held := child[name]; held {
 			t.Errorf("the child is still given %s", name)
 		}

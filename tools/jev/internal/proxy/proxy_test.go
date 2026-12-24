@@ -1,7 +1,6 @@
 package proxy_test
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +64,7 @@ func TestOnlyAYoungRecordIsWorthWaitingFor(t *testing.T) {
 		"exactly at the limit":    {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit), true},
 		"one second over":         {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit + time.Second), false},
 		"a record with no moment": {proxy.Record{Port: 4321}, at, false},
+		"written in the future":   {proxy.ReadRecord(proxy.WriteRecord(4321, at.Add(time.Hour))), at, false},
 		"a moment we cannot read": {proxy.Record{Port: 4321, Started: "yesterday"}, at, false},
 		"no port":                 {proxy.Record{Started: at.Format(time.RFC3339)}, at, false},
 	} {
@@ -112,6 +112,7 @@ func TestChoose(t *testing.T) {
 		"headroom is not installed":  {"", young, ready(), proxy.Direct, 0},
 		"the recorded proxy answers": {"headroom", young, ready(), proxy.Reuse, 4321},
 		"nothing is recorded":        {"headroom", proxy.Record{}, proxy.Health{}, proxy.Start, 0},
+		"no port to reuse":           {"headroom", proxy.Record{}, ready(), proxy.Start, 0},
 		// The gap the model found: a proxy killed while it was still starting.
 		// The next launch waits for that port instead of leaving it lost.
 		"a young record that does not answer yet": {"headroom", young, proxy.Health{}, proxy.Wait, 4321},
@@ -121,12 +122,42 @@ func TestChoose(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			action, port, reason := proxy.Choose(c.exe, c.record, c.health, at, limit)
-			if action != c.want || port != c.port {
-				t.Errorf("Choose = (%v, %d), want (%v, %d)", action, port, c.want, c.port)
+			plan := proxy.Choose(c.exe, c.record, c.health, at, limit)
+			if plan.Action != c.want || plan.Port != c.port {
+				t.Errorf("Choose = (%v, %d), want (%v, %d)", plan.Action, plan.Port, c.want, c.port)
 			}
-			if (action == proxy.Direct || action == proxy.Wait) != (reason != "") {
-				t.Errorf("going direct or waiting must come with a reason, got %q", reason)
+			if (plan.Action == proxy.Direct || plan.Action == proxy.Wait) != (len(plan.Notice) == 1) {
+				t.Errorf("going direct or waiting must come with a reason, got %q", plan.Notice)
+			}
+			// Only a launch that may start a proxy has to be the only one.
+			if plan.NeedsLock() != (c.want == proxy.Start || c.want == proxy.Wait) {
+				t.Errorf("NeedsLock = %v for %v", plan.NeedsLock(), c.want)
+			}
+			if c.want == proxy.Wait && !plan.Until.Equal(at.Add(limit-time.Second)) {
+				t.Errorf("waits until %v, want what is left of the limit", plan.Until)
+			}
+		})
+	}
+}
+
+func TestLookingAtAStartingProxy(t *testing.T) {
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		health proxy.Health
+		alive  bool
+		until  time.Time
+		want   proxy.Progress
+	}{
+		"it answers":                      {ready(), true, at.Add(time.Second), proxy.Ready},
+		"nothing yet":                     {proxy.Health{}, true, at.Add(time.Second), proxy.Starting},
+		"another program answers":         {proxy.Health{Service: "other", Ready: true}, true, at.Add(time.Second), proxy.Starting},
+		"it is gone":                      {proxy.Health{}, false, at.Add(time.Second), proxy.GivenUp},
+		"its time is up":                  {proxy.Health{}, true, at, proxy.GivenUp},
+		"it answers as its time runs out": {ready(), true, at, proxy.Ready},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := proxy.Look(c.health, c.alive, at, c.until); got != c.want {
+				t.Errorf("Look = %v, want %v", got, c.want)
 			}
 		})
 	}
@@ -164,19 +195,51 @@ func TestClaudeGetsTheProxyAndToolSearch(t *testing.T) {
 }
 
 func TestCodexGetsTheProxyAsItsOpenAIBaseURL(t *testing.T) {
-	env := proxy.CodexEnv(map[string]string{"PATH": "p"}, 4321)
-	if env["OPENAI_BASE_URL"] != "http://127.0.0.1:4321/v1" {
-		t.Errorf("OPENAI_BASE_URL = %q", env["OPENAI_BASE_URL"])
+	environ := map[string]string{"PATH": "p"}
+	env, base := proxy.CodexRoute(environ, 4321)
+	if env["OPENAI_BASE_URL"] != "http://127.0.0.1:4321/v1" || base != env["OPENAI_BASE_URL"] {
+		t.Errorf("OPENAI_BASE_URL = %q, on the command line %q", env["OPENAI_BASE_URL"], base)
 	}
 	if env["PATH"] != "p" {
 		t.Error("the rest of the environment was lost")
 	}
+	if _, set := environ["OPENAI_BASE_URL"]; set {
+		t.Error("the caller's environment was changed")
+	}
+	env, base = proxy.CodexRoute(environ, 0)
+	if _, set := env["OPENAI_BASE_URL"]; set || base != "" {
+		t.Errorf("without a proxy Codex got %q", base)
+	}
+}
+
+func TestOnlyClaudeCodesOwnTrafficGoesThroughTheProxy(t *testing.T) {
+	environ := map[string]string{"PATH": "p"}
+	for name, c := range map[string]struct {
+		host    string
+		port    int
+		routed  bool
+		notices int
+	}{
+		"Claude Code":               {"claude", 4321, true, 2},
+		"Pi, for its Codex workers": {"pi", 4321, false, 2},
+		"no proxy":                  {"claude", 0, false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, notice := proxy.HostEnv(c.host, environ, c.port)
+			if _, routed := env["ANTHROPIC_BASE_URL"]; routed != c.routed {
+				t.Errorf("routed = %v, want %v", routed, c.routed)
+			}
+			if len(notice) != c.notices {
+				t.Errorf("notice = %q, want %d lines", notice, c.notices)
+			}
+		})
+	}
 }
 
 func TestTheDashboardOfTheRecordedRunningProxyIsOpened(t *testing.T) {
-	command, hint := proxy.DashboardPlan("headroom", 62103, ready())
-	if hint != "" {
-		t.Fatalf("hint = %q", hint)
+	command, err := proxy.DashboardPlan("headroom", 62103, ready())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !slices.Equal(command, []string{"headroom", "dashboard", "-p", "62103"}) {
 		t.Errorf("the command = %v", command)
@@ -188,27 +251,51 @@ func TestTheDashboardOfTheRecordedRunningProxyIsOpened(t *testing.T) {
 
 func TestWithoutARunningProxyItSaysToStartJcc(t *testing.T) {
 	for name, c := range map[string]struct {
+		exe      string
 		recorded int
 		health   proxy.Health
-		hint     string
+		hints    []string
 	}{
-		"nothing is recorded":          {0, proxy.Health{}, "no j-cc proxy is recorded"},
-		"the recorded proxy is gone":   {62103, proxy.Health{}, "not running"},
-		"another program is listening": {62103, proxy.Health{Service: "other"}, "not running"},
+		"headroom is not installed":    {"", 62103, ready(), []string{"headroom not found", "mise install"}},
+		"nothing is recorded":          {"headroom", 0, ready(), []string{"no j-cc proxy is recorded", "start j-cc"}},
+		"the recorded proxy is gone":   {"headroom", 62103, proxy.Health{}, []string{"not running", "start j-cc"}},
+		"another program is listening": {"headroom", 62103, proxy.Health{Service: "other"}, []string{"not running", "start j-cc"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			command, hint := proxy.DashboardPlan("headroom", c.recorded, c.health)
-			if command != nil {
+			command, err := proxy.DashboardPlan(c.exe, c.recorded, c.health)
+			if err == nil {
 				t.Fatalf("a command was planned: %v", command)
 			}
-			if !strings.Contains(hint, c.hint) || !strings.Contains(hint, "j-cc") {
-				t.Errorf("hint = %q, want it to mention %q and j-cc", hint, c.hint)
+			for _, want := range c.hints {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %v, want it to say %q", err, want)
+				}
 			}
 		})
 	}
 }
 
-func TestABrowserIsTriedOnlyWhereOneCanShow(t *testing.T) {
+func TestTheBrowserOfEachSystem(t *testing.T) {
+	wsl := map[string]string{"WSL_DISTRO_NAME": "Ubuntu"}
+	for name, c := range map[string]struct {
+		platform string
+		environ  map[string]string
+		want     string
+	}{
+		"Windows": {"windows", nil, "rundll32 url.dll,FileProtocolHandler http://x"},
+		"macOS":   {"darwin", nil, "open http://x"},
+		"Linux":   {"linux", nil, "xdg-open http://x"},
+		"WSL":     {"linux", wsl, "explorer.exe http://x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := strings.Join(proxy.BrowserCommand(c.platform, c.environ, "http://x"), " "); got != c.want {
+				t.Errorf("BrowserCommand = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheDashboardOpensOnlyWhereABrowserCanShow(t *testing.T) {
 	for name, c := range map[string]struct {
 		platform string
 		environ  map[string]string
@@ -220,45 +307,12 @@ func TestABrowserIsTriedOnlyWhereOneCanShow(t *testing.T) {
 		"X11":                  {"linux", map[string]string{"DISPLAY": ":0"}, true},
 		"Wayland":              {"linux", map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, true},
 		"a headless Linux box": {"linux", nil, false},
+		"turned off":           {"darwin", map[string]string{"JEV_HEADROOM_DASHBOARD": "off"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := proxy.CanOpenBrowser(c.platform, c.environ); got != c.want {
-				t.Errorf("CanOpenBrowser = %v, want %v", got, c.want)
+			if got := proxy.OpensDashboard(c.platform, c.environ); got != c.want {
+				t.Errorf("OpensDashboard = %v, want %v", got, c.want)
 			}
 		})
-	}
-}
-
-func TestOpeningTheDashboardCanBeTurnedOff(t *testing.T) {
-	if proxy.DashboardWanted(map[string]string{"JEV_HEADROOM_DASHBOARD": "off"}) {
-		t.Error("the dashboard was opened although it is turned off")
-	}
-	if !proxy.DashboardWanted(nil) {
-		t.Error("the dashboard is not opened by default")
-	}
-}
-
-func TestTheStateDirCanBePointedElsewhere(t *testing.T) {
-	home := filepath.Join("C:", "home")
-	environ := map[string]string{"JEV_HEADROOM_STATE_DIR": filepath.Join("C:", "run", "jev")}
-	for name, path := range map[string]string{
-		"the record": proxy.StatePath(home, environ),
-		"the log":    proxy.LogPath(home, environ),
-		"the lock":   proxy.LockPath(home, environ),
-	} {
-		if filepath.Dir(path) != environ["JEV_HEADROOM_STATE_DIR"] {
-			t.Errorf("%s went to %q", name, path)
-		}
-	}
-	if dir := proxy.StateDir(home, nil); dir != filepath.Join(home, ".cache", "jev") {
-		t.Errorf("the default directory = %q", dir)
-	}
-	// The three live side by side, and each has its own name.
-	names := map[string]bool{}
-	for _, path := range []string{proxy.StatePath(home, nil), proxy.LogPath(home, nil), proxy.LockPath(home, nil)} {
-		names[filepath.Base(path)] = true
-	}
-	if len(names) != 3 {
-		t.Errorf("the record, the log and the lock share a name: %v", names)
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 // started is a proxy this launch started. The launch reaps it, so a proxy that
 // has finished is really gone and not a zombie: signal 0 would still succeed
-// for a zombie, and waitReady would then wait out the whole limit for a proxy
+// for a zombie, and awaitProxy would then wait out the whole limit for a proxy
 // that died in its first second.
 type started struct {
 	process *os.Process

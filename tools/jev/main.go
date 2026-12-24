@@ -9,21 +9,9 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/hironow/dotfiles/tools/jev/internal/launch"
 )
-
-const usage = `usage: jev <command> [...]
-
-  launch claude|pi [...]     start a routed session
-  hook agent                 answer Claude Code's PreToolUse hook
-  codex-exec [--sandbox ...] run a Codex worker, prompt on stdin
-  headroom dashboard         open the dashboard of the recorded proxy
-  verify claude|pi|headroom  check a live run end to end
-  pi install [--egm-only]    put the Pi home in order
-  pi verify-egm <dir>        check an installed EGM bundle
-  pi egm-release --json      the EGM tag and commit in force
-  pi egm-required-paths      the files an EGM bundle must hold
-  pi refresh-rtk             re-vendor rtk's Pi extension
-  facts --json               what the doctor asks about this machine`
 
 func main() {
 	world, err := realWorld()
@@ -37,50 +25,45 @@ func main() {
 // run dispatches one command. Every command returns an exit code; none of them
 // stops the process on its own.
 func (w World) run(argv []string, stdin io.Reader) int {
-	if len(argv) == 0 {
-		fmt.Fprintln(w.Err, usage)
+	verb, rest, err := launch.ReadCommand(argv)
+	if err != nil {
+		w.tell(err.Error())
 		return 2
 	}
-	rest := argv[1:]
-	switch argv[0] {
-	case "launch":
+	switch verb {
+	case launch.VerbLaunch:
 		return w.runLaunch(rest)
-	case "hook":
-		if len(rest) != 1 || rest[0] != "agent" {
-			fmt.Fprintln(w.Err, "usage: jev hook agent")
-			return 2
-		}
+	case launch.VerbHook:
 		return w.runHook(stdin)
-	case "codex-exec":
+	case launch.VerbCodexExec:
 		return w.runCodexExec(rest, stdin)
-	case "headroom":
-		if len(rest) != 1 || rest[0] != "dashboard" {
-			fmt.Fprintln(w.Err, "usage: jev headroom dashboard")
-			return 2
-		}
+	case launch.VerbHeadroom:
 		return w.dashboard()
-	case "facts":
-		return w.runFacts(rest)
-	case "pi":
+	case launch.VerbFacts:
+		return w.runFacts()
+	case launch.VerbPi:
 		return w.runPi(rest)
-	case "verify":
+	case launch.VerbVerify:
 		return w.runVerify(rest)
-	case "help", "--help", "-h":
-		fmt.Fprintln(w.Out, usage)
-		return 0
+	case launch.VerbHelp:
+		fmt.Fprintln(w.Out, launch.Overview)
 	}
-	fmt.Fprintf(w.Err, "jev: unknown command %q\n%s\n", argv[0], usage)
-	return 2
+	return 0
+}
+
+// tell says something to the person at the terminal, one line each.
+func (w World) tell(lines ...string) {
+	for _, line := range lines {
+		fmt.Fprintln(w.Err, line)
+	}
 }
 
 // environMap reads this process's environment as values.
 func environMap(environ []string) map[string]string {
 	env := make(map[string]string, len(environ))
 	for _, entry := range environ {
-		name, value, found := strings.Cut(entry, "=")
-		if found {
-			env[name] = value
-		}
+		name, value, _ := strings.Cut(entry, "=")
+		env[name] = value
 	}
 	return env
 }

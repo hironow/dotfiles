@@ -102,8 +102,10 @@ func (files) Placed(destination, source string) (piagent.Placed, error) {
 			// one of ours: the caller must refuse it, never replace it.
 			return piagent.Placed{Link: true}, nil //nolint:nilerr // an unreadable target is the answer, not a failure.
 		}
-		target := piagent.DropExtendedLengthPrefix(stored)
-		return piagent.Placed{Link: true, LinkToSource: filepath.Clean(target) == filepath.Clean(source)}, nil
+		target := filepath.Clean(piagent.DropExtendedLengthPrefix(stored))
+		return piagent.Placed{
+			Link: true, LinkToSource: target == filepath.Clean(source), LinkTarget: target,
+		}, nil
 	}
 	if !info.Mode().IsRegular() {
 		return piagent.Placed{}, nil
