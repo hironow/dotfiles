@@ -723,3 +723,39 @@ def test_deploy_release_changes_only_the_egm_marketplace(
         "egm": "google/elephant-goldfish-model#v8.9.7",
     }
     assert selected.plugins == pinned.plugins
+
+
+@pytest.mark.parametrize(
+    ("argv", "status"),
+    [
+        (["--help"], 0),
+        (["-h"], 0),
+        (["--dry-run"], 2),
+        (["--chekc"], 2),
+        (["check"], 2),
+        (["--check", "--dry-run"], 2),
+    ],
+)
+def test_help_and_unknown_arguments_never_start_the_sync(
+    argv: list[str], status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # given: a Claude home the sync would change
+    (tmp_path / ".claude").mkdir()
+    visited: list[Path] = []
+
+    def visit_home(_declaration, _cli, home: Path, **_options):
+        visited.append(home)
+        return [], []
+
+    monkeypatch.setattr(plugins.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(claude_homes.shutil, "which", lambda _: "claude")
+    monkeypatch.setattr(plugins, "visit_home", visit_home)
+    monkeypatch.setattr(plugins, "read_manifests", lambda _cli: {})
+    # when
+    try:
+        got = plugins.main(argv)
+    except SystemExit as stop:
+        got = stop.code
+    # then: no home is visited, and a typo is an error
+    assert visited == []
+    assert got == status
