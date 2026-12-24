@@ -100,12 +100,18 @@ def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -
 
 
 def test_the_zsh_launchers_are_short_names(tmp_path: Path) -> None:
+    # run_zsh leaves only fakes on PATH, so the launcher is made here.
+    launcher = tmp_path / "home/dotfiles/output/jev/jev"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        '#!/bin/sh\nprintf "%s\\0" "$0" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    launcher.chmod(0o755)
     output = run_zsh(
         tmp_path,
         r"""
-mkdir -p "$HOME/dotfiles/output/jev"
-printf '#!/bin/sh\nprintf "%%s\\0" "$0" "$@"\n' > "$HOME/dotfiles/output/jev/jev"
-chmod +x "$HOME/dotfiles/output/jev/jev"
 source "$1"
 (( $+functions[j-cc] && $+functions[j-pi] )) || exit 41
 (( ! $+functions[jev-claude] && ! $+functions[jev-pi] )) || exit 42
@@ -113,15 +119,14 @@ j-cc 'two words' '' '日本語 ✅'
 j-pi 'two words' '' '日本語 ✅'
 """,
     )
-    launcher = str(tmp_path / "home/dotfiles/output/jev/jev")
     assert output.split("\0") == [
-        launcher,
+        str(launcher),
         "launch",
         "claude",
         "two words",
         "",
         "日本語 ✅",
-        launcher,
+        str(launcher),
         "launch",
         "pi",
         "two words",
