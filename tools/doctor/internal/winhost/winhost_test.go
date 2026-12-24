@@ -98,6 +98,38 @@ func TestABareBashMustResolveToGitBashNotToTheWslLauncher(t *testing.T) {
 			want:    report.OK,
 		},
 		{
+			name: "Git\\bin on both sides of System32",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+				{Raw: `C:\WINDOWS\system32`},
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+			},
+			want: report.OK,
+		},
+		{
+			name: "System32 on both sides of Git\\bin",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\WINDOWS\system32`},
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+				{Raw: `C:\WINDOWS\system32`},
+			},
+			want: report.Warn,
+		},
+		{
+			name: "another directory ahead of System32",
+			entries: []winhost.PathEntry{
+				{Raw: `C:\Tools`, Resolved: `C:\Tools`},
+				{Raw: `C:\WINDOWS\system32`},
+				{Raw: `C:\Program Files\Git\bin`, Resolved: gitBin},
+			},
+			want: report.Warn,
+		},
+		{
+			name:    "no entries",
+			entries: nil,
+			want:    report.Warn,
+		},
+		{
 			name: "a scoop junction that resolves to the same directory",
 			entries: []winhost.PathEntry{
 				{Raw: `C:\Users\x\scoop\apps\git\current\bin`, Resolved: gitBin},

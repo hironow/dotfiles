@@ -95,21 +95,19 @@ type PathEntry struct {
 // WSL launcher, so a bare `bash` -- a GitHub runner's `shell: bash` among
 // them -- lands inside a WSL distro unless Git\bin comes first.
 func BashShadow(entries []PathEntry, gitBin string) []machine.Finding {
-	if gitBin == "" {
+	want := normalize(gitBin)
+	if want == "" {
 		return one(report.Warn, "win-bash-shadow",
 			`Git\bin could not be resolved, so which bash a bare command gets is unverified`)
 	}
-	gitBinPos, system32Pos := -1, -1
-	for i, entry := range entries {
-		if gitBinPos < 0 && entry.Resolved != "" && normalize(entry.Resolved) == normalize(gitBin) {
-			gitBinPos = i
+	// Windows takes the first match, so the first of the two decides.
+	for _, entry := range entries {
+		if normalize(entry.Resolved) == want {
+			return one(report.OK, "win-bash-shadow", `Machine PATH reaches Git\bin before System32 (bare bash = Git Bash)`)
 		}
-		if system32Pos < 0 && strings.HasSuffix(normalize(entry.Raw), `\system32`) {
-			system32Pos = i
+		if strings.HasSuffix(normalize(entry.Raw), `\system32`) {
+			break
 		}
-	}
-	if gitBinPos >= 0 && (system32Pos < 0 || gitBinPos < system32Pos) {
-		return one(report.OK, "win-bash-shadow", `Machine PATH reaches Git\bin before System32 (bare bash = Git Bash)`)
 	}
 	return one(report.Warn, "win-bash-shadow",
 		"bare bash resolves to System32 (WSL launcher) -- CI shell:bash steps on this box land inside a WSL distro",

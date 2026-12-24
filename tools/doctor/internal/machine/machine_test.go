@@ -209,6 +209,14 @@ func TestHomebrewDockerPackagesAreNamedWithTheirUninstallCommand(t *testing.T) {
 			t.Errorf("detail = %q, want it to mention %q", dirty.Detail, want)
 		}
 	}
+	onlyCasks := only(t, machine.BrewDocker(mac, machine.BrewPackages{
+		Readable: true,
+		Formulae: []string{"git"},
+		Casks:    []string{"orbstack"},
+	}))
+	if strings.Contains(onlyCasks.Detail, "--formula") {
+		t.Errorf("detail = %q, want no command for formulae when none is disallowed", onlyCasks.Detail)
+	}
 	unreadable := only(t, machine.BrewDocker(mac, machine.BrewPackages{}))
 	if unreadable.Level != report.Warn || !strings.Contains(unreadable.Detail, "unchecked") {
 		t.Errorf("an unreadable package list = %+v, want a WARN that says it is unchecked", unreadable)
@@ -288,9 +296,18 @@ func TestZshIsTheSupportedShellOnLinuxOnly(t *testing.T) {
 	if wrongShell.Level != report.Warn || !strings.Contains(wrongShell.Detail, "chsh") {
 		t.Errorf("zsh installed but not the login shell = %+v, want a WARN that says how to switch", wrongShell)
 	}
-	ok := only(t, machine.Zsh(linux, true, "/usr/bin/zsh"))
-	if ok.Level != report.OK {
-		t.Errorf("zsh as the login shell = %+v, want OK", ok)
+	if !strings.Contains(wrongShell.Detail, "/bin/bash") {
+		t.Errorf("detail = %q, want the login shell named", wrongShell.Detail)
+	}
+	noShell := only(t, machine.Zsh(linux, true, ""))
+	if noShell.Level != report.Warn || !strings.Contains(noShell.Detail, "unknown") {
+		t.Errorf("no login shell read = %+v, want a WARN that calls it unknown", noShell)
+	}
+	for _, shell := range []string{"/usr/bin/zsh", "/zsh", "zsh"} {
+		ok := only(t, machine.Zsh(linux, true, shell))
+		if ok.Level != report.OK {
+			t.Errorf("login shell %q = %+v, want OK", shell, ok)
+		}
 	}
 }
 
@@ -331,6 +348,33 @@ func TestTheClipboardCheckBelongsToWslAndNeverCopiesAnything(t *testing.T) {
 	}
 }
 
+func TestAHalfSetWslgSessionIsAMissingSessionNotAMissingSocket(t *testing.T) {
+	t.Parallel()
+	for _, half := range []machine.Clipboard{
+		{Installed: true, WaylandDisplay: "wayland-0"},
+		{Installed: true, RuntimeDir: "/run/user/1000"},
+	} {
+		line := only(t, machine.WslClipboard(wsl, half))
+		if line.Level != report.Warn || !strings.Contains(line.Detail, "WAYLAND_DISPLAY/XDG_RUNTIME_DIR") {
+			t.Errorf("wsl-clipboard with %+v = %+v, want a WARN about the session", half, line)
+		}
+	}
+}
+
+func TestAnAbsoluteWaylandDisplayNamesTheSocketItself(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"wayland-0":               "/run/user/1000/wayland-0",
+		"/mnt/wslg/run/wayland-0": "/mnt/wslg/run/wayland-0",
+	}
+	for display, want := range cases {
+		c := machine.Clipboard{WaylandDisplay: display, RuntimeDir: "/run/user/1000"}
+		if got := c.SocketPath(); got != want {
+			t.Errorf("SocketPath() with display %q = %q, want %q", display, got, want)
+		}
+	}
+}
+
 func TestASweepThatCouldNotRunNeverReportsACleanMachine(t *testing.T) {
 	t.Parallel()
 	for _, sweep := range []func(machine.Sweep) []machine.Finding{machine.NpmRogue, machine.PythonRetired} {
@@ -347,8 +391,8 @@ func TestASweepThatCouldNotRunNeverReportsACleanMachine(t *testing.T) {
 		if line.Level != report.Warn || !strings.Contains(line.Detail, "2") {
 			t.Errorf("a sweep with findings = %+v, want a WARN that counts them", line)
 		}
-		if len(found[0].Notes) != 2 {
-			t.Errorf("notes = %v, want each finding under the line", found[0].Notes)
+		if notes := found[0].Notes; len(notes) != 2 || notes[0] != "    a" || notes[1] != "    b" {
+			t.Errorf("notes = %q, want each finding indented under the line", notes)
 		}
 	}
 }
@@ -389,6 +433,9 @@ func TestARunningDistroRootIsJudgedAndNeverGuessed(t *testing.T) {
 		{"tmpfs rw,nosuid", report.Warn, "read-only"},
 		// doctor.sh prints nothing at all for an answer it did not expect.
 		{"btrfs rw,relatime", report.Info, "btrfs rw,relatime"},
+		{"btrfs ro,relatime", report.Info, "btrfs ro,relatime"},
+		{"ext4 relatime", report.Info, "ext4 relatime"},
+		{"ext4", report.Info, "does not judge"},
 		{"", report.Info, "no answer"},
 	}
 	for _, c := range cases {

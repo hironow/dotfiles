@@ -369,31 +369,28 @@ type Sweep struct {
 // mise-managed ones on PATH.
 func NpmRogue(sweep Sweep) []Finding {
 	return swept(sweep, sweepText{
-		name:     "npm-rogue",
-		unran:    "could not scan node installs (mise where node failed)",
-		clean:    "no rogue npm-global AI CLIs shadowing mise",
-		found:    "%d rogue npm-global AI CLI install(s) shadow mise -- run: just prune-rogue-npm-globals",
-		indented: true,
+		name:  "npm-rogue",
+		unran: "could not scan node installs (mise where node failed)",
+		clean: "no rogue npm-global AI CLIs shadowing mise",
+		found: "%d rogue npm-global AI CLI install(s) shadow mise -- run: just prune-rogue-npm-globals",
 	})
 }
 
 // PythonRetired reports the Python tools ADR-0044 retired.
 func PythonRetired(sweep Sweep) []Finding {
 	return swept(sweep, sweepText{
-		name:     "python-retired",
-		unran:    "could not scan for retired Python tools",
-		clean:    "no retired Python tools (mypy / pyright / duplicate ruff) on this machine",
-		found:    "%d retired Python tool artefact(s) (ADR 0044) -- run: just prune-retired-python-tools",
-		indented: true,
+		name:  "python-retired",
+		unran: "could not scan for retired Python tools",
+		clean: "no retired Python tools (mypy / pyright / duplicate ruff) on this machine",
+		found: "%d retired Python tool artefact(s) (ADR 0044) -- run: just prune-retired-python-tools",
 	})
 }
 
 type sweepText struct {
-	name     string
-	unran    string
-	clean    string
-	found    string
-	indented bool
+	name  string
+	unran string
+	clean string
+	found string
 }
 
 func swept(sweep Sweep, text sweepText) []Finding {
@@ -405,10 +402,7 @@ func swept(sweep Sweep, text sweepText) []Finding {
 	}
 	listed := make([]string, 0, len(sweep.Findings))
 	for _, finding := range sweep.Findings {
-		if text.indented {
-			finding = "    " + finding
-		}
-		listed = append(listed, finding)
+		listed = append(listed, "    "+finding)
 	}
 	return one(report.Warn, text.name, fmt.Sprintf(text.found, len(sweep.Findings)), listed...)
 }

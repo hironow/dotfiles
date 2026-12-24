@@ -84,6 +84,24 @@ func TestTheSummaryCountsEveryLevelAndOnlyErrorsFail(t *testing.T) {
 	}
 }
 
+func TestACheckerFailsOnAWarningAndOnAnError(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		tally report.Tally
+		want  int
+	}{
+		{report.Tally{}, 0},
+		{report.Tally{OK: 2, Info: 1}, 0},
+		{report.Tally{OK: 2, Warn: 1}, 1},
+		{report.Tally{OK: 2, Err: 1}, 1},
+	}
+	for _, c := range cases {
+		if got := c.tally.CheckerExitCode(); got != c.want {
+			t.Errorf("%+v.CheckerExitCode() = %d, want %d", c.tally, got, c.want)
+		}
+	}
+}
+
 func TestAChildIsAcceptedOnlyWhenItsExitCodeMatchesItsLines(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -92,6 +110,7 @@ func TestAChildIsAcceptedOnlyWhenItsExitCodeMatchesItsLines(t *testing.T) {
 		output   string
 		accepted bool
 	}{
+		{"an exit code without the error", 2, "WARN ca-roots - an untrusted root is still installed", false},
 		{"a clean run", 0, "OK   ca-chain - every client trusts the chain", true},
 		{"warnings with exit 1", 1, "OK   ca-chain - fine\nWARN ca-roots - an untrusted root is still installed", true},
 		{"errors with exit 2", 2, "ERR  ca-chain - the chain is broken", true},
@@ -186,5 +205,16 @@ func TestABuildTooOldForThisCheckoutAsksForARebuild(t *testing.T) {
 	}
 	if verdict.Problem.Level != report.Warn || verdict.Problem.Name != "ca-build" {
 		t.Errorf("Problem = %+v, want a WARN named ca-build", verdict.Problem)
+	}
+
+	// A build that rejects a flag always ends with 2. The same line with
+	// another exit code is a run that contradicts itself, and a rebuild would
+	// not cure it.
+	contradiction := report.AcceptChild("ca", report.ChildRun{
+		ExitCode: 1,
+		Output:   "ERR  ca-arguments - unknown flag --summary",
+	})
+	if contradiction.StaleBuild || contradiction.Problem.Name != "ca-check" {
+		t.Errorf("exit 1 with the same line = %+v, want a WARN named ca-check", contradiction)
 	}
 }
