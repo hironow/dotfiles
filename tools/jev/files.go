@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/piagent"
 )
@@ -118,21 +117,6 @@ func (files) Placed(destination, source string) (piagent.Placed, error) {
 // errNoPermissions says the permissions of a file could not be read at all,
 // which is not the same answer as "someone else may read it".
 var errNoPermissions = errors.New("the permissions could not be read")
-
-func exitOf(err error) int {
-	var exit *exitError
-	if errors.As(err, &exit) {
-		return exit.code
-	}
-	return 1
-}
-
-// exitError carries a program's exit code.
-type exitError struct {
-	code int
-}
-
-func (e *exitError) Error() string { return "exit status " + strconv.Itoa(e.code) }
 
 func (files) IsDir(path string) bool {
 	info, err := os.Stat(path)
