@@ -169,6 +169,7 @@ func TestWindowsHostFacts(t *testing.T) {
 			edit(fk, "-e findmnt -no FSTYPE,OPTIONS /", "-e dmesg")(in)
 			edit(fk, "findmnt /dev/sdX must print nothing", "grep /dev/sdX /proc/mounts must print nothing")(in)
 		}, "test_detection_is_mount_state_not_dmesg"},
+		{"a wsl.exe call keeps no path-conversion guard", edit(fk, "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -d", "root=\"$(wsl.exe -d"), "test_wsl_invocations_disable_msys_conversion_and_pin_the_distro"},
 		{"a bare wsl.exe boots the default distro", edit(fk, "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -d \"$distro\" -e", "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -e"), "test_wsl_invocations_disable_msys_conversion_and_pin_the_distro"},
 		{"the list keeps its NULs", edit(fk, " | tr -d '\\0'", ""), "test_wsl_list_output_is_denulled"},
 		{"helpers include docker", edit(fk, " | grep -v docker-desktop", ""), "test_helper_selection_excludes_docker_and_wsl1"},
