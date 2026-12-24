@@ -44,7 +44,11 @@ func (f *fileLog) open() *logsink.FileSink {
 		if !ok {
 			return
 		}
-		if sink, err := logsink.OpenFileSink(base, os.Getuid()); err == nil {
+		owner, err := logsink.CurrentOwner()
+		if err != nil {
+			return
+		}
+		if sink, err := logsink.OpenFileSink(base, owner); err == nil {
 			f.sink = sink
 		}
 	})
@@ -100,7 +104,12 @@ func printLog(args []string, stdout, stderr io.Writer, lookupEnv func(string) (s
 		_, _ = fmt.Fprintln(stdout, "No log yet: no hook run has written one.")
 		return 0
 	}
-	sink, err := logsink.OpenFileSink(base, os.Getuid())
+	owner, err := logsink.CurrentOwner()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "agent-hook log: %v\n", err)
+		return 1
+	}
+	sink, err := logsink.OpenFileSink(base, owner)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "agent-hook log: %v\n", err)
 		return 1

@@ -1,5 +1,3 @@
-//go:build unix
-
 package logsink
 
 import (
@@ -7,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"syscall"
 )
 
 // Salt reads the machine's salt, making it under a non-blocking lock if needed.
@@ -20,12 +17,12 @@ func (s *FileSink) Salt() ([]byte, bool) {
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, extraLinks) {
 		return nil, false
 	}
-	lock, err := openFile(s.hooks, "salt.lock", os.O_RDWR, s.uid, true)
+	lock, err := openFile(s.hooks, "salt.lock", os.O_RDWR, s.owner, true)
 	if err != nil {
 		return nil, false
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockSalt(lock); err != nil {
 		return nil, false
 	}
 	if err := removeIfPresent(s.hooks, "salt.new"); err != nil {
@@ -46,7 +43,7 @@ func (s *FileSink) Salt() ([]byte, bool) {
 }
 
 func (s *FileSink) readSalt() ([]byte, error) {
-	file, err := openFile(s.hooks, "salt", os.O_RDONLY, s.uid, false)
+	file, err := openFile(s.hooks, "salt", os.O_RDONLY, s.owner, false)
 	if err != nil {
 		return nil, err
 	}
@@ -62,14 +59,14 @@ func (s *FileSink) readSalt() ([]byte, error) {
 }
 
 func (s *FileSink) makeSalt() (err error) {
-	file, err := s.hooks.OpenFile("salt.new", os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NONBLOCK, 0o600)
+	file, err := s.hooks.OpenFile("salt.new", openFlags(os.O_CREATE|os.O_EXCL|os.O_WRONLY), 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		err = errors.Join(err, file.Close(), removeIfPresent(s.hooks, "salt.new"))
 	}()
-	if err := checkFile(s.hooks, file, "salt.new", s.uid); err != nil {
+	if err := checkFile(s.hooks, file, "salt.new", s.owner); err != nil {
 		return err
 	}
 	if err := s.writeSalt(file); err != nil {
