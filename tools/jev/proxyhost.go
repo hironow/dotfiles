@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/proxy"
@@ -18,29 +17,8 @@ const probeTimeout = 2 * time.Second
 // proxyHost starts and finds the headroom proxy on this machine.
 type proxyHost struct{}
 
-// Lock takes the launch lock by creating a file nobody else holds. The OS
-// closes the handle when this process dies, however it dies, so a launch that
-// is killed never leaves the lock behind.
-func (proxyHost) Lock(path string) (func(), bool) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return func() {}, false
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err == nil {
-		return func() {
-			file.Close()
-			os.Remove(path)
-		}, true
-	}
-	// A lock left behind by a launch that is gone is taken over: a lock file
-	// older than the longest a launch can wait cannot belong to a live one.
-	if info, statErr := os.Stat(path); statErr == nil && time.Since(info.ModTime()) > readyWait+time.Minute {
-		if os.Remove(path) == nil {
-			return proxyHost{}.Lock(path)
-		}
-	}
-	return func() {}, false
-}
+// Lock is in proxylock_unix.go and proxylock_windows.go: the lock is the
+// operating system's, so that it goes away with a launch that is killed.
 
 func (proxyHost) ReadRecord(path string) []byte {
 	data, err := os.ReadFile(path)
