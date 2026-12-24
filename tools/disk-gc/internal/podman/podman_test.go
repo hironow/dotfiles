@@ -216,11 +216,11 @@ func TestANameThatWasNotSeenBelongsToSomebodyElse(t *testing.T) {
 		seen, carried []string
 		want          string
 	}{
-		"the same names":    {[]string{"a:1", "b:2"}, []string{"a:1", "b:2"}, ""},
-		"one name went":     {[]string{"a:1", "b:2"}, []string{"a:1"}, ""},
-		"no name is left":   {[]string{"a:1"}, nil, ""},
-		"a keep name came":  {[]string{"a:1"}, []string{"a:1", "keep/m:1"}, "keep/m:1"},
-		"nothing was seen":  {nil, []string{"a:1"}, "a:1"},
+		"the same names":     {[]string{"a:1", "b:2"}, []string{"a:1", "b:2"}, ""},
+		"one name went":      {[]string{"a:1", "b:2"}, []string{"a:1"}, ""},
+		"no name is left":    {[]string{"a:1"}, nil, ""},
+		"a keep name came":   {[]string{"a:1"}, []string{"a:1", "keep/m:1"}, "keep/m:1"},
+		"nothing was seen":   {nil, []string{"a:1"}, "a:1"},
 		"the first one came": {[]string{"b:2"}, []string{"a:1", "b:2"}, "a:1"},
 	} {
 		if got := AddedName(c.seen, c.carried); got != c.want {

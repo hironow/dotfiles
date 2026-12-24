@@ -356,8 +356,9 @@ func TestARunnerThatIsNoRunnerKeepsItsFolders(t *testing.T) {
 			put(t, h.at(instead+"x"))
 		}
 		// Without the link the runner may live in any bin.*, without the file
-		// .runner the folder may be anything.
-		want := []string{"bin.2.1", "externals.2.1", "actions-runner-linux-x64-2.1.tar.gz", "_work/_update", "_work/cold"}
+		// .runner the folder may be anything. The archive of the installer is
+		// no part of the runner, so it goes either way.
+		want := []string{"bin.2.1", "externals.2.1", "_work/_update", "_work/cold"}
 		if out, _ := h.run(t); !slices.Equal(h.there(), want) || !strings.Contains(out, "has no .runner") {
 			t.Errorf("%q: still there %q\n%s", instead, h.there(), out)
 		}
