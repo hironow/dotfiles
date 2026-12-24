@@ -231,9 +231,11 @@ headroom is installed via mise (`pypi:headroom-ai`).
 
 Each time `j-cc` or a Codex worker starts, it prepares the proxy in this order:
 
-1. If `/health` on the port recorded in `~/.cache/jev/headroom.json` reports a ready headroom proxy, reuse it
-2. Otherwise, start `headroom proxy --host 127.0.0.1` on a free port (with beacon off) and record the port once ready; append output to `~/.cache/jev/headroom-proxy.log`
-3. If headroom is missing or fails to start, report it and launch without headroom
+1. If `/health` on the port recorded in `~/.cache/jev/headroom.json` reports a ready headroom proxy, reuse it. No lock is needed, so any number of launches can do this at once
+2. Otherwise, take the launch lock. If another launch holds it, that one is starting the proxy: report it and launch without headroom
+3. If the record is younger than 60 seconds, a proxy is still starting there: wait for it
+4. Otherwise, record a free port, start `headroom proxy --host 127.0.0.1` on it (with beacon off), and wait up to 60 seconds for it; append output to `~/.cache/jev/headroom-proxy.log`
+5. If headroom is missing or fails to start, clear the record, report it, and launch without headroom
 
 `j-pi` runs the same setup at launch so Codex workers have a ready proxy (without routing Pi's own traffic through it).
 Every time `j-cc` or `j-pi` starts, it prints the dashboard URL (`http://127.0.0.1:<port>/dashboard`), and opens it in a browser only when that launch started a new proxy.
@@ -243,7 +245,7 @@ To open it later, use `just headroom-dashboard` (plain `headroom dashboard` open
 The proxy stays running after `j-cc` exits and is reused on subsequent launches (the few-second startup happens only once).
 To disable it, launch with `JEV_HEADROOM=off`.
 If the proxy stops mid-session, that session loses model access, so restart `j-cc` (which starts a new proxy).
-Starting two `j-cc` sessions nearly simultaneously may start two proxies (each uses its own).
+When two `j-cc` sessions start at almost the same time and no proxy is ready, the first one starts it and the second launches without headroom; restart the second one to use the proxy.
 
 The headroom version is pinned (`config/mise/config.toml`) and bumped manually.
 After bumping, verify two invariants with `just doctor`.

@@ -80,15 +80,15 @@
 | 記録 | `proxyRecord` | `tools/jev/internal/proxy/proxy.go` | `func WriteRecord(` |
 | `/health` の答え | `healthAnswer` | `tools/jev/internal/proxy/proxy.go` | `func (h Health) IsHeadroom(` |
 | 待ちの上限 | `readyDeadline` | `tools/jev/headroom.go` | `const readyWait = 60 * time.Second` |
-| 見つけられない proxy | `lostProxy` | `tools/jev/headroom.go` | `and starts its own` |
+| 見つけられない proxy | `lostProxy` | `tools/jev/internal/proxy/proxy.go` | `func (r Record) Fresh(` |
 | 置き場所 | `destination` | `tools/jev/pi.go` | `destination := filepath.Join(agentDir, "extensions", name)` |
 | 我々が置いたファイル | `placedByUs` | `tools/jev/internal/piagent/egm.go` | `ExtensionMarker = ` |
 | いまの source と同じファイル | `currentFile` | `tools/jev/internal/piagent/piagent.go` | `func Current(` |
-| 古い我々のコピー | `staleFile` | `tools/jev/launch.go` | `stale` |
+| 古い我々のコピー | `staleFile` | `tools/jev/internal/piagent/piagent.go` | `ExtensionStale ExtensionState = ` |
 | 人のファイル | `userFile` | `tools/jev/pi.go` | `refusing to replace ` |
 | 引き取り | `takeOver` | `tools/jev/internal/piagent/piagent.go` | `TakeOver Action = "take-over"` |
 | 退役 | `retirement` | `tools/jev/pi.go` | `func (w World) retireExtensions(` |
-| 鍵ファイル | `keyFile` | `tools/jev/key.go` | `var keyFiles = []string{` |
+| 鍵ファイル | `keyFile` | `tools/jev/internal/keyfile/source.go` | `func Files(` |
 | 権限の判定 | `aclVerdict` | `tools/jev/internal/keyfile/keyfile.go` | `func WindowsPrivate(` |
 | 鍵の受け渡し | `keyHandoff` | `tools/jev/internal/launch/launch.go` | `JEV_KEY_HANDOFF` |
 | 鍵の受け渡し | `keyHandoff` | `config/pi/extensions/jev-sonnet-fallback.ts` | `JEV_KEY_HANDOFF` |

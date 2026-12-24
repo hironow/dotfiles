@@ -296,7 +296,7 @@ module locked {
       .expect(live("p1") and live("p2"))
 }
 
-// いまのコード(Go): 鍵で 1 つに限り、起こす前に port を記録する。
+// 鍵で 1 つに限り、起こす前に port を記録する。
 module recorded_first {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false, WAIT_FOR_RECORD = false, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
 
@@ -404,10 +404,10 @@ module shares_ready {
       .expect(using.get("l2") == "none")
 }
 
-// 同じ設計から仮定だけ外す。用意の途中で上限が過ぎうると、何が起きるかを見る。
+// いまの Go から仮定だけ外す。用意の途中で上限が過ぎうると、何が起きるかを見る。
 module waits_without_the_assumption {
   import proxy_handover(LOCK = true, RECORD_FIRST = true, RECORD_IDENTITY = false,
-    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = false).*
+    WAIT_FOR_RECORD = true, READY_WITHIN_LIMIT = false, TRUSTS_RECORD = false, LOOKS_FIRST = true).*
 
   // 用意の途中で上限が過ぎ、2 本目が別の port を起こした後で、1 本目が答え始める。
   run theSlowProxyIsLostTest =

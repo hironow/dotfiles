@@ -398,7 +398,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | `jev pi egm-release --json` | `egm_release` / `deploy_egm_release` | `claude_plugins.py`、`codex_agy_plugins.py` |
 | `jev pi egm-required-paths` | `--egm-required-paths` | `just agent-bump egm` |
 | `jev pi refresh-rtk` | `rtk_pi_refresh.py` | `just rtk-pi-refresh` |
-| `jev facts --json` | doctor が import していた部分 | `ai_tools_check.py` |
+| `jev facts --json --source <dir>` | doctor が import していた部分と、build の古さ | `ai_tools_check.py` |
 
 **Jev の外から import している人。** `install_pi_extensions.py` を消すと止まるものを、もう一度全部探した。4 つある。
 
@@ -410,7 +410,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 **binary が無いときの、この 2 本。** `claude_plugins.py` と `codex_agy_plugins.py` は、`output/jev/jev` が無ければ `just jev-build` を案内する 1 行を出す。deploy のときはその step だけが失敗し(`deploy.sh` はほかの step を続ける)、`--check` のときは WARN の行を返す。判定を Python に写して動かし続けることはしない。
 
-**doctor の答えの出どころ。** `ai_tools_check.py` は Python のまま残る(doctor は別の agent が別に移す)。import を消し、`jev facts --json` を 1 回呼んで、鍵の出どころ(`environment` / ファイル名 / 無し、他人に読めるか、`TYPESAFE_API_KEY=` の行が有るか。鍵そのものは出さない)、記録された proxy の port と `/health` の答え、`proxy` に渡す flag の一覧、拡張が置けているかを受け取る。判定の文は、いままでどおり `ai_tools_check.py` が組み立てる。こうすれば、同じ判定が Python と Go に並ばない。doctor を Go に移す agent は、この `facts` をそのまま呼ぶか、`internal/` の core を import すればよい。
+**doctor の答えの出どころ。** `ai_tools_check.py` は Python のまま残る(doctor は別の agent が別に移す)。import を消し、`jev facts --json --source tools/jev` を 1 回呼んで、この build がいまの source から作られたか、鍵の出どころ(`environment` / ファイル名 / 無し、他人に読めるか、`TYPESAFE_API_KEY=` の行が有るか。鍵そのものは出さない)、記録された proxy の port と `/health` の答え、`proxy` に渡す flag の一覧、拡張が置けているかを受け取る。判定の文は、いままでどおり `ai_tools_check.py` が組み立てる。こうすれば、同じ判定が Python と Go に並ばない。doctor を Go に移す agent は、この `facts` をそのまま呼ぶか、`internal/` の core を import すればよい。
 
 **core(値だけ、I/O 無し)。**
 
@@ -441,7 +441,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 **Windows で host を起こすとき。** Go と Python で違うので、2 つ書いておく。どちらも Go 1.27.5 の `src/os/exec/exec.go` と、この PC の `PATHEXT` で確かめた。
 
-- **`.cmd` の shim に prompt を渡さない。** `claude` と `pi` は、この PC では mise か npm の `.cmd` の shim である。Go の `exec.Command` は、`CommandLineToArgvW` の規則で引数を 1 本の command line に組み立てる。`cmd.exe`(つまり全部の batch file)は別の規則で読み戻すので、prompt の中の `&`、`|`、`^`、`%名前%`、引用符が、本文ではなく `cmd.exe` への指示として読まれうる。Go の注釈も、この場合は自分で組み立てて `SysProcAttr.CmdLine` に渡せと書いている。そこで `jev launch` は、まず shim の先の本物(`mise which`、shim の隣の `.exe`)を探し、見つからず `.cmd` か `.bat` しか無いときだけ、`cmd.exe` の規則で自分で組み立てて `CmdLine` に渡す。改行は `cmd.exe` の command line に入れられないので、そのときだけは mangle した command を動かさず、1 行の理由を出して止める(prompt が壊れて伝わるより良い)。batch の shim に `& | ^ % " ' 改行 日本語` を含む prompt を渡すテストを、Windows の CI に入れる。`.ps1` の shim は、この PC の `PATHEXT`(`.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.PY;.PYW;.CPL`)に入っていないので、素の名前では Python でも Go でも解決されない。扱わない。
+- **`.cmd` の shim は動かさず、その先の本物を起こす。** `cmd.exe`(つまり全部の batch file)は、引用符を自分の規則で読む。しかも、shim の先の program の読み方も 1 つではない。`""` を 1 つの引用符と読んで引用を続けるもの(Node、Rust)と、そこで引用を終えるもの(Go、`CommandLineToArgvW`)がある。新しい session は `--settings` と `--agents` に JSON をいつも渡すので、どの組み立て方でも、壊れて届く相手が残る。そこで `jev launch` は、PATH で見つかったのが `.cmd` か `.bat` なら `mise which` で本物を探して起こす。見つからなければ、理由と直し方(mise で入れ直す)を出して止める。Windows の CI に、JSON と `& | ^ % " ' 改行 日本語` を含む本当の引数が、shim の先の program にそのまま届くテストを入れた。はじめにこの節は「`claude` と `pi` は、この PC では `.cmd` の shim である」と書いていた。いまの mise(`mise\shims`)が置く shim は `claude.exe` のような本物の `.exe` で、`.cmd` は通らない(2026-12-25 に確かめた)。
 - **Ctrl-C と終了コード。** Unix は `syscall.Exec` で自分を host に置き換えるので、親はいなくなり、いままでと同じになる。Windows には置き換えが無いので、`jev` が親のまま残る。Ctrl-C の console の event は、その console につながった process 全部に届く。`jev` 側は `os/signal` で割り込みを無視し、host が受け取って自分で終わるのを待ち、host の終了コードでそのまま終わる。`jev` が先に死ぬと、shell が host より先に戻ってしまう。いまの Python が Ctrl-C でどう見えるかは確かめていない。
 
 **library。** JSON は `github.com/goccy/go-json`。Windows の ACL と job object に `golang.org/x/sys/windows` を足す(理由は PR に書く。標準ライブラリに `GetNamedSecurityInfo` の宣言が無く、`syscall.NewLazyDLL` で自前に宣言するより、Go の開発元が保守する宣言を使うほうが安全。`tools/dns-records` の `golang.org/x/net` と同じ扱い)。YAML は足さない。Pi の agent の template は `@PYTHON@` と `@SCRIPT@` を文字列として差し替えているだけで、YAML として読み書きしていない。
@@ -478,8 +478,14 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **Pi の agent のファイルが link のときは、追って読まずに断る。** 元は link をたどって中身を
   読み、我々のものと見ていた。link の先は人が差し替えられるので、`jev pi install` は link を
   「人のファイル」として扱い、理由を 1 行出して次へ進む。
-- **batch の shim に渡せない文字を増やした。** 改行だけでなく、`%`、`!`、`^`、`"`、`<`、`>`、
-  `&`、`|`、`(`、`)`、復帰も断る。`cmd.exe` の規則では、どれも本文として渡しきれない。
+- **proxy は、鍵を取る前にも見る。** はじめは、記録を鍵の後でしか見なかった。Codex の worker を
+  同時に 6 つ起こすと、用意できている proxy が在っても、鍵を取れた 1 つしかそれを通さなかった
+  (PR #840 の review)。いまは、記録の proxy が答えれば鍵を取らずに使う。鍵が要るのは起こすときだけ
+  である。
+- **hook は、鍵が無いときは何も書き換えない。** Python と同じにした。はじめの Go は、Jev に聞けない
+  ときの決まりの値で worker を書き換えていた。
+- **Codex の runner は、4 MiB を超える prompt を断る。** 時間の上限は元と同じく置かない。切り詰めた
+  prompt は別の仕事になるので、短くして渡すことはしない。
 - **`jev pi install` の出力は、command ごとにまとめて出す。** 元は子の出力をそのまま流していた。
   並ぶ順を決めるため、1 つの command が終わってからまとめて出す。
 - **`settings.json` の key の並びが変わる。** Go の JSON は key を並べ替えて書く。値は変えない。
@@ -528,9 +534,9 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | 権限の判定 | | その鍵ファイルを使ってよいかの判定(POSIX の mode、Windows の ACL) |
 | effort の決め方 | | Jev の答えから effort を決める規則 |
 
-**モデル 1: proxy の受け渡し(`Spec/proxy_handover.qnt`)。** 設計を 4 つ比べる。
+**モデル 1: proxy の受け渡し(`Spec/proxy_handover.qnt`)。** はじめに、設計を 4 つ比べた。
 
-1. `now`(いまのコード): 鍵無し。空き port を選ぶ → 起こす → 用意できるまで待つ → 記録する。
+1. `now`(移行前の Python): 鍵無し。空き port を選ぶ → 起こす → 用意できるまで待つ → 記録する。
 2. `locked`: 鍵を取り、「確かめる・起こす・待つ・記録する」をまとめる。
 3. `recorded_first`: 鍵を取り、**起こす前に port を記録してから**起こす。
 4. `recorded_with_identity`: さらに**記録に proxy の素性も書き**、その素性が生きている間は別の port を選ばない。
@@ -550,12 +556,14 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | `locked` | 反例 | 成り立つ | 反例 |
 | `recorded_first` | 反例 | 成り立つ | 反例 |
 | `recorded_with_identity` | 成り立つ | 成り立つ | 成り立つ |
+| `waits_for_record`(後から足した) | 成り立つ | 成り立つ | 成り立つ |
+| `shares_ready`(いまの Go) | 成り立つ | 成り立つ | 成り立つ |
 
-`usesOnlyReadyProxy` は、どの設計でも反例が出ない。
+`usesOnlyReadyProxy` は、記録を信じて `/health` を確かめ直さない設計(`trusts_the_record`)でだけ破れる。
 
 **見込みとの違いは 1 つ。** 「起こす前に port を記録すれば `settledNoLostProxy` は保たれる」と書いていたが、**保たれない**。記録された port の proxy がまだ用意の途中だと、次の起動はそれを「いない」と読んで別の port を選び、前の 1 本が残る。閉じるには `recorded_with_identity` まで要る。
 
-**決め。** Go に入れるのは `recorded_first`(鍵 + 起こす前に記録)までにする。残る隙間は反例の主張として用語集に残し、素性まで書くかは所有者への問いにする。理由は、素性を見る設計は process の生死を見ることになり、素性が別の process に回ると誰も proxy を起こさなくなる(モデルの外の害)ことと、用意中に来た 1 本が proxy 無しで動く費用があることである。`now` から `recorded_first` への改善(同時に 2 本起こさない、途中にいる起動が 1 つ)は、これで手に入る。
+**決め。** はじめは `recorded_first`(鍵 + 起こす前に記録)までにすると決め、その後で 2 つ進めた。1 つは、記録に起こし始めた時刻も書き、若い記録の port を待つこと(`waits_for_record`)。素性を見る設計は process の生死を見ることになり、素性が別の process に回ると誰も proxy を起こさなくなる(モデルの外の害)が、時刻ならそれが起きない。もう 1 つは、鍵を取る前にも記録を見ること(`shares_ready`)。使える proxy が在るのに鍵が空かないだけで通さない、という反例が `waits_for_record` に出る(`readyProxyIsUsed`)。Go に入っているのは `shares_ready` である。どちらも「proxy は待ちの上限までに用意できるか、そうでなければ process ごと終わる」という仮定の下で成り立つ。詳しくは `glossary/docs/findings-jev.md`。
 
 **モデル 2: 拡張の置き場所(`Spec/extension_placement.qnt`)。** 設計を 2 つ比べる。
 
@@ -603,7 +611,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 `tests/unit/jev_effort_cases.json`、`jev_codex_cases.json`、`jev_questions.json` は消さない。Pi の拡張(TypeScript)は移さないので、この 3 つが Go の core と拡張の答えをそろえる唯一の場所になる。Go のテストと `bun test` の両方が読む。
 
-**binary の作り方と、無いときの道。** `go run` は使わない。`j-cc` は対話で何度も動き、hook は Agent の launch ごとに動くので、毎回の build は遅い。`output/jev/jev`(Windows は `jev.exe`)を `just jev-build` が作り、recipe と `j-cc` / `j-pi` はそれを動かす。`just deploy` が build する。build が無いか古いとき(`--source` で見る。`crypto-doctor` と同じ)、doctor が WARN で build のコマンドを出す。
+**binary の作り方と、無いときの道。** `go run` は使わない。`j-cc` は対話で何度も動き、hook は Agent の launch ごとに動くので、毎回の build は遅い。`output/jev/jev`(Windows は `jev.exe`)を `just jev-build` が作り、recipe と `j-cc` / `j-pi` はそれを動かす。`just deploy` が build する。build が無いか古いとき(`--source` で見る。`crypto-doctor` と同じ)、doctor が `jev-build` の行で WARN と build のコマンドを出す。答えが無いときは、鍵や proxy のことは何も言わない。
 
 **binary が無くても、起動は止めない。鍵は渡さない。** Jev の経路が壊れても launch は止めない、という今の約束をそのまま守る。`j-cc` / `j-pi` の関数は、`output/jev/jev` が無ければ `just jev-build` を案内する 1 行を出し、素の `claude` / `pi` に引数を渡す。ただし**その子の環境から `TYPESAFE_API_KEY` と `TYPESAFE_AI_API_KEY` を外す**。今のランチャーは、起動するどの子からもこの 2 つを外しており(`build_env`)、この計画も「鍵は `jev` の中だけに置き、子の環境にも渡さない」と書いている。素の host に渡してしまえば、その約束が抜け道で破れる。
 
@@ -619,7 +627,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 - **Windows の `$PROFILE` の関数**と、**開いたままの zsh に残っている関数**は、消えた `jev_launch.py` を呼ぶので、`j-cc` / `j-pi` がその場で失敗する。素の `claude` / `pi` は動く。直すのは `just deploy`(zsh は開き直す)。
 - **deploy 済みの Pi の agent** には `jev_codex_exec.py` の絶対 path が焼き込まれている。`j-pi` は起動できるが、Codex の worker を呼んだところで失敗する。そこで `jev launch pi` は、agent の定義が**この checkout の program を指しているとき**だけ Codex の worker を使えるとみなし(今はファイルが在るかだけを見ている)、そうでなければ 1 行で理由を出し、`just pi-extensions-install` を案内する。`JEV_CODEX_AGENTS` も立てない。
-- doctor の `win-deploy` は、`$PROFILE` の印を `starship init`、`mise activate`、`mise node corepack` の 3 つしか見ていない。Jev の段落は「在る」ので、古いままでも何も言わない。`mise activate` と同じやり方で、段落の中身が古いことを見る検査を足す。
+- doctor の `win-deploy` は、`$PROFILE` の Jev の段落が無いとき(`profile:jev`)と、中身が古いとき(`profile:jev-outdated`)に知らせ、`just deploy` を案内する。段落の本文は `scripts/ps_profile_lib.sh` に置き、deploy と doctor が同じものを使う。
 - PR の本文にも、この 3 つと「`just deploy` で終わる」ことを書く。
 
 ### 確かめ方
@@ -639,7 +647,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **鍵が渡るのは、置いてある拡張が source と 1 バイトも違わないときだけにする。** 人の書いた TypeScript に鍵が渡るほうが重い。書き換えてある machine では、鍵が渡らず、理由の 1 行が出る。戻し方は、書き換えが 1 行目の印を残しているなら `just pi-extensions-install` で上書きされる。印ごと変えてあると、installer は「人のファイル」として上書きを断るので、その人がファイルを別の場所へ移してから `just pi-extensions-install` を動かす。「手で書き換えてあっても `just pi-extensions-install` で戻る」と前に書いたのは、いつでもそうとは限らない。
 - **`jev pi install` は `tools/jev` に置く。** 鍵の渡し先の判定(我々のファイルかどうか)を `jev launch` と共有するからである。段階 3 の 5 つ目「agent home への同期」の CLI ができたときに、そちらへ移すかどうかを決め直す。この計画にそう書いておく。
 
-- **proxy の受け渡しは `recorded_first` まで入れる。** 見つけられない proxy が残る隙間は、モデルで示したうえで残す(上の「モデル 1」)。
+- **proxy の受け渡しは `shares_ready` まで入れる。** 起こす前に port と時刻を記録し、若い記録の port を待ち、使える proxy は鍵を取らずに使う(上の「モデル 1」)。
 
 前に所有者へ残していた 2 つは、どちらも決まった。用語集でも決定済みの主張にする。
 

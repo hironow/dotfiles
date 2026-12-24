@@ -107,7 +107,7 @@ func DeclaredItems(claude Marketplaces, pi []string, skills Skills, installer st
 		if name == egmMarketplace {
 			m := regexp.MustCompile(`EGMCommit = "([0-9a-f]{40})"`).FindStringSubmatch(installer)
 			if m == nil {
-				return Declarations{}, fmt.Errorf("%s: no EGM_COMMIT line", JevEGMPins)
+				return Declarations{}, fmt.Errorf("%s: no EGMCommit line", JevEGMPins)
 			}
 			it.Kind, it.Commit = EGM, m[1]
 		}

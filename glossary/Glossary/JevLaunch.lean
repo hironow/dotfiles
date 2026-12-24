@@ -6,8 +6,8 @@ import Glossary.Claim
 `j-cc` と `j-pi` が Claude Code と Pi を起こすときの言葉。Jev に 1 回たずねて effort を決め、
 headroom の proxy を用意し、Pi の home に拡張と agent を置く。`scripts/jev_core.py`、
 `scripts/jev_launch.py`、`scripts/jev_headroom.py`、`scripts/install_pi_extensions.py` を読んで
-書いた。用語集を書いたときは、既存のコードを変えていない。直した設計は、これから `tools/jev`
-(Go)に入れる([計画](../../docs/plan/go-cli-migration.md)の「段階 3 の 2 つ目」)。
+書いた。用語集を書いたときは、既存のコードを変えていない。直した設計は、`tools/jev`
+(Go)に入れた([計画](../../docs/plan/go-cli-migration.md)の「段階 3 の 2 つ目」)。
 -/
 
 namespace Glossary.JevLaunch
@@ -46,7 +46,7 @@ def terms : List (Entry Term Ctx) := [
     gloss := "headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の machine に 1 つで足りる",
     anchors := ["tools/jev/headroom.go#func (w World) proxyPort("] },
   { id := launchLock, label := "起動の鍵", role := some .hold, context := .proxy,
-    gloss := "「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を OS の鍵で取る(Unix は flock、Windows は共有を許さない open)。ファイルは消さない。鍵は OS が持つので、起動がどう落ちても次の起動に残らない。鍵が空かない起動は、待たずに proxy 無しで起こす",
+    gloss := "「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。記録された proxy が答えるときは、鍵を取らずに使い回す。`~/.cache/jev/headroom.lock` を OS の鍵で取る(Unix は flock、Windows は共有を許さない open)。ファイルは消さない。鍵は OS が持つので、起動がどう落ちても次の起動に残らない。鍵が空かない起動は、待たずに proxy 無しで起こす",
     defDeps := [launch, proxy],
     anchors := ["tools/jev/proxylock_unix.go#func (proxyHost) Lock(", "tools/jev/proxylock_windows.go#func (proxyHost) Lock(", "tools/jev/headroom.go#release, taken := w.Proxy.Lock("] },
   { id := proxyRecord, label := "記録", role := some .entitlement, context := .proxy,
@@ -64,7 +64,7 @@ def terms : List (Entry Term Ctx) := [
   { id := lostProxy, label := "見つけられない proxy", context := .proxy,
     gloss := "動いているのに、どの記録も指していない proxy。誰も使わず、誰も止めず、port と memory を持ち続ける",
     defDeps := [proxy, proxyRecord],
-    anchors := ["tools/jev/headroom.go#and starts its own"] },
+    anchors := ["tools/jev/internal/proxy/proxy.go#func (r Record) Fresh("] },
 
   -- Pi の home
   { id := destination, label := "置き場所", role := some .resource, context := .piHome,
@@ -82,7 +82,7 @@ def terms : List (Entry Term Ctx) := [
   { id := staleFile, label := "古い我々のコピー", context := .piHome,
     gloss := "1 行目の印は我々のものだが、いまの source と同じではないコピー。`git pull` のたびに、次の `just deploy` までの間ずっとこの形になる。人が中身だけ書き換えたものと、この時点では見分けられない。deploy はどちらも置き換え、起動はどちらにも鍵を渡さず、理由と直し方を 1 行出す",
     defDeps := [placedByUs, currentFile],
-    anchors := ["tools/jev/launch.go#stale"] },
+    anchors := ["tools/jev/internal/piagent/piagent.go#ExtensionStale ExtensionState = "] },
   { id := userFile, label := "人のファイル", context := .piHome,
     gloss := "置き場所に在る、我々が置いたのではない中身。deploy は決して置き換えず、退役もさせず、理由を出して次の置き場所に進む",
     defDeps := [destination, placedByUs],
@@ -100,7 +100,7 @@ def terms : List (Entry Term Ctx) := [
   { id := keyFile, label := "鍵ファイル", context := .jev,
     gloss := "`~/.config/jev/env`(無ければ `~/.env`)。`TYPESAFE_API_KEY` の行を持つ。他人が読めるなら使わない。読み込むだけで、shell として実行はしない",
     defDeps := [launch],
-    anchors := ["tools/jev/key.go#var keyFiles = []string{"] },
+    anchors := ["tools/jev/internal/keyfile/source.go#func Files("] },
   { id := aclVerdict, label := "権限の判定", context := .jev,
     gloss := "鍵ファイルを使ってよいかの判定。POSIX では、持ち主が自分で、group と other に権限が無いこと。Windows では、持ち主と Allow の ACE が全部、自分か SYSTEM か Administrators であること",
     defDeps := [keyFile],
@@ -306,19 +306,25 @@ def claims : List (Claim Term) := [
     statement := "起こす前に port を記録すれば、1 台の machine で動いている proxy は多くても 1 つになる",
     verdict := .counterexample, evidence := .violated (handover "recorded_first" "atMostOneProxy") },
 
-  -- proxy: 記録に時刻も書き、若い記録の port を待つ(いまの Go が入れた設計)
+  -- proxy: 記録に時刻も書き、若い記録の port を待つ。記録は鍵を取る前にも見る(いまの Go)
   { about := [interruption, lostProxy, proxyRecord, readyDeadline],
-    statement := "記録に起こし始めた時刻も書き、待ちの上限より若い記録の port が答えないときは別の port を選ばずにその port を待てば、起動が全部終わったとき、見つけられない proxy は残らない(仮定: proxy は上限までに用意できるか、そうでなければ process ごと終わる)",
-    verdict := .proved, evidence := .holds (handover "waits_for_record" "settledNoLostProxy") },
+    statement := "記録に起こし始めた時刻も書き、待ちの上限より若い記録の port が答えないときは別の port を選ばずにその port を待つ。記録は、鍵を取る前にも見る。この設計では、起動が全部終わったとき、見つけられない proxy は残らない(仮定: proxy は上限までに用意できるか、そうでなければ process ごと終わる)",
+    verdict := .proved, evidence := .holds (handover "shares_ready" "settledNoLostProxy") },
   { about := [interruption, proxy, proxyRecord, readyDeadline],
     statement := "同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる",
-    verdict := .proved, evidence := .holds (handover "waits_for_record" "atMostOneProxy") },
+    verdict := .proved, evidence := .holds (handover "shares_ready" "atMostOneProxy") },
   { about := [launchLock, launch, proxy],
     statement := "同じ設計で、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである",
-    verdict := .proved, evidence := .holds (handover "waits_for_record" "noTwoInFlight") },
+    verdict := .proved, evidence := .holds (handover "shares_ready" "noTwoInFlight") },
   { about := [proxyRecord, healthAnswer, directLaunch],
     statement := "同じ設計で、通すのは `/health` が headroom として答えた proxy だけである",
-    verdict := .proved, evidence := .holds (handover "waits_for_record" "usesOnlyReadyProxy") },
+    verdict := .proved, evidence := .holds (handover "shares_ready" "usesOnlyReadyProxy") },
+  { about := [launchLock, proxyRecord, directLaunch],
+    statement := "同じ設計で、使える proxy が記録に在るとき、起動は必ずそれを通す。ほかの起動が鍵を持っていてもよい",
+    verdict := .proved, evidence := .holds (handover "shares_ready" "readyProxyIsUsed") },
+  { about := [launchLock, proxyRecord, directLaunch],
+    statement := "記録を鍵の後でしか見なくても、使える proxy が記録に在るとき、起動は必ずそれを通す",
+    verdict := .counterexample, evidence := .violated (handover "waits_for_record" "readyProxyIsUsed") },
   { about := [readyDeadline, interruption, lostProxy],
     statement := "その仮定を外し、用意の途中で上限が過ぎうるとすると、同じ設計でも見つけられない proxy が残る",
     verdict := .counterexample,
