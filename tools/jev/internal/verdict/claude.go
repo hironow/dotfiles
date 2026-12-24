@@ -25,23 +25,33 @@ type Subagent struct {
 	Commands []string
 }
 
-var (
-	// providerLimit matches the CLI's own "you hit your limit" result.
-	providerLimit = regexp.MustCompile(`^You've hit your ((weekly|daily|session|5-hour) )?limit\b`)
-	// loggedOut matches the CLI's own "no login" result.
-	loggedOut = regexp.MustCompile(`^(Not logged in\b|Failed to authenticate: OAuth session expired)`)
-	// rejectedKey matches Claude Code's diagnostic for a hook output it did not
-	// understand, and not words quoted inside an accepted payload.
-	rejectedKey = regexp.MustCompile(`^(.*?\[(DEBUG|ERROR)\]\s+)?Hook (JSON )?output[^\n{}]*` +
+// providerLimit matches the CLI's own "you hit your limit" result.
+func providerLimit() *regexp.Regexp {
+	return regexp.MustCompile(`^You've hit your ((weekly|daily|session|5-hour) )?limit\b`)
+}
+
+// loggedOut matches the CLI's own "no login" result.
+func loggedOut() *regexp.Regexp {
+	return regexp.MustCompile(`^(Not logged in\b|Failed to authenticate: OAuth session expired)`)
+}
+
+// rejectedKey matches Claude Code's diagnostic for a hook output it did not
+// understand, and not words quoted inside an accepted payload.
+func rejectedKey() *regexp.Regexp {
+	return regexp.MustCompile(`^(.*?\[(DEBUG|ERROR)\]\s+)?Hook (JSON )?output[^\n{}]*` +
 		`\bunrecognized key(s|\(s\))?( in object| \(ignored\))?:\s*` +
 		`(["']?\w+["']?,\s*)*["']?updatedInput["']?(\s*[,.]|$)`)
-	// agentTypeNotFound matches Claude Code answering a delegated call itself.
-	agentTypeNotFound = regexp.MustCompile(`(?i)Agent type\b.*\bnot found`)
-)
+}
+
+// agentTypeNotFound matches Claude Code answering a delegated call itself.
+func agentTypeNotFound() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)Agent type\b.*\bnot found`)
+}
 
 // HasProviderLimit says whether the provider stopped the run. Only the CLI's
 // own error fields are read, never text it quoted from the user or a tool.
 func HasProviderLimit(streamLines []string) bool {
+	limit := providerLimit()
 	for _, one := range events(streamLines) {
 		if one.Type == "assistant" && one.Error == "rate_limit" {
 			// The stream may omit the transcript-only marker. When it is there
@@ -51,7 +61,7 @@ func HasProviderLimit(streamLines []string) bool {
 			}
 		}
 		if one.Type == "result" && isTrue(one.IsError) {
-			if result, ok := text(one.Result); ok && providerLimit.MatchString(result) {
+			if result, ok := text(one.Result); ok && limit.MatchString(result) {
 				return true
 			}
 		}
@@ -62,11 +72,12 @@ func HasProviderLimit(streamLines []string) bool {
 // IsLoggedOut says whether the CLI ended before any request because it has no
 // login. Nothing was tested, so this is not a defect.
 func IsLoggedOut(streamLines []string) bool {
+	out := loggedOut()
 	for _, one := range events(streamLines) {
 		if one.Type != "result" || !isTrue(one.IsError) {
 			continue
 		}
-		if result, ok := text(one.Result); ok && loggedOut.MatchString(result) {
+		if result, ok := text(one.Result); ok && out.MatchString(result) {
 			return true
 		}
 	}
@@ -77,6 +88,7 @@ func IsLoggedOut(streamLines []string) bool {
 // with "not found": the Codex plugin is not installed here, so that path
 // cannot be checked.
 func CodexAgentMissing(streamLines []string) bool {
+	notFound := agentTypeNotFound()
 	calls := map[string]bool{}
 	for _, one := range events(streamLines) {
 		if one.Message == nil {
@@ -90,7 +102,7 @@ func CodexAgentMissing(streamLines []string) bool {
 					calls[b.ID] = true
 				}
 			case b.Type == "tool_result" && calls[b.ToolUseID] && isTrue(b.IsError):
-				if agentTypeNotFound.MatchString(resultText(b.Content)) {
+				if notFound.MatchString(resultText(b.Content)) {
 					return true
 				}
 			}
@@ -156,8 +168,9 @@ func AnalyzeClaude(streamLines []string, records []launch.Record, subagents []Su
 
 func analyzeWorker(streamLines []string, records []launch.Record, subagents []Subagent, debugLog string) Report {
 	limited := HasProviderLimit(streamLines)
+	rejected := rejectedKey()
 	for _, line := range strings.Split(debugLog, "\n") {
-		if rejectedKey.MatchString(strings.TrimRight(line, "\r")) {
+		if rejected.MatchString(strings.TrimRight(line, "\r")) {
 			return Report{Fail, "Claude Code rejected the hook output schema for updatedInput (see the debug log)", nil}
 		}
 	}

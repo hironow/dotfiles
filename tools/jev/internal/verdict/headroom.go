@@ -21,7 +21,9 @@ const (
 )
 
 // codexLimit matches the Codex runner's own "stopped by a limit" message.
-var codexLimit = regexp.MustCompile(`(?i)usage limit|rate limit|\b429\b`)
+func codexLimit() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)usage limit|rate limit|\b429\b`)
+}
 
 // Message is one message of a request the proxy logged.
 type Message struct {
@@ -144,7 +146,7 @@ func AnalyzeHeadroom(streamLines []string, records []launch.Record, proxied [][]
 // and the proxy's log. The runner's wording is never read for the routing:
 // only the proxy's record says where the request went.
 func AnalyzeCodexRun(returnCode int, final, stderr string, rows []Row) Report {
-	if returnCode != 0 && codexLimit.MatchString(stderr) {
+	if returnCode != 0 && codexLimit().MatchString(stderr) {
 		return Report{Blocked, "a Codex usage limit stopped the check", nil}
 	}
 	hits := 0

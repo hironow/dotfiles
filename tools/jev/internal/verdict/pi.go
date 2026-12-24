@@ -15,15 +15,21 @@ type WorkerMeta struct {
 	ExitCode *int `json:"exitCode"`
 }
 
-var (
-	// effortSuffix is the effort Jev picked, as the worker's model carries it.
-	effortSuffix = regexp.MustCompile(`:(medium|high)$`)
-	// usageLimit matches the provider errors that stop a session.
-	usageLimit = regexp.MustCompile(`\b429\b|rate_limit|insufficient_quota|RESOURCE_EXHAUSTED`)
-	// attribution: pi-background-tasks before 2.6.9 refuses Sonnet 5.5 on the
-	// anthropic provider.
-	attribution = regexp.MustCompile(`no Claude Code model policy`)
-)
+// effortSuffix is the effort Jev picked, as the worker's model carries it.
+func effortSuffix() *regexp.Regexp {
+	return regexp.MustCompile(`:(medium|high)$`)
+}
+
+// usageLimit matches the provider errors that stop a session.
+func usageLimit() *regexp.Regexp {
+	return regexp.MustCompile(`\b429\b|rate_limit|insufficient_quota|RESOURCE_EXHAUSTED`)
+}
+
+// attribution: pi-background-tasks before 2.6.9 refuses Sonnet 5.5 on the
+// anthropic provider.
+func attribution() *regexp.Regexp {
+	return regexp.MustCompile(`no Claude Code model policy`)
+}
 
 // Unknown says a count was not taken.
 const Unknown = -1
@@ -33,11 +39,13 @@ const Unknown = -1
 func AnalyzePi(returnCode int, stderr string, metas []WorkerMeta, subagentCalls int, errors []string) Report {
 	if len(metas) == 0 {
 		recorded := strings.Join(errors, "\n")
-		if attribution.MatchString(recorded) || attribution.MatchString(stderr) {
+		refused := attribution()
+		if refused.MatchString(recorded) || refused.MatchString(stderr) {
 			return Report{Blocked, "pi-background-tasks refused Sonnet 5.5 on the anthropic provider " +
 				"(older than 2.6.9); run just harden-env, then pi update --extensions", nil}
 		}
-		if usageLimit.MatchString(recorded) || (returnCode != 0 && usageLimit.MatchString(stderr)) {
+		limit := usageLimit()
+		if limit.MatchString(recorded) || (returnCode != 0 && limit.MatchString(stderr)) {
 			return Report{Blocked, "a usage limit stopped the session before a worker ran", nil}
 		}
 		if subagentCalls == 0 {
@@ -53,8 +61,9 @@ func AnalyzePi(returnCode int, stderr string, metas []WorkerMeta, subagentCalls 
 			orUnknown(meta.Agent), orUnknown(meta.Model), shownExit(meta.ExitCode)))
 	}
 	picks := make([]string, 0, len(metas))
+	jevEffort := effortSuffix()
 	for _, meta := range metas {
-		suffix := effortSuffix.FindStringSubmatch(meta.Model)
+		suffix := jevEffort.FindStringSubmatch(meta.Model)
 		if suffix == nil {
 			return Report{Fail, fmt.Sprintf("a worker ran as %s without a Jev effort suffix",
 				orModel(meta.Model)), evidence}

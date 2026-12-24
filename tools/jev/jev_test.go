@@ -12,6 +12,7 @@ import (
 	"github.com/hironow/dotfiles/tools/jev/internal/effort"
 	"github.com/hironow/dotfiles/tools/jev/internal/piagent"
 	"github.com/hironow/dotfiles/tools/jev/internal/proxy"
+	"github.com/hironow/dotfiles/tools/jev/internal/verdict"
 )
 
 // machine is one test's world: every port is a fake, and the two writers are
@@ -590,7 +591,7 @@ func TestEgmRequiredPathsAreAnswered(t *testing.T) {
 	if code := m.run([]string{"pi", "egm-required-paths"}, strings.NewReader("")); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
-	lines := splitLines(m.out.String())
+	lines := verdict.SplitLines(m.out.String())
 	if len(lines) != len(piagent.RequiredPaths()) || lines[0] != "LICENSE" {
 		t.Fatalf("paths = %v", lines)
 	}

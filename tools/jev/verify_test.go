@@ -273,7 +273,7 @@ func TestVerifyHeadroomFailsWhenTheProxyNeverGetsReady(t *testing.T) {
 	if !strings.Contains(m.said(), "FAIL: the headroom proxy did not get ready on 4000") {
 		t.Fatalf("output = %q", m.said())
 	}
-	var waited = m.clock.Slept[0]
+	waited := m.clock.Slept[0]
 	for _, d := range m.clock.Slept[1:] {
 		waited += d
 	}

@@ -29,12 +29,23 @@ type Report struct {
 	Evidence []string
 }
 
-// severity orders the verdicts, worst last.
-var severity = map[Status]int{Pass: 0, Partial: 1, Blocked: 2, Fail: 3}
+// severity orders the verdicts, worst last. A status this does not know is as
+// good as a pass, so an empty report never outranks a real one.
+func severity(status Status) int {
+	switch status {
+	case Partial:
+		return 1
+	case Blocked:
+		return 2
+	case Fail:
+		return 3
+	}
+	return 0
+}
 
 // Worse returns the report with the worse verdict; the first one wins a tie.
 func Worse(first, second Report) Report {
-	if severity[second.Status] > severity[first.Status] {
+	if severity(second.Status) > severity(first.Status) {
 		return second
 	}
 	return first

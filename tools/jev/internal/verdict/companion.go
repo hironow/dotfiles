@@ -8,10 +8,14 @@ import "strings"
 const punctuation = "();<>|&"
 
 // companionBooleans take no value.
-var companionBooleans = []string{"json", "write", "resume-last", "resume", "fresh", "background"}
+func companionBooleans() []string {
+	return []string{"json", "write", "resume-last", "resume", "fresh", "background"}
+}
 
 // companionValues take one.
-var companionValues = []string{"model", "effort", "cwd", "prompt-file"}
+func companionValues() []string {
+	return []string{"model", "effort", "cwd", "prompt-file"}
+}
 
 // CompanionArguments reads the flags of a simple companion invocation. It is
 // evidence only: the string is never run. A compound command, a substitution, a
@@ -41,6 +45,7 @@ func CompanionArguments(command string) (map[string]string, bool) {
 	if base(argv[1]) != "codex-companion.mjs" || argv[2] != "task" {
 		return nil, false
 	}
+	booleans, valued := companionBooleans(), companionValues()
 	values := map[string]string{}
 	for index := 3; index < len(argv); {
 		token := argv[index]
@@ -60,10 +65,10 @@ func CompanionArguments(command string) (map[string]string, bool) {
 		if option == "-m" {
 			name = "model"
 		}
-		if contains(companionBooleans, name) {
+		if contains(booleans, name) {
 			continue
 		}
-		if !contains(companionValues, name) {
+		if !contains(valued, name) {
 			return nil, false
 		}
 		if _, repeated := values[name]; repeated {

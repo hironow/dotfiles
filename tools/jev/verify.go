@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/jev/internal/launch"
@@ -19,6 +18,8 @@ const (
 	piVerifyTimeout = 15 * time.Minute
 	// proxyWait is how long a check's own proxy has to get ready.
 	proxyWait = 90 * time.Second
+	// piAttempts is how often the Pi probe may be run before its answer stands.
+	piAttempts = 2
 )
 
 const verifyUsage = `usage: jev verify claude | pi | headroom [claude|codex|rtk ...]`
@@ -48,38 +49,24 @@ const (
 
 // runVerify checks a live run end to end.
 func (w World) runVerify(argv []string) int {
-	if len(argv) == 0 {
+	plan, ok := verdict.ParseVerify(argv)
+	if !ok {
 		fmt.Fprintln(w.Err, verifyUsage)
 		return 2
 	}
-	switch argv[0] { //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
-	case "claude":
-		if len(argv) > 1 {
-			fmt.Fprintln(w.Err, verifyUsage)
-			return 2
-		}
+	switch plan.Check {
+	case verdict.ClaudeCheck:
 		return w.say("", w.verifyClaude())
-	case "pi":
-		if len(argv) > 1 {
-			fmt.Fprintln(w.Err, verifyUsage)
-			return 2
-		}
+	case verdict.PiCheck:
 		return w.say("", w.verifyPi())
-	case "headroom":
-		return w.verifyHeadroom(argv[1:]) //nolint:gosec // G602: the empty command line returned above, so argv holds a word.
 	}
-	fmt.Fprintln(w.Err, verifyUsage)
-	return 2
+	return w.verifyHeadroom(plan)
 }
 
 // say prints one report the way every check reports, and returns its exit code.
 func (w World) say(target string, report verdict.Report) int {
-	if target != "" {
-		target += ": "
-	}
-	fmt.Fprintf(w.Out, "%s%s: %s\n", target, strings.ToUpper(string(report.Status)), report.Reason)
-	for _, line := range report.Evidence {
-		fmt.Fprintf(w.Out, "  %s\n", line)
+	for _, line := range verdict.ReportLines(target, report) {
+		fmt.Fprintln(w.Out, line)
 	}
 	return verdict.ExitCode(report.Status)
 }
@@ -92,31 +79,22 @@ func failed(reason string) verdict.Report {
 	return verdict.Report{Status: verdict.Fail, Reason: reason}
 }
 
-// splitLines reads a program's output as lines, with no empty last line.
-func splitLines(text string) []string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.TrimSuffix(text, "\n")
-	if text == "" {
-		return nil
-	}
-	return strings.Split(text, "\n")
-}
-
 // fileLines reads a file as lines; a file that is not there has none.
 func (w World) fileLines(path string) []string {
 	text, err := w.Files.Read(path)
 	if err != nil {
 		return nil
 	}
-	return splitLines(text)
+	return verdict.SplitLines(text)
 }
 
-// claudeExe is the Claude Code this machine runs.
-func (w World) claudeExe() string {
-	if exe, found := w.Host.Look("claude"); found {
-		return exe
+// exe is the program this machine runs for a name, or the name itself, which
+// leaves finding it to the host.
+func (w World) exe(name string) string {
+	if path, found := w.Host.Look(name); found {
+		return path
 	}
-	return "claude"
+	return name
 }
 
 // claudeConfig is the Claude Code home whose records the check reads.
@@ -145,7 +123,7 @@ func (w World) verifyClaude() verdict.Report {
 		return failed(fmt.Sprintf("no worker definitions (%v)", err))
 	}
 	command := []string{
-		w.claudeExe(), "-p", claudePrompt,
+		w.exe("claude"), "-p", claudePrompt,
 		"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
 	}
 	command = append(command, extra...)
@@ -154,13 +132,17 @@ func (w World) verifyClaude() verdict.Report {
 	if err != nil {
 		return failed(fmt.Sprintf("Claude Code did not run (%v)", err))
 	}
-	lines := splitLines(result.Stdout)
+	// Everything the verdict rests on is read first, then judged in one go.
 	debug, _ := w.Files.Read(debugFile)
-	return verdict.AnalyzeClaude(lines, launch.ReadRecords(w.fileLines(hookLog)),
+	hookLines := w.fileLines(hookLog)
+	lines := verdict.SplitLines(result.Stdout)
+	return verdict.AnalyzeClaude(lines, launch.ReadRecords(hookLines),
 		w.collectSubagents(verdict.SessionID(lines)), debug, true)
 }
 
 // collectSubagents reads what each delegated run of one session left behind.
+// Claude Code keeps a directory per project, and the session may be in any
+// of them.
 func (w World) collectSubagents(session string) []verdict.Subagent {
 	if session == "" {
 		return nil
@@ -172,18 +154,21 @@ func (w World) collectSubagents(session string) []verdict.Subagent {
 	}
 	var found []verdict.Subagent
 	for _, project := range names {
-		dir := filepath.Join(projects, project, session, "subagents")
-		transcripts, err := w.Files.List(dir)
-		if err != nil {
-			continue
-		}
-		for _, name := range transcripts {
-			if !strings.HasPrefix(name, "agent-") || !strings.HasSuffix(name, ".jsonl") {
-				continue
-			}
-			meta, _ := w.Files.Read(filepath.Join(dir, strings.TrimSuffix(name, ".jsonl")+".meta.json"))
-			found = append(found, verdict.ReadSubagent(meta, w.fileLines(filepath.Join(dir, name))))
-		}
+		found = append(found, w.subagentsIn(filepath.Join(projects, project, session, "subagents"))...)
+	}
+	return found
+}
+
+// subagentsIn reads the delegated runs recorded in one directory.
+func (w World) subagentsIn(dir string) []verdict.Subagent {
+	names, err := w.Files.List(dir)
+	if err != nil {
+		return nil
+	}
+	var found []verdict.Subagent
+	for _, record := range verdict.SubagentRecords(names) {
+		meta, _ := w.Files.Read(filepath.Join(dir, record.Meta))
+		found = append(found, verdict.ReadSubagent(meta, w.fileLines(filepath.Join(dir, record.Transcript))))
 	}
 	return found
 }
@@ -193,10 +178,10 @@ func (w World) collectSubagents(session string) []verdict.Subagent {
 func (w World) verifyPi() verdict.Report {
 	key, _ := w.jevKey()
 	if key == "" {
-		return blocked("no TYPESAFE_API_KEY: Jev cannot pick an effort")
+		return verdict.Stopped(verdict.NoPiKey)
 	}
 	if !w.extensionReady() {
-		return blocked("the Jev Pi extension is not installed: run just pi-extensions-install")
+		return verdict.Stopped(verdict.NoPiExtension)
 	}
 	route, err := w.piRoute()
 	if err != nil {
@@ -204,28 +189,24 @@ func (w World) verifyPi() verdict.Report {
 	}
 	env := launch.Env(w.Environ, "pi", key, true, false)
 	command := launch.Command("pi", piPrompt, verdict.SessionEffort, route, nil, nil)
-	if exe, found := w.Host.Look("pi"); found {
-		command[0] = exe
-	}
+	command[0] = w.exe("pi")
 	// `pi -p` prints the answer instead of opening a session.
 	command = append([]string{command[0], "-p"}, command[1:]...)
 	sessions := filepath.Join(w.piHome(), "sessions")
 	var report verdict.Report
 	attempt := 0
-	for attempt = 1; attempt <= 2; attempt++ {
+	for attempt = 1; attempt <= piAttempts; attempt++ {
 		code, stderr, metas, calls, errors, err := w.piRun(command, env, sessions)
 		if err != nil {
 			return failed(err.Error())
 		}
 		report = verdict.AnalyzePi(code, stderr, metas, calls, errors)
-		// A model can ignore the probe prompt, which happens after a provider
-		// switch: when nothing at all was recorded, try once more.
-		if len(metas) > 0 || calls > 0 || len(errors) > 0 {
+		if verdict.PiRecorded(metas, calls, errors) {
 			break
 		}
 	}
 	report.Evidence = append([]string{fmt.Sprintf("session route: %s at %s (attempt %d)",
-		route, verdict.SessionEffort, min(attempt, 2))}, report.Evidence...)
+		route, verdict.SessionEffort, min(attempt, piAttempts))}, report.Evidence...)
 	return report
 }
 
@@ -253,85 +234,86 @@ func (w World) piRun(command []string, env map[string]string, sessions string) (
 // piRecords reads the worker records, the subagent calls and the provider
 // errors of the sessions a run started in a directory of this name.
 func (w World) piRecords(sessions, cwdName string) ([]verdict.WorkerMeta, int, []string) {
-	var metas []verdict.WorkerMeta
-	calls := 0
-	var errors []string
 	names, err := w.Files.List(sessions)
 	if err != nil {
 		return nil, 0, nil
 	}
-	for _, session := range names {
-		if !verdict.SameSession(session, cwdName) {
-			continue
-		}
+	var metas []verdict.WorkerMeta
+	calls := 0
+	var errors []string
+	for _, session := range verdict.OwnSessions(names, cwdName) {
 		dir := filepath.Join(sessions, session)
-		artifacts, err := w.Files.List(filepath.Join(dir, "subagent-artifacts"))
-		if err == nil {
-			for _, artifact := range artifacts {
-				if !strings.HasSuffix(artifact, "_meta.json") {
-					continue
-				}
-				text, err := w.Files.Read(filepath.Join(dir, "subagent-artifacts", artifact))
-				if err != nil {
-					continue
-				}
-				if meta, ok := verdict.ReadWorkerMeta(text); ok {
-					metas = append(metas, meta)
-				}
-			}
-		}
-		transcripts, err := w.Files.List(dir)
-		if err != nil {
-			continue
-		}
-		for _, name := range transcripts {
-			if !strings.HasSuffix(name, ".jsonl") {
-				continue
-			}
-			lines := w.fileLines(filepath.Join(dir, name))
-			calls += verdict.SubagentCalls(lines)
-			errors = append(errors, verdict.SessionErrors(lines)...)
-		}
+		metas = append(metas, w.workerMetas(dir)...)
+		ran, recorded := w.sessionRecords(dir)
+		calls += ran
+		errors = append(errors, recorded...)
 	}
 	return metas, calls, errors
 }
 
-// verifyHeadroom checks that a session, its workers and a Codex worker all
-// reach the model through the proxy.
-func (w World) verifyHeadroom(argv []string) int {
-	targets := argv
-	if len(targets) == 0 {
-		targets = []string{"claude", "codex", "rtk"}
+// workerMetas reads the records pi-subagents wrote for one session's workers.
+func (w World) workerMetas(dir string) []verdict.WorkerMeta {
+	artifacts := filepath.Join(dir, "subagent-artifacts")
+	names, err := w.Files.List(artifacts)
+	if err != nil {
+		return nil
 	}
-	for _, target := range targets {
-		if target != "claude" && target != "codex" && target != "rtk" {
-			fmt.Fprintln(w.Err, verifyUsage)
-			return 2
+	var metas []verdict.WorkerMeta
+	for _, name := range verdict.WorkerMetaFiles(names) {
+		text, err := w.Files.Read(filepath.Join(artifacts, name))
+		if err != nil {
+			continue
+		}
+		if meta, ok := verdict.ReadWorkerMeta(text); ok {
+			metas = append(metas, meta)
 		}
 	}
+	return metas
+}
+
+// sessionRecords counts one session's subagent calls and collects the provider
+// errors its transcripts recorded.
+func (w World) sessionRecords(dir string) (int, []string) {
+	names, err := w.Files.List(dir)
+	if err != nil {
+		return 0, nil
+	}
+	calls := 0
+	var errors []string
+	for _, name := range verdict.TranscriptFiles(names) {
+		lines := w.fileLines(filepath.Join(dir, name))
+		calls += verdict.SubagentCalls(lines)
+		errors = append(errors, verdict.SessionErrors(lines)...)
+	}
+	return calls, errors
+}
+
+// verifyHeadroom checks that a session, its workers and a Codex worker all
+// reach the model through the proxy.
+func (w World) verifyHeadroom(plan verdict.Plan) int {
 	worst := verdict.Report{Status: verdict.Pass}
-	for _, target := range targets {
+	for _, target := range plan.Targets {
 		report := w.headroomTarget(target)
-		w.say(target, report)
+		w.say(string(target), report)
 		worst = verdict.Worse(worst, report)
 	}
 	return verdict.ExitCode(worst.Status)
 }
 
-func (w World) headroomTarget(target string) verdict.Report {
+func (w World) headroomTarget(target verdict.Target) verdict.Report {
 	exe, found := w.Host.Look("headroom")
 	if !found {
-		return blocked("headroom not found (mise installs pypi:headroom-ai)")
+		return verdict.Stopped(verdict.NoHeadroom)
 	}
 	switch target {
-	case "codex":
+	case verdict.CodexTarget:
 		return w.headroomCodex(exe)
-	case "rtk":
+	case verdict.RtkTarget:
 		return w.headroomRtk(exe)
 	}
 	key, _ := w.jevKey()
 	if key == "" {
-		return blocked("no TYPESAFE_API_KEY: the worker hook rewrites nothing")
+		return verdict.Stopped(verdict.NoHeadroomKey)
 	}
 	return w.headroomClaude(exe, key)
 }
@@ -396,7 +378,7 @@ func (w World) headroomClaude(exe, key string) verdict.Report {
 			return failed(fmt.Sprintf("no worker definitions (%v)", err))
 		}
 		command := []string{
-			w.claudeExe(), "-p", headroomPrompt,
+			w.exe("claude"), "-p", headroomPrompt,
 			"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
 		}
 		command = append(command, extra...)
@@ -405,8 +387,10 @@ func (w World) headroomClaude(exe, key string) verdict.Report {
 		if err != nil {
 			return failed(fmt.Sprintf("Claude Code did not run (%v)", err))
 		}
-		return verdict.AnalyzeHeadroom(splitLines(result.Stdout),
-			launch.ReadRecords(w.fileLines(hookLog)), w.proxied(log))
+		hookLines := w.fileLines(hookLog)
+		requests := w.proxied(log)
+		return verdict.AnalyzeHeadroom(verdict.SplitLines(result.Stdout),
+			launch.ReadRecords(hookLines), requests)
 	})
 }
 
@@ -432,17 +416,17 @@ func (w World) headroomCodex(exe string) verdict.Report {
 func (w World) headroomRtk(exe string) verdict.Report {
 	rtk, found := w.rtkExe()
 	if !found {
-		return blocked("rtk not found (mise installs rtk)")
+		return verdict.Stopped(verdict.NoRtk)
 	}
 	return w.dedicated(exe, func(port int, log, dir string) verdict.Report {
+		env := proxy.ClaudeEnv(launch.Env(w.Environ, "claude", "", false, false), port)
 		// Empty: rtk counts only what this session ran.
 		work := filepath.Join(dir, "work")
 		if err := w.Files.MkdirAll(work); err != nil {
 			return failed(fmt.Sprintf("no work directory (%v)", err))
 		}
-		env := proxy.ClaudeEnv(launch.Env(w.Environ, "claude", "", false, false), port)
 		command := []string{
-			w.claudeExe(), "-p", rtkPrompt,
+			w.exe("claude"), "-p", rtkPrompt,
 			"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
 			"--allowedTools", "Bash", "--output-format", "stream-json", "--verbose",
 		}
@@ -453,12 +437,10 @@ func (w World) headroomRtk(exe string) verdict.Report {
 		counted, err := w.Host.RunIn(work, []string{rtk, "gain", "-p", "--format", "json"},
 			w.Environ, "", askTimeout)
 		commands := verdict.Unknown
-		if err == nil && counted.Code == 0 {
-			if read, ok := verdict.RtkCommands(counted.Stdout); ok {
-				commands = read
-			}
+		if err == nil {
+			commands = verdict.RtkCount(counted.Code, counted.Stdout)
 		}
-		return verdict.AnalyzeRtk(splitLines(result.Stdout), w.proxied(log), commands)
+		return verdict.AnalyzeRtk(verdict.SplitLines(result.Stdout), w.proxied(log), commands)
 	})
 }
 
@@ -473,9 +455,8 @@ func (w World) rtkExe() (string, bool) {
 		return "", false
 	}
 	result, err := w.Host.Run([]string{mise, "which", "rtk"}, w.Environ, "", askTimeout)
-	if err != nil || result.Code != 0 {
+	if err != nil {
 		return "", false
 	}
-	path := strings.TrimSpace(result.Stdout)
-	return path, path != ""
+	return verdict.MiseWhich(result.Code, result.Stdout)
 }

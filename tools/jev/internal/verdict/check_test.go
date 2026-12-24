@@ -1,0 +1,217 @@
+package verdict
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestSplitLines(t *testing.T) {
+	for _, one := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"nothing", "", nil},
+		{"one newline only", "\n", nil},
+		{"one line without an ending", "a", []string{"a"}},
+		{"a trailing newline is not a line", "a\nb\n", []string{"a", "b"}},
+		{"windows endings", "a\r\nb\r\n", []string{"a", "b"}},
+		{"an empty line in the middle is kept", "a\n\nb", []string{"a", "", "b"}},
+		{"only the last newline is dropped", "a\n\n", []string{"a", ""}},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			if lines := SplitLines(one.text); !reflect.DeepEqual(lines, one.want) {
+				t.Fatalf("lines = %q, want %q", lines, one.want)
+			}
+		})
+	}
+}
+
+func TestParseVerify(t *testing.T) {
+	for _, one := range []struct {
+		name string
+		argv []string
+		want Plan
+		ok   bool
+	}{
+		{"nothing", nil, Plan{}, false},
+		{"unknown", []string{"nothing"}, Plan{}, false},
+		{"claude", []string{"claude"}, Plan{Check: ClaudeCheck}, true},
+		{"claude with a word after it", []string{"claude", "extra"}, Plan{}, false},
+		{"pi", []string{"pi"}, Plan{Check: PiCheck}, true},
+		{"pi with a word after it", []string{"pi", "extra"}, Plan{}, false},
+		{"every headroom target", []string{"headroom"}, Plan{
+			Check: HeadroomCheck, Targets: []Target{ClaudeTarget, CodexTarget, RtkTarget},
+		}, true},
+		{"two headroom targets, in the order given", []string{"headroom", "rtk", "codex"}, Plan{
+			Check: HeadroomCheck, Targets: []Target{RtkTarget, CodexTarget},
+		}, true},
+		{"the same target twice", []string{"headroom", "rtk", "rtk"}, Plan{
+			Check: HeadroomCheck, Targets: []Target{RtkTarget, RtkTarget},
+		}, true},
+		{"an unknown headroom target", []string{"headroom", "nothing"}, Plan{}, false},
+		{"an unknown target among known ones", []string{"headroom", "rtk", "nothing"}, Plan{}, false},
+		{"the check's own name is not a target", []string{"headroom", "headroom"}, Plan{}, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			plan, ok := ParseVerify(one.argv)
+			if ok != one.ok {
+				t.Fatalf("ok = %v, want %v", ok, one.ok)
+			}
+			if !reflect.DeepEqual(plan, one.want) {
+				t.Fatalf("plan = %+v, want %+v", plan, one.want)
+			}
+		})
+	}
+}
+
+func TestReportLines(t *testing.T) {
+	for _, one := range []struct {
+		name   string
+		target string
+		report Report
+		want   []string
+	}{
+		{"no target", "", Report{Pass, "all good", nil}, []string{"PASS: all good"}},
+		{"a target", "rtk", Report{Fail, "no", nil}, []string{"rtk: FAIL: no"}},
+		{
+			"evidence is indented", "",
+			Report{Blocked, "stopped", []string{"one", "two"}},
+			[]string{"BLOCKED: stopped", "  one", "  two"},
+		},
+		{
+			"an unknown status is printed as it stands", "",
+			Report{Status("odd"), "x", nil},
+			[]string{"ODD: x"},
+		},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			if lines := ReportLines(one.target, one.report); !reflect.DeepEqual(lines, one.want) {
+				t.Fatalf("lines = %q, want %q", lines, one.want)
+			}
+		})
+	}
+}
+
+func TestStoppedIsAlwaysBlockedAndSaysWhatToDo(t *testing.T) {
+	for _, cause := range []Stop{NoPiKey, NoPiExtension, NoHeadroomKey, NoHeadroom, NoRtk} {
+		report := Stopped(cause)
+		if report.Status != Blocked {
+			t.Fatalf("%d: status = %s, want blocked", cause, report.Status)
+		}
+		if report.Reason == "" || report.Evidence != nil {
+			t.Fatalf("%d: report = %+v, want a reason and no evidence", cause, report)
+		}
+	}
+	if Stopped(NoPiKey).Reason == Stopped(NoHeadroomKey).Reason {
+		t.Fatal("the two missing-key reasons say the same thing")
+	}
+}
+
+func TestPiRecorded(t *testing.T) {
+	meta := []WorkerMeta{{Agent: "worker"}}
+	for _, one := range []struct {
+		name   string
+		metas  []WorkerMeta
+		calls  int
+		errors []string
+		want   bool
+	}{
+		{"nothing at all", nil, 0, nil, false},
+		{"a worker record", meta, 0, nil, true},
+		{"a subagent call", nil, 1, nil, true},
+		{"a provider error", nil, 0, []string{"429"}, true},
+		{"a negative count is no call", nil, -1, nil, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			if got := PiRecorded(one.metas, one.calls, one.errors); got != one.want {
+				t.Fatalf("recorded = %v, want %v", got, one.want)
+			}
+		})
+	}
+}
+
+func TestSubagentRecords(t *testing.T) {
+	got := SubagentRecords([]string{
+		"agent-1.jsonl", "agent-1.meta.json", "agent-2.jsonl",
+		"other.jsonl", "agent-3.txt", "agent-.jsonl", "subagents",
+	})
+	want := []SubagentRecord{
+		{Transcript: "agent-1.jsonl", Meta: "agent-1.meta.json"},
+		{Transcript: "agent-2.jsonl", Meta: "agent-2.meta.json"},
+		{Transcript: "agent-.jsonl", Meta: "agent-.meta.json"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("records = %+v, want %+v", got, want)
+	}
+	if SubagentRecords(nil) != nil {
+		t.Fatal("an empty listing has records")
+	}
+}
+
+func TestWorkerMetaFiles(t *testing.T) {
+	got := WorkerMetaFiles([]string{"a_meta.json", "b.json", "_meta.json", "c_meta.jsonl"})
+	if want := []string{"a_meta.json", "_meta.json"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("files = %q, want %q", got, want)
+	}
+}
+
+func TestTranscriptFiles(t *testing.T) {
+	got := TranscriptFiles([]string{"a.jsonl", "subagent-artifacts", "b.json", ".jsonl"})
+	if want := []string{"a.jsonl", ".jsonl"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("files = %q, want %q", got, want)
+	}
+}
+
+func TestOwnSessionsTakesTheExactNameOnly(t *testing.T) {
+	got := OwnSessions([]string{"run-1", "run-10", "x-run-1", "run-1x"}, "run-1")
+	if want := []string{"run-1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("sessions = %q, want %q", got, want)
+	}
+	if OwnSessions([]string{"run-2"}, "run-1") != nil {
+		t.Fatal("a listing of other runs has sessions of this one")
+	}
+}
+
+func TestMiseWhich(t *testing.T) {
+	for _, one := range []struct {
+		name string
+		code int
+		out  string
+		want string
+		ok   bool
+	}{
+		{"a path", 0, "/opt/rtk\n", "/opt/rtk", true},
+		{"surrounding space", 0, "  /opt/rtk  \r\n", "/opt/rtk", true},
+		{"a failed run", 1, "/opt/rtk\n", "", false},
+		{"nothing named", 0, "  \n", "", false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			path, ok := MiseWhich(one.code, one.out)
+			if path != one.want || ok != one.ok {
+				t.Fatalf("path, ok = %q, %v, want %q, %v", path, ok, one.want, one.ok)
+			}
+		})
+	}
+}
+
+func TestRtkCount(t *testing.T) {
+	for _, one := range []struct {
+		name string
+		code int
+		out  string
+		want int
+	}{
+		{"a count", 0, `{"summary":{"total_commands":3}}`, 3},
+		{"no commands", 0, `{"summary":{"total_commands":0}}`, 0},
+		{"a failed run", 1, `{"summary":{"total_commands":3}}`, Unknown},
+		{"an answer that is not JSON", 0, "boom", Unknown},
+		{"an answer without the count", 0, `{"summary":{}}`, Unknown},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			if got := RtkCount(one.code, one.out); got != one.want {
+				t.Fatalf("count = %d, want %d", got, one.want)
+			}
+		})
+	}
+}
