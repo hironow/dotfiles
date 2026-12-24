@@ -104,6 +104,15 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 	// A second handle on our own child, only to put it into a job. os/exec
 	// holds the child until it is waited for, so this process id is still the
 	// proxy's. Failing here costs the job, not the grip on the proxy.
+	//
+	// Anything the proxy starts between its own start and this assignment
+	// stays outside the job, and Stop() would leave it behind. os/exec leaves
+	// no way to close that window of a few microseconds: starting the child
+	// suspended would need its main thread's handle to resume it, and os/exec
+	// does not give that out. The hooks launcher reached the same conclusion
+	// (tools/agent-hooks/internal/launch/job_windows.go). It costs little
+	// here: headroom spends its first moments opening a socket, and every
+	// worker it starts later is started from inside the job.
 	handle, err := windows.OpenProcess(
 		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(runner.Process.Pid))
 	if err != nil {
