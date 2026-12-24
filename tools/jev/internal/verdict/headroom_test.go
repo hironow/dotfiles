@@ -30,11 +30,14 @@ func TestAnalyzePi(t *testing.T) {
 		"a usage limit on standard error":    {1, "rate_limit", nil, 1, nil, verdict.Blocked, "usage limit"},
 		"an old pi-background-tasks":         {0, "", nil, 1, []string{"no Claude Code model policy"}, verdict.Blocked, "2.6.9"},
 		"a model without the effort suffix": {0, "", []verdict.WorkerMeta{
-			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5", ExitCode: exit(0)}}, 1, nil, verdict.Fail, "without a Jev effort suffix"},
+			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5", ExitCode: exit(0)},
+		}, 1, nil, verdict.Fail, "without a Jev effort suffix"},
 		"a worker that did not finish": {0, "", []verdict.WorkerMeta{
-			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5:high", ExitCode: exit(2)}}, 1, nil, verdict.Fail, "did not finish"},
+			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5:high", ExitCode: exit(2)},
+		}, 1, nil, verdict.Fail, "did not finish"},
 		"a worker with no exit code at all": {0, "", []verdict.WorkerMeta{
-			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5:high"}}, 1, nil, verdict.Fail, "did not finish"},
+			{Agent: "worker", Model: "anthropic/claude-sonnet-5-5:high"},
+		}, 1, nil, verdict.Fail, "did not finish"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := verdict.AnalyzePi(c.code, c.stderr, c.metas, c.calls, c.errors)
@@ -86,18 +89,29 @@ func TestAnalyzeHeadroom(t *testing.T) {
 		reason  string
 	}{
 		"the session and its worker both went through": {
-			[]string{agentCall}, []launch.Record{record}, both, verdict.Pass, "both went through"},
+			[]string{agentCall}, []launch.Record{record}, both, verdict.Pass, "both went through",
+		},
 		"no worker was launched at all": {
-			nil, nil, both, verdict.Blocked, "launched no worker"},
+			nil, nil, both, verdict.Blocked, "launched no worker",
+		},
 		"the session did not reach the proxy": {
-			[]string{agentCall}, []launch.Record{record},
-			[][]verdict.Message{userRequest(verdict.Worker)}, verdict.Fail, "no request of the session"},
+			[]string{agentCall},
+			[]launch.Record{record},
+			[][]verdict.Message{userRequest(verdict.Worker)},
+			verdict.Fail, "no request of the session",
+		},
 		"the hook recorded no rewrite": {
-			[]string{agentCall}, nil,
-			[][]verdict.Message{userRequest(verdict.Main)}, verdict.Fail, "no rewrite"},
+			[]string{agentCall},
+			nil,
+			[][]verdict.Message{userRequest(verdict.Main)},
+			verdict.Fail, "no rewrite",
+		},
 		"the worker went around the proxy": {
-			[]string{agentCall}, []launch.Record{record},
-			[][]verdict.Message{userRequest(verdict.Main)}, verdict.Fail, "worker's requests"},
+			[]string{agentCall},
+			[]launch.Record{record},
+			[][]verdict.Message{userRequest(verdict.Main)},
+			verdict.Fail, "worker's requests",
+		},
 		"a usage limit": {limitStream(), []launch.Record{record}, both, verdict.Blocked, "usage limit"},
 	} {
 		t.Run(name, func(t *testing.T) {

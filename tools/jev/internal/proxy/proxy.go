@@ -176,7 +176,8 @@ const (
 // record says, what the recorded port answered, and how old the record is. The
 // reason is shown to the user when the launch goes direct or waits.
 func Choose(exe string, record Record, health Health, now time.Time,
-	limit time.Duration) (Action, int, string) {
+	limit time.Duration,
+) (Action, int, string) {
 	switch {
 	case exe == "":
 		return Direct, 0, "headroom not found; launching without it"

@@ -144,8 +144,10 @@ func (w World) verifyClaude() verdict.Report {
 	if err != nil {
 		return failed(fmt.Sprintf("no worker definitions (%v)", err))
 	}
-	command := []string{w.claudeExe(), "-p", claudePrompt,
-		"--model", launch.Sonnet, "--effort", verdict.SessionEffort}
+	command := []string{
+		w.claudeExe(), "-p", claudePrompt,
+		"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
+	}
 	command = append(command, extra...)
 	command = append(command, "--output-format", "stream-json", "--verbose", "--debug-file", debugFile)
 	result, err := w.Host.Run(command, env, "", verifyTimeout)
@@ -230,7 +232,8 @@ func (w World) verifyPi() verdict.Report {
 // piRun runs the Pi probe once in a directory of its own, and reads what the
 // sessions started there recorded.
 func (w World) piRun(command []string, env map[string]string, sessions string) (
-	int, string, []verdict.WorkerMeta, int, []string, error) {
+	int, string, []verdict.WorkerMeta, int, []string, error,
+) {
 	dir, remove, err := w.Files.TempDir("jev-pi-verify")
 	if err != nil {
 		return 0, "", nil, 0, nil, err
@@ -392,8 +395,10 @@ func (w World) headroomClaude(exe, key string) verdict.Report {
 		if err != nil {
 			return failed(fmt.Sprintf("no worker definitions (%v)", err))
 		}
-		command := []string{w.claudeExe(), "-p", headroomPrompt,
-			"--model", launch.Sonnet, "--effort", verdict.SessionEffort}
+		command := []string{
+			w.claudeExe(), "-p", headroomPrompt,
+			"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
+		}
 		command = append(command, extra...)
 		command = append(command, "--output-format", "stream-json", "--verbose")
 		result, err := w.Host.Run(command, env, "", verifyTimeout)
@@ -436,9 +441,11 @@ func (w World) headroomRtk(exe string) verdict.Report {
 			return failed(fmt.Sprintf("no work directory (%v)", err))
 		}
 		env := proxy.ClaudeEnv(launch.Env(w.Environ, "claude", "", false, false), port)
-		command := []string{w.claudeExe(), "-p", rtkPrompt,
+		command := []string{
+			w.claudeExe(), "-p", rtkPrompt,
 			"--model", launch.Sonnet, "--effort", verdict.SessionEffort,
-			"--allowedTools", "Bash", "--output-format", "stream-json", "--verbose"}
+			"--allowedTools", "Bash", "--output-format", "stream-json", "--verbose",
+		}
 		result, err := w.Host.RunIn(work, command, env, "", verifyTimeout)
 		if err != nil {
 			return failed(fmt.Sprintf("Claude Code did not run (%v)", err))

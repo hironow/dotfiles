@@ -206,8 +206,7 @@ func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
 	m := newMachine()
 	m.Environ = map[string]string{}
 	m.host.Install("headroom", "/usr/bin/headroom")
-	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] =
-		proxy.WriteRecord(5555, m.clock.Now())
+	m.proxy.Records[filepath.ToSlash(proxy.StatePath(home, m.Environ))] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
 	m.proxy.HealthyAfter = 3 // it answers on the fourth probe
 

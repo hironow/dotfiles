@@ -118,7 +118,8 @@ func resultText(content any) string {
 // AnalyzeClaude is the verdict of the Claude Code check: the worse of what the
 // workers proved and, when the run included one, what the Codex worker proved.
 func AnalyzeClaude(streamLines []string, records []launch.Record, subagents []Subagent,
-	debugLog string, expectCodex bool) Report {
+	debugLog string, expectCodex bool,
+) Report {
 	workerRecords := make([]launch.Record, 0, len(records))
 	for _, record := range records {
 		if record.Kind == "" {

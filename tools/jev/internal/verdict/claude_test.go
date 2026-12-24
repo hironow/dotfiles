@@ -156,15 +156,26 @@ func TestWhatTheWorkerRecordsDecidesTheVerdict(t *testing.T) {
 		reason    string
 	}{
 		"no hook record at all": {nil, []verdict.Subagent{ok}, verdict.Fail, "the hook never recorded"},
-		"the default type was kept": {[]launch.Record{record},
-			[]verdict.Subagent{{AgentType: "general-purpose", Efforts: []string{"medium"}}}, verdict.Fail, "updatedInput"},
-		"the session effort was recorded": {[]launch.Record{record},
-			[]verdict.Subagent{{AgentType: "worker-high", Efforts: []string{"medium"}}}, verdict.Fail, "frontmatter"},
-		"no recorded effort": {[]launch.Record{record},
-			[]verdict.Subagent{{AgentType: "worker-high"}}, verdict.Partial, "/tasks"},
+		"the default type was kept": {
+			[]launch.Record{record},
+			[]verdict.Subagent{{AgentType: "general-purpose", Efforts: []string{"medium"}}},
+			verdict.Fail, "updatedInput",
+		},
+		"the session effort was recorded": {
+			[]launch.Record{record},
+			[]verdict.Subagent{{AgentType: "worker-high", Efforts: []string{"medium"}}},
+			verdict.Fail, "frontmatter",
+		},
+		"no recorded effort": {
+			[]launch.Record{record},
+			[]verdict.Subagent{{AgentType: "worker-high"}},
+			verdict.Partial, "/tasks",
+		},
 		"Jev chose the session effort": {
 			[]launch.Record{{Effort: "medium", From: "general-purpose", To: "worker-medium"}},
-			[]verdict.Subagent{{AgentType: "worker-medium", Efforts: []string{"medium"}}}, verdict.Partial, "cannot be told apart"},
+			[]verdict.Subagent{{AgentType: "worker-medium", Efforts: []string{"medium"}}},
+			verdict.Partial, "cannot be told apart",
+		},
 		"no subagent at all": {[]launch.Record{record}, nil, verdict.Fail, "nothing"},
 	} {
 		t.Run(name, func(t *testing.T) {

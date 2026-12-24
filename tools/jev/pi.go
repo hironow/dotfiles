@@ -80,7 +80,8 @@ func (w World) runPi(argv []string) int {
 			from = "deploy"
 		}
 		encoded, err := json.Marshal(map[string]string{
-			"tag": tag, "commit": commit, "from": from, "relative": piagent.EGMRelative})
+			"tag": tag, "commit": commit, "from": from, "relative": piagent.EGMRelative,
+		})
 		if err != nil {
 			fmt.Fprintf(w.Err, "jev: %v\n", err)
 			return 1
