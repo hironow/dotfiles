@@ -75,7 +75,7 @@
 | 中断 | `interruption` | jev | 起動か deploy が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と deploy だけで、起こした proxy と、置いたファイルはその後も残る | 起動, deploy |  |
 | proxy 無しの起動 | `directLaunch` | jev | proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない | 起動 |  |
 | proxy | `proxy` | proxy | headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の machine に 1 つで足りる |  |  |
-| 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を作って取り、起動が落ちたら OS が外す。鍵が空かない起動は、待たずに proxy 無しで起こす | 起動, proxy |  |
+| 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を OS の鍵で取る(Unix は flock、Windows は共有を許さない open)。ファイルは消さない。鍵は OS が持つので、起動がどう落ちても次の起動に残らない。鍵が空かない起動は、待たずに proxy 無しで起こす | 起動, proxy |  |
 | 記録 | `proxyRecord` | proxy | `~/.cache/jev/headroom.json` に書いた port。次の起動が proxy を見つける唯一の手がかりで、当たりでしかない。使う前に必ず確かめ直す | proxy |  |
 | `/health` の答え | `healthAnswer` | proxy | proxy が自分で用意できたという答え。起動の外で決まり、止められず、遅れて来る。決まった形(`service` が `headroom-proxy`、`ready` が真)でなければ、使わない | proxy |  |
 | 待ちの上限 | `readyDeadline` | proxy | 用意できるのを待つ上限。過ぎたら、起こした proxy を止めて proxy 無しで起動する | `/health` の答え, proxy 無しの起動 |  |

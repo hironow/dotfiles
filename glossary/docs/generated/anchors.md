@@ -79,7 +79,8 @@
 | deploy | `deployment` | `tools/jev/pi.go` | `func (w World) installPi(` |
 | proxy 無しの起動 | `directLaunch` | `tools/jev/headroom.go` | `launching without it` |
 | proxy | `proxy` | `tools/jev/headroom.go` | `func (w World) proxyPort(` |
-| 起動の鍵 | `launchLock` | `tools/jev/proxyhost.go` | `func (proxyHost) Lock(` |
+| 起動の鍵 | `launchLock` | `tools/jev/proxylock_unix.go` | `func (proxyHost) Lock(` |
+| 起動の鍵 | `launchLock` | `tools/jev/proxylock_windows.go` | `func (proxyHost) Lock(` |
 | 起動の鍵 | `launchLock` | `tools/jev/headroom.go` | `release, taken := w.Proxy.Lock(` |
 | 記録 | `proxyRecord` | `tools/jev/internal/proxy/proxy.go` | `func WriteRecord(` |
 | `/health` の答え | `healthAnswer` | `tools/jev/internal/proxy/proxy.go` | `func (h Health) IsHeadroom(` |
