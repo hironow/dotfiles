@@ -7,7 +7,9 @@
     because the runner's .env and the hourly scheduled task of installed
     machines point to it: the runner accepts only a path ending in .sh, .ps1
     or .js as a hook, so the program cannot be registered directly. A machine
-    that only pulls this repository keeps working without a new install.
+    that only pulls this repository keeps answering and never fails a job,
+    but it deletes nothing on the Windows side until the build is made
+    again: a build from before this script starts this script in turn.
 
     It passes --job-end, so the sweep leaves out the workers among its own
     ancestors. That is right for the job-completed hook, which Runner.Worker
@@ -42,6 +44,15 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue'
+
+# A build from before this script sweeps Windows by starting this script, so
+# the two would start each other without end. The mark is set for the build
+# below and for everything it starts.
+if ($env:RUNNER_GC_LAUNCHED) {
+    Write-Host '[runner-gc-win] the build is older than this script; nothing deleted (run: just runner-gc-install)'
+    exit 0
+}
+$env:RUNNER_GC_LAUNCHED = '1'
 
 $exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'output\disk-gc\disk-gc.exe'
 if (-not (Test-Path -LiteralPath $exe)) {

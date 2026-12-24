@@ -317,7 +317,9 @@ def test_job_tmpdir_follows_a_linked_runner_dir(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _launcher(tmp_path: Path, *args: str, program: str | None = None):
+def _launcher(
+    tmp_path: Path, *args: str, program: str | None = None, timeout: float | None = None
+):
     """Run the launcher from a checkout of its own, with a fake sweep."""
     assert PWSH is not None, "pwsh-only helper"
     scripts = tmp_path / "scripts"
@@ -338,6 +340,7 @@ def _launcher(tmp_path: Path, *args: str, program: str | None = None):
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=timeout,
     )
 
 
@@ -371,6 +374,31 @@ def test_the_launcher_never_fails_the_job(tmp_path: Path) -> None:
     proc = _launcher(tmp_path, program="#!/bin/sh\nexit 2\n")
     assert proc.returncode == 0, proc.stderr
     assert "ended with 2" in proc.stdout
+
+
+@pytest.mark.skipif(
+    PWSH is None or sys.platform == "win32",
+    reason="needs pwsh, and a fake program that this side starts by its shebang",
+)
+def test_an_older_build_cannot_start_the_launcher_again(tmp_path: Path) -> None:
+    """A build of before this script starts the script itself: it must stop.
+
+    The stand-in counts its starts and gives up after five of its own, so a
+    red run cannot grow either.
+    """
+    counted = tmp_path / "starts"
+    again = " ".join(f'"{part}"' for part in (PWSH, *GC_START))
+    proc = _launcher(
+        tmp_path,
+        program="#!/bin/sh\n"
+        f'echo start >> "{counted}"\n'
+        f'if [ "$(wc -l < "{counted}")" -ge 5 ]; then exit 0; fi\n'
+        f'exec {again} "{tmp_path / "scripts" / GC_WIN.name}"\n',
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert counted.read_text(encoding="utf-8").count("start") == 1, proc.stdout
+    assert "older than this script" in proc.stdout
 
 
 @pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
