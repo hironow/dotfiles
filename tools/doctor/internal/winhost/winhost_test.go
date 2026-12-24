@@ -260,7 +260,11 @@ func TestGitsOwnRootIsFoundFromWhereverGitExeSits(t *testing.T) {
 		`C:\Program Files\Git\usr\bin\git.exe`:          `C:\Program Files\Git`,
 		`C:\Users\x\scoop\apps\git\current\cmd\git.exe`: `C:\Users\x\scoop\apps\git\current`,
 		`C:\Users\x\scoop\shims\git.exe`:                "",
-		"":                                              "",
+		// A relative path names no install, whatever its last directories are.
+		`mingw64\bin\git.exe`: "",
+		`cmd\git.exe`:         "",
+		`git.exe`:             "",
+		"":                    "",
 	}
 	for exe, want := range cases {
 		if got := winhost.GitRootFrom(exe); got != want {

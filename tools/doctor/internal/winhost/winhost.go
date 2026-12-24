@@ -299,13 +299,10 @@ var gitSubdirectories = []struct {
 // itself, bin for the bash a bare command resolves to -- hangs off that root.
 func GitRootFrom(exe string) string {
 	parts := strings.Split(strings.TrimSpace(exe), `\`)
-	if len(parts) < 2 {
-		return ""
-	}
 	dir := parts[:len(parts)-1]
 	for _, candidate := range gitSubdirectories {
 		suffix, depth := candidate.suffix, candidate.depth
-		if len(dir) <= depth {
+		if len(dir) < depth {
 			continue
 		}
 		tail := strings.Join(dir[len(dir)-depth:], `\`)
