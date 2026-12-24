@@ -69,6 +69,28 @@ func TestOnlyANewFolderIsGivenAway(t *testing.T) {
 	}
 }
 
+// The owner of the tree can leave a link with the name of the new folder, to
+// pick a file of root for the hand-over.
+func TestAFileOfRootUnderTheNameOfANewFolderIsNotGivenAway(t *testing.T) {
+	twoUsers(t)
+	parent := t.TempDir()
+	fill(t, parent, "precious")
+	give(t, parent)
+	planted := filepath.Join(parent, cleanup.Trash)
+	link(t, "precious", planted)
+	give(t, planted)
+	if err := treeAt(t, parent).handOver(cleanup.Trash); err == nil {
+		t.Error("gave away what the link leads to")
+	}
+	info, err := os.Lstat(filepath.Join(parent, "precious"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ownerOf(info).user; got != 0 {
+		t.Errorf("the file of root belongs to %d", got)
+	}
+}
+
 func TestALinkToAFolderOfAnotherUserIsNotFollowed(t *testing.T) {
 	twoUsers(t)
 	parent, ofRoot := t.TempDir(), t.TempDir()
