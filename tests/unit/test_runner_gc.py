@@ -447,9 +447,9 @@ def test_a_call_leaves_nothing_behind_in_the_session_that_made_it(
     )
     assert proc.stdout.count("the sweep ended with") == 2, proc.stdout + proc.stderr
     assert "older than this script" not in proc.stdout
-    assert (
-        "LAUNCHED= RETENTION= FORCE= DRY_RUN= KEEP_TAG_PREFIX=own/" in proc.stdout
-    ), proc.stdout
+    assert "LAUNCHED= RETENTION= FORCE= DRY_RUN= KEEP_TAG_PREFIX=own/" in proc.stdout, (
+        proc.stdout
+    )
 
 
 @pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
