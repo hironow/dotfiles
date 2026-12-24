@@ -661,6 +661,7 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 
 > **`codex_sandbox_tools.py` の偽の合格 2 件(Windows)。**
 > `_acl()`(`scripts/codex_sandbox_tools.py:125`)は `icacls` の終了コードを見ず、失敗しても空の文字列を返す。`_group_exists()`(`:135`)は `OSError` を `False` にする。その結果、
+>
 > 1. `icacls ~/.env` が失敗すると、`secrets_message("")` は `SANDBOX_GROUP` を見つけられず、`OK ~/.env is not readable in Codex's sandbox` を出す。読めるかどうかは**調べられていない**。
 > 2. `net localgroup` が動かない(PATH に無い、権限が足りない)と、`state(False, ...)` が `absent` になり、`OK Codex's elevated sandbox is not set up; nothing to reach` を出す。sandbox が有るかどうかは**調べられていない**。
 >
