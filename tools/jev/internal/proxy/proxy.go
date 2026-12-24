@@ -12,6 +12,8 @@ import (
 	"time"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/hironow/dotfiles/tools/jev/internal/keyfile"
 )
 
 // Host is the only address a proxy is ever reached on.
@@ -198,8 +200,11 @@ func Command(exe string, port int) []string {
 // environment, so both switches are set here: HEADROOM_BEACON is headroom's
 // own, DO_NOT_TRACK the cross-vendor opt-out it also honours. They are forced,
 // not defaulted: an inherited "on" from a stale environment must not win.
+//
+// The Jev key is taken out: the proxy never reads it, and it outlives the
+// launch that started it.
 func Env(environ map[string]string) map[string]string {
-	env := copyOf(environ)
+	env := keyfile.Without(environ)
 	env["HEADROOM_BEACON"] = "off"
 	env["DO_NOT_TRACK"] = "1"
 	return env

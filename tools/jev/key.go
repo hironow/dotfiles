@@ -35,7 +35,7 @@ type Key struct {
 // failure on the way means "no key", never a stopped launch. The reason is
 // shown once, and the key itself is never printed.
 func (w World) jevKey() (string, Key) {
-	for _, name := range []string{"TYPESAFE_API_KEY", "TYPESAFE_AI_API_KEY"} {
+	for _, name := range keyfile.Names {
 		if value := w.Environ[name]; value != "" {
 			return value, Key{Source: "environment", Private: true, Readable: true, HasLine: true}
 		}

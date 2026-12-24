@@ -7,6 +7,23 @@ import "strings"
 // Name is the variable a key file sets.
 const Name = "TYPESAFE_API_KEY"
 
+// Names are the variables a key can arrive in, in the order they are read.
+var Names = []string{Name, "TYPESAFE_AI_API_KEY"}
+
+// Without is the environment to hand a child that has no business with the
+// key: the headroom proxy and a Codex worker both route through the proxy and
+// never read it themselves. The launch's own environment is left alone.
+func Without(environ map[string]string) map[string]string {
+	child := make(map[string]string, len(environ))
+	for name, value := range environ {
+		child[name] = value
+	}
+	for _, name := range Names {
+		delete(child, name)
+	}
+	return child
+}
+
 // ownerRights (OWNER RIGHTS) names the file's actual owner, not another account.
 const ownerRights = "S-1-3-4"
 

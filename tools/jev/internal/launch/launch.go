@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/hironow/dotfiles/tools/jev/internal/keyfile"
 )
 
 // Sonnet is the model both hosts run.
@@ -138,13 +140,7 @@ func Command(host, task, effort, model string, extra, resume []string) []string 
 // Env is the child's environment. Neither host gets the Jev secret in its own
 // environment: the key reaches the Pi extension, and nothing else.
 func Env(environ map[string]string, host, key string, extensionReady, codexAgentsReady bool) map[string]string {
-	env := make(map[string]string, len(environ)+3)
-	for name, value := range environ {
-		if name == "TYPESAFE_API_KEY" || name == "TYPESAFE_AI_API_KEY" {
-			continue
-		}
-		env[name] = value
-	}
+	env := keyfile.Without(environ)
 	if host != "pi" {
 		if _, set := env["RUNOPS_ACTOR_TYPE"]; !set {
 			env["RUNOPS_ACTOR_TYPE"] = "ai-agent"

@@ -132,3 +132,28 @@ func TestOnlyADenyEntryMayBePassedOver(t *testing.T) {
 		})
 	}
 }
+
+// The key is the launch's own business. Neither the headroom proxy nor a Codex
+// worker ever reads it, so neither is given it: a user who exports the key into
+// their shell would otherwise hand it to every one of those children, and the
+// proxy writes a dashboard that outlives the launch.
+func TestTheKeyIsTakenOutOfAChildEnvironment(t *testing.T) {
+	environ := map[string]string{
+		"TYPESAFE_API_KEY":    "key-for-the-test",
+		"TYPESAFE_AI_API_KEY": "other-key-for-the-test",
+		"PATH":                "/usr/bin",
+		"JEV_HEADROOM":        "on",
+	}
+	child := keyfile.Without(environ)
+	for _, name := range keyfile.Names {
+		if _, held := child[name]; held {
+			t.Errorf("the child is still given %s", name)
+		}
+	}
+	if child["PATH"] != "/usr/bin" || child["JEV_HEADROOM"] != "on" {
+		t.Errorf("the child lost something it needs: %v", child)
+	}
+	if environ["TYPESAFE_API_KEY"] == "" {
+		t.Error("the launch's own environment was changed")
+	}
+}

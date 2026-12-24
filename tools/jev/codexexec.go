@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hironow/dotfiles/tools/jev/internal/keyfile"
 	"github.com/hironow/dotfiles/tools/jev/internal/launch"
 	"github.com/hironow/dotfiles/tools/jev/internal/proxy"
 )
@@ -37,7 +38,9 @@ func (w World) runCodexExec(argv []string, stdin io.Reader) int {
 	model, level := w.chooseCodex(string(prompt), key)
 	fmt.Fprintf(w.Err, "Jev: codex %s / %s (%s)\n", model, level, sandbox)
 	w.appendLog(launch.Record{Kind: "codex-exec", Model: model, Effort: level})
-	env := w.Environ
+	// Codex is given the model, the effort and the proxy, never the Jev key:
+	// it asks nothing of Jev itself.
+	env := keyfile.Without(w.Environ)
 	baseURL := ""
 	// Through the same proxy a session uses, when one can be had.
 	if port := w.proxyPort(nil); port > 0 {
