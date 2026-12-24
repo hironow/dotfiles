@@ -296,6 +296,13 @@ The Jev port applies the same rule to its key file. Same wording there, **copied
 
 The `[windows]` recipe pastes its arguments into the line, so a path with a space or a quote splits. Make the `windows-shell` pass `"$@"`, as the `[unix]` recipe does, then delete the `[windows]` copy. That changes a contract `tests/unit/test_windows_shell_usr_bin_path.py` pins, so that test changes with it, and `tests/unit/test_agent_hooks_build_recipe.py` then runs on Windows too. Read `docs/runbook/windows-host.md` first.
 
+As built:
+
+- The `[windows]` `set shell` ends in `exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"`. just appends the recipe's name and then its arguments after the recipe text, exactly as it does for the POSIX shell, so `[positional-arguments]` now means the same thing on both. With no arguments `$@` is empty and `$0` is still the shell, which is the contract the guard test already pinned.
+- `agent-hooks-build` is **one recipe** again, with no `[unix]`. The `[windows]` copy and its separate `--list` text are gone.
+- New guard: `test_mechanism_passes_positional_arguments` runs the shell array with a recipe name and two arguments, one of them `/a b/o'brien $x`, and requires `$0`, `$#` and `$1` to arrive whole. It was Red before the change (`$1: unbound variable`).
+- `test_a_path_with_a_space_quote_and_dollar_stays_one_argument` no longer skips on Windows, and both `--list` texts are one again.
+
 ### B5b. The release binary's name: `.exe` on Windows, spelled in one place
 
 `cmd/hookrelease/build.go`'s `binaryName` writes `agent-hook.exe` when the target OS is `windows`, while several other places require exactly `agent-hook`. **The suffix is not handled anywhere yet**; `switch.go:25` refuses to run on Windows at all, so nothing has ever reached the mismatch. W1 must settle it, or the whole wiring is dead on arrival.
@@ -416,9 +423,11 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
 | The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
-| The file log, with the owner and the access list (B4) | this commit | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows |
+| The file log, with the owner and the access list (B4) | `3174f7fd` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows |
 
-Still to do in W1: the build recipe (B5), the Windows CI job (B8), doctor's read-only Windows lines.
+| The build recipe (B5) | this commit | the Windows `set shell` passes the arguments on, so one `agent-hooks-build` serves both OSes |
+
+Still to do in W1: the Windows CI job (B8), doctor's read-only Windows lines.
 
 Found on the way, to be fixed inside W1:
 

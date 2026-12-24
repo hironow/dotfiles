@@ -67,7 +67,7 @@ def _host_bash() -> str:
     return shutil.which("bash") or "/usr/bin/bash"
 
 
-def _run_mechanism(recipe: str) -> subprocess.CompletedProcess[str]:
+def _run_mechanism(recipe: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run the Windows shell argv against a recipe body, portably.
 
     On non-Windows hosts /usr/bin/sh is dash (no pipefail) and there is no
@@ -79,7 +79,7 @@ def _run_mechanism(recipe: str) -> subprocess.CompletedProcess[str]:
     argv[-1] = argv[-1].replace("exec /usr/bin/sh", f'exec "{bash}"')
     argv[0] = bash
     return subprocess.run(
-        [*argv, recipe],
+        [*argv, recipe, *args],
         capture_output=True,
         text=True,
         check=False,
@@ -100,6 +100,24 @@ def test_mechanism_keeps_dash_c_contract() -> None:
     zero, argc = res.stdout.rsplit("|", 1)
     assert "printf" not in zero, "$0 must be the shell, not the recipe text"
     assert argc == "0"
+
+
+def test_mechanism_passes_positional_arguments() -> None:
+    """`[positional-arguments]` must reach the recipe on Windows too.
+
+    just appends the recipe's name and then its arguments after the recipe
+    body, exactly as it does for the POSIX shell. Without them a recipe has
+    to paste its arguments into the line, where a space or a quote splits
+    them (docs/plan/agent-hooks-windows.md, B5).
+    """
+    res = _run_mechanism(
+        'printf "%s|%s|%s" "$0" "$#" "$1"', "a-recipe", "/a b/o'brien $x", "second"
+    )
+    assert res.returncode == 0, res.stderr
+    zero, argc, first = res.stdout.split("|")
+    assert zero == "a-recipe"
+    assert argc == "2"
+    assert first == "/a b/o'brien $x"
 
 
 def test_mechanism_keeps_errexit_and_pipefail() -> None:
