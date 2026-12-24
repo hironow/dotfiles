@@ -324,6 +324,23 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **GitHub に聞く runner は、`disk-gc status --identities` で受け取る。** 片側ずつ `name・url・動いているか・直し方` を 1 行で返す。owner ごとに 1 回だけ聞くのは元と同じである。
 - **消えた検査は、Go のテストが持つ。** script を読んでいた repo-lint の fact(hook の判定、拒否の検索、interactive mode、止まった service、trigger の形、`267009` の除外、distro の状態を先に取ること)は、`internal/status` と `status_test.go` のテストに置き換える。
 
+### 所有者の決定: name が複数の image も消す(2026-12-24)
+
+使われていない image は、name が 2 つ以上あっても自動で消す。残る条件は今までどおりで、保存期間より古いこと、どの container も使っていないこと、`keep/` の name が 1 つも無いことである。`keep/` の name が 1 つでもあれば、その image は丸ごと残る。
+
+- **`--force` は使わない。** container ごと消えてしまい、始まったばかりの job に対する最後の守りが無くなる。代わりに、name を 1 つずつ外してから、ID で `rmi --no-prune` する。Podman 自身の拒否が、そのまま最後の守りとして残る。
+- **2 回目の確認の位置。** 最後の待ち(job の検査)の後、最初の name を外す直前に、container の一覧と image の name を取り直す。
+- **外すのは、見た name だけ。** 「全部」ではなく、2 回目に見た name を 1 つずつ外す。見たときより name が増えていれば(`keep/` が付いたときなど)、1 つも外さずにその image を残す。`AddedName` が core で決める。
+- **途中で止まったとき。** image は、外した分だけ name が減って残る。それより悪くはならない。外した name は log に出すので、人が `podman tag` で戻せる。次の掃除は、name が無くなった image をそのまま消し終えられる(`RepoTags` が空の配列になるだけで、読めなくはならない)。
+- **Podman 5.7.0 で確かめた事実**(WSL の Ubuntu-26.04 で、`--root`・`--runroot` を分けた storage に `FROM scratch` の image を作って試した。この machine の image には触っていない)。
+  - name が 2 つある image を ID で消そうとすると断る: `unable to delete image "<id>" by digest with more than one tag ([...]): please force removal`。
+  - `untag <id> <tag>` は通り、その repository の digest 参照(`RepoDigests`)も一緒に消える。
+  - digest 参照そのものは外せない。`untag` も `rmi --no-prune` も `<ref>: tag not known` と断る。digest で取った name(`ghcr.io/...@sha256:...`)は `RepoTags` に出ないので、掃除は数えない。name を外した後の `rmi` の答えに従い、断られればその image は残る。
+  - name が 1 つだけになった image は、ID の `rmi --no-prune` が通り、その name も一緒に消える。
+  - name を全部外した image は `RepoTags: []` になり、次の掃除が続きを終えられる。
+- **dry run は、その image を name ごと出す。** `DRY-RUN: podman: would remove image <id>, names ["one:1" "two:2"]`。
+- **Podman が断った理由を log に出す。** 標準エラーの 1 行目を、200 文字まで。ポートを広げて、プログラムの苦情を呼び手が読めるようにした。
+
 ### PR 6 の分け方(設計)
 
 導入と、task・service・WSL の道具は、`disk-gc` に足さず、**新しい CLI `tools/runner-host`** にする。
