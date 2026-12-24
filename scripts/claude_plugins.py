@@ -51,6 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import checker_args
 import claude_homes
 from doctor_lines import fmt
 from install_pi_extensions import deploy_egm_release
@@ -531,12 +532,17 @@ def _cli(claude: str, home: Path, deadline: float | None) -> Cli:
 
 
 def main(argv: Sequence[str]) -> int:
+    parser = checker_args.parser(__doc__)
+    parser.add_argument(
+        "--egm-only", action="store_true", help="touch only the EGM declaration"
+    )
+    args = parser.parse_args(argv)
     try:
         declaration = load(DECLARATION)
     except ValueError as error:
         print(f"Claude plugin setup failed: {error}", file=sys.stderr)
         return 1
-    egm_only = "--egm-only" in argv
+    egm_only = args.egm_only
     if egm_only:
         declaration = Declaration(
             marketplaces={"egm": declaration.marketplaces["egm"]},
@@ -554,7 +560,7 @@ def main(argv: Sequence[str]) -> int:
             )
         return visit_home(declaration, _cli(claude, home, deadline), home, check=check)
 
-    check = "--check" in argv
+    check = args.check
     # --check runs under doctor's wait: the LSP check shares visit()'s budget
     deadline = time.monotonic() + claude_homes.CHECK_BUDGET if check else None
     homes = claude_homes.existing(Path.home())
