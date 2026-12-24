@@ -53,7 +53,7 @@ from pathlib import Path
 
 import claude_homes
 from doctor_lines import fmt
-from install_pi_extensions import deploy_egm_release
+from jev_cli import JevMissing, deploy_egm_release
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "claude-plugins"
@@ -533,6 +533,14 @@ def _cli(claude: str, home: Path, deadline: float | None) -> Cli:
 def main(argv: Sequence[str]) -> int:
     try:
         declaration = load(DECLARATION)
+    except JevMissing as error:
+        # The EGM pin lives in the Jev binary. Without it, say so and change
+        # nothing: a copy of the pin here would be a second source of truth.
+        if "--check" in argv:
+            print(f"WARN {NAME} - {error}")
+            return 1
+        print(f"Claude plugin setup failed: {error}", file=sys.stderr)
+        return 1
     except ValueError as error:
         print(f"Claude plugin setup failed: {error}", file=sys.stderr)
         return 1

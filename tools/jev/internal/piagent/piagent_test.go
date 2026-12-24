@@ -183,9 +183,9 @@ func TestDropExtendedLengthPrefix(t *testing.T) {
 }
 
 func TestRenderAgentFillsInThisMachinesPaths(t *testing.T) {
-	template := "---\ncommand: @PYTHON@ @SCRIPT@\n---\nbody\n\n\n"
+	template := "---\ncommand: @JEV@ @COMMAND@\n---\nbody\n\n\n"
 	got := piagent.RenderAgent(template, `C:\Program Files\jev.exe`, `C:\tools\jev`, piagent.AgentMarker)
-	if strings.Contains(got, "@PYTHON@") || strings.Contains(got, "@SCRIPT@") {
+	if strings.Contains(got, "@JEV@") || strings.Contains(got, "@COMMAND@") {
 		t.Errorf("a placeholder was left: %q", got)
 	}
 	if !strings.Contains(got, `C:\\Program Files\\jev.exe`) {

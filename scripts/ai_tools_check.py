@@ -11,7 +11,7 @@ the IO stays thin. Used by `just doctor` and `just status`; always exits 0
 The upstream checks compare each contract dotfiles relies on with the installed
 tool, so an rtk or headroom upgrade that breaks one shows up here: telemetry
 off by the tool's own account, every rtk subcommand classified by the command
-guard, and the `headroom proxy` flags jev_headroom.proxy_command passes. Each
+guard, and the `headroom proxy` flags `jev` passes. Each
 contract is defined once, where it is used; this only reads it.
 """
 
@@ -31,8 +31,7 @@ from types import ModuleType
 import claude_git_bash
 import claude_homes
 import doctor_lines
-import jev_headroom
-import jev_launch
+import jev_cli
 import skills_lock
 import windows_env
 from doctor_lines import Line, checker_output
@@ -90,8 +89,8 @@ class ClaudeBash:
 class JevKey:
     """Where j-cc / j-pi find the Jev key; never the key itself."""
 
-    source: str | None  # "environment", a KEY_FILES name, or None
-    private: bool  # the file passes jev_launch.env_file_is_private
+    source: str | None  # "environment", a key file's name under ~, or None
+    private: bool  # only the owner may read and rewrite that file
     has_key: bool  # the source holds TYPESAFE_API_KEY
 
 
@@ -135,7 +134,7 @@ class Facts:
     headroom_proxy_help: str | None  # `headroom proxy --help`
     # The contracts, from where they are defined
     rtk_classified: frozenset[str]  # rtk subcommands the command guard classifies
-    headroom_proxy_flags: tuple[str, ...]  # flags jev_headroom.proxy_command passes
+    headroom_proxy_flags: tuple[str, ...]  # flags `jev` passes to `headroom proxy`
     # What j-cc / j-pi need from this machine
     claude_bash: ClaudeBash | None  # None off Windows
     jev_key: JevKey
@@ -399,10 +398,10 @@ def _checkers(facts: Facts) -> list[Line]:
 def _headroom_proxy(facts: Facts) -> Line:
     if facts.headroom_proxy is None:
         return ("OK", "headroom-proxy", "not running; j-cc starts one on demand")
-    port, answer = facts.headroom_proxy
-    if jev_headroom.is_headroom(answer):
+    port, ready, answered, keys = facts.headroom_proxy
+    if ready:
         return ("OK", "headroom-proxy", f"127.0.0.1:{port} running")
-    if answer is None:
+    if not answered:
         return (
             "OK",
             "headroom-proxy",
@@ -412,9 +411,8 @@ def _headroom_proxy(facts: Facts) -> Line:
         "WARN",
         "headroom-proxy",
         (
-            f"127.0.0.1:{port} answers /health with keys {', '.join(sorted(answer))}, "
-            "not the shape jev_headroom.is_headroom expects: j-cc would wait for it, "
-            "then go direct"
+            f"127.0.0.1:{port} answers /health with keys {', '.join(keys)}, "
+            "not the shape j-cc expects: it would wait for it, then go direct"
         ),
     )
 
@@ -552,7 +550,7 @@ def _headroom_cli(facts: Facts) -> list[Line]:
                 "headroom-cli",
                 (
                     f"`headroom proxy --help` lacks {', '.join(missing)}: update "
-                    "jev_headroom.proxy_command, or j-cc goes direct"
+                    "tools/jev/internal/proxy, or j-cc goes direct"
                 ),
             )
         ]
@@ -789,25 +787,29 @@ def _claude_bash(home: Path, settings: Mapping[str, object]) -> ClaudeBash | Non
     )
 
 
-def _jev_key_facts(home: Path) -> JevKey:
-    if os.environ.get("TYPESAFE_API_KEY") or os.environ.get("TYPESAFE_AI_API_KEY"):
-        return JevKey(source="environment", private=True, has_key=True)
-    for name in jev_launch.KEY_FILES:
-        path = home / name
-        if path.is_file():
-            return JevKey(
-                source=name.as_posix(),
-                private=jev_launch.env_file_is_private(path),
-                has_key=jev_launch.key_in(_text(path)) is not None,
-            )
-    return JevKey(source=None, private=False, has_key=False)
+def _jev_facts() -> dict:
+    """What `jev facts --json` says about this machine. An empty answer means
+    the binary could not be asked; the lines then report what they can."""
+    try:
+        return json.loads(jev_cli.run("facts", "--json"))
+    except (jev_cli.JevMissing, subprocess.CalledProcessError, OSError, ValueError):
+        return {}
+
+
+def _jev_key_facts(jev: Mapping[str, object]) -> JevKey:
+    return JevKey(
+        source=str(jev.get("key_source") or "") or None,
+        private=bool(jev.get("key_private")),
+        has_key=bool(jev.get("key_line")),
+    )
 
 
 def gather(home: Path) -> Facts:
     pi_dir = (
         Path(os.environ.get("PI_CODING_AGENT_DIR") or home / ".pi/agent") / "extensions"
     )
-    port = jev_headroom.read_state(jev_headroom.state_path(home))
+    jev = _jev_facts()
+    port = jev.get("proxy_port") or None
     codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex")
     checks = {
         tool: {
@@ -839,7 +841,14 @@ def gather(home: Path) -> Facts:
         claude_homes=homes,
         pi_extensions={name: (pi_dir / name).is_file() for name in PI_EXTENSIONS},
         checks=checks,
-        headroom_proxy=None if port is None else (port, jev_headroom.probe(port)),
+        headroom_proxy=None
+        if port is None
+        else (
+            port,
+            bool(jev.get("proxy_ready")),
+            bool(jev.get("proxy_answered")),
+            tuple(jev.get("proxy_keys") or ()),
+        ),
         codex_files={name: _text(codex_home / name) for name in CODEX_FILES},
         rtk_help=_run([rtk_exe, "--help"]) if rtk_exe else None,
         rtk_telemetry=_run([rtk_exe, "telemetry", "status"]) if rtk_exe else None,
@@ -851,12 +860,10 @@ def gather(home: Path) -> Facts:
         else None,
         rtk_classified=_guard_rtk_classified(),
         headroom_proxy_flags=tuple(
-            arg
-            for arg in jev_headroom.proxy_command("headroom", 0)
-            if arg.startswith("--")
+            arg for arg in jev.get("proxy_command") or () if str(arg).startswith("--")
         ),
         claude_bash=_claude_bash(home, homes.get(".claude", {})),
-        jev_key=_jev_key_facts(home),
+        jev_key=_jev_key_facts(jev),
         mise_config=_mise_config_facts(home),
         skills_store=_skills_store_facts(home),
     )

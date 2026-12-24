@@ -20,7 +20,7 @@ ensure_zprofile_login_path() {
 }
 
 # Share these steps with Windows, which exits before the Unix deploy tail.
-AGENT_STEPS='install_pi_extensions.py pi-extensions-install Installing Pi extensions
+AGENT_STEPS='jev pi-extensions-install Installing Pi extensions
 codex_agy_plugins.py codex-agy-plugins-install Installing the Codex and Antigravity plugins
 claude_plugins.py claude-plugins-install Installing Claude Code plugins
 headroom_mcp.py headroom-mcp-register Registering headroom'"'"'s MCP server
@@ -38,10 +38,16 @@ run_agent_steps() {
   fi
   while read -r script recipe what; do
     case "$script" in
-      install_pi_extensions.py|codex_agy_plugins.py|claude_plugins.py)
+      jev|codex_agy_plugins.py|claude_plugins.py)
         if [[ -z "$release" ]]; then continue; fi ;;
     esac
     echo "==> $what..."
+    # The Jev step builds its own binary first, so it runs through its recipe.
+    if [[ "$script" == jev ]]; then
+      just --justfile "$HOME/dotfiles/justfile" "$recipe" ||
+        echo "==> WARN: $recipe failed; run 'just $recipe' after resolving the error"
+      continue
+    fi
     mise -C / exec -- python ~/dotfiles/scripts/"$script" ||
       echo "==> WARN: $script failed; run 'just $recipe' after resolving the error"
   done <<EOF
@@ -147,8 +153,17 @@ case "$(uname -s)" in
     {
       printf '\n%s\n' "$ps_jev_marker_begin"
       cat <<'POWERSHELL'
-function j-cc { & mise exec -- python "$HOME/dotfiles/scripts/jev_launch.py" claude @args }
-function j-pi { & mise exec -- python "$HOME/dotfiles/scripts/jev_launch.py" pi @args }
+function Invoke-Jev {
+  param([string]$JevHost, [string[]]$Rest)
+  $jev = Join-Path $HOME 'dotfiles/output/jev/jev.exe'
+  if (Test-Path -LiteralPath $jev) { & $jev launch $JevHost @Rest; return }
+  Write-Host "Jev: $jev is missing (run just jev-build); starting $JevHost unrouted" -ForegroundColor Yellow
+  $saved = $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY
+  $env:TYPESAFE_API_KEY = $null; $env:TYPESAFE_AI_API_KEY = $null
+  try { & $JevHost @Rest } finally { $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY = $saved }
+}
+function j-cc { Invoke-Jev claude $args }
+function j-pi { Invoke-Jev pi $args }
 POWERSHELL
       printf '%s\n' "$ps_marker_end"
     } >> "$ps_profile"
@@ -219,9 +234,6 @@ if [ ! -d ~/.local/share/fzf-tab ]; then
 fi
 if command -v mise >/dev/null 2>&1; then
     run_agent_steps
-elif command -v pi >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    python3 ~/dotfiles/scripts/install_pi_extensions.py || echo "==> WARN: Pi extension installation failed; run 'just pi-extensions-install' after resolving the error"
-    echo "==> mise not on PATH; run 'just codex-agy-plugins-install', 'just claude-plugins-install', 'just headroom-mcp-register' and 'just agent-mcp-install' after provisioning"
 else
     echo "==> mise not on PATH; run 'just pi-extensions-install', 'just codex-agy-plugins-install', 'just claude-plugins-install', 'just headroom-mcp-register' and 'just agent-mcp-install' after provisioning"
 fi

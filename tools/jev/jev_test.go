@@ -291,7 +291,7 @@ func piMachine(t *testing.T) *machine {
 	m.files.Put(filepath.Join(checkout, "config/pi/extensions/jev-sonnet-fallback.ts"),
 		piagent.ExtensionMarker+"jev-sonnet-fallback\nconst a = 1\n")
 	m.files.Put(filepath.Join(checkout, "config/pi/agents/codex-jev.md"),
-		"---\ncommand: \"@PYTHON@\"\nargs: [\"@SCRIPT@\"]\n---\n")
+		"---\ncommand: \"@JEV@\"\nargs: [\"@COMMAND@\"]\n---\n")
 	m.files.Dirs[filepath.ToSlash(filepath.Join(home, ".pi/agent/npm/node_modules/pi-blackhole"))] = true
 	return m
 }

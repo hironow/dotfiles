@@ -326,8 +326,22 @@ deploy:
 
 # Restore declared Pi packages, install the dotfiles Pi extensions (Jev, rtk), remove retired ones.
 [group('agents')]
-pi-extensions-install:
-    @python3 scripts/install_pi_extensions.py
+pi-extensions-install: jev-build
+    @output/jev/jev pi install
+
+# Build the Jev launcher. `j-cc`, `j-pi`, the Claude worker hook and the Pi
+# Codex agents all run this binary, so it is built before anything installs it
+# into an agent home.
+[doc('Build the Jev launcher into output/jev/')]
+[group('agents')]
+jev-build:
+    @cd tools/jev && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/jev/ .
+
+# One Jev command, with the binary built first (`just jev pi egm-required-paths`).
+[doc('Run one command of the Jev launcher')]
+[group('agents')]
+jev *args: jev-build
+    @output/jev/jev {{ args }}
 
 # CI audit (docs/agents/ci-speed.md): where each CI job's time goes, as p50/p95
 # seconds over the last completed runs (every attempt) of the named workflow
@@ -446,8 +460,8 @@ agent-mcp-install *args:
 # Re-vendor config/pi/extensions/rtk.ts from the installed rtk
 [doc('Re-vendor the rtk Pi extension from the installed rtk')]
 [group('agents')]
-rtk-pi-refresh:
-    @{{ UV_RUN }} scripts/rtk_pi_refresh.py
+rtk-pi-refresh: jev-build
+    @output/jev/jev pi refresh-rtk
 
 # CI has no mise and sets DOTFILES_BUN=bun (ADR-0079).
 BUN := env("DOTFILES_BUN", "mise x -- bun")
@@ -498,16 +512,16 @@ pi-jev-test: js-build js-test
 # 3 partial (works, but the effort could not be confirmed).
 [doc('Live check of the Claude worker hook; run after the usage limit resets')]
 [group('agents')]
-jev-claude-verify:
-    {{ UV_RUN }} scripts/jev_claude_verify.py
+jev-claude-verify: jev-build
+    output/jev/jev verify claude
 
 # Live check of Jev's per-worker effort in Pi (j-pi): one print-mode session
 # launches a worker; the verdict comes from pi-subagents' worker meta.
 # Exit 0 pass, 1 fail, 2 blocked (no key / extension / usage limit), 3 partial.
 [doc('Live check of the Jev per-worker effort in Pi')]
 [group('agents')]
-jev-pi-verify:
-    {{ UV_RUN }} scripts/jev_pi_verify.py
+jev-pi-verify: jev-build
+    output/jev/jev verify pi
 
 # Live check that j-cc's session and its workers go through headroom: a
 # dedicated proxy logs the requests; one print-mode session launches a worker
@@ -516,8 +530,8 @@ jev-pi-verify:
 # Exit 0 pass, 1 fail, 2 blocked (no key / headroom / usage limit / no worker).
 [doc('Live check that j-cc sessions and workers go through headroom')]
 [group('agents')]
-jev-headroom-verify *target:
-    {{ UV_RUN }} scripts/jev_headroom_verify.py {{ target }}
+jev-headroom-verify *target: jev-build
+    output/jev/jev verify headroom {{ target }}
 
 # Measure what headroom's compressor does to four byte-identical payloads, via
 # a real `headroom mcp serve` + headroom_compress call. Reproduces the table in
@@ -533,8 +547,8 @@ headroom-compress-measure *executable:
 # `headroom dashboard` opens port 8787, where j-cc never runs it).
 [doc('Open the savings dashboard of the headroom proxy j-cc started')]
 [group('agents')]
-headroom-dashboard:
-    {{ UV_RUN }} scripts/jev_headroom.py dashboard
+headroom-dashboard: jev-build
+    output/jev/jev headroom dashboard
 
 # Sync: distribute the hub-and-spoke agent instructions to agent home dirs.
 #   ROOT_AGENTS.md (base) -> codex/AGENTS.md, gemini/GEMINI.md, claude/AGENTS.md

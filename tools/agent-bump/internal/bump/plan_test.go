@@ -25,7 +25,7 @@ func TestPreviewPlanDoesNotNeedUpstreamFacts(t *testing.T) {
 		paths           []string
 	}{
 		{Item{Kind: EGM, Current: "v1"}, "v1", "v1", true, nil},
-		{Item{Kind: EGM, Current: "v1"}, "v2", "v2", false, []string{ClaudePlugins, PiPackages, PiInstaller}},
+		{Item{Kind: EGM, Current: "v1"}, "v2", "v2", false, []string{ClaudePlugins, PiPackages, JevEGMPins}},
 		{Item{Kind: Skill}, "", "upstream HEAD", false, []string{SkillLock}},
 		{Item{Kind: PiPackage, Name: "x", Source: "npm:x"}, "", "unpinned", false, nil},
 	} {

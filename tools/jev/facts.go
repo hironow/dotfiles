@@ -24,6 +24,10 @@ type Facts struct {
 	ProxyPort int `json:"proxy_port"`
 	// ProxyReady says whether a headroom proxy answered there.
 	ProxyReady bool `json:"proxy_ready"`
+	// ProxyAnswered says whether anything at all answered /health there, and
+	// ProxyKeys are the fields it answered with.
+	ProxyAnswered bool     `json:"proxy_answered"`
+	ProxyKeys     []string `json:"proxy_keys"`
 	// ProxyCommand is how a proxy would be started, for the doctor to show.
 	ProxyCommand []string `json:"proxy_command"`
 	// HeadroomFound says whether headroom is installed.
@@ -44,24 +48,38 @@ func (w World) runFacts(argv []string) int {
 		return 2
 	}
 	_, key := w.jevKey()
+	// The doctor names a key file the way a person types it, so a file under
+	// the home directory is reported relative to it.
+	source := key.Source
+	if source != "" && source != "environment" {
+		if relative, err := filepath.Rel(w.Home, source); err == nil {
+			source = filepath.ToSlash(relative)
+		}
+	}
 	exe, found := w.Host.Look("headroom")
 	record := proxy.StatePath(w.Home, w.Environ)
 	port := proxy.ReadRecord(w.Proxy.ReadRecord(record))
+	health := w.health(port)
 	facts := Facts{
-		KeySource:        key.Source,
+		KeySource:        source,
 		KeyPrivate:       key.Private,
 		KeyReadable:      key.Readable,
 		KeyLine:          key.HasLine,
 		ProxyPort:        port,
-		ProxyReady:       w.health(port).IsHeadroom(),
+		ProxyReady:       health.IsHeadroom(),
+		ProxyAnswered:    health.Answered,
+		ProxyKeys:        health.Keys,
 		HeadroomFound:    found,
 		ExtensionReady:   w.extensionReady(),
 		CodexAgentsReady: w.codexAgentsReady(),
 		StatePath:        filepath.Clean(record),
 	}
-	if found {
-		facts.ProxyCommand = proxy.Command(exe, port)
+	// The flags are a contract the doctor checks against `headroom proxy
+	// --help`, so they are reported even when headroom is not installed.
+	if !found {
+		exe = "headroom"
 	}
+	facts.ProxyCommand = proxy.Command(exe, port)
 	written, err := json.Marshal(facts)
 	if err != nil {
 		fmt.Fprintf(w.Err, "jev facts: %v\n", err)

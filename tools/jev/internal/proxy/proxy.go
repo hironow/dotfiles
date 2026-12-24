@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -99,6 +100,11 @@ func WriteRecord(port int) []byte {
 type Health struct {
 	Service string `json:"service"`
 	Ready   bool   `json:"ready"`
+	// Answered says something replied at all, and Keys are the fields it
+	// replied with. The doctor tells "nothing is there" from "something is
+	// there that is not a ready proxy" by these two.
+	Answered bool     `json:"-"`
+	Keys     []string `json:"-"`
 }
 
 // IsHeadroom says whether the answer came from a proxy that is ready to serve.
@@ -112,7 +118,16 @@ func (h Health) IsHeadroom() bool {
 func ReadHealth(data []byte) Health {
 	var health Health
 	if err := json.Unmarshal(data, &health); err != nil {
-		return Health{}
+		return Health{Answered: true}
+	}
+	health.Answered = true
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err == nil {
+		health.Keys = make([]string, 0, len(fields))
+		for name := range fields {
+			health.Keys = append(health.Keys, name)
+		}
+		sort.Strings(health.Keys)
 	}
 	return health
 }

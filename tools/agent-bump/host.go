@@ -78,13 +78,13 @@ func (h host) executeOne(ctx context.Context, it bump.Item, pin string, action b
 	case bump.CheckClaude:
 		return h.just(ctx, "claude-plugins-install", "--check")
 	case bump.CheckEGMBundle:
-		return h.uv(ctx, bump.PiInstaller, "--verify-egm")
+		return h.just(ctx, "jev", "pi", "verify-egm")
 	case bump.CheckCodexAgy:
 		return h.uv(ctx, codexAgyStep, "--check")
 	case bump.CheckPiDeclarations:
 		return h.piDeclarationInstalled()
 	case bump.InstallPi:
-		return h.uv(ctx, bump.PiInstaller)
+		return h.just(ctx, "pi-extensions-install")
 	case bump.InstallCodexAgy:
 		return h.uv(ctx, codexAgyStep)
 	case bump.InstallClaude:
@@ -100,11 +100,11 @@ func (h host) executeOne(ctx context.Context, it bump.Item, pin string, action b
 }
 
 func (h host) EGMRequiredPaths(ctx context.Context) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "mise", "exec", "--", "uv", "run", "--frozen", bump.PiInstaller, "--egm-required-paths") //nolint:gosec // G204: constants only
+	cmd := exec.CommandContext(ctx, "just", "jev", "pi", "egm-required-paths") //nolint:gosec // G204: constants only
 	cmd.Dir, cmd.Stderr = h.root, h.err
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("%s --egm-required-paths: %w", bump.PiInstaller, err)
+		return nil, fmt.Errorf("just jev pi egm-required-paths: %w", err)
 	}
 	return strings.Fields(string(bytes.ReplaceAll(out, []byte("\r"), nil))), nil
 }

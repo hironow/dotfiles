@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from install_pi_extensions import EGM_RELATIVE, egm_release, verify_egm
+from jev_cli import JevMissing, egm_relative, egm_release, verify_egm
 
 EGM_REPO = "google/elephant-goldfish-model"
 # mise names the Antigravity executable `antigravity` (config/mise/config.toml,
@@ -155,7 +155,8 @@ def missing(
 ) -> list[str]:
     """The commands Codex and Antigravity still need; empty when each is
     absent or current."""
-    tag, commit = egm_release()
+    release = egm_release()
+    tag, commit = release["tag"], release["commit"]
     needed = []
     codex = which("codex")
     if codex is not None:
@@ -173,7 +174,7 @@ def missing(
                 *needed,
                 f"{name} plugin list --json (could not read the installed plugins)",
             ]
-        bundle = agent_dir / EGM_RELATIVE
+        bundle = agent_dir / egm_relative()
         steps = antigravity_steps(listed, tag, bundle)
         needed += [f"{name} " + " ".join(step) for step in steps]
     return needed
@@ -182,7 +183,8 @@ def missing(
 def install(
     agent_dir: Path, *, which: Which = shutil.which, run: Run = subprocess.run
 ) -> None:
-    tag, commit = egm_release()
+    release = egm_release()
+    tag, commit = release["tag"], release["commit"]
     codex = which("codex")
     if codex is None:
         print("==> codex not on PATH; skipping EGM for Codex")
@@ -199,7 +201,7 @@ def install(
         )
         return
     _name, path = found
-    bundle = agent_dir / EGM_RELATIVE
+    bundle = agent_dir / egm_relative()
     for step in antigravity_steps(_antigravity_list(path, run), tag, bundle):
         if step[1] == "install":
             verify_egm(bundle)  # Antigravity gets only the approved Pi bundle
@@ -220,6 +222,13 @@ def main(argv: list[str]) -> int:
                 print(f"WARN codex-agy-plugins - needs: {step}")
             return 1 if needed else 0
         install(agent_dir)
+    except JevMissing as error:
+        # The EGM pin lives in the Jev binary; without it, change nothing.
+        if args.check:
+            print(f"WARN codex-agy-plugins - {error}")
+            return 1
+        print(f"Codex/Antigravity plugin setup failed: {error}", file=sys.stderr)
+        return 1
     except (
         OSError,
         ValueError,

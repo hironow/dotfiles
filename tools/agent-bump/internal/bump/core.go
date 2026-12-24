@@ -27,12 +27,12 @@ const (
 	ClaudePlugins = "dump/harness/claude-plugins.json"
 	PiPackages    = "dump/harness/pi-packages.json"
 	SkillLock     = "dump/harness/skill-lock.json"
-	PiInstaller   = "scripts/install_pi_extensions.py"
+	JevEGMPins   = "tools/jev/internal/piagent/egm.go"
 )
 
 // DeclarationFiles names the inputs needed to load declared items.
 func DeclarationFiles() [4]string {
-	return [...]string{ClaudePlugins, PiPackages, SkillLock, PiInstaller}
+	return [...]string{ClaudePlugins, PiPackages, SkillLock, JevEGMPins}
 }
 
 const (
@@ -105,9 +105,9 @@ func DeclaredItems(claude Marketplaces, pi []string, skills Skills, installer st
 		}
 		it := Item{Kind: Marketplace, Name: name, Repo: repo, Current: tag, Plugins: pluginsOf(claude.Plugins, name)}
 		if name == egmMarketplace {
-			m := regexp.MustCompile(`EGM_COMMIT = "([0-9a-f]{40})"`).FindStringSubmatch(installer)
+			m := regexp.MustCompile(`EGMCommit = "([0-9a-f]{40})"`).FindStringSubmatch(installer)
 			if m == nil {
-				return Declarations{}, fmt.Errorf("%s: no EGM_COMMIT line", PiInstaller)
+				return Declarations{}, fmt.Errorf("%s: no EGM_COMMIT line", JevEGMPins)
 			}
 			it.Kind, it.Commit = EGM, m[1]
 		}
@@ -235,8 +235,8 @@ func Edits(it Item, t Target) ([]Edit, error) {
 		return []Edit{
 			{ClaudePlugins, quote(egmRepo + "#" + it.Current), quote(egmRepo + "#" + t.Version)},
 			{PiPackages, quote(egmPiPackage + "@" + it.Current), quote(egmPiPackage + "@" + t.Version)},
-			{PiInstaller, "EGM_SOURCE = " + quote(egmPiPackage+"@"+it.Current), "EGM_SOURCE = " + quote(egmPiPackage+"@"+t.Version)},
-			{PiInstaller, "EGM_COMMIT = " + quote(it.Commit), "EGM_COMMIT = " + quote(t.Commit)},
+			{JevEGMPins, "EGMSource = " + quote(egmPiPackage+"@"+it.Current), "EGMSource = " + quote(egmPiPackage+"@"+t.Version)},
+			{JevEGMPins, "EGMCommit = " + quote(it.Commit), "EGMCommit = " + quote(t.Commit)},
 		}, nil
 	case PiPackage:
 		next := "npm:" + it.Name

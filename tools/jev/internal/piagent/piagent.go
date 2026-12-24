@@ -241,11 +241,12 @@ func YAMLQuoted(value string) string {
 	return string(quoted[1 : len(quoted)-1])
 }
 
-// RenderAgent fills one agent template in with this machine's own paths, so
-// the same agents work on every OS without a shell or a fixed home.
-func RenderAgent(template, program, script, marker string) string {
-	text := strings.ReplaceAll(template, "@PYTHON@", YAMLQuoted(program))
-	text = strings.ReplaceAll(text, "@SCRIPT@", YAMLQuoted(script))
+// RenderAgent fills one agent template in with this program's own path and
+// the subcommand that runs a worker, so the same agents work on every OS
+// without a shell or a fixed home.
+func RenderAgent(template, program, command, marker string) string {
+	text := strings.ReplaceAll(template, "@JEV@", YAMLQuoted(program))
+	text = strings.ReplaceAll(text, "@COMMAND@", YAMLQuoted(command))
 	return strings.TrimRight(text, " \t\r\n") + "\n\n" + marker + "\n"
 }
 

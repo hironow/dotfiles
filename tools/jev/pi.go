@@ -73,7 +73,14 @@ func (w World) runPi(argv []string) int {
 			fmt.Fprintf(w.Err, "jev: %v\n", err)
 			return 1
 		}
-		encoded, err := json.Marshal(map[string]string{"tag": tag, "commit": commit})
+		// Say where the release came from: a caller that only follows what
+		// deploy resolved must be able to tell that apart from the pin.
+		from := "pinned"
+		if _, _, given, _ := piagent.DeployRelease(w.Environ); given {
+			from = "deploy"
+		}
+		encoded, err := json.Marshal(map[string]string{
+			"tag": tag, "commit": commit, "from": from, "relative": piagent.EGMRelative})
 		if err != nil {
 			fmt.Fprintf(w.Err, "jev: %v\n", err)
 			return 1
