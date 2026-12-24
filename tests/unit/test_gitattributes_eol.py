@@ -34,17 +34,23 @@ pytestmark = pytest.mark.skipif(
 
 
 def _eol_attr_lines(paths: list[str]) -> list[str]:
-    """`git check-attr eol` per path, as `"<path>: eol: <value>"` lines."""
+    """`git check-attr eol` per path, as `"<path>: eol: <value>"` lines.
+
+    The paths go in on stdin: every Go file of this repository on one command
+    line comes to about 32,000 characters, and Windows starts no process with
+    more than 32,767."""
     out = subprocess.run(
-        ["git", "check-attr", "eol", "--", *paths],
+        ["git", "check-attr", "--stdin", "-z", "eol"],
         cwd=ROOT,
+        input="\0".join(paths).encode(),
         capture_output=True,
-        text=True,
         check=True,
-        encoding="utf-8",
-        errors="replace",
     ).stdout
-    return [line for line in out.splitlines() if line.strip()]
+    fields = out.decode("utf-8").split("\0")[:-1]
+    return [
+        f"{path}: {attribute}: {value}"
+        for path, attribute, value in zip(*[iter(fields)] * 3, strict=True)
+    ]
 
 
 def _tracked(pattern: str) -> list[str]:
