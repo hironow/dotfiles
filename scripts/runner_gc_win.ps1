@@ -88,12 +88,9 @@ try {
         Write-Host "[runner-gc-win] the sweep ended with $LASTEXITCODE; the job goes on"
     }
 } finally {
+    # A variable that was not there has no old value, and that takes it away.
     foreach ($name in $before.Keys) {
-        if ($null -eq $before[$name]) {
-            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
-        } else {
-            Set-Item -LiteralPath "Env:$name" -Value $before[$name]
-        }
+        Set-Item -LiteralPath "Env:$name" -Value $before[$name]
     }
 }
 exit 0

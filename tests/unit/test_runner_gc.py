@@ -424,15 +424,14 @@ def test_a_call_leaves_nothing_behind_in_the_session_that_made_it(
     else:
         failing.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
         failing.chmod(0o755)
-    names = ("LAUNCHED", "RETENTION", "FORCE", "DRY_RUN", "KEEP_TAG_PREFIX")
-    left = " ".join(f"{name}=$env:RUNNER_GC_{name}" for name in names)
+    first = f"& '{launcher}' -Retention 3h -Force -DryRun -KeepTagPrefix mine/"
+    left = "Get-ChildItem Env:RUNNER_GC_* | ForEach-Object { 'left ' + $_.Name + '=' + $_.Value }"
     proc = subprocess.run(
         [
             PWSH,
             *GC_START[:-1],
             "-Command",
-            f"& '{launcher}' -Retention 3h -Force -DryRun -KeepTagPrefix mine/; "
-            f"& '{launcher}'; Write-Output \"{left}\"",
+            f"{first}; & '{launcher}'; {left}",
         ],
         capture_output=True,
         text=True,
@@ -447,9 +446,8 @@ def test_a_call_leaves_nothing_behind_in_the_session_that_made_it(
     )
     assert proc.stdout.count("the sweep ended with") == 2, proc.stdout + proc.stderr
     assert "older than this script" not in proc.stdout
-    assert "LAUNCHED= RETENTION= FORCE= DRY_RUN= KEEP_TAG_PREFIX=own/" in proc.stdout, (
-        proc.stdout
-    )
+    kept = [line for line in proc.stdout.splitlines() if line.startswith("left ")]
+    assert kept == ["left RUNNER_GC_KEEP_TAG_PREFIX=own/"]
 
 
 @pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
