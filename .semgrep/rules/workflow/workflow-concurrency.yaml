@@ -4,6 +4,8 @@ rules:
   # workflow's own name keeps them apart. The pull request, else the commit,
   # keeps one change from cancelling the run of another. The site has one
   # deployment at a time, so its workflow is named here.
+  # The commit queue's own workflows (ADR-0105) are called by nothing, and a
+  # verdict on one commit must not cancel another's: `tbd` sets their groups.
   - id: workflow-cancels-only-its-own-stale-runs
     message: >-
       Declare `concurrency:` with `group: <the workflow's name>-${{ github.event.pull_request.number || github.sha }}` and `cancel-in-progress: true` for the workflow, and none for a job. A workflow that needs another group needs an exception in this rule.
@@ -24,3 +26,4 @@ rules:
                     concurrency: $GROUP
                     ...
       - pattern-not-regex: '(?s)\Aname: Deploy to GitHub Pages\n.*'
+      - pattern-not-regex: '(?s)\Aname: tbd-(?:queue|trunk|approve|guard|audit)\n.*'

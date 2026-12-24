@@ -2,7 +2,7 @@
 
 - **id**: ADR-0088
 - **title**: A CI speed standard for every language, with three rules that outrank speed
-- **status**: Accepted
+- **status**: Accepted; partly superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (rule 1 and D5, in repositories that use `tbd`)
 - **date**: 2026-11-22
 - **decided-date**: 2026-11-22
 - **decision-maker**: Hiroto N.

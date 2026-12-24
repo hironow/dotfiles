@@ -21,6 +21,9 @@ every time are enforced at three points:
    gate, a test suite, or a whole-repository type check or heavy analysis,
    and no checking hook runs at pre-push; a hook that moves data, such as Git
    LFS's pre-push upload, is not a check (ADR 0083 and 0084 in the dotfiles repo).
+   The one exception is `tbd`'s own `commit-msg` and `pre-push`, in a repository
+   with `.tbd/config.yaml`: they check the commit rules and that the default
+   branch is not red (ADR 0105).
 3. **CI** (`.github/workflows/quality-gate.yaml`) runs `just check` plus a
    `tofu plan` drift check on every pull request that is ready for review; it
    blocks the merge where it is a required check.

@@ -93,6 +93,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo hi
+  # The names of the commit queue's jobs exempt no job of another workflow.
+  # ruleid: workflow-gate-runs-always
+  land:
+    needs: tbd-verify
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
   # ok: workflow-gate-runs-always
   gate:
     needs: [guarded]

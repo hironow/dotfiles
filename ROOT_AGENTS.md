@@ -91,6 +91,9 @@ never a one-off script.
   each unit one reason to change, and depend on ports, not on adapters. Put safe
   and correct before fast, passing tests before elegant code, readable before
   short, and explicit before implicit.
+- **Where a repository has `.tbd/config.yaml`, follow the
+  `trunk-based-development` skill.** Its commit queue replaces the branches,
+  draft PRs, and merges that this file and the guides describe.
 - **Check what you changed as you go, and the whole once.** While you work, run
   the tests and lint for what you changed, and open a PR only as a draft. At the
   end, run the full gate, `just check`, once, even when its parts have passed.

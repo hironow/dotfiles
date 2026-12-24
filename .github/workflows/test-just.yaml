@@ -1,13 +1,11 @@
 name: Just Sandbox Tests
 
-# On main and on demand, never on a pull request: it takes 28 to 38 minutes
-# (ADR-0105 D3). For a change to the dev container, run it on the branch before
-# the merge: `gh workflow run test-just.yaml --ref <branch>`. `just check` runs
-# on every pull request without a container (check.yaml); this job adds the image
-# build and the recipes that run only in the container.
+# After every land (tbd-trunk.yaml calls it) and on demand, never in the queue or
+# on a pull request: it takes 28 to 38 minutes (ADR-0105 D3). For a change to the
+# dev container, run `just test` before the land. The queue runs `just check`
+# without a container (check.yaml); this job adds the image build and the recipes
+# that run only in the container.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 

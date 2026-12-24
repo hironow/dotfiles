@@ -2,7 +2,7 @@
 
 - **id**: ADR-0079
 - **title**: dotfiles 自身の JS/TS の gate を、フロントエンドの CI の指示に合わせる
-- **status**: Accepted
+- **status**: Accepted; partly superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (D9)
 - **date**: 2026-11-16
 - **decided-date**: 2026-11-16
 - **decision-maker**: Hiroto N.

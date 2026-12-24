@@ -26,7 +26,7 @@ file, or `.claude/settings.*.json`.
 - The sync and its preview read the main checkout (`~/dotfiles`), not the
   worktree you run them in. Preview a branch with
   `just sync-agents-preview --dotfiles .` in its worktree. Run the real sync
-  from the main checkout after the merge.
+  from the main checkout once the change is on `main`.
 - `just sync-agents` alone updates only `~/.claude`. `all` updates every home. A
   list of homes updates only those, so it needs `p` to include `~/.claude`.
   Afterwards, find dead references with `just check-agent-refs ~/.claude ~/.codex`.
@@ -58,30 +58,31 @@ file, or `.claude/settings.*.json`.
   path.
 - **At the end**, run `just ci` once: `just check`, `just test-unit`, and the
   other checks that need no container.
-- **After you add or rename a recipe, or change the dev container**, also run
+- **After you add or rename a recipe, or change the dev container** or what
+  `deploy`, `install`, `dump`, `clean*`, `doctor`, or the agent sync does, also run
   `just test`. It needs Podman (the operator starts the machine) and builds from
   the files Git tracks, so `git add` new files first. Its container holds the
-  engine socket, so it is not a sandbox that protects the host. No pull request
-  runs it; without Podman, push the branch and run
-  `gh workflow run test-just.yaml --ref <branch>`.
+  engine socket, so it is not a sandbox that protects the host. The queue does not
+  run it, so a failure that you do not find here turns `main` red.
 - **After you change `glossary/`, or code that a term anchors** (`glossary/docs/generated/anchors.md`),
   also run `just glossary-check`. It needs Lean and Java, so no other gate runs it, but CI always does.
 - Put a new Python test in `tests/unit/`. The files directly in `tests/` are
   container tests that recipes list by name, so no gate picks up a new one. They
   must not depend on the host.
 
-## CI and merging
+## CI and landing
 
-- No workflow checks a draft pull request. Work in a draft, then run
-  `gh pr ready`.
-- Merge only after every check has passed (`gh pr checks <number> --watch`), with
-  a merge commit, never a squash (ADR-0103). Do not rely on GitHub to stop you:
-  the ruleset may not require the checks.
-- Rerun a failed Unit Tests run as a whole (`gh run rerun <id>`), not with
-  `--failed`: its gate needs the report of every shard.
-- When that gate fails on imbalance, refresh `tests/durations/unit.json` and
-  `unit-windows.json` from the `unit-durations` and `unit-windows-durations`
-  artifacts of a run on `main`.
+- A change reaches `main` only through the commit queue (ADR-0105). Follow the
+  `trunk-based-development` skill: small commits that name an issue, an
+  independent review, then `bash .tbd/bin/tbd land`.
+- No pull request is merged. One from Dependabot says that an update exists: land
+  its content as your own commit, then close it.
+- A new check is a workflow that `.github/workflows/tbd-queue.yaml` calls.
+- The dev container tests run after the land. When they fail, nothing lands until
+  the change is fixed or reverted, and no bot reverts it.
+- When the gate of the Unit Tests fails on imbalance, refresh
+  `tests/durations/unit.json` and `unit-windows.json` from the `unit-durations`
+  and `unit-windows-durations` artifacts of a run on `main`.
 
 ## Python
 
@@ -96,16 +97,18 @@ file, or `.claude/settings.*.json`.
 
 ## Traps
 
-- **Keep the main checkout (`~/dotfiles`) on `main`, and do branch work in a
-  worktree.** On some machines, the owner's Mac among them,
-  `~/.config/mise/config.toml` is a symlink into it, so another commit there
-  silently changes the tools and the environment of the whole machine.
+- **Keep the main checkout (`~/dotfiles`) on `main`, and work in a detached
+  worktree** (`git worktree add --detach private/worktrees/<name> origin/main`).
+  On some machines, the owner's Mac among them, `~/.config/mise/config.toml` is
+  a symlink into it, so another commit there silently changes the tools and the
+  environment of the whole machine.
   `just deploy` does not repair that; checking out `main` does. `just doctor`
   reports the drift (`mise-config`).
 - `.git/info/exclude` ignores `skills/`, so a new `SKILL.md` under
   `plugins/*/skills/` needs `git add -f`.
-- Install the hk hooks once per clone with `just install-hooks`, and remove old
-  prek hooks first. After a partial commit, check it with `git show --name-only`.
+- Set up the hooks once per clone: `just install-hooks` (remove old prek hooks
+  first) and `bash .tbd/bin/tbd setup`. After a partial commit, check it with
+  `git show --name-only`.
 - When Git says `Unable to create .git/index.lock`, the status line may have left
   a stale lock. Remove it only when no Git process is running.
 - Every commit is GPG-signed. If you rewrite history, sign again
@@ -128,6 +131,6 @@ file, or `.claude/settings.*.json`.
   main checkout, so update them there.
 - A new ADR also needs a row in `docs/adr/README.md` and one in
   `docs/decision-queue.md` (ADR-0051). While it is a proposal, the record and the
-  queue row give a deadline, and the row links its PR. Commit it, then run
-  `just repo-lint --check-adr-since-main`: CI runs that check, but `just ci`
+  queue row give a deadline, and the row links its issue or PR. Commit it, then
+  run `just repo-lint --check-adr-since-main`: CI runs that check, but `just ci`
   does not.

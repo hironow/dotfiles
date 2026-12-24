@@ -14,7 +14,7 @@ func TestDecisionFields(t *testing.T) {
 	for _, tc := range []struct {
 		name, old, next, queue string
 		bad                    bool
-	}{{"pending", "", header, pending, false}, {"missing row", "", header, "", true}, {"no public PR", "", header, strings.Replace(pending, "https://github.com/hironow/dotfiles/pull/800", "TBD", 1), true}, {"empty author contact", "", strings.Replace(header, "@author", "", 1), pending, true}, {"invalid date", "", strings.Replace(header, "2027-01-01", "2027-02-30", 1), pending, true}, {"decision", header, decided, log, false}, {"decision left pending", header, decided, pending, true}, {"duplicate", header, decided, log + log, true}, {"wrong target", header, decided, strings.Replace(log, "probe.md", "other.md", 1), true}} {
+	}{{"pending", "", header, pending, false}, {"missing row", "", header, "", true}, {"no public PR", "", header, strings.Replace(pending, "https://github.com/hironow/dotfiles/pull/800", "TBD", 1), true}, {"public issue", "", header, strings.Replace(pending, "/pull/800", "/issues/800", 1), false}, {"another repository's issue", "", header, strings.Replace(pending, "dotfiles/pull/800", "skills/issues/800", 1), true}, {"empty author contact", "", strings.Replace(header, "@author", "", 1), pending, true}, {"invalid date", "", strings.Replace(header, "2027-01-01", "2027-02-30", 1), pending, true}, {"decision", header, decided, log, false}, {"decision left pending", header, decided, pending, true}, {"duplicate", header, decided, log + log, true}, {"wrong target", header, decided, strings.Replace(log, "probe.md", "other.md", 1), true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := DecisionFields(file, tc.old, tc.next, tc.queue); (err != nil) != tc.bad {
 				t.Fatal(err)

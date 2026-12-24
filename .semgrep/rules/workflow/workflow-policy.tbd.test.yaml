@@ -1,0 +1,37 @@
+name: tbd-queue
+on:
+  push:
+    branches: ["queue/**"]
+jobs:
+  changed-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+  # A job that acts on another job's answer is no gate: nothing waits for it.
+  # ok: workflow-gate-runs-always
+  test-emulators:
+    needs: changed-paths
+    if: ${{ needs.changed-paths.outputs.not-needed != 'test-emulators' }}
+    uses: ./.github/workflows/test-emulators.yaml
+  # The queue's required check is a gate: a skipped required check passes.
+  # ruleid: workflow-gate-runs-always
+  tbd-verify:
+    needs: [changed-paths, test-emulators]
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+  # ok: workflow-gate-runs-always
+  land:
+    needs: tbd-verify
+    if: ${{ !cancelled() && needs.tbd-verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+  # Any other job after the verdict is judged as a gate.
+  # ruleid: workflow-gate-runs-always
+  announce:
+    needs: tbd-verify
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

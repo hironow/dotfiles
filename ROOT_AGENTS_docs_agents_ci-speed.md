@@ -11,7 +11,8 @@ in the PR.
 ## Three rules outrank speed
 
 1. **The full suite runs before anything reaches the default branch.**
-   Selection (below) only narrows the feedback a pull request gets.
+   Selection (below) only narrows the feedback a pull request gets. A check may
+   run after that only where a decision record of the repository names it.
 2. **Never hide a failure.** Add no retries, no wider timeouts, and no skipped
    tests. A check that needs a retry has a bug: reproduce it with a fixed seed
    (`--seed`, `-shuffle=<seed>`, `--rerun-each`) and fix the cause.
@@ -113,6 +114,9 @@ as its budget. Never raise a budget or a limit to turn a red run green.
 
 ## Before the default branch
 
+- A repository with `.tbd/config.yaml` has a commit queue. `tbd-verify` is its
+  one required check, and it runs the full suite on the exact commit that lands
+  (dotfiles ADR 0105). The two points below are for the other repositories.
 - Use a merge queue where the repository can have one. Every workflow that
   gives a required check also listens to `merge_group`, the required check runs
   on `pull_request` and on `merge_group`, and the queue runs the full suite in

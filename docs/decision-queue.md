@@ -1,7 +1,7 @@
 # Decision Queue
 
 > Lists new decision proposals by who decides what and when.
-> Approvals and discussions are tracked on each row's public PR.
+> Approvals and discussions are tracked on each row's public issue or PR (ADR-0105).
 > Adopted in ADR-0051. Past ADRs are not modified retroactively.
 
 ## Quick reference (pending approval)

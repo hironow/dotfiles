@@ -102,6 +102,9 @@ rules:
 
   # frontend-ci.md rule 5: a job that gathers others' results runs even when
   # one of them failed or was skipped, so a skip cannot pass as success.
+  # The jobs named below are no gates: in the commit queue (ADR-0105) each acts
+  # on one job's answer, and no required check waits for it to pass. `\K` keeps
+  # an exemption to that one job of that one workflow.
   - id: workflow-gate-runs-always
     message: A job with `needs:` gathers results; its `if:` must include `always()` so a failed or skipped job cannot pass as a skip.
     severity: ERROR
@@ -133,6 +136,10 @@ rules:
               - metavariable-regex:
                   metavariable: $COND
                   regex: '\A(?![\s\S]*always\(\))'
+      - pattern-not-regex: '(?ms)\Aname: tbd-queue\n.*?^\K  test-emulators:\n    needs: changed-paths\n.*?(?=^  \S|\Z)'
+      - pattern-not-regex: '(?ms)\Aname: tbd-queue\n.*?^\K  land:\n    needs: tbd-verify\n.*?(?=^  \S|\Z)'
+      - pattern-not-regex: '(?ms)\Aname: tbd-queue\n.*?^\K  reject:\n    needs: tbd-verify\n.*?(?=^  \S|\Z)'
+      - pattern-not-regex: '(?ms)\Aname: tbd-trunk\n.*?^\K  green:\n    needs: build\n.*?(?=^  \S|\Z)'
 
   # pwsh does not stop at a failed native command unless this is set, and
   # the step then takes the last command's exit code.

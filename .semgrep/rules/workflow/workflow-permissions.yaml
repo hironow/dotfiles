@@ -1,7 +1,8 @@
 rules:
   # These workflows run code that is not on main yet. A called workflow without
   # `permissions:` gets its caller's token, and can only lower those rights.
-  # The one workflow that publishes is named here.
+  # The workflows that write are named here: the site's, and the commit queue's
+  # (ADR-0105), which move main and write to issues.
   - id: workflow-token-reads-only
     message: >-
       Declare `permissions:` with `contents: read` and nothing else for the workflow, and none for a job. A workflow that must write needs an exception in this rule.
@@ -22,3 +23,4 @@ rules:
                     permissions: $RIGHTS
                     ...
       - pattern-not-regex: '(?s)\Aname: Deploy to GitHub Pages\n.*'
+      - pattern-not-regex: '(?s)\Aname: tbd-(?:queue|trunk|approve|guard|audit)\n.*'

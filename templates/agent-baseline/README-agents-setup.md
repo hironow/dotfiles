@@ -44,8 +44,8 @@ rule does not apply. These gates do not depend on that decision:
    large files, merge markers, private keys, and ruff on the staged Python
    files. They only report; fix with `just fmt` or by hand. hk stashes
    unstaged changes while they run, so they see what will be committed
-   (untracked files are not stashed). No hook runs the whole gate or at
-   pre-push (dotfiles ADR 0083, ADR 0084).
+   (untracked files are not stashed). No hook runs the whole gate, and only
+   `tbd`'s own hook checks at pre-push (dotfiles ADR 0083, 0084, 0105).
 3. **CI** (`quality-gate.yaml`) runs `just check` (ty per OS, Semgrep, all
    tests) on every pull request that is ready for review, and is the merge
    gate once it is a required check. Run `just check` yourself once, before
