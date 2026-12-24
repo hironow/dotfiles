@@ -35,7 +35,7 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc.sh` と `runner_gc_win.ps1` は、そう読んでいる。
 5. 同じ保存期間の値を、段によって違う長さに読む。`90s` は、Podman の段では 90 秒、Linux の workspace の段では 2 時間になる。
 
-## 2 つ目の用語集: Jev の起動と配備
+## 2 つ目の用語集: Jev の起動と deploy
 
 `Glossary/JevLaunch.lean` は、`j-cc` と `j-pi` が Claude Code と Pi を起こすときの言葉を集めたもの。
 `Spec/proxy_handover.qnt` が headroom の proxy の受け渡しを、`Spec/extension_placement.qnt` が

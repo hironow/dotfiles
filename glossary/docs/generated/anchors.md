@@ -67,13 +67,13 @@
 | ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func Retire(parent string, names []string)` |
 | ごみ置き場への移動 | `retirement` | `tools/disk-gc/internal/folders/folders.go` | `func (r Retired) PutBack()` |
 
-## Jev の起動と配備
+## Jev の起動と deploy
 
 | 用語 | ID | ファイル | そこにあるべき文字列 |
 |---|---|---|---|
 | 起動 | `launch` | `tools/jev/launch.go` | `func (w World) runLaunch(` |
 | 起動 | `launch` | `.zshrc` | `j-cc() {` |
-| 配備 | `deployment` | `tools/jev/pi.go` | `func (w World) installPi(` |
+| deploy | `deployment` | `tools/jev/pi.go` | `func (w World) installPi(` |
 | proxy 無しの起動 | `directLaunch` | `tools/jev/headroom.go` | `launching without it` |
 | proxy | `proxy` | `tools/jev/headroom.go` | `func (w World) proxyPort(` |
 | 起動の鍵 | `launchLock` | `tools/jev/proxyhost.go` | `func (proxyHost) Lock(` |

@@ -15,7 +15,7 @@
 | 2 | ある道具について、workflow が使う系列が 5 つを超えたら、消えた系列は job のたびに取り直しになる。残す数は、誰が、何を見て決めるか? | 系列, toolcache の版 | 業務側への質問。モデルで示せない理由: どの系列を使うかは各 repo の workflow に書いてあり、runner の中からは見えない | 未分類 |
 | 3 | job の検査が失敗し続けると、掃除は何も消さず、いつか disk が埋まる。何回続いたら、誰に知らせるか? | 分からない, job の検査, 掃除 | 業務側への質問。モデルで示せない理由: 知らせる相手と、待ってよい回数は、運用の決めごとである | 未分類 |
 
-## Jev の起動と配備
+## Jev の起動と deploy
 
 <!-- questions: 0; with-counterexample: 0; outside-model: 0 -->
 <!-- industry: classified: 0; researched: 0 -->

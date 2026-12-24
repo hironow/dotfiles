@@ -313,7 +313,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | `jev_claude_verify.py` | 481 | Claude の worker hook の実地の検査 | `just jev-claude-verify` |
 | `jev_pi_verify.py` | 241 | Pi の worker の effort の実地の検査 | `just jev-pi-verify` |
 | `jev_headroom_verify.py` | 431 | j-cc の session・worker・Codex・rtk が proxy を通るかの実地の検査 | `just jev-headroom-verify` |
-| `install_pi_extensions.py` | 562 | Pi の package、拡張、agent、EGM の配備 | `just pi-extensions-install`、`deploy.sh` |
+| `install_pi_extensions.py` | 562 | Pi の package、拡張、agent、EGM の deploy | `just pi-extensions-install`、`deploy.sh` |
 | `rtk_pi_refresh.py` | 71 | rtk の Pi 拡張を、入っている rtk から取り直す | `just rtk-pi-refresh` |
 
 ほかに `scripts/ai_tools_check.py`(doctor)が `jev_launch`(`KEY_FILES`、`env_file_is_private`、`key_in`)と `jev_headroom`(`state_path`、`read_state`、`probe`、`is_headroom`、`proxy_command`)を import し、`jev-key`、`headroom-proxy`、`headroom-cli`、`pi-extensions` の 4 行を出している。`rtk_pi_refresh.py` は `ai_tools_check.vendored_version` と `install_pi_extensions.VENDORED_SENTINEL` を import する。この 10 本は、たがいに import し合っているので、まとめて移す。
@@ -349,11 +349,11 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 **Jev の外から import している人。** `install_pi_extensions.py` を消すと止まるものを、もう一度全部探した。4 つある。
 
 - `scripts/claude_plugins.py:56` が `deploy_egm_release` を、`scripts/codex_agy_plugins.py:24` が `EGM_RELATIVE`、`egm_release`、`verify_egm` を import している。この 2 本は doctor の PR まで Python のままなので、`jev pi egm-release --json`(環境変数の上書きと書式の検査込みで、解決した tag と commit と相対 path を返す)と `jev pi verify-egm <dir>` を呼ぶように変える。判定は Go の 1 か所だけに置き、Python 側には写さない。
-- `tools/agent-bump` が `scripts/install_pi_extensions.py` の `EGM_SOURCE` と `EGM_COMMIT` の行を正規表現で書き換えている(`internal/bump/core.go` の `PiInstaller`)。版の固定は Go の定数 `tools/jev/internal/piagent/egm.go` に移し、`agent-bump` の path と正規表現をそこへ向ける。`--egm-required-paths` も `jev` の subcommand になる。
+- `tools/agent-bump` が `scripts/install_pi_extensions.py` の `EGM_SOURCE` と `EGM_COMMIT` の行を正規表現で書き換えている(`internal/bump/core.go` の `PiInstaller`)。version の固定は Go の定数 `tools/jev/internal/piagent/egm.go` に移し、`agent-bump` の path と正規表現をそこへ向ける。`--egm-required-paths` も `jev` の subcommand になる。
 - テストの `test_codex_agy_plugins.py` と `test_egm_integration.py` が installer を import し、`test_deploy_pi_extensions.py` が `deploy.sh` の step の名前を見ている。前の 2 つは Go の CLI を動かす形に書き換え、3 つ目は新しい step の名前に合わせる。
 - `scripts/deploy.sh` の `AGENT_STEPS`(23 行目)と、その名前での分岐(41 行目)、223 行目の直接の呼び出し。
 
-**binary が無いときの、この 2 本。** `claude_plugins.py` と `codex_agy_plugins.py` は、`output/jev/jev` が無ければ `just jev-build` を案内する 1 行を出す。配備のときはその step だけが失敗し(`deploy.sh` はほかの step を続ける)、`--check` のときは WARN の行を返す。判定を Python に写して動かし続けることはしない。
+**binary が無いときの、この 2 本。** `claude_plugins.py` と `codex_agy_plugins.py` は、`output/jev/jev` が無ければ `just jev-build` を案内する 1 行を出す。deploy のときはその step だけが失敗し(`deploy.sh` はほかの step を続ける)、`--check` のときは WARN の行を返す。判定を Python に写して動かし続けることはしない。
 
 **doctor の答えの出どころ。** `ai_tools_check.py` は Python のまま残る(doctor は別の agent が別に移す)。import を消し、`jev facts --json` を 1 回呼んで、鍵の出どころ(`environment` / ファイル名 / 無し、他人に読めるか、`TYPESAFE_API_KEY=` の行が有るか。鍵そのものは出さない)、記録された proxy の port と `/health` の答え、`proxy` に渡す flag の一覧、拡張が置けているかを受け取る。判定の文は、いままでどおり `ai_tools_check.py` が組み立てる。こうすれば、同じ判定が Python と Go に並ばない。doctor を Go に移す agent は、この `facts` をそのまま呼ぶか、`internal/` の core を import すればよい。
 
@@ -397,19 +397,19 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 | 元の動き | 起きること | Go |
 | --- | --- | --- |
-| 鍵ファイルの権限を PowerShell で読む。10 秒を超える、または起動に失敗すると「他人が読める」と答える | 機体が重いだけで、Jev の経路が黙って止まり、doctor は「他人に読める」と誤って言う。CI の `test_windows_acl_check_on_a_real_file` は、これが原因とみられる失敗をした(2026-12-23、#817 の 1 回目) | Windows の API で直接読む。process を起こさないので、時間切れが無い |
+| 鍵ファイルの権限を PowerShell で読む。10 秒を超える、または起動に失敗すると「他人が読める」と答える | machine が重いだけで、Jev の経路が黙って止まり、doctor は「他人に読める」と誤って言う。CI の `test_windows_acl_check_on_a_real_file` は、これが原因とみられる失敗をした(2026-12-23、#817 の 1 回目) | Windows の API で直接読む。process を起こさないので、時間切れが無い |
 | PowerShell の出力を空白で切り、1 つ目を利用者、2 つ目を持ち主、残りを ACE として位置で読む。「読めなかった」と「読めて、他人がいない」を区別できない | 読めなかったときに鍵を捨て、理由も分からない | 型のある値で受け取る。「読めなかった」は別の答えにし、理由を 1 行出す |
 | DACL が NULL(= 全員にフル権限)のファイルは、ACE が 0 件に見えるので「他人は読めない」と読む(コードと Windows の仕様からの推定。NULL の DACL のファイルは作らずに確かめていない) | 誰でも読み書きできる鍵ファイルを受け入れる | DACL が無いときと、NULL のときと、空のときを分ける。NULL は他人が読めるとして断る |
 | POSIX で `path.stat()` が失敗すると、例外がそのまま上がる | 読めない鍵ファイルがあると、`j-cc` が traceback で止まる。runbook は「`~/.env` には落ちない」としか書いていない | 鍵の読み取りの失敗は、どれも「鍵無しで起動する」。launch を止めない |
 | 拡張が有るかを、path に file が有るかだけで見て、`JEV_KEY_HANDOFF` に鍵を渡す | `~/.pi/agent/extensions/jev-sonnet-fallback.ts` に別人が置いた TypeScript に、API の鍵を渡す | 鍵を渡すのは、置き場所が**この checkout の source への link**か、**source と 1 バイトも違わないコピー**のときだけにする。1 行目の印だけでは足りない。印を残して中身だけ書き換えたコピーに、鍵が渡ってしまう |
 | 外部の program を素の名前で起こす(`pi`、`git`、`rtk`、`claude`、`codex`)。Windows の `CreateProcess` は、現在のディレクトリの `<名前>.exe` を PATH より先に探す(Microsoft の仕様。この PC では `.cmd` が見つからないことだけ確かめた) | 作業中の checkout に置かれた exe が動きうる | `exec.LookPath` で PATH から解決する。Go は現在のディレクトリを使わない |
 | proxy を起こす所に鍵が無い。state は当たりでしかない | ほぼ同時に 2 つ起動すると proxy が 2 つ残り、state が指さないほうは誰も止めないまま port を持ち続ける | 「確かめる・起こす・記録する」を鍵で 1 つに限る。鍵は process が落ちたら OS が外すもの。取れなければ、待たずに proxy 無しで起動する |
-| proxy が起きたか確かめる間、process が死んでも最大 60 秒(検査では 90 秒)待つ | headroom がすぐ落ちる機体で、毎回 1 分待たされる | process の終わりを見張り、終わったら待つのをやめる |
+| proxy が起きたか確かめる間、process が死んでも最大 60 秒(検査では 90 秒)待つ | headroom がすぐ落ちる machine で、毎回 1 分待たされる | process の終わりを見張り、終わったら待つのをやめる |
 | Windows で proxy を止めるとき、記録した PID に `taskkill /T /F` を打つ | PID が別の process に回っていると、関係のない木を強制終了する | 起動のときに作った job object を終わらせる。handle は回らない |
 | hook は、どんな例外も黙って飲み、何も書かずに終わる | Jev の経路が何週間も死んでいても、誰も気づかない | 起動を止めないのは同じ。ただし理由を `JEV_HOOK_LOG` に書き、doctor が見られるようにする。prompt と鍵は書かない |
 | 検査は `JEV_HOOK_LOG` の各行を、例外を受けずに JSON として読む | 途中で止まって切れた行が 1 行あると、検査が traceback で落ちる | 読めない行は飛ばす。書くほうは 1 行を 1 回の書き込みにする |
 | Jev の答えを大きさの上限なしに読む | 壊れた応答で、いくらでもメモリを使う | 読む量に上限を付け、超えたら「使える答えが無い」とする |
-| `rtk-pi-refresh` は、header の `Vendored from rtk X.Y.Z` が無くても黙って通す。書き込みは切り詰めてから書く | 版の記録が古いまま body だけ新しくなる。途中で止まると、repo の中の source が切れたまま残る | 版の行がちょうど 1 つ無ければ止める。同じフォルダーの一時ファイルに書いてから rename する |
+| `rtk-pi-refresh` は、header の `Vendored from rtk X.Y.Z` が無くても黙って通す。書き込みは切り詰めてから書く | version の記録が古いまま body だけ新しくなる。途中で止まると、repo の中の source が切れたまま残る | version の行がちょうど 1 つ無ければ止める。同じフォルダーの一時ファイルに書いてから rename する |
 | Codex の検査は、runner の人向けの stderr に `127.0.0.1:<port>` が出るかで判定する | 文言を変えると検査が壊れる | proxy の記録だけで判定する |
 | Pi の検査は、一時フォルダーの名前が session のフォルダー名に「含まれるか」で選ぶ。しかも worker の記録は祖父、transcript は親と、見る深さが違う | 名前が部分一致する別の session の記録を数えうる | この回の cwd から決まる名前と、ちょうど一致するものだけを見る |
 
@@ -453,8 +453,8 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | 言葉 | 役割 | 意味 |
 | --- | --- | --- |
 | 起動 | | `j-cc` / `j-pi` の 1 回。鍵を読み、Jev に聞き、proxy を用意し、host を起こす |
-| 配備 | | `jev pi install` の 1 回 |
-| 中断 | `.stop` | 起動か配備が、途中で終わること(Ctrl-C、電源、強制終了、時間切れ) |
+| deploy | | `jev pi install` の 1 回 |
+| 中断 | `.stop` | 起動か deploy が、途中で終わること(Ctrl-C、電源、強制終了、時間切れ) |
 | proxy | `.resource` | headroom の proxy の process。1 つの port を持つ。起動より長く生きる |
 | 起動の鍵 | `.hold` | 「確かめる・記録する・起こす」を 1 つに限る鍵。process が落ちたら OS が外す |
 | 記録 | `.entitlement` | `~/.cache/jev/headroom.json`。次の起動が proxy を見つける唯一の手がかり |
@@ -506,7 +506,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 1. `exists_only`(いまの鍵の受け渡しの判定): 置き場所にファイルが有るかだけを見る。設定は直に書く。
 2. `owned`: 中身が source と 1 バイトも違わないと認めたときだけ、置き換え、退役させ、鍵を渡す。書き込みは一時ファイル + rename。
 
-場面は、置き場所が 2 つ(片方には source が無い)、配備が任意の段で中断し、人はいつでも自分のファイルを置ける。不変条件は 4 つ。
+場面は、置き場所が 2 つ(片方には source が無い)、deploy が任意の段で中断し、人はいつでも自分のファイルを置ける。不変条件は 4 つ。
 
 - `userFileUntouched`: 人のファイルは、置き換えも退役もされない。
 - `keyOnlyToOwnExtension`: 鍵が渡るのは、置いてあるのが我々のファイルのときだけ。
@@ -559,10 +559,10 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 いまの関数は、そうなっていない。`.zshrc` の `j-cc` は `python3 ...` をそのまま呼ぶので、`python3` が無ければ zsh が「command not found」を出して 127 で終わり、`claude` は起きない。`$PROFILE` の関数は `& mise exec -- python ...` なので、mise が無ければ PowerShell のエラーで終わる。つまり、道具が 1 つ欠けると今は起動そのものが止まる。これも直す。
 
-**`git pull` だけして `just deploy` をしていない機体。** 互換の中継は置かない。代わりに、何が壊れて、何で直るかをはっきりさせる。
+**`git pull` だけして `just deploy` をしていない machine。** 互換の中継は置かない。代わりに、何が壊れて、何で直るかをはっきりさせる。
 
 - **Windows の `$PROFILE` の関数**と、**開いたままの zsh に残っている関数**は、消えた `jev_launch.py` を呼ぶので、`j-cc` / `j-pi` がその場で失敗する。素の `claude` / `pi` は動く。直すのは `just deploy`(zsh は開き直す)。
-- **配備済みの Pi の agent** には `jev_codex_exec.py` の絶対 path が焼き込まれている。`j-pi` は起動できるが、Codex の worker を呼んだところで失敗する。そこで `jev launch pi` は、agent の定義が**この checkout の program を指しているとき**だけ Codex の worker を使えるとみなし(今はファイルが在るかだけを見ている)、そうでなければ 1 行で理由を出し、`just pi-extensions-install` を案内する。`JEV_CODEX_AGENTS` も立てない。
+- **deploy 済みの Pi の agent** には `jev_codex_exec.py` の絶対 path が焼き込まれている。`j-pi` は起動できるが、Codex の worker を呼んだところで失敗する。そこで `jev launch pi` は、agent の定義が**この checkout の program を指しているとき**だけ Codex の worker を使えるとみなし(今はファイルが在るかだけを見ている)、そうでなければ 1 行で理由を出し、`just pi-extensions-install` を案内する。`JEV_CODEX_AGENTS` も立てない。
 - doctor の `win-deploy` は、`$PROFILE` の印を `starship init`、`mise activate`、`mise node corepack` の 3 つしか見ていない。Jev の段落は「在る」ので、古いままでも何も言わない。`mise activate` と同じやり方で、段落の中身が古いことを見る検査を足す。
 - PR の本文にも、この 3 つと「`just deploy` で終わる」ことを書く。
 
@@ -579,8 +579,8 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 この節で決めたこと。
 
 - **用語集を作る**(上のとおり。2 冊目として `glossary/` に足す)。
-- **binary が無くても起動は止めない。** `j-cc` / `j-pi` は案内を 1 行出して素の `claude` / `pi` に渡す。だから Go の無い機体でも、Jev の選択が付かないだけで、起動はできる。
-- **鍵が渡るのは、置いてある拡張が source と 1 バイトも違わないときだけにする。** 人の書いた TypeScript に鍵が渡るほうが重い。書き換えてある機体では、鍵が渡らず、理由の 1 行が出る。戻し方は、書き換えが 1 行目の印を残しているなら `just pi-extensions-install` で上書きされる。印ごと変えてあると、installer は「人のファイル」として上書きを断るので、その人がファイルを別の場所へ移してから `just pi-extensions-install` を動かす。「手で書き換えてあっても `just pi-extensions-install` で戻る」と前に書いたのは、いつでもそうとは限らない。
+- **binary が無くても起動は止めない。** `j-cc` / `j-pi` は案内を 1 行出して素の `claude` / `pi` に渡す。だから Go の無い machine でも、Jev の選択が付かないだけで、起動はできる。
+- **鍵が渡るのは、置いてある拡張が source と 1 バイトも違わないときだけにする。** 人の書いた TypeScript に鍵が渡るほうが重い。書き換えてある machine では、鍵が渡らず、理由の 1 行が出る。戻し方は、書き換えが 1 行目の印を残しているなら `just pi-extensions-install` で上書きされる。印ごと変えてあると、installer は「人のファイル」として上書きを断るので、その人がファイルを別の場所へ移してから `just pi-extensions-install` を動かす。「手で書き換えてあっても `just pi-extensions-install` で戻る」と前に書いたのは、いつでもそうとは限らない。
 - **`jev pi install` は `tools/jev` に置く。** 鍵の渡し先の判定(我々のファイルかどうか)を `jev launch` と共有するからである。段階 3 の 5 つ目「agent home への同期」の CLI ができたときに、そちらへ移すかどうかを決め直す。この計画にそう書いておく。
 
 - **proxy の受け渡しは `recorded_first` まで入れる。** 見つけられない proxy が残る隙間は、モデルで示したうえで残す(上の「モデル 1」)。
@@ -588,7 +588,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 所有者に残すのは 2 つ。どちらも、この PR を止めない。用語集では未決の主張にしてある。
 
 - **記録に proxy の素性まで書くか。** 書けば、中断で見つけられない proxy が残らなくなる(モデルで証明済み)。費用は、用意中に来た起動 1 本が proxy 無しで動くことと、素性が別の process に回ると誰も proxy を起こさなくなることである。
-- **鍵ファイルの権限を読めない機体で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか。** どちらでも起動は止まらない。うるささと、気づかなさのどちらを取るかの話である。
+- **鍵ファイルの権限を読めない machine で、起動のたびに理由を 1 行出すか、黙って鍵無しで起動するか。** どちらでも起動は止まらない。うるささと、気づかなさのどちらを取るかの話である。
 
 ## レビューの記録
 
@@ -645,8 +645,8 @@ Jev の起動と検証の節、1 回目(2026-12-24)。指摘は 6 件で、全�
 
 | 指摘 | 対応 |
 | --- | --- |
-| `claude_plugins.py` と `codex_agy_plugins.py` が `install_pi_extensions` を import しているので、消すと配備が止まる | `jev pi egm-release --json` と `verify-egm` を足し、この 2 本をそこへ向けた。ほかの import 元も探し直し、`tools/agent-bump` が EGM の pin の行を書き換えていることを見つけたので、pin の置き場所と `agent-bump` の向き先も節に書いた |
-| `git pull` だけの機体では、`$PROFILE` と開いたままの zsh の関数、焼き込み済みの Pi の agent が壊れる | 中継は置かず、壊れる 3 つと `just deploy` で終わることを節と PR に書いた。`jev launch pi` は、agent がこの checkout の program を指すときだけ Codex の worker を使えるとみなす。doctor の `win-deploy` は Jev の段落の古さを見ていないので、検査を足す |
+| `claude_plugins.py` と `codex_agy_plugins.py` が `install_pi_extensions` を import しているので、消すと deploy が止まる | `jev pi egm-release --json` と `verify-egm` を足し、この 2 本をそこへ向けた。ほかの import 元も探し直し、`tools/agent-bump` が EGM の pin の行を書き換えていることを見つけたので、pin の置き場所と `agent-bump` の向き先も節に書いた |
+| `git pull` だけの machine では、`$PROFILE` と開いたままの zsh の関数、焼き込み済みの Pi の agent が壊れる | 中継は置かず、壊れる 3 つと `just deploy` で終わることを節と PR に書いた。`jev launch pi` は、agent がこの checkout の program を指すときだけ Codex の worker を使えるとみなす。doctor の `win-deploy` は Jev の段落の古さを見ていないので、検査を足す |
 | binary が無いときに素の host を起こすと、呼び出し元の鍵が子に渡る | 関数は 2 つの名前を外して host を起こし、呼び出し元の環境は元に戻す。zsh と pwsh の両方を作り物の host で試す |
 | 1 行目の印だけでは、鍵を渡す先の中身を保証できない | source と 1 バイトも違わないときだけ渡すことにした。印ごと書き換えられた場合は `just pi-extensions-install` で戻らないので、戻し方の文も直した |
 | 中断した `jev pi install` が、再実行でも直らない場合がある(`settings.json` の切り詰め、印を書く前の copy) | どちらも一時ファイル + rename にした。telemetry を「最後に書く」と書いていたのも、実際の順(`pi` の操作の次)に直した |

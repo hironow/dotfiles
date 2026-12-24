@@ -1,4 +1,4 @@
-# 分かったこと: Jev の起動と配備
+# 分かったこと: Jev の起動と deploy
 
 `Glossary/JevLaunch.lean`、`Spec/proxy_handover.qnt`、`Spec/extension_placement.qnt` で確かめたこと。
 用語集を書いたときの対象は Python(`scripts/jev_core.py`、`scripts/jev_launch.py`、
@@ -49,7 +49,7 @@
 
 ## 2. 拡張の置き場所(`Spec/extension_placement.qnt`)
 
-モデルは、置き場所を 2 つ置く。片方には source があり、もう片方には無い。配備は
+モデルは、置き場所を 2 つ置く。片方には source があり、もう片方には無い。deploy は
 置く・退役させる・設定を書く、を順に進み、どの段でも中断しうる。人は、いつでも
 置き場所に自分のファイルを置ける。
 
@@ -76,7 +76,7 @@
    置き換える」にすると、古いコピーは二度と新しくならない。だから deploy は印で決める。
    その代わり、「我々が置いたか」を deploy が見ない設計(`replaces_anything`)では、
    人のファイルを上書きし、退役で消す。この性質に反例が出ることを初めて確かめた
-   (前の版の model は `userTouched` を真にする道が無く、空に証明していた)。
+   (前の version の model は `userTouched` を真にする道が無く、空に証明していた)。
 4. 設定(`settings.json`)を直に書くと、途中で止まったとき壊れた JSON が残り、
    もう一度動かしても直らない。一時ファイルに書いてから rename すれば、どちらも起きない。
 5. 「人のファイルを置き換えない」は、移行前の設計でも成り立っていた。壊したくないのはここなので、

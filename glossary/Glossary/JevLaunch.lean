@@ -1,7 +1,7 @@
 import Glossary.Claim
 
 /-!
-# Jev の起動と配備
+# Jev の起動と deploy
 
 `j-cc` と `j-pi` が Claude Code と Pi を起こすときの言葉。Jev に 1 回たずねて effort を決め、
 headroom の proxy を用意し、Pi の home に拡張と agent を置く。`scripts/jev_core.py`、
@@ -26,15 +26,15 @@ inductive Ctx where
 open Term
 
 def terms : List (Entry Term Ctx) := [
-  -- 起動と配備
+  -- 起動と deploy
   { id := launch, label := "起動", context := .jev,
     gloss := "`j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい",
     anchors := ["tools/jev/launch.go#func (w World) runLaunch(", ".zshrc#j-cc() {"] },
-  { id := deployment, label := "配備", context := .piHome,
+  { id := deployment, label := "deploy", context := .piHome,
     gloss := "`just pi-extensions-install` の 1 回。Pi の package、拡張、agent、EGM の bundle を置く。段ごとに進み、どの段でも止まりうる",
     anchors := ["tools/jev/pi.go#func (w World) installPi("] },
   { id := interruption, label := "中断", role := some .stop, context := .jev,
-    gloss := "起動か配備が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と配備だけで、起こした proxy と、置いたファイルはその後も残る",
+    gloss := "起動か deploy が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と deploy だけで、起こした proxy と、置いたファイルはその後も残る",
     defDeps := [launch, deployment] },
   { id := directLaunch, label := "proxy 無しの起動", role := some .fallbackChannel, context := .jev,
     gloss := "proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない",
@@ -43,7 +43,7 @@ def terms : List (Entry Term Ctx) := [
 
   -- proxy
   { id := proxy, label := "proxy", role := some .resource, context := .proxy,
-    gloss := "headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の機体に 1 つで足りる",
+    gloss := "headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の machine に 1 つで足りる",
     anchors := ["tools/jev/headroom.go#func (w World) proxyPort("] },
   { id := launchLock, label := "起動の鍵", role := some .hold, context := .proxy,
     gloss := "「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。`~/.cache/jev/headroom.lock` を作って取り、起動が落ちたら OS が外す。鍵が空かない起動は、待たずに proxy 無しで起こす",
@@ -380,7 +380,7 @@ def claims : List (Claim Term) := [
 ]
 
 def book : Book Term Ctx :=
-  { title := "Jev の起動と配備", terms, claims, stopScene := .modelled }
+  { title := "Jev の起動と deploy", terms, claims, stopScene := .modelled }
 
 theorem book_check : book.check = true := by decide
 
