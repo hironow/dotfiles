@@ -2,7 +2,7 @@
 
 - **id**: ADR-0089
 - **title**: dotfiles' own CI follows ADR-0088; the dev container tests leave pull requests
-- **status**: Accepted; the workflow checks of `tests/unit/test_ci_sandbox_pause.py` and `test_podman_ci_workflows.py`, which the Reversal names, moved in part to the Semgrep rules in `.semgrep/rules/workflow/` (#690), per [ADR-0093](0093-tests-check-code-not-file-text.md)
+- **status**: Accepted; D1 no longer holds for pull requests: since 2026-12-25 the dev container tests run on none, on the owner's instruction, ahead of the queue that [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) D3 puts them behind; the workflow checks of `tests/unit/test_ci_sandbox_pause.py` and `test_podman_ci_workflows.py`, which the Reversal names, moved in part to the Semgrep rules in `.semgrep/rules/workflow/` (#690), per [ADR-0093](0093-tests-check-code-not-file-text.md)
 - **date**: 2026-11-22
 - **decided-date**: 2026-11-23
 - **decision-maker**: Hiroto N.

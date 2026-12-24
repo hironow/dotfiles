@@ -2,9 +2,8 @@
 
 The dev container tests copy every tracked file into a snapshot and refuse a
 tracked symlink, a junction, or a reserved name before the container starts
-(tests/test_just_sandbox.py). They run on a pull request only when it changes
-something outside the directories `test-just.yaml` ignores (ADR-0089), so a
-symlink added under `docs/` would be found only on main. This runs the same
+(tests/test_just_sandbox.py). They run on no pull request (ADR-0105 D3), so a
+tracked symlink would be found only on main. This runs the same
 validation, without the copy, on every pull request and every OS shard.
 """
 

@@ -2,7 +2,7 @@
 
 - **id**: ADR-0085
 - **title**: dotfiles hooks are read-only guards
-- **status**: Accepted
+- **status**: Accepted; since 2026-12-25 the dev container tests (`just-test` in the CI coverage inventory) run on main and on demand only, not on pull requests: [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) D3
 - **date**: 2026-11-20
 - **decided-date**: 2026-11-26
 - **decision-maker**: Hiroto N.
