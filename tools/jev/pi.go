@@ -104,130 +104,49 @@ func (w World) runPi(argv []string) int {
 	return 2
 }
 
+// piInstall is the one install run's subject: the sources to put in place, the
+// settings file they are recorded in, and the EGM bundle they point at.
+type piInstall struct {
+	egmSource    string
+	settingsPath string
+	configured   []string
+	sources      []string
+	wantEGM      bool
+	oldEGM       []string
+	bundle       string
+	env          map[string]string
+}
+
 // installPi installs the declared Pi packages and places the extensions and
 // agents this checkout owns. One extension that cannot be placed does not hold
 // back the others: the refusals are collected and reported at the end.
 func (w World) installPi(agentDir string, egmOnly bool) error {
-	tag, _, err := piagent.Release(w.Environ)
+	install, err := w.readPiInstall(agentDir, egmOnly)
 	if err != nil {
 		return err
 	}
-	egmSource := piagent.EGMPackage + "@" + tag
-	settingsPath := filepath.Join(agentDir, "settings.json")
-	settings, err := w.piSettings(settingsPath)
-	if err != nil {
+	if err := w.guardEGMBundle(install); err != nil {
 		return err
 	}
-	configured := piagent.ConfiguredSources(settings)
-	manifest, err := w.Files.Read(filepath.Join(w.Checkout, "dump", "harness", "pi-packages.json"))
-	if err != nil {
+	if err := w.installPiSources(install, egmOnly); err != nil {
 		return err
 	}
-	sources, err := piagent.Manifest([]byte(manifest), egmSource)
-	if err != nil {
+	if err := w.recoverLostPackages(install, agentDir); err != nil {
 		return err
-	}
-	wantEGM := slices.Contains(sources, egmSource)
-	if egmOnly {
-		if !wantEGM {
-			return errors.New("EGM is not declared")
-		}
-		sources = []string{egmSource}
-	}
-	absolute, err := filepath.Abs(agentDir)
-	if err != nil {
-		return err
-	}
-	env := maps.Clone(w.Environ)
-	env["PI_CODING_AGENT_DIR"] = absolute
-	bundle := filepath.Join(agentDir, filepath.FromSlash(piagent.EGMRelative))
-	oldEGM := piagent.OldEGM(configured, egmSource)
-	switch {
-	case wantEGM && len(oldEGM) > 0 && w.there(bundle):
-		// `just agent-bump egm` moved the pin: never replace a bundle that
-		// holds local edits.
-		if err := w.egmClean(bundle); err != nil {
-			return err
-		}
-	case wantEGM && w.there(bundle):
-		if err := w.verifyEGM(bundle); err != nil {
-			return err
-		}
-	}
-	if !egmOnly {
-		for _, retired := range piagent.RetiredConfigured(configured) {
-			// The bare name also retires a pin such as npm:pi-web-access@0.37.0.
-			if err := w.pi(env, "remove", retired); err != nil {
-				return err
-			}
-		}
-	}
-	for _, source := range sources {
-		if slices.Contains(configured, source) && !(source == egmSource && !w.Files.IsDir(bundle)) {
-			continue
-		}
-		// A changed pin (added, moved or dropped) replaces the configured one.
-		for _, replaced := range piagent.ReplacedSources(source, configured, oldEGM, egmSource) {
-			if err := w.pi(env, "remove", replaced); err != nil {
-				return err
-			}
-		}
-		if err := w.pi(env, "install", source); err != nil {
-			return err
-		}
-	}
-	if wantEGM {
-		if err := w.verifyEGM(bundle); err != nil {
-			return err
-		}
-	}
-	// Reconcile a settings entry whose installed files were lost; do not update
-	// healthy unpinned packages just because `just deploy` ran again.
-	npm := filepath.Join(agentDir, "npm", "node_modules")
-	lost := false
-	for _, source := range sources {
-		name := piagent.NpmName(source)
-		if name != "" && !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name))) {
-			lost = true
-		}
-	}
-	if lost {
-		if err := w.pi(env, "update", "--extensions"); err != nil {
-			return err
-		}
-		if wantEGM {
-			// Recovery also reconciles pinned git packages.
-			if err := w.verifyEGM(bundle); err != nil {
-				return err
-			}
-		}
 	}
 	// `pi` rewrote settings.json above (removals, installs); edit it last so
 	// this stays the final word on the telemetry keys.
-	if err := w.writeTelemetry(settingsPath); err != nil {
+	if err := w.writeTelemetry(install.settingsPath); err != nil {
 		return err
 	}
-	var refused []string
-	if !egmOnly {
-		names, err := w.extensionNames()
-		if err != nil {
-			return err
-		}
-		for _, name := range names {
-			if err := w.placeExtension(agentDir, name); err != nil {
-				refused = append(refused, err.Error())
-			}
-		}
-		left, err := w.retireExtensions(agentDir, names)
-		if err != nil {
-			return err
-		}
-		refused = append(refused, left...)
+	refused, err := w.placeOwnExtensions(agentDir, egmOnly)
+	if err != nil {
+		return err
 	}
 	if err := w.renderAgents(agentDir, egmOnly); err != nil {
 		return err
 	}
-	if wantEGM {
+	if install.wantEGM {
 		if err := w.placeEGMGuide(agentDir); err != nil {
 			return err
 		}
@@ -236,6 +155,147 @@ func (w World) installPi(agentDir string, egmOnly bool) error {
 		return errors.New(strings.Join(refused, "; "))
 	}
 	return nil
+}
+
+// readPiInstall reads the pinned release, the Pi home's settings and the
+// package manifest, and says what this run installs.
+func (w World) readPiInstall(agentDir string, egmOnly bool) (piInstall, error) {
+	tag, _, err := piagent.Release(w.Environ)
+	if err != nil {
+		return piInstall{}, err
+	}
+	egmSource := piagent.EGMPackage + "@" + tag
+	settingsPath := filepath.Join(agentDir, "settings.json")
+	settings, err := w.piSettings(settingsPath)
+	if err != nil {
+		return piInstall{}, err
+	}
+	configured := piagent.ConfiguredSources(settings)
+	manifest, err := w.Files.Read(filepath.Join(w.Checkout, "dump", "harness", "pi-packages.json"))
+	if err != nil {
+		return piInstall{}, err
+	}
+	sources, err := piagent.Manifest([]byte(manifest), egmSource)
+	if err != nil {
+		return piInstall{}, err
+	}
+	wantEGM := slices.Contains(sources, egmSource)
+	if egmOnly {
+		if !wantEGM {
+			return piInstall{}, errors.New("EGM is not declared")
+		}
+		sources = []string{egmSource}
+	}
+	absolute, err := filepath.Abs(agentDir)
+	if err != nil {
+		return piInstall{}, err
+	}
+	env := maps.Clone(w.Environ)
+	env["PI_CODING_AGENT_DIR"] = absolute
+	return piInstall{
+		egmSource:    egmSource,
+		settingsPath: settingsPath,
+		configured:   configured,
+		sources:      sources,
+		wantEGM:      wantEGM,
+		oldEGM:       piagent.OldEGM(configured, egmSource),
+		bundle:       filepath.Join(agentDir, filepath.FromSlash(piagent.EGMRelative)),
+		env:          env,
+	}, nil
+}
+
+// guardEGMBundle refuses an EGM bundle that this run must not write over.
+func (w World) guardEGMBundle(install piInstall) error {
+	switch {
+	case install.wantEGM && len(install.oldEGM) > 0 && w.there(install.bundle):
+		// `just agent-bump egm` moved the pin: never replace a bundle that
+		// holds local edits.
+		return w.egmClean(install.bundle)
+	case install.wantEGM && w.there(install.bundle):
+		return w.verifyEGM(install.bundle)
+	}
+	return nil
+}
+
+// installPiSources retires what the manifest dropped and installs what it
+// declares, replacing a configured pin that moved.
+func (w World) installPiSources(install piInstall, egmOnly bool) error {
+	if !egmOnly {
+		for _, retired := range piagent.RetiredConfigured(install.configured) {
+			// The bare name also retires a pin such as npm:pi-web-access@0.37.0.
+			if err := w.pi(install.env, "remove", retired); err != nil {
+				return err
+			}
+		}
+	}
+	for _, source := range install.sources {
+		if slices.Contains(install.configured, source) &&
+			(source != install.egmSource || w.Files.IsDir(install.bundle)) {
+			continue
+		}
+		// A changed pin (added, moved or dropped) replaces the configured one.
+		for _, replaced := range piagent.ReplacedSources(source, install.configured,
+			install.oldEGM, install.egmSource) {
+			if err := w.pi(install.env, "remove", replaced); err != nil {
+				return err
+			}
+		}
+		if err := w.pi(install.env, "install", source); err != nil {
+			return err
+		}
+	}
+	if install.wantEGM {
+		return w.verifyEGM(install.bundle)
+	}
+	return nil
+}
+
+// recoverLostPackages reconciles a settings entry whose installed files were
+// lost; it does not update healthy unpinned packages just because
+// `just deploy` ran again.
+func (w World) recoverLostPackages(install piInstall, agentDir string) error {
+	npm := filepath.Join(agentDir, "npm", "node_modules")
+	lost := false
+	for _, source := range install.sources {
+		name := piagent.NpmName(source)
+		if name != "" && !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name))) {
+			lost = true
+		}
+	}
+	if !lost {
+		return nil
+	}
+	if err := w.pi(install.env, "update", "--extensions"); err != nil {
+		return err
+	}
+	if install.wantEGM {
+		// Recovery also reconciles pinned git packages.
+		return w.verifyEGM(install.bundle)
+	}
+	return nil
+}
+
+// placeOwnExtensions places the extensions this checkout owns and retires the
+// ones it dropped, and reports what it refused to touch.
+func (w World) placeOwnExtensions(agentDir string, egmOnly bool) ([]string, error) {
+	if egmOnly {
+		return nil, nil
+	}
+	names, err := w.extensionNames()
+	if err != nil {
+		return nil, err
+	}
+	var refused []string
+	for _, name := range names {
+		if err := w.placeExtension(agentDir, name); err != nil {
+			refused = append(refused, err.Error())
+		}
+	}
+	left, err := w.retireExtensions(agentDir, names)
+	if err != nil {
+		return nil, err
+	}
+	return append(refused, left...), nil
 }
 
 // there says whether anything at all sits at a path, a link included.
