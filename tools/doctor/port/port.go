@@ -55,7 +55,10 @@ type Files interface {
 type FileInfo struct {
 	Exists bool
 	IsDir  bool
-	Size   int64
+	// Executable says whether this is a file doctor may start. On Windows
+	// the mode bits say nothing, so an existing file counts.
+	Executable bool
+	Size       int64
 }
 
 // PersistedEnv reads the environment variables Windows keeps in the registry.

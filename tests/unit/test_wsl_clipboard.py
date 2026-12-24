@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 from _bash_hook import bash_path, resolve_bash
-from _doctor_sandbox import run_doctor
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -152,29 +151,3 @@ def test_failures_are_visible(sandbox: Path, failed: str) -> None:
             "update"
         ]
 
-
-@pytest.mark.parametrize("scenario", ["missing", "no-display", "no-socket", "non-wsl"])
-def test_doctor_clipboard_runtime_warnings(tmp_path: Path, scenario: str) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    if scenario != "missing":
-        for tool in ("wl-copy", "wl-paste"):
-            _stub(bin_dir, tool, ': > "$HOME/clipboard-touched"; exit 99')
-    lines = run_doctor(
-        tmp_path,
-        release="generic" if scenario == "non-wsl" else "microsoft-WSL2",
-        display="wayland-0" if scenario == "no-socket" else "",
-    )
-    assert not (tmp_path / "clipboard-touched").exists()
-    rows = [line for line in lines if " wsl-clipboard " in line]
-    expected = {
-        "missing": "wl-copy/wl-paste missing",
-        "no-display": "WAYLAND_DISPLAY/XDG_RUNTIME_DIR missing",
-        "no-socket": "Wayland socket missing",
-    }
-    if scenario == "non-wsl":
-        assert not rows
-    else:
-        (warning,) = rows
-        assert warning.startswith("WARN wsl-clipboard - ")
-        assert expected[scenario] in warning

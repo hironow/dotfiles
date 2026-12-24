@@ -422,3 +422,19 @@ func TestTheDockerDesktopDistrosAreNotThisRepositorysBusiness(t *testing.T) {
 		t.Errorf("names = %v, want only the distro this repository manages", got)
 	}
 }
+
+func TestPodmanComposeMustActuallyRun(t *testing.T) {
+	t.Parallel()
+	ok := only(t, machine.PodmanCompose(true, true, "podman-compose version 1.5.0"))
+	if ok.Level != report.OK {
+		t.Errorf("a provider that answers = %+v, want OK", ok)
+	}
+	cannotRun := only(t, machine.PodmanCompose(true, false, ""))
+	if cannotRun.Level != report.Err || !strings.Contains(cannotRun.Detail, "mise") {
+		t.Errorf("a provider that cannot run = %+v, want an ERR about its environment", cannotRun)
+	}
+	missing := only(t, machine.PodmanCompose(false, false, ""))
+	if missing.Level != report.Err {
+		t.Errorf("no provider at all = %+v, want ERR", missing)
+	}
+}

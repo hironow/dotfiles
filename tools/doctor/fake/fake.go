@@ -102,7 +102,7 @@ func (f *Files) ReadFile(name string) ([]byte, error) {
 func (f *Files) Stat(name string) (port.FileInfo, error) {
 	clean := path.Clean(name)
 	if body, ok := f.contents[clean]; ok {
-		return port.FileInfo{Exists: true, Size: int64(len(body))}, nil
+		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
 	}
 	prefix := clean + "/"
 	for other := range f.contents {

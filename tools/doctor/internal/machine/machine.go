@@ -485,3 +485,17 @@ func distroRoot(root DistroRoot) []Finding {
 		return one(report.Info, name, "'/' is '"+root.Mount+"' -- an answer this check does not judge")
 	}
 }
+
+// PodmanCompose reports the Compose provider. Being on PATH is not enough:
+// the provider runs inside its mise-managed environment, and a broken one
+// fails only when it is called.
+func PodmanCompose(found, ran bool, version string) []Finding {
+	switch {
+	case !found:
+		return one(report.Err, "podman-compose", "missing; install the declared mise tool")
+	case !ran:
+		return one(report.Err, "podman-compose", "provider cannot run; check its mise-managed environment")
+	default:
+		return one(report.OK, "podman-compose", version)
+	}
+}

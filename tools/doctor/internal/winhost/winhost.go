@@ -227,3 +227,61 @@ func ProfileLegacy(loaded, legacy string, legacyHasBlocks bool) []machine.Findin
 	return one(report.Warn, "win-profile-legacy",
 		"managed blocks in "+legacy+" (pwsh loads "+loaded+") -- run: just clean && just deploy")
 }
+
+// gitSubdirectories are the directories Git for Windows keeps its own git.exe
+// in. A shim elsewhere (scoop's shims, for one) tells nothing about the
+// install, so it yields no root.
+// The deeper ones come first: `mingw64\bin` also ends in `bin`.
+var gitSubdirectories = []struct {
+	suffix string
+	depth  int
+}{
+	{`mingw64\bin`, 2}, {`mingw32\bin`, 2}, {`usr\bin`, 2}, {`cmd`, 1}, {`bin`, 1},
+}
+
+// GitRootFrom returns the root of the Git for Windows install that owns the
+// given git.exe, or an empty string when the path says nothing about one.
+// Everything doctor needs on Windows -- usr\bin for cygpath, cmd for git
+// itself, bin for the bash a bare command resolves to -- hangs off that root.
+func GitRootFrom(exe string) string {
+	parts := strings.Split(strings.TrimSpace(exe), `\`)
+	if len(parts) < 2 {
+		return ""
+	}
+	dir := parts[:len(parts)-1]
+	for _, candidate := range gitSubdirectories {
+		suffix, depth := candidate.suffix, candidate.depth
+		if len(dir) <= depth {
+			continue
+		}
+		tail := strings.Join(dir[len(dir)-depth:], `\`)
+		if strings.EqualFold(tail, suffix) {
+			return strings.Join(dir[:len(dir)-depth], `\`)
+		}
+	}
+	return ""
+}
+
+// SplitPath reads a persisted PATH into its entries, dropping the empty ones
+// a trailing or doubled separator leaves behind.
+func SplitPath(path string) []string {
+	var entries []string
+	for _, entry := range strings.Split(path, ";") {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			entries = append(entries, trimmed)
+		}
+	}
+	return entries
+}
+
+// GitInstall reports the Git for Windows install the other Windows checks
+// hang off: cygpath lives in its usr\bin, git.exe in its cmd, and the bash a
+// bare command resolves to in its bin. A resolved install gets no line of its
+// own; an unresolved one must not leave those three checks silent.
+func GitInstall(root string) []machine.Finding {
+	if root != "" {
+		return nil
+	}
+	return one(report.Warn, "win-git-install",
+		"git is not on PATH, so cygpath, git and the bash a bare command resolves to are unverified")
+}

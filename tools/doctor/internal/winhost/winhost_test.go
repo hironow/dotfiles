@@ -219,3 +219,45 @@ func TestLeftoverBlocksInAProfilePwshNeverLoadsAreNamed(t *testing.T) {
 		t.Errorf("leftovers = %+v, want a WARN naming the legacy profile", line)
 	}
 }
+
+func TestGitsOwnRootIsFoundFromWhereverGitExeSits(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		`C:\Program Files\Git\cmd\git.exe`:              `C:\Program Files\Git`,
+		`C:\Program Files\Git\mingw64\bin\git.exe`:      `C:\Program Files\Git`,
+		`C:\Program Files\Git\usr\bin\git.exe`:          `C:\Program Files\Git`,
+		`C:\Users\x\scoop\apps\git\current\cmd\git.exe`: `C:\Users\x\scoop\apps\git\current`,
+		`C:\Users\x\scoop\shims\git.exe`:                "",
+		"":                                              "",
+	}
+	for exe, want := range cases {
+		if got := winhost.GitRootFrom(exe); got != want {
+			t.Errorf("GitRootFrom(%q) = %q, want %q", exe, got, want)
+		}
+	}
+}
+
+func TestAPersistedPathIsSplitTheWayWindowsReadsIt(t *testing.T) {
+	t.Parallel()
+	got := winhost.SplitPath(`C:\WINDOWS\system32;;C:\Program Files\Git\cmd;`)
+	want := []string{`C:\WINDOWS\system32`, `C:\Program Files\Git\cmd`}
+	if len(got) != len(want) {
+		t.Fatalf("SplitPath() = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestWithoutAGitInstallTheWindowsPathChecksSaySoInsteadOfNothing(t *testing.T) {
+	t.Parallel()
+	if findings := winhost.GitInstall(`C:\Program Files\Git`); len(findings) != 0 {
+		t.Errorf("a resolved install = %+v, want no line of its own", findings)
+	}
+	line := only(t, winhost.GitInstall(""))
+	if line.Level != report.Warn || line.Name != "win-git-install" {
+		t.Errorf("an unresolved install = %+v, want one WARN", line)
+	}
+}

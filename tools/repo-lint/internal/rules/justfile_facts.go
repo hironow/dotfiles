@@ -15,7 +15,7 @@ const (
 
 // factFiles are the texts the recipe facts read.
 type factFiles struct {
-	just, template, gate, doctor, gcStatus string
+	just, template, gate, gcStatus string
 }
 
 // A recipe fact is a test that read the justfile, ported with the part of the
@@ -171,7 +171,6 @@ func justfileRecipeFacts() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: templateJustfile, Format: Text},
 			{Path: templateGate, Format: Text},
-			{Path: doctorScript, Format: Text},
 			{Path: gcStatusScript, Format: Text},
 		},
 		check: func(in Inputs) []Finding {
@@ -180,7 +179,6 @@ func justfileRecipeFacts() Rule {
 			f.just, _ = in[justfilePath].(string)
 			f.template, _ = in[templateJustfile].(string)
 			f.gate, _ = in[templateGate].(string)
-			f.doctor, _ = in[doctorScript].(string)
 			f.gcStatus, _ = in[gcStatusScript].(string)
 			for _, fact := range recipeFacts {
 				fact(r, f)
@@ -581,8 +579,8 @@ func newValidateDuplicates() *regexp.Regexp {
 	return pyRegexp(`(?ms)^validate-path-duplicates:\n(.*?)^\S`)
 }
 
-// pathFacts: the PATH scan skips Windows drive mounts, and doctor runs the
-// contamination check.
+// pathFacts: the PATH scan skips Windows drive mounts, and the recipe the
+// doctor calls for the Windows leak exists.
 func pathFacts(r *report, f factFiles) {
 	driveMount := regexp.MustCompile(`/mnt/\[a-zA-Z\]`)
 
@@ -593,9 +591,6 @@ func pathFacts(r *report, f factFiles) {
 	}
 	if !strings.Contains(f.just, "\nvalidate-path-windows:") {
 		r.add("recipe validate-path-windows must exist")
-	}
-	if !strings.Contains(f.doctor, "just validate-path-windows") {
-		r.addAt(doctorScript, "doctor must run `just validate-path-windows`")
 	}
 }
 

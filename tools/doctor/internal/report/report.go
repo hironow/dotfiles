@@ -131,7 +131,13 @@ func (t Tally) CheckerExitCode() int {
 // ChildRun is what a child tool left behind.
 type ChildRun struct {
 	ExitCode int
-	Output   string
+	// Output is where the child speaks its findings. Every line of it is
+	// read, and a line without a level is counted as unreadable.
+	Output string
+	// Noise is what the child, or the tool that started it, wrote beside
+	// its findings. It is never read as findings; it is quoted only when
+	// the run failed, so a crash can be seen.
+	Noise string
 }
 
 // ChildVerdict says whether the child's lines may be believed.

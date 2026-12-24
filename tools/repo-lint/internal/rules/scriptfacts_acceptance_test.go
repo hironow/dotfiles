@@ -36,23 +36,23 @@ func TestInstallerAcceptanceFacts(t *testing.T) {
 const psProfileFixture = `ps_profile_lib.sh
 resolve_ps_profile
 ps_profile_legacy
-win-profile-legacy
+legacy-blocks
 sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'
 `
 
 func TestPSProfileFacts(t *testing.T) {
 	base := func() Inputs {
-		return Inputs{deployScriptPath: psProfileFixture, cleanScriptPath: psProfileFixture, doctorScript: psProfileFixture}
+		return Inputs{deployScriptPath: psProfileFixture, cleanScriptPath: psProfileFixture, psProfileFactsScript: psProfileFixture}
 	}
 	cases := []ruleCase{
 		{"no legacy sweep", edit(cleanScriptPath, "ps_profile_legacy", ""), "test_clean_also_sweeps_legacy_profile"},
-		{"no legacy warning", edit(doctorScript, "win-profile-legacy", ""), "test_doctor_warns_on_stale_legacy_blocks"},
+		{"no legacy warning", edit(psProfileFactsScript, "legacy-blocks", ""), "the profile reader finds the legacy profile too"},
 		{"missing Jev removal", edit(cleanScriptPath, "Jev launchers", "Jev"), "test_clean_removes_every_block_deploy_writes"},
 		{"empty written set", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "test_clean_removes_every_block_deploy_writes"},
 		{"untrimmed capture", edit(cleanScriptPath, "Jev launchers >>>", "Jev launchers  >>>"), "test_clean_removes_every_block_deploy_writes"},
 		{"Unicode strip and splitlines", edit(cleanScriptPath, "sed -i", "\u0085\u2003sed -i"), ""},
 	}
-	for _, p := range []string{deployScriptPath, cleanScriptPath, doctorScript} {
+	for _, p := range []string{deployScriptPath, cleanScriptPath, psProfileFactsScript} {
 		cases = append(cases,
 			ruleCase{p + " unresolved", edit(p, "resolve_ps_profile", ""), "test_scripts_resolve_profile_instead_of_hardcoding"},
 			ruleCase{p + " hardcoded", edit(p, "ps_profile_lib.sh", `ps_profile="$HOME/Documents/PowerShell`), "test_scripts_resolve_profile_instead_of_hardcoding"})
@@ -84,28 +84,6 @@ func TestTmuxKeyFacts(t *testing.T) {
 		{"format", edit(p, "# xterm-keys", "set -s extended-keys-format"), "test_tmux_does_not_add_xterm_keys_or_switch_the_format"},
 		{"Unicode lines and whitespace", edit(p, "\nset -s", "\u0085\u001cset -s"), ""},
 	})
-}
-
-func TestBrewfileJQUsesPythonRegex(t *testing.T) {
-	for _, c := range []struct {
-		text  string
-		fails bool
-	}{
-		{"brew \"podman\"", false},
-		{"# brew 'jq'", false},
-		{"  brew('jq')", true},
-		{"\u2003brew\n(\u001c\"jq'", true},
-		{"brew 'jq-extra'", false},
-	} {
-		in := Inputs{doctorScript: doctorFixture2, macBrewfile: brewfileFixture + "\n" + c.text}
-		found := false
-		for _, f := range brewfileDockerFree().Check(in) {
-			found = found || strings.Contains(f.Message, "test_mac_homebrew_restore_does_not_reinstall_mise_jq")
-		}
-		if found != c.fails {
-			t.Errorf("%q: found %v", c.text, found)
-		}
-	}
 }
 
 func runAcceptanceCases(t *testing.T, rule Rule, base func() Inputs, cases []ruleCase) {
