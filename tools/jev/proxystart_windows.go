@@ -11,54 +11,56 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// stillActive is what Windows reports for a process that has not exited.
-const stillActive = 259
-
 // started is a proxy this launch started, held by a job object so that it can
 // be stopped as a whole: headroom on Windows is a trampoline over its own
 // children, and a recorded process id may be handed to someone else later. A
 // job handle is never handed on.
+//
+// The job is a bonus, not the grip: a terminal that forbids its children their
+// own job leaves us without one. Life and death are read from the child that
+// os/exec already holds, so a launch that got no job still watches its proxy
+// and can still end it.
 type started struct {
 	job     windows.Handle
-	process windows.Handle
+	process *os.Process
 	log     *os.File
+	// gone is closed once the proxy has been waited for.
+	gone <-chan struct{}
 }
 
 func (s started) Alive() bool {
-	if s.process == 0 {
+	if s.process == nil {
 		return false
 	}
-	var code uint32
-	if err := windows.GetExitCodeProcess(s.process, &code); err != nil {
+	select {
+	case <-s.gone:
 		return false
+	default:
+		return true
 	}
-	return code == stillActive
 }
 
 // Stop ends the proxy and everything it started, by the job rather than by a
-// process id.
+// process id. Without a job only the proxy itself can be ended.
 func (s started) Stop() {
-	if s.job != 0 {
+	switch {
+	case s.job != 0:
 		_ = windows.TerminateJobObject(s.job, 1)
 		_ = windows.CloseHandle(s.job)
-	}
-	if s.process != 0 {
-		_ = windows.CloseHandle(s.process)
+	case s.process != nil && s.Alive():
+		_ = s.process.Kill()
 	}
 	if s.log != nil {
 		s.log.Close()
 	}
 }
 
-// release lets the proxy live on: the handles are closed without ending it.
+// Release lets the proxy live on: the job handle is closed without ending it.
 // The job has no kill-on-close limit, so closing its handle leaves the proxy
 // running.
 func (s started) Release() {
 	if s.job != 0 {
 		_ = windows.CloseHandle(s.job)
-	}
-	if s.process != 0 {
-		_ = windows.CloseHandle(s.process)
 	}
 	if s.log != nil {
 		s.log.Close()
@@ -93,16 +95,21 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 		log.Close()
 		return nil, err
 	}
-	proxy := started{log: log}
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		_ = runner.Wait()
+	}()
+	proxy := started{process: runner.Process, log: log, gone: gone}
+	// A second handle on our own child, only to put it into a job. os/exec
+	// holds the child until it is waited for, so this process id is still the
+	// proxy's. Failing here costs the job, not the grip on the proxy.
 	handle, err := windows.OpenProcess(
-		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_INFORMATION,
-		false, uint32(runner.Process.Pid))
+		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(runner.Process.Pid))
 	if err != nil {
-		// Without a handle the proxy still runs; it just cannot be stopped
-		// from here. That is better than failing the launch.
 		return proxy, nil
 	}
-	proxy.process = handle
+	defer func() { _ = windows.CloseHandle(handle) }()
 	if job, err := windows.CreateJobObject(nil, nil); err == nil {
 		if windows.AssignProcessToJobObject(job, handle) == nil {
 			proxy.job = job
