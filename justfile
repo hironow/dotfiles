@@ -990,7 +990,9 @@ self-check with_tests="":
     # just is callable
     if just --version >/dev/null 2>&1; then step_ok 'just available'; else step_err 'just missing'; fi
 
-    # doctor (should return 0; prints its own summary)
+    # doctor (should return 0; prints its own summary). Build first: doctor
+    # itself never compiles, and without a build it reports nothing checked.
+    if just doctor-build >/dev/null 2>&1; then step_ok 'doctor build'; else step_err 'doctor build failed'; fi
     doc_out=$(just doctor 2>&1); rc=$?
     printf '%s\n' "$doc_out"
     if [ "$rc" -eq 0 ]; then step_ok 'doctor'; else step_err 'doctor failed'; fi
@@ -2067,6 +2069,14 @@ validate-path-windows:
 [group('doctor')]
 doctor:
     @bash scripts/doctor.sh
+
+# The checks move from scripts/doctor.sh into tools/doctor one group at a
+# time. Every path that runs the doctor builds first, so no machine diagnoses
+# itself with a build older than its checkout.
+[doc('Build the doctor tool (doctor never installs a compiler)')]
+[group('doctor')]
+doctor-build:
+    @cd tools/doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/doctor/ ./...
 
 # Explicit builds only: doctor itself must not install or download a compiler.
 # Linewise recipes also start from PowerShell without shebang/cygpath setup.

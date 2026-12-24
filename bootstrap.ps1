@@ -286,6 +286,8 @@ $null = Invoke-Just 'deploy'
 $null = Invoke-Just 'harden-env'
 $null = Invoke-Just 'sync-agents'
 $null = Invoke-Just 'restore-skills-lock' -WarnOnly
+# doctor never compiles while it diagnoses, so its build is a step of its own.
+$null = Invoke-Just 'doctor-build' -WarnOnly
 $doctorOk = Invoke-Just 'doctor' -WarnOnly
 
 Write-Host ''

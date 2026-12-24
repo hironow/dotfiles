@@ -1,0 +1,157 @@
+// Package fake holds a small working in-memory version of every port, so a
+// test and a local run never touch this machine. A real adapter needs
+// explicit configuration; nothing reaches a real tool by accident.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/hironow/dotfiles/tools/doctor/port"
+)
+
+// Reply is what an installed tool says when it is run.
+type Reply struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+	// StartErr makes the tool fail to start, as a missing permission or a
+	// broken binary would.
+	StartErr error
+}
+
+// Call is one run that happened.
+type Call struct {
+	Name string
+	Args []string
+}
+
+// Commands is an in-memory machine: only the tools put in are there.
+type Commands struct {
+	mu        sync.Mutex
+	installed map[string]Reply
+	calls     []Call
+}
+
+func NewCommands() *Commands {
+	return &Commands{installed: map[string]Reply{}}
+}
+
+// Install puts a tool on this machine's PATH with the answer it gives.
+func (c *Commands) Install(name string, reply Reply) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.installed[name] = reply
+}
+
+func (c *Commands) Look(name string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.installed[name]; !ok {
+		return "", fmt.Errorf("%s: not found on PATH", name)
+	}
+	return "/fake/bin/" + name, nil
+}
+
+func (c *Commands) Run(_ context.Context, name string, args ...string) (port.Output, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, Call{Name: name, Args: slices.Clone(args)})
+	reply, ok := c.installed[name]
+	if !ok {
+		return port.Output{}, fmt.Errorf("%s: not found on PATH", name)
+	}
+	if reply.StartErr != nil {
+		return port.Output{}, fmt.Errorf("%s: %w", name, reply.StartErr)
+	}
+	return port.Output{Stdout: reply.Stdout, Stderr: reply.Stderr, ExitCode: reply.ExitCode}, nil
+}
+
+// Calls returns every run that happened, in order.
+func (c *Commands) Calls() []Call {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.calls)
+}
+
+// Files is an in-memory tree. A directory exists when a file under it does.
+type Files struct {
+	contents map[string]string
+}
+
+func NewFiles(contents map[string]string) *Files {
+	tree := make(map[string]string, len(contents))
+	for name, body := range contents {
+		tree[path.Clean(name)] = body
+	}
+	return &Files{contents: tree}
+}
+
+func (f *Files) ReadFile(name string) ([]byte, error) {
+	body, ok := f.contents[path.Clean(name)]
+	if !ok {
+		return nil, fmt.Errorf("%s: no such file", name)
+	}
+	return []byte(body), nil
+}
+
+func (f *Files) Stat(name string) (port.FileInfo, error) {
+	clean := path.Clean(name)
+	if body, ok := f.contents[clean]; ok {
+		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
+	}
+	prefix := clean + "/"
+	for other := range f.contents {
+		if strings.HasPrefix(other, prefix) {
+			return port.FileInfo{Exists: true, IsDir: true}, nil
+		}
+	}
+	return port.FileInfo{}, nil
+}
+
+func (f *Files) ListDir(name string) ([]string, error) {
+	clean := path.Clean(name)
+	prefix := clean + "/"
+	var names []string
+	for other := range f.contents {
+		rest, found := strings.CutPrefix(other, prefix)
+		if !found {
+			continue
+		}
+		entry, _, _ := strings.Cut(rest, "/")
+		if !slices.Contains(names, entry) {
+			names = append(names, entry)
+		}
+	}
+	if names == nil {
+		return nil, fmt.Errorf("%s: no such directory", name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// PersistedEnv is the Windows registry's environment, in memory.
+type PersistedEnv struct {
+	values map[port.Scope]map[string]string
+}
+
+func NewPersistedEnv() *PersistedEnv {
+	return &PersistedEnv{values: map[port.Scope]map[string]string{
+		port.User:    {},
+		port.Machine: {},
+	}}
+}
+
+// Set writes a variable of one scope, as the operator or an installer would.
+func (e *PersistedEnv) Set(scope port.Scope, name, value string) {
+	e.values[scope][name] = value
+}
+
+func (e *PersistedEnv) Get(scope port.Scope, name string) (string, bool, error) {
+	value, ok := e.values[scope][name]
+	return value, ok, nil
+}

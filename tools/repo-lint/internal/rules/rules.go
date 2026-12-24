@@ -183,7 +183,6 @@ func All(goos string, now time.Time) []Rule {
 		windowsHostFacts(),
 		wslAutostartFacts(),
 		bootstrapFacts(),
-		doctorFacts(),
 		installFacts(),
 		brewfileDockerFree(),
 		devcontainerFeatureFacts(),

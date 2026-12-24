@@ -75,13 +75,6 @@ func TestFeatureGitFetchesIgnoreUnrelatedContinuation(t *testing.T) {
 	}
 }
 
-func TestRogueScanWarningAtStart(t *testing.T) {
-	text := "npm-rogue\nif test \"$rc\" -ne 0; then\n  log_warn scan\nfi"
-	if got := rogueScanErrorWarns(map[string]string{doctorScript: text}); len(got) != 0 {
-		t.Errorf("detector followed by warning: %v", got)
-	}
-}
-
 func TestMsysPathConversionNeedsBothSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, command string

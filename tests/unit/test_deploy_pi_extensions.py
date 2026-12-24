@@ -29,6 +29,7 @@ RECOVERY_RECIPES = (
     "claude-plugins-install",
     "headroom-mcp-register",
     "agent-mcp-install",
+    "doctor-build",
 )
 
 needs_posix = pytest.mark.skipif(
@@ -130,7 +131,7 @@ def _isolated_deploy(
             "  agent-bump) "
             + ('echo "v0.2.0 ' + "a" * 40 + '" ;;' if release else "exit 1 ;;")
             + "\n"
-            "  pi-extensions-install) ;;\n"
+            "  pi-extensions-install|doctor-build) ;;\n"
             "  *) exit 1 ;;\n"
             "esac",
         )
@@ -189,6 +190,7 @@ def test_deploy_runs_the_agent_steps_after_mise_installs(
             [corepack, "mise", "-C", "/", "exec", "--", "python", str(scripts / script)]
             for script in AGENT_SCRIPTS[1:]
         ),
+        ["just", "--justfile", justfile, "doctor-build"],
     ]
 
 

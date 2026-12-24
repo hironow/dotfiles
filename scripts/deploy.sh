@@ -55,6 +55,15 @@ $AGENT_STEPS
 EOF
 }
 
+build_doctor() {
+  # The doctor is a built binary and never compiles while it diagnoses, so
+  # every deploy leaves a current build behind. A failure here is a warning:
+  # the deploy itself does not depend on it.
+  echo "==> Building the doctor..."
+  just --justfile "$HOME/dotfiles/justfile" doctor-build ||
+    echo "==> WARN: doctor-build failed; run 'just doctor-build' after resolving the error"
+}
+
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "==> Deploy dotfiles (windows subset)..."
@@ -193,6 +202,7 @@ POWERSHELL
       } >> "$gitconfig"
       echo "==> ~/.gitconfig updated with git-aliases include block"
     fi
+    build_doctor
     echo "==> Deploy complete (windows subset per ADR 0018/0022/0024/0031/0033; no pnpm per ADR 0070; Unix-only artifacts skipped)"
     exit 0
     ;;
@@ -237,4 +247,5 @@ if command -v mise >/dev/null 2>&1; then
 else
     echo "==> mise not on PATH; run 'just pi-extensions-install', 'just codex-agy-plugins-install', 'just claude-plugins-install', 'just headroom-mcp-register' and 'just agent-mcp-install' after provisioning"
 fi
+build_doctor
 echo "==> Deploy complete!"

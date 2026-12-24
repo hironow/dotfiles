@@ -103,14 +103,6 @@ cat <<EOF
 EOF
 `
 
-const doctorFixture = `win_git_root="$(dirname "$(cygpath -w /cmd)")"
-realpath -m "$entry"
-log_warn win-bash-shadow "run restore_machine_path.ps1"
-log_warn win-machine-path "run restore_machine_path.ps1 -Apply; see restore_machine_path.ps1"
-MSYS_NO_PATHCONV=1 wsl.exe -l --running
-log_warn wsl-ro "run just wsl-fsck"
-`
-
 const statusWinFixture = `Get-Task 'dotfiles-runner-interactive'
 $svc = Get-Service actions.runner.*
 if ($svc.StartType -eq 'Disabled' -and -not (Get-Process Runner.Listener)) { 'FAIL run just runner-svc-install' }
@@ -125,7 +117,6 @@ func windowsHostBase() Inputs {
 		machinePathPs1:    machinePathFixture,
 		fsckSh:            fsckFixture,
 		gcStatusScript:    statusWinFixture,
-		doctorScript:      doctorFixture,
 	}
 }
 
@@ -160,8 +151,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"Git\\bin is appended", edit(mp, "# prepend Git\\bin ahead of System32", "# append Git\\bin after System32"), "test_git_bin_is_prepended_ahead_of_system32"},
 		{"complete ignores the order", edit(mp, "if (-not $missing -and $orderOk) {", "if (-not $missing) {"), "test_nothing_to_do_honours_ordering"},
 		{"no scoop Git", edit(mp, `, "$env:USERPROFILE\scoop\apps\git\current\bin"`, ""), "test_git_bin_detection_handles_a_scoop_install"},
-		{"doctor compares unresolved paths", edit(doctorScript, "realpath -m \"$entry\"\n", ""), "test_doctor_bash_shadow_resolves_git_bin_via_cygpath"},
-		{"doctor's bash shadow names no repair", edit(doctorScript, "log_warn win-bash-shadow \"run restore_machine_path.ps1\"", "log_warn win-bash-shadow \"fix the PATH\""), "test_doctor_detects_the_bash_shadow"},
 		{"the installer names a host", edit(sv, "$name = $json.agentName", "$name = 'absin-runner'"), "test_installer_is_generic_not_this_host"},
 		{"the installer creates a service for air", edit(sv, "if (-not (Test-Path $config)) { throw 'the runner is not configured on this box' }\n", ""), "test_installer_refuses_an_unconfigured_runner"},
 		{"restart loses its transcript", edit(rs, "Start-Transcript -Path x\n", ""), "test_installer_self_elevates_and_propagates_the_exit_code"},
@@ -181,7 +170,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"the list keeps its NULs", edit(fk, " | tr -d '\\0'", ""), "test_wsl_list_output_is_denulled"},
 		{"helpers include docker", edit(fk, " | grep -v docker-desktop", ""), "test_helper_selection_excludes_docker_and_wsl1"},
 		{"the runbook skips the dry run", edit(fk, "e2fsck -fn /dev/sdX, then ", ""), "test_runbook_covers_the_dangerous_steps"},
-		{"doctor boots WSL", edit(doctorScript, "wsl.exe -l --running", "wsl.exe -l -v"), "test_doctor_advises_wsl_fsck_without_booting_wsl"},
 		{"a remount-ro root reads corrupted", edit(fk, "case \"$root\" in overlay*) echo corrupted ;; esac", "case \"$root\" in overlay*|ext4*ro*) echo corrupted ;; esac"), "test_ro_detection_ignores_errors_remount_ro"},
 	})
 }

@@ -36,6 +36,7 @@ tools/kernel-doctor/incidents/*.json text eol=lf
 tools/crypto-doctor/go.mod text eol=lf
 tools/crypto-doctor/go.sum text eol=lf
 tools/crypto-doctor/internal/doctor/*.json text eol=lf
+tools/doctor/go.mod text eol=lf
 tools/skills-doctor/go.mod text eol=lf
 tools/skills-doctor/go.sum text eol=lf
 tools/skills-doctor/internal/skills/incidents/*.json text eol=lf

@@ -1,0 +1,338 @@
+// Package winhost decides what a native Windows host's persisted settings
+// mean: the PATH the registry keeps, the PowerShell profile deploy manages,
+// and the copies of tools that outrank the managed ones.
+//
+// A persisted setting outlives this shell, so a PATH that looks right here
+// can still leave the next program the operator starts without git, without
+// System32, or with a bare `bash` that lands inside a WSL distro. Everything
+// in this package takes the strings that were read and returns lines; it
+// reads nothing itself.
+package winhost
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/report"
+)
+
+func one(level report.Level, name, detail string, notes ...string) []machine.Finding {
+	return []machine.Finding{{
+		Line:  report.Line{Level: level, Name: name, Detail: detail},
+		Notes: notes,
+	}}
+}
+
+var machinePathRepair = []string{
+	"    Fix (dry-run first; -Apply self-elevates via UAC = ELEVATED write,",
+	"    Registry.SetValue + ExpandString so %SystemRoot% stays expandable):",
+	"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1",
+	"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1 -Apply",
+}
+
+// MachinePath reports the system-wide PATH. Without System32 in it, every
+// fresh shell is born with no powershell.exe, where.exe or reg.exe; the
+// repair needs an elevated shell and a human's eyes on the machine-specific
+// entries, so this only detects and advises.
+func MachinePath(path string) []machine.Finding {
+	if strings.Contains(strings.ToLower(path), "system32") {
+		return one(report.OK, "win-machine-path", "Machine PATH present (reaches System32)")
+	}
+	return one(report.Warn, "win-machine-path",
+		fmt.Sprintf("Machine PATH is empty or missing System32 (len=%d) -- fresh shells have no System32 tools", len(path)),
+		machinePathRepair...)
+}
+
+// Cygpath reports whether the persisted PATH reaches Git's usr\bin, which is
+// where cygpath lives. just needs it for every shebang recipe, and a
+// PowerShell session sees only the persisted PATH.
+func Cygpath(persistedPath, usrBin string) []machine.Finding {
+	if contains(persistedPath, usrBin) {
+		return one(report.OK, "win-cygpath", "persisted PATH reaches "+usrBin)
+	}
+	return one(report.Warn, "win-cygpath",
+		"just shebang recipes fail from PowerShell (cygpath not on persisted PATH)",
+		"    Fix: just harden-env   (or run in PowerShell, then open a new session:)",
+		"    [Environment]::SetEnvironmentVariable('Path', ([Environment]::GetEnvironmentVariable('Path','User')"+
+			".TrimEnd(';') + ';"+usrBin+"'), 'User')")
+}
+
+// GitCmd reports whether the persisted PATH reaches Git\cmd, where git.exe
+// itself lives. usr\bin passing says nothing about git: without Git\cmd every
+// fresh non-Git-Bash session has no git at all.
+func GitCmd(persistedPath, gitCmd string) []machine.Finding {
+	if contains(persistedPath, gitCmd) {
+		return one(report.OK, "win-git-cmd", "persisted PATH reaches "+gitCmd)
+	}
+	return one(report.Warn, "win-git-cmd",
+		`fresh (non-Git-Bash) sessions have no git (Git\cmd not on persisted PATH)`,
+		"    Fix: just harden-env   (or run in PowerShell, then open a new session:)",
+		"    [Environment]::SetEnvironmentVariable('Path', ([Environment]::GetEnvironmentVariable('Path','User')"+
+			".TrimEnd(';') + ';"+gitCmd+"'), 'User')")
+}
+
+// contains compares two Windows paths the way Windows does: case does not
+// matter, and a trailing separator means nothing.
+func contains(path, want string) bool {
+	return strings.Contains(normalize(path), normalize(want))
+}
+
+func normalize(path string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(path)), `\`)
+}
+
+// PathEntry is one entry of the Machine PATH, as written and as it resolves.
+// A scoop install reaches Git through a `current` junction, so only the
+// resolved path tells two entries apart.
+type PathEntry struct {
+	Raw      string
+	Resolved string
+}
+
+// BashShadow reports which bash a native process gets. System32 carries the
+// WSL launcher, so a bare `bash` -- a GitHub runner's `shell: bash` among
+// them -- lands inside a WSL distro unless Git\bin comes first.
+func BashShadow(entries []PathEntry, gitBin string) []machine.Finding {
+	want := normalize(gitBin)
+	if want == "" {
+		return one(report.Warn, "win-bash-shadow",
+			`Git\bin could not be resolved, so which bash a bare command gets is unverified`)
+	}
+	// Windows takes the first match, so the first of the two decides.
+	for _, entry := range entries {
+		if normalize(entry.Resolved) == want {
+			return one(report.OK, "win-bash-shadow", `Machine PATH reaches Git\bin before System32 (bare bash = Git Bash)`)
+		}
+		if strings.HasSuffix(normalize(entry.Raw), `\system32`) {
+			break
+		}
+	}
+	return one(report.Warn, "win-bash-shadow",
+		"bare bash resolves to System32 (WSL launcher) -- CI shell:bash steps on this box land inside a WSL distro",
+		append([]string{`    Fix (dry-run first; -Apply prepends Git\bin ahead of System32):`}, machinePathRepair[2:]...)...)
+}
+
+// UvHardening reports the uv configuration native Windows uv actually reads,
+// %APPDATA%\uv\uv.toml and not ~/.config/uv. Without it the quarantine is
+// off and any `uv run` rewrites a committed uv.lock.
+func UvHardening(present bool) []machine.Finding {
+	if present {
+		return one(report.OK, "win-uv-hardening", "APPDATA uv/uv.toml present (quarantine active)")
+	}
+	return one(report.Warn, "win-uv-hardening",
+		"APPDATA uv/uv.toml missing (uv quarantine off; uv.lock churn) -- run: just harden-env")
+}
+
+// UnixClis reports the Unix tools the hooks and the gates shell out to. They
+// come from scoop on Windows, and their absence shows up as a cryptic
+// `command not found` inside a hook.
+func UnixClis(jq, shellcheck bool) []machine.Finding {
+	if jq && shellcheck {
+		return one(report.OK, "win-clis", "jq + shellcheck present")
+	}
+	return one(report.Warn, "win-clis", "missing jq and/or shellcheck -- run: scoop install jq shellcheck")
+}
+
+// WinGetShadow reports WinGet copies of the CLIs mise manages. A WinGet shim
+// lives in WinGet/Links, which outranks mise on PATH. A WinGet copy of
+// something mise does not manage is just an install, not a shadow.
+func WinGetShadow(links, miseManaged []string) []machine.Finding {
+	managed := make(map[string]bool, len(miseManaged))
+	for _, name := range miseManaged {
+		managed[name] = true
+	}
+	var shadows []string
+	for _, name := range links {
+		if managed[name] {
+			shadows = append(shadows, name)
+		}
+	}
+	if len(shadows) == 0 {
+		return one(report.OK, "winget-shadow", "no WinGet copies shadowing mise-managed CLIs")
+	}
+	return one(report.Warn, "winget-shadow",
+		"WinGet copies shadow mise on PATH: "+strings.Join(shadows, " ")+" -- run: winget uninstall --id <package>")
+}
+
+// ProfileState is what was read about this host's deployed state: the three
+// managed blocks of the PowerShell profile pwsh really loads, their order,
+// and the global mise config.
+type ProfileState struct {
+	HasStarshipBlock bool
+	HasMiseBlock     bool
+	HasCorepackBlock bool
+	// StarshipBeforeMise is true when the starship block sits ahead of the
+	// mise one, where it silently skips.
+	StarshipBeforeMise bool
+	// MiseBlockOutdated is true for a block written before ADR-0086, which
+	// activates mise inside GitHub Actions jobs too.
+	MiseBlockOutdated bool
+	MiseConfigInSync  bool
+}
+
+// ProfileAnswer is what the facts of the PowerShell profile add up to.
+type ProfileAnswer struct {
+	Profile         string
+	Legacy          string
+	State           ProfileState
+	MiseUnclosed    bool
+	LegacyHasBlocks bool
+}
+
+// profileKeys are the facts a complete answer carries. A missing one means
+// the reader stopped early, not that the block is gone.
+var profileKeys = []string{
+	"profile", "legacy",
+	"block-init", "block-activate", "block-corepack",
+	"starship-before-mise", "mise-block", "legacy-blocks",
+}
+
+// ProfileFacts turns what scripts/ps_profile_facts.sh said into the answer the
+// profile lines are decided from. An answer that did not arrive, or arrived
+// without one of its facts, yields a WARN of its own and no answer: doctor
+// never reports a block as missing when it could not look (ADR-0066).
+func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) (ProfileAnswer, []machine.Finding) {
+	if exitCode != 0 {
+		return ProfileAnswer{}, one(report.Warn, "win-profile-facts",
+			"scripts/ps_profile_facts.sh exited "+strconv.Itoa(exitCode)+
+				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
+	}
+	var missing []string
+	for _, key := range profileKeys {
+		if _, found := facts[key]; !found {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) > 0 {
+		return ProfileAnswer{}, one(report.Warn, "win-profile-facts",
+			"scripts/ps_profile_facts.sh answered without "+strings.Join(missing, " ")+
+				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
+	}
+	miseState := facts["mise-block"]
+	return ProfileAnswer{
+		Profile: facts["profile"],
+		Legacy:  facts["legacy"],
+		State: ProfileState{
+			HasStarshipBlock:   facts["block-init"] == "yes",
+			HasMiseBlock:       facts["block-activate"] == "yes",
+			HasCorepackBlock:   facts["block-corepack"] == "yes",
+			StarshipBeforeMise: facts["starship-before-mise"] == "yes",
+			MiseBlockOutdated:  miseState == "stale",
+			MiseConfigInSync:   miseConfigInSync,
+		},
+		MiseUnclosed:    miseState == "unclosed",
+		LegacyHasBlocks: facts["legacy-blocks"] == "yes",
+	}, nil
+}
+
+// Deployed reports the deployed state as one line. A stale global mise config
+// is the nastiest drift of the three: an ungated sheldon aborts every `mise
+// exec` recipe.
+func Deployed(state ProfileState) []machine.Finding {
+	var stale []string
+	for _, block := range []struct {
+		present bool
+		name    string
+	}{
+		{state.HasStarshipBlock, "profile:init"},
+		{state.HasMiseBlock, "profile:activate"},
+		{state.HasCorepackBlock, "profile:corepack"},
+	} {
+		if !block.present {
+			stale = append(stale, block.name)
+		}
+	}
+	if state.StarshipBeforeMise {
+		stale = append(stale, "profile:starship-before-mise")
+	}
+	if state.MiseBlockOutdated {
+		stale = append(stale, "profile:mise-activate-outdated")
+	}
+	if !state.MiseConfigInSync {
+		stale = append(stale, "mise-config")
+	}
+	if len(stale) == 0 {
+		return one(report.OK, "win-deploy", "PowerShell profile blocks + mise config in sync")
+	}
+	return one(report.Warn, "win-deploy", "stale/missing: "+strings.Join(stale, ", ")+" -- run: just deploy")
+}
+
+// ProfileMiseUnclosed reports a mise block with no end marker. deploy never
+// rewrites one, because it may hold the operator's own settings, so doctor
+// asks for a hand. A healthy profile gets no line.
+func ProfileMiseUnclosed(unclosed bool, profile string) []machine.Finding {
+	if !unclosed {
+		return nil
+	}
+	return one(report.Warn, "win-profile-mise-unclosed",
+		"the mise activate block in "+profile+" has no end marker -- close or remove it, then run: just deploy")
+}
+
+// ProfileLegacy reports managed blocks left in the profile pwsh does not
+// load. A deploy from before the profile path was resolved wrote them to the
+// Documents path, which OneDrive redirects away; whoever reads that file is
+// misled by them.
+func ProfileLegacy(loaded, legacy string, legacyHasBlocks bool) []machine.Finding {
+	if legacy == loaded || !legacyHasBlocks {
+		return nil
+	}
+	return one(report.Warn, "win-profile-legacy",
+		"managed blocks in "+legacy+" (pwsh loads "+loaded+") -- run: just clean && just deploy")
+}
+
+// gitSubdirectories are the directories Git for Windows keeps its own git.exe
+// in. A shim elsewhere (scoop's shims, for one) tells nothing about the
+// install, so it yields no root.
+// The deeper ones come first: `mingw64\bin` also ends in `bin`.
+var gitSubdirectories = []struct {
+	suffix string
+	depth  int
+}{
+	{`mingw64\bin`, 2}, {`mingw32\bin`, 2}, {`usr\bin`, 2}, {`cmd`, 1}, {`bin`, 1},
+}
+
+// GitRootFrom returns the root of the Git for Windows install that owns the
+// given git.exe, or an empty string when the path says nothing about one.
+// Everything doctor needs on Windows -- usr\bin for cygpath, cmd for git
+// itself, bin for the bash a bare command resolves to -- hangs off that root.
+func GitRootFrom(exe string) string {
+	parts := strings.Split(strings.TrimSpace(exe), `\`)
+	dir := parts[:len(parts)-1]
+	for _, candidate := range gitSubdirectories {
+		suffix, depth := candidate.suffix, candidate.depth
+		if len(dir) < depth {
+			continue
+		}
+		tail := strings.Join(dir[len(dir)-depth:], `\`)
+		if strings.EqualFold(tail, suffix) {
+			return strings.Join(dir[:len(dir)-depth], `\`)
+		}
+	}
+	return ""
+}
+
+// SplitPath reads a persisted PATH into its entries, dropping the empty ones
+// a trailing or doubled separator leaves behind.
+func SplitPath(path string) []string {
+	var entries []string
+	for _, entry := range strings.Split(path, ";") {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			entries = append(entries, trimmed)
+		}
+	}
+	return entries
+}
+
+// GitInstall reports the Git for Windows install the other Windows checks
+// hang off: cygpath lives in its usr\bin, git.exe in its cmd, and the bash a
+// bare command resolves to in its bin. A resolved install gets no line of its
+// own; an unresolved one must not leave those three checks silent.
+func GitInstall(root string) []machine.Finding {
+	if root != "" {
+		return nil
+	}
+	return one(report.Warn, "win-git-install",
+		"git is not on PATH, so cygpath, git and the bash a bare command resolves to are unverified")
+}

@@ -98,4 +98,7 @@ else
   echo "[install] WARN: could not read SKILLS_CLI_VERSION; skipping skills add"
 fi
 
+echo "[install] doctor-build (the doctor never compiles while it diagnoses)"
+mise exec -- just doctor-build || echo "[install] WARN: doctor-build did not complete; run 'just doctor-build'"
+
 echo "[install] done"
