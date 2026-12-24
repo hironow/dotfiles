@@ -235,14 +235,14 @@ Beyond that:
 
 ### B2. The stable path: a file symlink, and nothing else
 
-The measurement above decides it. A per-home file symlink `current\<home>\agent-hook`, replaced by creating a spare link beside it and renaming the spare over the live one. That is the POSIX design unchanged, so `switch.go`, the journal's `link` component and the ownership rule need no Windows branch at all.
+The measurement above decides it. A per-home file symlink `current\<home>\agent-hook.exe` (B5b), replaced by creating a spare link beside it and renaming the spare over the live one. That is the POSIX design unchanged, so `switch.go`, the journal's `link` component and the ownership rule need no Windows branch at all.
 
 - **Condition: Developer Mode.** `os.Symlink` succeeded here because `HKLM\…\AppModelUnlock\AllowDevelopmentWithoutDevLicense` is `0x1`. On a host where it is off, `os.Symlink` fails with a privilege error.
 - **No junction fallback** (decided after review round 1, 2026-12-24). A junction would put a directory where everything else expects a link to a file, and two things then break for good:
-    - **Recovery.** `_guard_components` (`scripts/agent_hook_wiring.py:674-678`) compares the link's target against the old and the new release. With a junction there is no link at `current\<home>\agent-hook`, so "no link" matches neither, and the home is a `_StateMismatch` from then on.
-    - **gc.** `release_references` (`scripts/agent_hook_sync.py:749-758`) reads the link at `current\<home>\agent-hook`, not at `current\<home>`. A junction leaves no reference, so gc would delete the release that is in use.
+    - **Recovery.** `_guard_components` (`scripts/agent_hook_wiring.py:674-678`) compares the link's target against the old and the new release. With a junction there is no link at `current\<home>\agent-hook.exe`, so "no link" matches neither, and the home is a `_StateMismatch` from then on.
+    - **gc.** `release_references` (`scripts/agent_hook_sync.py:749-758`) reads the link at `current\<home>\agent-hook.exe`, not at `current\<home>`. A junction leaves no reference, so gc would delete the release that is in use.
   A second design for a host we do not have is not worth that.
-- **When a symlink cannot be made, the machine is simply not wired.** That home keeps its script registrations and its script files exactly as they are, nothing is written, `sync` exits non-zero, and doctor reports ERR with the one-line fix (turn on Developer Mode, or run the sync elevated once). Never a silent half-state.
+- **When a symlink cannot be made, the machine is simply not wired.** That home keeps its script registrations and its script files exactly as they are, nothing is written, `sync` exits non-zero, and doctor reports ERR with the one-line fix: **turn on Developer Mode**. Not "run the sync elevated once": every new release needs a new symlink, so the next sync would stop again. Never a silent half-state.
 - **PR 5's gate counts "not wired" as closed** (see "PR 5's gate" below): a home that could not be wired keeps its scripts, so it always has one set of guards.
 - A running `.exe` is never replaced: the release file itself is only ever created once, under its own ID.
 
@@ -252,7 +252,7 @@ After PR 5 the scripts are gone from the repository. A **new** Windows machine w
 
 1. `sync` exits non-zero and says which homes it could not wire. `just sync-agents` therefore fails, loudly.
 2. Doctor reports ERR per home, with the fix.
-3. `bootstrap.ps1` (at the repository root) checks `AllowDevelopmentWithoutDevLicense` **before** it deploys anything, and stops with the same one line. `tests/unit/_symlinks.py` already reads that value for the test suite, so the wording and the registry path exist in one place to follow. A machine that cannot be wired is never half-set-up.
+3. `bootstrap.ps1` (at the repository root) checks `AllowDevelopmentWithoutDevLicense` **before** it deploys anything, and stops with the same one line. It reads the registry value rather than trying a symlink: run elevated, a trial symlink succeeds and the later unelevated sync fails anyway. (`tests/unit/_symlinks.py` only tries to make one, so it is not a model for this.) A machine that cannot be wired is never half-set-up.
 
 None of the three may be downgraded to a warning.
 
@@ -298,6 +298,8 @@ Every place the name appears today, from reading the code:
 | Python | `agent_hook_sync.py:101` | the preview path, hand-built |
 | Python | `agent_hook_sync.py:782`, `:793`, `:802`, `:839` | gc's `release_references` and the link reader |
 | Python | `agent_hook_doctor.py:511` | the message text |
+| Python | `ai_tools_check.py:317` | `command.endswith("/agent-hook")`, which never matches the Windows registration (backslashes and `.exe`). **Fixed in W1** (`d5531df6`): the last segment against the name, both spellings |
+| Go | `cmd/hooklatency/measure.go:52` | builds its own stand-in at `<root>/agent-hook`. Unreachable on Windows today: `cmd/hooklatency/main.go:36` refuses the OS because there is no file log there yet. **B4 lifts that refusal, so the name moves with it** |
 
 **The hard reason the suffix stays: the starter.** Claude Code is a Bun program, and Bun and Node start a child through libuv, which resolves a name **by appending `.com` and `.exe`**. It does not run a file whose name has no extension. Measured here (2026-12-24, temp folder, stand-in binary, `winprobe/ab.mjs` and the lead's `extprobe/probe.mjs`), one directory, the same bytes under several names:
 
@@ -316,8 +318,9 @@ So without the suffix every guard of Claude on Windows would be "program not fou
 - **Keep `.exe` on Windows**, for the release file and for the stable link. Besides the starter, the renderer refuses a Windows path without the suffix (`internal/registration/path.go:42`), the render corpus (`internal/rendercorpus/render.jsonl`, about 200 Windows cases) is written to it, and so is sync's ownership rule (`WINDOWS_STABLE`, `sync_agents.py:83`).
 - **A test on Windows CI starts the rendered exec form through Bun**, once for the release file and once for the stable link, so that nobody shortens the name again. The failure it must catch looks like a missing program, which is why it has to be a test and not a comment.
 - **One source per side, and nothing else.** Go: `binaryName` is the only producer; `check.go` loses its own `.exe` branch and calls it, and so do the stable link's name and `isRelease`. Python: `agent_hook_wiring.RELEASE_BINARY`, which `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all read. Tests hold `isRelease` to the name the build produces, and the link's name to the binary's.
-- **Downstream still takes the name from the evidence where there is evidence**: the preview path in `agent_hook_sync.py:101` and the comparison harness of the sync port read the path `hookrelease build` prints on stdout, instead of assembling it. A later change of mind about the name then cannot split them.
+- **Two ways to the path, because preview builds nothing.** A real run reads the path `hookrelease build --into` prints on stdout (`agent_hook_sync.py:87`). A preview never calls `build`, so it assembles `releases/<ID>/<RELEASE_BINARY>` from the ID that `hookrelease id` printed (`:101`) and reports "not built yet" when that file is missing. The code stays as it is; only the name comes from one place.
 - **This changes no release ID.** `cmd/hookrelease` is not in `go list -deps ./cmd/agent-hook`, so the ID's inputs do not see it.
+- Searched again for `"agent-hook"` and `/agent-hook` across `scripts/`, `tools/` and the `justfile`: what is left is this table's rows, the comments, and test data that the tests now rewrite for the host (`hostName` in `switch_test.go`). Nothing else spells the name.
 
 ### B6. Sync and doctor on Windows
 
