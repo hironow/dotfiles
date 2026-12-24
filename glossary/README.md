@@ -1,6 +1,6 @@
 # 用語集: runner と disk の掃除
 
-self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を消す仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。
+self-hosted の GitHub Actions runner がある machine で、たまったフォルダー、container、image を消す仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。
 
 約束(主張)には、判定が 3 つある。
 
@@ -37,7 +37,7 @@ self-hosted の GitHub Actions runner がある機体で、たまったフォル
 
 ## 使い方
 
-repo の root で動かす。Lean 4(版は `lean-toolchain`)、Java、Quint(版は `quint-version`)、Apalache、ripgrep が要る。
+repo の root で動かす。Lean 4(version は `lean-toolchain`)、Java、Quint(version は `quint-version`)、Apalache、ripgrep が要る。
 
 ```shell
 just glossary-check       # 全部の検査。CI の glossary.yaml と同じ
