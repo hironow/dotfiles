@@ -143,6 +143,24 @@ func TestOnlyARefusalOfThisHookCounts(t *testing.T) {
 	}
 }
 
+// wsl.exe answers in UTF-16, and the distro's own report travels through this
+// program to the reader. A terminal that gets those zero bytes shows every
+// letter with a hole beside it.
+func TestWhatTheDistroSaysReachesTheReaderAsLetters(t *testing.T) {
+	h := newHost(t)
+	h.windows(t)
+	h.configure(t, `C:\repo\scripts\runner_gc_win.ps1`)
+	h.fakes.Answers = windowsAnswers()
+	h.fakes.Answers[wslStatus] = fake.Answer{Out: "  O\x00K\x00 \x00t\x00h\x00e\x00 \x00d\x00i\x00s\x00t\x00r\x00o\x00\n\x00"}
+	out, _ := h.report(t)
+	if strings.Contains(out, "\x00") {
+		t.Errorf("zero bytes reached the reader: %q", out)
+	}
+	if !strings.Contains(out, "OK the distro") {
+		t.Errorf("%q", out)
+	}
+}
+
 // A file that is there and stays shut is not a file that was never written.
 // The report names it and claims nothing else about that install, because
 // "never configured" would send a reader to the installer instead of to the

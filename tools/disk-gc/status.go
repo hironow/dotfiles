@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -55,6 +56,18 @@ func (r *report) heading(format string, args ...any) {
 	r.say("── %s ──────────────────────────────", fmt.Sprintf(format, args...))
 }
 
+// readable drops the zero bytes of UTF-16 while a program prints through it.
+// wsl.exe answers in UTF-16, and a terminal that gets those bytes shows every
+// letter with a hole beside it.
+type readable struct{ to io.Writer }
+
+func (r readable) Write(p []byte) (int, error) {
+	if _, err := r.to.Write(bytes.ReplaceAll(p, []byte{0}, nil)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 // ask runs one program and returns what it wrote, with the zero bytes of
 // UTF-16 removed: wsl.exe and schtasks both answer in it.
 func (r *report) ask(name string, args ...string) (text string, code int) {
@@ -99,7 +112,7 @@ func (r *report) sides() []status.Local {
 	r.lines(r.windows(distro, status.Running(listed, distro)).Lines())
 	r.heading("WSL leg (distro '%s')", distro)
 	locals := r.locals()
-	if failed := r.Show(r.out, "wsl.exe", status.DistroArgs(distro, r.linux)...); failed != 0 {
+	if failed := r.Show(readable{r.out}, "wsl.exe", status.DistroArgs(distro, r.linux)...); failed != 0 {
 		r.lines([]status.Line{status.Unreachable(distro)})
 		return locals
 	}
