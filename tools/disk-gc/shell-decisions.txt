@@ -148,8 +148,12 @@ status.go	report.github	if !failed[scope]	nesting	One listing answers for every 
 status.go	report.github	if failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	len(locals) == 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
 status.go	report.github	status.ReadSeen(answer)	pingpong	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
-status.go	report.installs	status.ReadHook(read(filepath.Join(at, ".env")))	pingpong	A pattern matches several installs, and each one is read on its own.
-status.go	report.jobs	status.Rejection(hook)	pingpong	The logs of the jobs are read one by one; only the sentence that names this hook counts.
+status.go	report.identity	missing || shut != nil	branch	A .runner that was never written and one that stayed shut are different answers, and only the second is a file that this user could not read.
+status.go	report.identity	shut != nil	branch	A .runner that was never written and one that stayed shut are different answers, and only the second is a file that this user could not read.
+status.go	report.installs	if shut != nil	nesting	While the .env of an install stayed shut its hook is unknown, so nothing else about that install is read.
+status.go	report.installs	shut != nil	branch	While the .env of an install stayed shut its hook is unknown, so nothing else about that install is read.
+status.go	report.installs	status.ReadHook(text)	pingpong	A pattern matches several installs, and each one is read on its own.
+status.go	report.jobs	status.Refused(text, refusal)	pingpong	The logs of the jobs are read one by one; only the sentence that names this hook counts.
 status.go	report.linuxSide	status.ReadCount(keepalive)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
 status.go	report.linuxSide	status.ReadDisk(disk)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
 status.go	report.locals	if name == "" || url == ""	nesting	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
@@ -167,8 +171,10 @@ status.go	report.task	code == 0	branch	schtasks says that it does not know the t
 status.go	report.task	status.ReadTaskRun(runs)	pingpong	schtasks says that it does not know the task by failing, and the shape and the runs are two questions.
 status.go	report.windows	code == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
 status.go	report.windows	codeOfConfig == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	if shut != nil	nesting	An install whose .runner stayed shut gets no verdict at all, so the service is not even asked about.
 status.go	report.windows	name != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
 status.go	report.windows	name != "" && url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	shut != nil	branch	An install whose .runner stayed shut gets no verdict at all, so the service is not even asked about.
 status.go	report.windows	status.ReadService(state, config)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
 status.go	report.windows	status.Service(name, url)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
 status.go	report.windows	url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
