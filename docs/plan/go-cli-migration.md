@@ -299,7 +299,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 
 ## 段階 3 の 3 つ目: doctor と skills_lock
 
-`scripts/doctor.sh` と、そこから呼ばれる Python と shell、それに `scripts/skills_lock.py` を Go にする。行数は 2026-12-23 の main で数えた。doctor は「機体が壊れているときに動く道具」なので、移した後も、Go が無い機体で何を出すかを決めておく。
+`scripts/doctor.sh` と、そこから呼ばれる Python と shell、それに `scripts/skills_lock.py` を Go にする。行数は 2026-12-23 の main で数えた。doctor は「machine が壊れているときに動く道具」なので、移した後も、Go が無い machine で何を出すかを決めておく。
 
 ### 移すもの
 
@@ -344,7 +344,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | 名前 | 見るもの | OS | 答え | 直す | Go で変えること |
 | --- | --- | --- | --- | --- | --- |
 | `bash`、`git` | PATH と `--version` | 全部 | OK / ERR | しない | なし |
-| `podman` | CLI の版、選んだ engine の版、Windows の machine の一覧 | 全部 | OK / INFO / WARN / ERR | しない | 版の読み取りを 1 つの関数にする。いまは `BASH_REMATCH` を分岐をまたいで使い回している |
+| `podman` | CLI の version、選んだ engine の version、Windows の machine の一覧 | 全部 | OK / INFO / WARN / ERR | しない | version の読み取りを 1 つの関数にする。いまは `BASH_REMATCH` を分岐をまたいで使い回している |
 | `podman-compose` | `--version` が動くか | 全部 | OK / ERR | しない | なし |
 | `just`、`uv`、`mise` | PATH と `--version` | 全部 | OK / WARN | しない | なし |
 | `brew` | PATH と `--version` | macOS は WARN、Linux は INFO、Windows は行なし | OK / WARN / INFO | しない | なし(ADR-0066 の 5) |
@@ -390,13 +390,13 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | --- | --- | --- | --- | --- |
 | `mise-config` | 生きている `config.toml` と `origin/main` の差、symlink 先 | 全部 | OK×2 / WARN×3 | `win-deploy` の mise の比較と 1 つにまとめる |
 | `rtk`、`headroom` | PATH 上の全部の複製、mise の install | 全部 | OK / WARN×3 | なし |
-| `rtk-pi-extension` | `config/pi/extensions/rtk.ts` の由来と installed の版 | 全部 | OK / WARN | **元の誤り**: ファイルが無いと `gather()` ごと落ち、doctor は「ai-tools が動かなかった」としか言わない。Go は 1 行の WARN にして、残りの検査は続ける |
+| `rtk-pi-extension` | `config/pi/extensions/rtk.ts` の由来と installed の version | 全部 | OK / WARN | **元の誤り**: ファイルが無いと `gather()` ごと落ち、doctor は「ai-tools が動かなかった」としか言わない。Go は 1 行の WARN にして、残りの検査は続ける |
 | `telemetry` | この shell、各 Claude home、Windows の User env の 3 つの切り | 全部 | OK / WARN | なし |
 | `rtk-telemetry` | `rtk telemetry status` | rtk があるとき | OK / WARN×3 | なし |
 | `headroom-telemetry` | `headroom telemetry --json` | headroom があるとき | OK / WARN×2 | なし |
 | `rtk-guard` | `rtk --help` の subcommand と command guard の分類 | rtk があるとき | OK / WARN×2 | **分類の出どころを変える**。いまは Python の hook を import している。下の「隣との境」 |
 | `headroom-cli` | `headroom proxy --help` と `jev_headroom.proxy_command` の flag | headroom があるとき | OK / WARN | Jev の Go 化を待つ |
-| `claude-rtk-hook` | 各 home の `settings.json` の hook | 全部 | OK / WARN | **元の誤り**: Claude home が 1 つも無い機体でも `OK - in 0 Claude home(s)` と出る(2026-12-24 に実際に見た)。Go は「この機体に Claude home が無い」と INFO で出す。当面 doctor が持つ(D-D) |
+| `claude-rtk-hook` | 各 home の `settings.json` の hook | 全部 | OK / WARN | **元の誤り**: Claude home が 1 つも無い machine でも `OK - in 0 Claude home(s)` と出る(2026-12-24 に実際に見た)。Go は「この machine に Claude home が無い」と INFO で出す。当面 doctor が持つ(D-D) |
 | `pi-extensions` | Pi の extension が置かれているか | 全部 | OK / WARN | なし |
 | `skills-store` | 宣言と store の照合 | 全部 | OK / WARN×2 | `skills-lock` と同じ core を使う |
 | `headroom-proxy` | 記録した port と `/health` | 全部 | OK×3 / WARN | Jev の Go 化を待つ |
@@ -415,14 +415,14 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 | --- | --- | --- |
 | `doctor` | ERR が 1 つでもあれば 1、なければ 0 | 変えない |
 | 各 checker(`--check`) | WARN か ERR があれば 1、なければ 0、引数の誤りは 2 | 変えない |
-| `ollama_host.py --check` | 対象外の機体は出力なしで 3 | 変えない |
+| `ollama_host.py --check` | 対象外の machine は出力なしで 3 | 変えない |
 | `skills_lock` | 解決しない配置か失敗があれば 1 | 変えない |
 
 ### 移し先
 
 ADR-0106 の D2 の順で当てると、どれも「リポジトリのファイルだけを見る検査」ではなく、既存の Go の CLI と同じ対象でもない。だから新しい CLI を作る。対象は 2 つに分かれる。
 
-1. **この機体を読んで報告する**(doctor 本体と `ai_tools_check` の判定)。書き込まない。
+1. **この machine を読んで報告する**(doctor 本体と `ai_tools_check` の判定)。書き込まない。
 2. **agent home に書き込む**(plugin、MCP、skill の配置)。`--check` で読むだけにもできる。
 
 この 2 つを 1 つの binary にすると、「doctor は読むだけ」という約束が binary の中で崩れる。だから **module は 1 つ、binary は 3 つ**にする。module が 1 つなのは、宣言の読み取り、home の一覧、行の書式を 1 か所に置くためである(`tools/` の Go は module ごとに独立していて、module をまたいだ import は 1 件も無い。2026-12-24 に `tools/*/go.mod` 22 本を確かめた)。
@@ -433,7 +433,7 @@ tools/doctor/                      module github.com/hironow/dotfiles/tools/doct
   cmd/agent-plugins/               binary agent-plugins (plugin と MCP を書く)
   cmd/skills-lock/                 binary skills-lock   (store と配置を書く)
   internal/report/                 core: 行の書式、水準、集計、終了コード
-  internal/machine/                core: 道具の有無と版、PATH、OS ごとの判定
+  internal/machine/                core: 道具の有無と version、PATH、OS ごとの判定
   internal/winhost/                core: 永続 PATH、profile の状態、WinGet の重なり
   internal/aitools/                core: rtk と headroom の判定
   internal/homes/                  core: home の一覧と、home ごとの報告の形
@@ -449,7 +449,7 @@ tools/doctor/                      module github.com/hironow/dotfiles/tools/doct
 
 | port | 何をするか | 本物の adapter | fake |
 | --- | --- | --- | --- |
-| `Commands` | PATH を引く、版をたずねる、子の道具を動かす | `exec.LookPath` と `exec.CommandContext` | 名前ごとに決めた出力と終了コードを返す |
+| `Commands` | PATH を引く、version をたずねる、子の道具を動かす | `exec.LookPath` と `exec.CommandContext` | 名前ごとに決めた出力と終了コードを返す |
 | `Files` | ファイルとフォルダーを読む | `os` | memfs |
 | `PersistedEnv` | Windows の User と Machine の環境変数 | `golang.org/x/sys/windows/registry`(Windows のみ build) | 表を返す |
 | `Acl` | `icacls` と `net localgroup` の答え | Windows の `exec` | 文字列を返す |
@@ -481,7 +481,7 @@ JSON は `github.com/goccy/go-json`。TOML は `~/.codex/config.toml` の `[mcp_
 
 recipe の名前は変えない。`just doctor-build` を足し、`output/doctor/` に 3 つの binary を作る。
 
-#### build が無い機体(所有者の決定 D-A)
+#### build が無い machine(所有者の決定 D-A)
 
 **compile はしない。`go run` も使わない。** `scripts/doctor.sh` の「診断の副作用で compile も取得もしない」はそのまま残す。そのうえで、**何も調べなかった doctor を合格にしない**。`scripts/doctor.sh` は残すが、中身は起動だけ(約 40 行)にする。
 
@@ -489,7 +489,7 @@ recipe の名前は変えない。`just doctor-build` を足し、`output/doctor
 2. 無ければ、起動側が次を出して **1 で終わる**。
 
 ```
-ERR  doctor-build - この機体に doctor の build が無い -- run: just doctor-build
+ERR  doctor-build - この machine に doctor の build が無い -- run: just doctor-build
 INFO doctor-launcher - mise: 有り / go: 有り(mise exec -- go 1.27.5)
 INFO doctor-launcher - checkout: /home/x/dotfiles
 Doctor summary: ok=0 warn=0 err=1 info=2
@@ -527,8 +527,8 @@ skill の仕組みは 3 つの場所からなる。
 
 `place` の決まりは次のとおりで、これは変えない。
 
-- symlink が作れる機体では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。
-- 作れない機体では複製を置き、`<home>/skills/.skills-lock-state.json` に `{"<name>": {"mode":"copy","fingerprint":"<sha256>"}}` を記録する。記録と中身が一致する間は、次の回が複製を更新する。
+- symlink が作れる machine では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。
+- 作れない machine では複製を置き、`<home>/skills/.skills-lock-state.json` に `{"<name>": {"mode":"copy","fingerprint":"<sha256>"}}` を記録する。記録と中身が一致する間は、次の回が複製を更新する。
 - 実体が同じ(store そのものを link 越しに見ている)ときは、何もしない。
 - 人が直した複製は残し、`kept` として報告する。`--force` のときだけ置き換える。
 - 1 件の置き換えは、まず一時名で作り、古いものを退避名に rename し、一時名を本名に rename し、最後に退避を消す。途中で失敗したら古いものを戻す。
@@ -581,7 +581,7 @@ skill の仕組みは 3 つの場所からなる。
 | rtk の hook が登録されているかの判定(`agent-hook` の argv `["claude","pre","--hook","rtk"]`) | `ai_tools_check.AGENT_HOOK_RTK_ARGS` | `claude-rtk-hook` | `agent_hook_wiring` が書く | **当面は doctor が持つ**(D-D)。Python に足すと新しい Python が増えるからである。同期の CLI が登録の一覧を出せるようになったら、doctor はそれを読む。あとの段で直す |
 | rtk の subcommand の分類 | `ROOT_AGENTS_hooks_block-prohibited-commands.py` の `RTK_RUN_SUBCOMMANDS` と `RTK_FILTER_SUBCOMMANDS` | `rtk-guard` が import している | guard は RUN だけを使う | **分ける**(D-G)。下の「rtk の subcommand の分類」 |
 | `~/.codex/config.toml` と `hooks.json` | Codex のもの | `headroom-routing` と MCP の registry を読む | `codex_hooks_trust` が trust を書く | 読むだけなので、両方が読んでよい。書くのは同期側だけ |
-| Codex と Antigravity の plugin(EGM)の導入 | `codex_agy_plugins.py` | `--check` | 使わない | **doctor 側(`agent-plugins`)が持つ**。ただし `install_pi_extensions.py`(Jev)から EGM の版を取るので、Jev の後 |
+| Codex と Antigravity の plugin(EGM)の導入 | `codex_agy_plugins.py` | `--check` | 使わない | **doctor 側(`agent-plugins`)が持つ**。ただし `install_pi_extensions.py`(Jev)から EGM の version を取るので、Jev の後 |
 | `dump/harness/*.json` の 3 つの宣言 | `claude-plugins.json`、`mcp-servers.json`、`skill-lock.json` | 読み書き | 使わない | **doctor 側が持つ** |
 
 #### agent home の宣言(D-C)
@@ -652,7 +652,7 @@ RUN の値が 3 か所に並ぶので、ずれたときに気づく仕組みを�
 
 先に動かせるものと、待つものを分ける。
 
-commit でいうと、1 から 5 と 7、8、11 は Jev を待たない。6 は EGM の版の取り方だけを待つ。9 と 10 だけが `jev facts --json` を要る。
+commit でいうと、1 から 5 と 7、8、11 は Jev を待たない。6 は EGM の version の取り方だけを待つ。9 と 10 だけが `jev facts --json` を要る。
 
 | 待たないもの | 理由 |
 | --- | --- |
@@ -665,7 +665,7 @@ commit でいうと、1 から 5 と 7、8、11 は Jev を待たない。6 は 
 | 待つもの | 何を待つか |
 | --- | --- |
 | `ai_tools_check` の `headroom-proxy`、`headroom-cli`、`jev-key`、`rtk-pi-extension` | Jev の `jev facts --json`。鍵の在りかと権限、proxy の port と `/health` の答え、Pi の extension の由来を、Jev 側が事実として出す。doctor はそれを読んで判定だけをする(判定は doctor の core に置く) |
-| `claude_plugins` と `codex_agy_plugins` の EGM の版 | `install_pi_extensions.py` |
+| `claude_plugins` と `codex_agy_plugins` の EGM の version | `install_pi_extensions.py` |
 | `rtk_pi_refresh.py` | `ai_tools_check.vendored_version` を import している。逆向きの依存なので、`ai_tools_check` を消す commit と同じ commit で直す |
 | `ollama-inspection` | `ollama_host.py`(段階 3 の最後) |
 
@@ -751,7 +751,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | `claude_homes` | `agent_hook_doctor`、`agent_mcp`、`ai_tools_check`、`claude_plugins`、`headroom_mcp` | なし | `agent_hook_doctor`(同期側) | **この PR では消さない**。agent home の移植が消す |
 | `doctor_lines` | 上の 5 本と `claude_homes`、`codex_hooks_trust`、`codex_plugin_hooks`、`doctor_output` | なし | `agent_hook_doctor`、`codex_hooks_trust`(同期側) | **この PR では消さない**。同上 |
 | `doctor_output` | `ai_tools_check` | なし | `ai_tools_check` | 9(`cli_boundary.PYTHON_ADAPTERS` の行も) |
-| `skills_lock` | `ai_tools_check` | なし(`justfile` の 6 本、`.cursor/install.sh` は版を `sed` で読む) | `ai_tools_check` | 9 |
+| `skills_lock` | `ai_tools_check` | なし(`justfile` の 6 本、`.cursor/install.sh` は version を `sed` で読む) | `ai_tools_check` | 9 |
 | `windows_env` | `ai_tools_check`、`claude_git_bash` | なし | `ai_tools_check` | 9 |
 | `claude_git_bash` | `ai_tools_check` | なし(`harden_env.sh:133` が `--to-set` で起動) | `ai_tools_check` | 9 |
 | `claude_plugins` | なし | **`ai_tools_check`**、`justfile:413`、`deploy.sh:25` | `ai_tools_check` | 9。6 で Go に替えるときは、下の決まりに従う |
@@ -771,7 +771,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 3 | 移植 | `internal/machine` と `internal/winhost`。元のテストの表を Go のテストにする | なし | 不要 |
 | 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`rogue_npm_globals.sh`、`retired_python_tools.sh`、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
 | 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
-| 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の版だけ待つ |
+| 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
 | 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8 | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py`、`claude_plugins.py`、`headroom_mcp.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
@@ -779,7 +779,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 
 9 を 2 つに割らないのは、割っても得が無いからである。`internal/aitools` は `jev facts --json` を要るので、どちらの半分も Jev を待つ。`RTK_FILTER_SUBCOMMANDS` の削除も、同じ 9 に入れる。`ai_tools_check.py:717` が毎回この定数を読むので、先に消すと doctor の `rtk-guard` が落ちる。9 の中では、定数が Go と Python に 1 commit だけ並ぶ。`rtk-run-verbs` の規則は RUN の 3 か所だけを見るので、FILTER のこの重なりには触れない。
 
-6 と 8 で `CHECKERS` を Go の binary に向けると、`ai_tools_check` はその binary を子として起動する。binary が build されていなければ「動かなかった」と WARN が出る。D-A で doctor の build を全部の経路に足すので、これは build を忘れた機体でだけ起きる。
+6 と 8 で `CHECKERS` を Go の binary に向けると、`ai_tools_check` はその binary を子として起動する。binary が build されていなければ「動かなかった」と WARN が出る。D-A で doctor の build を全部の経路に足すので、これは build を忘れた machine でだけ起きる。
 
 構造の変更(1)と振る舞いの変更は commit を分ける(Tidy First)。用語集(5)は、本 1 を使う 7 と本 2 を使う 6 より先に置く。
 
@@ -788,7 +788,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 1. **残った doctor の道具を、捨ててよい home で動かす。** `ai_tools_check.py` を、`HOME`、`USERPROFILE`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`、`SKILLS_LOCK_HOME` を一時フォルダーに向けて動かす。合格の条件は 3 つ: 終了コードが 0、行が 1 つ以上、**`failed to run` の行が 1 つも無い**。3 つ目が肝で、`ai_tools_check` は子が動かなくても 0 で終わるので、終了コードだけ見ても分からない。
 2. **その commit で消したものに触れる unit テスト。** `just test-unit -k "ai_tools_check or claude_homes or doctor_lines or skills_lock or agent_hook_doctor or codex_hooks_trust"`。
 
-この 1 を、設計を書いた時点で 1 回動かして確かめた(2026-12-24、この機体、読むだけ、本物の home には触れていない)。
+この 1 を、設計を書いた時点で 1 回動かして確かめた(2026-12-24、この machine、読むだけ、本物の home には触れていない)。
 
 | 試したこと | 結果 |
 | --- | --- |
@@ -797,7 +797,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 
 つまり、この検査は「子が消えた」を捕まえる。`ai_tools_check.py` 自身の終了コードは、どちらも 0 だった。
 
-同じ 1 回の実行で分かったこと: Claude home が 1 つも無い一時 home では、`claude-plugins` が `OK - 40 plugin(s) in 0 Claude home(s)`、`claude-rtk-hook` が `OK - in 0 Claude home(s)` を出す。数えるものが無いのに合格に見えるので、Go では「この機体に Claude home が無い」と INFO で出す(下の「元の誤り」に足した)。
+同じ 1 回の実行で分かったこと: Claude home が 1 つも無い一時 home では、`claude-plugins` が `OK - 40 plugin(s) in 0 Claude home(s)`、`claude-rtk-hook` が `OK - in 0 Claude home(s)` を出す。数えるものが無いのに合格に見えるので、Go では「この machine に Claude home が無い」と INFO で出す(下の「元の誤り」に足した)。
 
 `sync_agents.py` の Codex の段は、この PR では触らないので、動かすのは `just test-unit -k codex_hooks_trust` に任せる。この手順は recipe にしない(移植の間だけのものなので)。
 
@@ -806,13 +806,13 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 この PC の設定は一切触らない。全部、作り物の home と fake の port で動かす。
 
 - **元のテストの表を写す。** 13 本の unit テスト(約 4,200 行)の場合を Go のテストの表にする。`tests/unit/_doctor_sandbox.py` が作る作り物の home は、Go の fake に写す。
-- **行の比較。** 作り物の `HOME` と `PATH` を 1 つ作り、Python 版(`SKILLS_LOCK_HOME`、`CLAUDE_CONFIG_DIR`、`MISE_DATA_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`、`UV_TOOL_DIR`、`DOTFILES_DUMP_DIR` で向きを変えられる)と Go の両方に通し、出た行を並べて比べる。
-- **乱数で作った機体。** 次を乱数で作り、500 件ほど両方に通す: `settings.json` の形(壊れた JSON、`env` が配列、`hooks` が空)、PATH 上の複製の並び、`.claude.json` の MCP の登録、`skill-lock.json` と machine lock の食い違い、`icacls` の出力、`wsl -l --running` の答え、`findmnt` の答え、永続 PATH の文字列(cp932 の byte を含むもの)。違いは、上の「元の誤り」の表にあるものだけであることを見る。
-- **doctor.sh との突き合わせ。** 4 の commit では、この PC で `bash scripts/doctor.sh`(移す前の版)と `doctor` を両方動かし、行を比べる。どちらも読むだけなので安全である。`--fix` は動かさない。
+- **行の比較。** 作り物の `HOME` と `PATH` を 1 つ作り、Python の doctor(`SKILLS_LOCK_HOME`、`CLAUDE_CONFIG_DIR`、`MISE_DATA_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`、`UV_TOOL_DIR`、`DOTFILES_DUMP_DIR` で向きを変えられる)と Go の両方に通し、出た行を並べて比べる。
+- **乱数で作った machine。** 次を乱数で作り、500 件ほど両方に通す: `settings.json` の形(壊れた JSON、`env` が配列、`hooks` が空)、PATH 上の複製の並び、`.claude.json` の MCP の登録、`skill-lock.json` と machine lock の食い違い、`icacls` の出力、`wsl -l --running` の答え、`findmnt` の答え、永続 PATH の文字列(cp932 の byte を含むもの)。違いは、上の「元の誤り」の表にあるものだけであることを見る。
+- **doctor.sh との突き合わせ。** 4 の commit では、この PC で `bash scripts/doctor.sh`(移す前の version)と `doctor` を両方動かし、行を比べる。どちらも読むだけなので安全である。`--fix` は動かさない。
 - **build が無いときの道。** `output/doctor/` を空にした作り物の checkout で起動側を動かし、`ERR doctor-build` と exit 1 を見る。`just self-check` と container の 4 件は、build を足した後に 0 で終わることを見る。
 - **止めてみる。** `place` を、2 つの rename の間、複製を置いた直後、記録を書いている最中の 3 か所で止め(テストから port に失敗を注入する)、もう一度動かして、人が直した複製が戻ること、自分の複製が `kept` にならないことを見る。宣言から外した skill の退避が戻ることも、同じやり方で見る。plugin の移行の記録も、確認の後・記録の前で止めて、同じように見る。
 - **commit ごとに、残っている Python が起動することを見る**(上の「commit の順番」の手順)。
-- **Windows の本物での確認。** registry の読み取り、`icacls`、`wsl.exe -l --running`、`WinGet/Links` の有無は、読むだけの呼び出しなので、この PC で確かめる。この移植には、この機体へ書き込む検査は 1 つも無い。
+- **Windows の本物での確認。** registry の読み取り、`icacls`、`wsl.exe -l --running`、`WinGet/Links` の有無は、読むだけの呼び出しなので、この PC で確かめる。この移植には、この machine へ書き込む検査は 1 つも無い。
 - **root が要るもの。** 無い。WSL の中で動かす検査も、`findmnt` を読むだけである。
 - core-shell-gate と mutation-sweep を `internal/*` の全部に通す。`shell-decisions.txt` には、shell が分岐してよい理由を 1 行ずつ書く。
 
@@ -841,7 +841,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 - `claude plugin list --json`、`codex plugin list --json`、`antigravity plugin list --json` の出力は、この PC で動かしていない。Go の fake は、いまの Python のテストが使っている形をそのまま写す。
 - container の中で `just doctor-build` が通るかは試していない。Go は mise 経由で入る(`config/mise/config.toml` の `go = "latest"`、`.devcontainer/post-create.sh` と feature の `mise install`)ことまでを確かめた。
 - `tools/disk-gc` の鍵は、まだ main に入っていない(1 つ目の掃除の PR 2 で入る)。`place` の鍵は、その作りに合わせる。
-- TOML の読み取り器は、まだ選んでいない。PR で版と理由を書く。
+- TOML の読み取り器は、まだ選んでいない。PR で version と理由を書く。
 - `golang.org/x/sys/windows/registry` は、この repo の Go の CLI でまだ使っていない(`tools/dns-records` の `golang.org/x/net` だけが `golang.org/x` の例である)。
 
 ## レビューの記録
