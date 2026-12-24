@@ -81,8 +81,6 @@ func windowsHostFacts() Rule {
 		fact("test_git_bin_detection_handles_a_scoop_install",
 			matches(machinePathPs1, `scoop\\apps\\git\\current\\bin`),
 			order(machinePathPs1, `Git\bin`, `scoop\apps\git\current\bin`)),
-		fact("test_doctor_bash_shadow_resolves_git_bin_via_cygpath", has(doctorScript, "win_git_root", "realpath -m")),
-		fact("test_doctor_detects_the_bash_shadow", has(doctorScript, "win-bash-shadow"), countAtLeast(doctorScript, "restore_machine_path.ps1", 3)),
 		// tests/unit/test_runner_svc_win.py
 		fact("test_installer_is_generic_not_this_host",
 			has(runnerSvcWin, "RUNNER_WIN_ROOT", "USERPROFILE", "agentName"),
@@ -124,15 +122,13 @@ func windowsHostFacts() Rule {
 			order(fsckSh, "-e true", "--vhd --bare"),
 			has(fsckSh, "--bare", "lsblk", "e2fsck -fn", "e2fsck -fy", "--unmount", "--export"),
 			anyOf(has(fsckSh, "/proc/mounts"), has(fsckSh, "findmnt"))),
-		fact("test_doctor_advises_wsl_fsck_without_booting_wsl", has(doctorScript, "wsl-fsck", "--running")),
 		fact("test_ro_detection_ignores_errors_remount_ro",
-			noMatch(fsckSh, `ext4\*ro`, `ext4.*\*ro,?\*`),
-			noMatch(doctorScript, `ext4\*ro`, `ext4.*\*ro,?\*`)),
+			noMatch(fsckSh, `ext4\*ro`, `ext4.*\*ro,?\*`)),
 	}
 	return factRule(
 		"windows-host-facts",
 		"the Windows runner host scripts keep their guards: no killed jobs, UAC conventions, no hard-coded host, REG_EXPAND_SZ PATH writes, an advisory fsck",
-		[]string{runnerModeWin, runnerWatchdogWin, runnerSvcWin, restartSvcWin, machinePathPs1, fsckSh, doctorScript},
+		[]string{runnerModeWin, runnerWatchdogWin, runnerSvcWin, restartSvcWin, machinePathPs1, fsckSh},
 		windowsHostFactList,
 	)
 }
@@ -196,16 +192,6 @@ func orderIn(path, text, first, second string) []string {
 		return []string{fmt.Sprintf("%s must hold %q before %q", path, first, second)}
 	}
 	return nil
-}
-
-// countAtLeast: `text.count(s) >= n`.
-func countAtLeast(path, s string, n int) factCheck {
-	return func(files map[string]string) []string {
-		if got := strings.Count(files[path], s); got < n {
-			return []string{fmt.Sprintf("%s must name %q at least %d times, not %d", path, s, n, got)}
-		}
-		return nil
-	}
 }
 
 // takeownWithoutA: takeown without /A gives the checkout to the runner user;

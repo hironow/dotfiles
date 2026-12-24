@@ -130,7 +130,6 @@ func TestJustfileRecipeFacts(t *testing.T) {
 			justfilePath:     factsJustfile,
 			templateJustfile: factsTemplate,
 			templateGate:     "jobs:\n  gate:\n    steps:\n      - name: gate\n        run: just check\n",
-			doctorScript:     "just validate-path-windows\n",
 		}
 	}
 	j, tpl := justfilePath, templateJustfile
@@ -202,7 +201,6 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"update-all fails without Pi", edit(j, "update-all:\n    if command -v pi >/dev/null; then pi update --extensions || echo warn; fi", "update-all:\n    pi update --extensions || echo warn"), "command -v pi"},
 		{"update-all-safe stops on a Pi failure", edit(j, "update-all-safe:\n    if command -v pi >/dev/null; then pi update --extensions || echo warn; fi", "update-all-safe:\n    if command -v pi >/dev/null; then pi update --extensions; fi"), "pi update --extensions ||"},
 		{"the PATH scan globs drive mounts", edit(j, "/mnt/[a-zA-Z]|/mnt/[a-zA-Z]/*", "/nothing"), "/mnt"},
-		{"doctor skips the contamination check", edit(doctorScript, "just validate-path-windows", "true"), "validate-path-windows"},
 		{"the contamination check is gone", edit(j, "validate-path-windows:", "validate-path:"), "validate-path-windows"},
 		{"add-scoop restores otherwise", edit(j, `scoop import "dump/$host/scoop.json"`, `scoop install git`), "scoop import"},
 		{"add-scoop parses with jq", edit(j, `scoop import "dump/$host/scoop.json"`, `jq -r '.apps[].Name' "dump/$host/scoop.json" | xargs scoop install`), "jq"},

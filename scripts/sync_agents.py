@@ -33,10 +33,11 @@ import shutil
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+import agent_homes
 import agent_hook_codex_plan as codex_plan
 import agent_hook_release as release_tools
 import codex_shells
@@ -192,74 +193,65 @@ class AgentTarget:
         )
 
 
-AGENTS: list[AgentTarget] = [
-    AgentTarget(
-        Path.home() / ".claude",
-        "Claude",
-        key="claude",
+# Which homes exist, and where, is declared once in
+# dump/harness/agent-homes.json; what each one receives from the sync is this
+# module's own knowledge and stays here, keyed by the declared key.
+# The directory of a setting below is filled in from the declaration.
+_FROM_DECLARATION = Path()
+
+
+def _claude_settings(name: str, *, is_import_source: bool = False) -> AgentTarget:
+    """What every Claude-family home receives: the overlay plus the base."""
+    return AgentTarget(
+        _FROM_DECLARATION,
+        name,
         main_file="CLAUDE.md",
-        is_import_source=True,
+        is_import_source=is_import_source,
         overlay_main=True,
         base_secondary="AGENTS.md",
         receives_hooks=True,
-    ),
-    AgentTarget(
-        Path.home() / ".claude-work-a",
-        "Claude(Work-A)",
-        key="work-a",
-        main_file="CLAUDE.md",
-        overlay_main=True,
-        base_secondary="AGENTS.md",
-        receives_hooks=True,
-    ),
-    AgentTarget(
-        Path.home() / ".claude-work-b",
-        "Claude(Work-B)",
-        key="work-b",
-        main_file="CLAUDE.md",
-        overlay_main=True,
-        base_secondary="AGENTS.md",
-        receives_hooks=True,
-    ),
-    AgentTarget(
-        Path.home() / ".claude-work-c",
-        "Claude(Work-C)",
-        key="work-c",
-        main_file="CLAUDE.md",
-        overlay_main=True,
-        base_secondary="AGENTS.md",
-        receives_hooks=True,
-    ),
-    AgentTarget(
-        Path.home() / ".claude-work-d",
-        "Claude(Work-D)",
-        key="work-d",
-        main_file="CLAUDE.md",
-        overlay_main=True,
-        base_secondary="AGENTS.md",
-        receives_hooks=True,
-    ),
-    AgentTarget(
-        Path.home() / ".gemini",
-        "Gemini",
-        key="gemini",
-        main_file="GEMINI.md",
-        # ~/.gemini/GEMINI.md is shared: read by Gemini CLI (sunset 2026-06-18)
-        # AND Antigravity CLI (`antigravity`; older builds: `agy`), so this base
-        # sync already serves both.
-        # Antigravity skills/settings/mcp live under ~/.gemini/antigravity-cli/
-        # and are agy-managed (plugin / import), NOT synced here -- same rationale
-        # as deferring skill installs to the bunx skills CLI. See ADR 0026.
-    ),
-    AgentTarget(
-        Path.home() / ".codex",
+    )
+
+
+_AGENT_SETTINGS: dict[str, AgentTarget] = {
+    "claude": _claude_settings("Claude", is_import_source=True),
+    "work-a": _claude_settings("Claude(Work-A)"),
+    "work-b": _claude_settings("Claude(Work-B)"),
+    "work-c": _claude_settings("Claude(Work-C)"),
+    "work-d": _claude_settings("Claude(Work-D)"),
+    # ~/.gemini/GEMINI.md is shared: read by Gemini CLI (sunset 2026-06-18)
+    # AND Antigravity CLI (`antigravity`; older builds: `agy`), so this base
+    # sync already serves both.
+    # Antigravity skills/settings/mcp live under ~/.gemini/antigravity-cli/
+    # and are agy-managed (plugin / import), NOT synced here -- same rationale
+    # as deferring skill installs to the bunx skills CLI. See ADR 0026.
+    "gemini": AgentTarget(_FROM_DECLARATION, "Gemini", main_file="GEMINI.md"),
+    "codex": AgentTarget(
+        _FROM_DECLARATION,
         "Codex",
-        key="codex",
         main_file="AGENTS.md",
         is_import_source=True,
         receives_codex_hooks=True,
     ),
-]
+}
+
+
+def _targets() -> list[AgentTarget]:
+    """Every declared home as a sync target, in the declared order."""
+    targets = []
+    for home in agent_homes.declared():
+        settings = _AGENT_SETTINGS.get(home.key)
+        if settings is None:
+            raise ValueError(
+                f"{agent_homes.DECLARATION}: home {home.key!r} has no sync settings"
+            )
+        targets.append(
+            replace(settings, directory=Path.home() / home.folder, key=home.key)
+        )
+    return targets
+
+
+AGENTS: list[AgentTarget] = _targets()
 
 
 # Short and long aliases for selecting targets from the CLI.

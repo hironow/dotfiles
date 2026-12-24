@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "homes": [
+    { "key": "claude", "folder": ".claude", "kind": "claude", "skills": true },
+    { "key": "work-a", "folder": ".claude-work-a", "kind": "claude", "skills": true },
+    { "key": "work-b", "folder": ".claude-work-b", "kind": "claude", "skills": true },
+    { "key": "work-c", "folder": ".claude-work-c", "kind": "claude", "skills": true },
+    { "key": "work-d", "folder": ".claude-work-d", "kind": "claude", "skills": true },
+    { "key": "gemini", "folder": ".gemini", "kind": "gemini", "skills": true },
+    { "key": "codex", "folder": ".codex", "kind": "codex", "skills": true }
+  ]
+}

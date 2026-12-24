@@ -1,0 +1,123 @@
+package fake_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/hironow/dotfiles/tools/doctor/fake"
+	"github.com/hironow/dotfiles/tools/doctor/port"
+)
+
+func TestCommandsFindsOnlyWhatThisMachineHas(t *testing.T) {
+	t.Parallel()
+	commands := fake.NewCommands()
+	commands.Install("git", fake.Reply{Stdout: "git version 2.56.0"})
+
+	path, err := commands.Look("git")
+	if err != nil || path == "" {
+		t.Fatalf("Look(git) = %q, %v; want the installed tool", path, err)
+	}
+	if _, err := commands.Look("brew"); err == nil {
+		t.Error("Look(brew) found a tool that was never installed")
+	}
+}
+
+func TestCommandsAnswersWithWhatTheToolWasGivenToSay(t *testing.T) {
+	t.Parallel()
+	commands := fake.NewCommands()
+	commands.Install("ca-doctor", fake.Reply{Stdout: "WARN ca-roots - look", ExitCode: 1})
+
+	out, err := commands.Run(context.Background(), "ca-doctor", "--summary")
+	if err != nil {
+		t.Fatalf("Run() = %v, want the tool's own answer", err)
+	}
+	if out.Stdout != "WARN ca-roots - look" || out.ExitCode != 1 {
+		t.Errorf("Run() = %+v, want the installed reply", out)
+	}
+	if got := commands.Calls(); len(got) != 1 || got[0].Name != "ca-doctor" ||
+		len(got[0].Args) != 1 || got[0].Args[0] != "--summary" {
+		t.Errorf("Calls() = %+v, want the one call with its argument", got)
+	}
+}
+
+func TestRunningAToolThisMachineLacksIsAnError(t *testing.T) {
+	t.Parallel()
+	commands := fake.NewCommands()
+	if _, err := commands.Run(context.Background(), "ollama"); err == nil {
+		t.Error("Run() of a tool that is not installed returned no error")
+	}
+}
+
+func TestAToolCanBeGivenAFailureToStart(t *testing.T) {
+	t.Parallel()
+	commands := fake.NewCommands()
+	boom := errors.New("fork/exec: permission denied")
+	commands.Install("icacls", fake.Reply{StartErr: boom})
+
+	if _, err := commands.Run(context.Background(), "icacls", "x"); !errors.Is(err, boom) {
+		t.Errorf("Run() = %v, want the failure the tool was given", err)
+	}
+}
+
+func TestFilesReadsOnlyWhatWasPutIn(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{
+		"/home/x/.claude/settings.json": `{"env":{}}`,
+		"/home/x/.claude/skills/review": "# skill\n",
+	})
+
+	body, err := files.ReadFile("/home/x/.claude/settings.json")
+	if err != nil || string(body) != `{"env":{}}` {
+		t.Fatalf("ReadFile() = %q, %v", body, err)
+	}
+	if _, err := files.ReadFile("/home/x/.codex/config.toml"); err == nil {
+		t.Error("ReadFile() of a file that was never put in returned no error")
+	}
+}
+
+func TestFilesKnowsItsDirectories(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{
+		"/home/x/.claude/skills/review/SKILL.md": "# review\n",
+		"/home/x/.claude/skills/tdd/SKILL.md":    "# tdd\n",
+	})
+
+	info, err := files.Stat("/home/x/.claude/skills")
+	if err != nil || !info.Exists || !info.IsDir {
+		t.Fatalf("Stat(dir) = %+v, %v; want an existing directory", info, err)
+	}
+	names, err := files.ListDir("/home/x/.claude/skills")
+	if err != nil {
+		t.Fatalf("ListDir() = %v", err)
+	}
+	if len(names) != 2 || names[0] != "review" || names[1] != "tdd" {
+		t.Errorf("ListDir() = %v, want the two skills, sorted", names)
+	}
+	missing, err := files.Stat("/home/x/.gemini")
+	if err != nil {
+		t.Fatalf("Stat(missing) = %v, want no error for a path that is simply not there", err)
+	}
+	if missing.Exists {
+		t.Error("Stat() claims a path exists that was never put in")
+	}
+}
+
+func TestPersistedEnvKeepsTheTwoScopesApart(t *testing.T) {
+	t.Parallel()
+	env := fake.NewPersistedEnv()
+	env.Set(port.Machine, "Path", `C:\Windows\System32`)
+	env.Set(port.User, "Path", `C:\Users\x\scoop\shims`)
+
+	machine, ok, err := env.Get(port.Machine, "Path")
+	if err != nil || !ok || machine != `C:\Windows\System32` {
+		t.Fatalf("Get(Machine, Path) = %q, %v, %v", machine, ok, err)
+	}
+	user, ok, err := env.Get(port.User, "Path")
+	if err != nil || !ok || user != `C:\Users\x\scoop\shims` {
+		t.Fatalf("Get(User, Path) = %q, %v, %v", user, ok, err)
+	}
+	if _, ok, err := env.Get(port.User, "CLAUDE_CODE_GIT_BASH_PATH"); err != nil || ok {
+		t.Errorf("Get() of an unset variable = %v, %v; want not set and no error", ok, err)
+	}
+}

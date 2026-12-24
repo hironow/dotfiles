@@ -54,6 +54,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+import agent_homes
+
 # Pinned like every bunx-run CLI here: an unpinned CLI would make restore
 # behavior drift between machines.
 SKILLS_CLI_VERSION = "1.5.22"
@@ -63,18 +65,11 @@ SELF_SOURCE = "hironow/skills"
 
 DUMP_RELATIVE = Path("dump/harness/skill-lock.json")
 
-# Homes (relative to the user's home) that read skills from `<home>/skills`.
-# pi reads the store itself. A home that does not exist is left alone; an
-# existing home without a skills/ dir gets one.
-CONSUMER_HOMES = (
-    ".claude",
-    ".claude-work-a",
-    ".claude-work-b",
-    ".claude-work-c",
-    ".claude-work-d",
-    ".codex",
-    ".gemini",
-)
+# Homes (relative to the user's home) that read skills from `<home>/skills`,
+# taken from dump/harness/agent-homes.json. pi reads the store itself. A home
+# that does not exist is left alone; an existing home without a skills/ dir
+# gets one.
+CONSUMER_HOMES = agent_homes.folders(skills=True)
 
 # Placement state kept next to the consumer's skills (copy fallback tracking).
 STATE_FILE = ".skills-lock-state.json"

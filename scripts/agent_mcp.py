@@ -43,6 +43,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import checker_args
 import claude_homes
 from codex_agy_plugins import ANTIGRAVITY_NAMES
 from doctor_lines import Line, failed, fmt
@@ -399,7 +400,7 @@ def _targets(
 
 
 def main(argv: Sequence[str]) -> int:
-    check = "--check" in argv
+    check = checker_args.parser(__doc__).parse_args(argv).check
     declared = load(DECLARATION)
     deadline = time.monotonic() + claude_homes.CHECK_BUDGET if check else None
     fix = RECIPE if check else "see the line above"

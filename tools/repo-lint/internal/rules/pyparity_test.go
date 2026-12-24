@@ -31,8 +31,6 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"baseToolsDecl", reOf(newBaseToolsDecl()), "group1", "$baseTools\u00a0= @('git')", "'git'"},
 		{"invokeWingetBody (rewritten)", reOf(newInvokeWingetBody()), "match", "function Invoke-Winget\u00e9 {\n}", "<none>"},
 		{"wingetCall", pyOf(newWingetCall()), "count", "winget a\nwinget\u00e9", "1"},
-		{"doctorWindowsBranch", reOf(newDoctorWindowsBranch()), "group1", "case \"$(uname -s)\" in\n\u00a0MINGW*|MSYS*|CYGWIN*) x ;;", " x "},
-		{"rogueWarnAfterRc", reOf(newRogueWarnAfterRc()), "found", "rc -ne\u00a00\nlog_warn", "true"},
 		{"runsHiddenBuild", pyOf(newRunsHiddenBuild()), "found", "x: run-hidden-build\u00e9", "false"},
 		{"checkRunsGoLint (rewritten)", reOf(newCheckRunsGoLint()), "found", "just go-lint\u00e9", "false"},
 		{"goTools go-lint", reOf(newGoTools()[0].pattern), "found", "golangci-lint\u00a0run", "true"},

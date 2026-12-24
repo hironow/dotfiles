@@ -1334,7 +1334,7 @@ def test_just_commands_sandbox(
     [
         pytest.param(
             "doctor_path_duplicates_warn",
-            "mkdir -p /tmp/x1 /tmp/x2 && printf '#!/bin/sh\necho hi\n' > /tmp/x1/foo && chmod +x /tmp/x1/foo && cp /tmp/x1/foo /tmp/x2/foo && export VALIDATE_PATH=/tmp/x1:/tmp/x2 && just doctor",
+            "mkdir -p /tmp/x1 /tmp/x2 && printf '#!/bin/sh\necho hi\n' > /tmp/x1/foo && chmod +x /tmp/x1/foo && cp /tmp/x1/foo /tmp/x2/foo && export VALIDATE_PATH=/tmp/x1:/tmp/x2 && just doctor-build && just doctor",
             0,
             "duplicate command names found",
             "",
@@ -1357,7 +1357,7 @@ def test_additional_scenarios_sandbox(
 @pytest.mark.check
 def test_doctor_reports_just(docker_image):
     # when
-    result = run_in_sandbox(docker_image, "just doctor")
+    result = run_in_sandbox(docker_image, "just doctor-build && just doctor")
     # then
     assert result.returncode == 0, (
         f"doctor failed: rc={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -1458,7 +1458,7 @@ def test_check_commands_sandbox(docker_image, name, script, expect_rc, expect_ou
 
 @pytest.mark.check
 def test_doctor_sandbox(docker_image):
-    result = run_in_sandbox(docker_image, "just doctor")
+    result = run_in_sandbox(docker_image, "just doctor-build && just doctor")
     assert result.returncode == 0, (
         f"doctor failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
