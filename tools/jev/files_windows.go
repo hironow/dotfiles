@@ -33,12 +33,12 @@ func (files) ACL(path string) (string, string, keyfile.DACL, error) {
 	none := keyfile.DACL{}
 	user, err := currentUserSID()
 	if err != nil {
-		return "", "", none, fmt.Errorf("%w: %v", errNoPermissions, err)
+		return "", "", none, fmt.Errorf("%w: %w", errNoPermissions, err)
 	}
 	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return user, "", none, fmt.Errorf("%w: %v", errNoPermissions, err)
+		return user, "", none, fmt.Errorf("%w: %w", errNoPermissions, err)
 	}
 	ownerSID, _, err := descriptor.Owner()
 	if err != nil || ownerSID == nil {
@@ -51,13 +51,13 @@ func (files) ACL(path string) (string, string, keyfile.DACL, error) {
 		return user, owner, none, nil
 	}
 	if err != nil {
-		return user, owner, none, fmt.Errorf("%w: %v", errNoPermissions, err)
+		return user, owner, none, fmt.Errorf("%w: %w", errNoPermissions, err)
 	}
 	allowed := make([]string, 0, acl.AceCount)
 	for index := uint32(0); index < uint32(acl.AceCount); index++ {
 		var entry *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, index, &entry); err != nil {
-			return user, owner, none, fmt.Errorf("%w: %v", errNoPermissions, err)
+			return user, owner, none, fmt.Errorf("%w: %w", errNoPermissions, err)
 		}
 		switch keyfile.ReadAce(entry.Header.AceType) {
 		case keyfile.AceTakesAway:
@@ -74,8 +74,9 @@ func (files) ACL(path string) (string, string, keyfile.DACL, error) {
 }
 
 func currentUserSID() (string, error) {
-	token, err := windows.OpenCurrentProcessToken()
-	if err != nil {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(),
+		windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
 		return "", err
 	}
 	defer token.Close()

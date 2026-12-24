@@ -52,6 +52,15 @@ const Usage = `Usage: jev launch {claude|pi} 'task description'
        jev launch claude -r|--resume [session] ['prompt']
        jev launch pi -r|--resume ['prompt']`
 
+// errUsage and errNoTask carry the message a misused command line is shown.
+// Both are printed as written, so they keep their sentence capital and stop.
+var (
+	//nolint:staticcheck // ST1005: printed to the operator as written.
+	errUsage = errors.New(Usage)
+	//nolint:staticcheck // ST1005: printed to the operator as written.
+	errNoTask = errors.New("Give the task up front so Jev can select an effort profile.")
+)
+
 // sessionFlags are the hosts' own flags that pick an earlier session, spelled
 // as each host spells them. Only Claude Code's --resume takes a value.
 var sessionFlags = []string{"-c", "--continue", "-r", "--resume"}
@@ -67,7 +76,7 @@ type Launch struct {
 // ParseArgs reads the launcher's arguments. The error carries the message to show.
 func ParseArgs(argv []string) (Launch, error) {
 	if len(argv) < 2 || (argv[0] != "claude" && argv[0] != "pi") {
-		return Launch{}, errors.New(Usage)
+		return Launch{}, errUsage
 	}
 	host, first, rest := argv[0], argv[1], argv[2:]
 	if isSessionFlag(first) || strings.HasPrefix(first, "--resume=") {
@@ -75,7 +84,7 @@ func ParseArgs(argv []string) (Launch, error) {
 	}
 	task := strings.TrimSpace(strings.Join(argv[1:], " "))
 	if task == "" {
-		return Launch{}, errors.New("Give the task up front so Jev can select an effort profile.")
+		return Launch{}, errNoTask
 	}
 	return Launch{Host: host, Prompt: task}, nil
 }
@@ -95,7 +104,7 @@ func resumed(host, flag string, words []string) (Launch, error) {
 	if after, ok := strings.CutPrefix(flag, "--resume="); ok {
 		value, given = after, true
 		if host != "claude" || value == "" {
-			return Launch{}, errors.New(Usage)
+			return Launch{}, errUsage
 		}
 	}
 	if flag == "-c" || flag == "--continue" {

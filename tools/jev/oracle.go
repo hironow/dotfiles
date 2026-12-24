@@ -46,11 +46,12 @@ func noRedirect(*http.Request, []*http.Request) error {
 
 // The errors this adapter returns. They are shown to the user, so none of them
 // carries a reply's headers or body: an upstream error may echo the key back.
+// Each is shown as written, so each opens with Jev's own name.
 var (
-	errAsk     = errors.New("Jev could not be reached")
-	errAnswer  = errors.New("Jev sent no usable answer")
-	errTooBig  = errors.New("Jev sent more than this reads")
-	errRefused = errors.New("Jev refused the request")
+	errAsk     = errors.New("Jev could not be reached")      //nolint:staticcheck // ST1005: Jev is the service's name.
+	errAnswer  = errors.New("Jev sent no usable answer")     //nolint:staticcheck // ST1005: Jev is the service's name.
+	errTooBig  = errors.New("Jev sent more than this reads") //nolint:staticcheck // ST1005: Jev is the service's name.
+	errRefused = errors.New("Jev refused the request")       //nolint:staticcheck // ST1005: Jev is the service's name.
 )
 
 // Ask posts one question and reads the answers.

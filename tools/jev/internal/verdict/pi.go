@@ -3,6 +3,7 @@ package verdict
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -97,5 +98,5 @@ func shownExit(code *int) string {
 	if code == nil {
 		return "none"
 	}
-	return fmt.Sprint(*code)
+	return strconv.Itoa(*code)
 }

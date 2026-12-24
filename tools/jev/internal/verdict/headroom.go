@@ -3,6 +3,7 @@ package verdict
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	json "github.com/goccy/go-json"
@@ -203,7 +204,7 @@ func AnalyzeRtk(streamLines []string, proxied [][]Message, rtkCommands int) Repo
 	}
 	evidence := []string{
 		fmt.Sprintf("proxied requests: %d (session %d)", len(proxied), session),
-		fmt.Sprintf("rtk commands in the session's dir: %s", shownCount(rtkCommands)),
+		"rtk commands in the session's dir: " + shownCount(rtkCommands),
 	}
 	switch {
 	case !usedTool(streamLines, "Bash"):
@@ -222,7 +223,7 @@ func shownCount(count int) string {
 	if count == Unknown {
 		return "none"
 	}
-	return fmt.Sprint(count)
+	return strconv.Itoa(count)
 }
 
 func usedTool(streamLines []string, names ...string) bool {

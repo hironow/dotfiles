@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -146,12 +147,21 @@ func (w World) codexAgentsReady() bool {
 	return true
 }
 
+// The reasons a Pi launch cannot pick a route. Both are shown to the operator
+// exactly as written, so each one opens with Jev's own name.
+var (
+	//nolint:staticcheck // ST1005: printed to the operator as written; Jev is the service's name.
+	errPiMissing = errors.New("Jev: pi is not installed")
+	//nolint:staticcheck // ST1005: printed to the operator as written; Jev is the service's name.
+	errNoPiProvider = errors.New("Jev: no authenticated Pi Sonnet 5.5 provider (run pi /login)")
+)
+
 // piRoute is the first provider that can serve Sonnet 5.5 here.
 func (w World) piRoute() (string, error) {
 	env := launch.Env(w.Environ, "pi", "", false, false)
 	exe, found := w.Host.Look("pi")
 	if !found {
-		return "", fmt.Errorf("Jev: pi is not installed")
+		return "", errPiMissing
 	}
 	for _, route := range launch.Routes() {
 		result, err := w.Host.Run([]string{exe, "auth", "check", "--provider", route.Provider},
@@ -163,5 +173,5 @@ func (w World) piRoute() (string, error) {
 			return route.Provider + "/" + route.Model, nil
 		}
 	}
-	return "", fmt.Errorf("Jev: no authenticated Pi Sonnet 5.5 provider (run pi /login)")
+	return "", errNoPiProvider
 }

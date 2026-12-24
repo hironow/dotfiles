@@ -39,9 +39,9 @@ func bundle(t *testing.T) (*machine, string) {
 	head := git(t, root, "rev-parse", "HEAD")
 
 	m := newMachine()
-	m.World.Files = files{}
-	m.World.Host = host{}
-	m.World.Platform = runtime.GOOS
+	m.Files = files{}
+	m.Host = host{}
+	m.Platform = runtime.GOOS
 	// The release this run must see is the fixture's own commit.
 	m.Environ = map[string]string{
 		"DOTFILES_EGM_TAG": "v0.2.0", "DOTFILES_EGM_COMMIT": head,

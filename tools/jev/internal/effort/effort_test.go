@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	json "github.com/goccy/go-json"
@@ -118,10 +119,7 @@ func TestCodexQuestionsAddTwoAndKeepTheOthers(t *testing.T) {
 }
 
 func TestRequestBodyClipsTheTaskByRunes(t *testing.T) {
-	task := ""
-	for range effort.TaskLimit + 100 {
-		task += "あ"
-	}
+	task := strings.Repeat("あ", effort.TaskLimit+100)
 	body := effort.RequestBody(task)
 	if got := len([]rune(body.State)); got != effort.TaskLimit {
 		t.Errorf("the request carries %d runes, want %d", got, effort.TaskLimit)
