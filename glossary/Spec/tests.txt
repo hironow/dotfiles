@@ -14,3 +14,5 @@ Spec/extension_placement.qnt exists_only
 Spec/extension_placement.qnt marked_only
 Spec/extension_placement.qnt replaces_anything
 Spec/extension_placement.qnt owned
+Spec/podman_image.qnt one_image
+Spec/podman_image.qnt one_image_untag_fails

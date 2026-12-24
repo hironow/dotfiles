@@ -33,16 +33,13 @@ internal/folders/folders.go	kindOf	isLink(info)	branch	Translates what the file 
 internal/folders/folders.go	open	!t.owner.same(by)	branch	Guards the opened folder itself: only the open handle tells whose it is, and no value could be checked earlier.
 internal/folders/folders.go	placeOf	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/folders/folders.go	placeOf	isLink(info)	branch	Translates what the file system says into the core's words.
-internal/folders/owner_unix.go	Tree.handOver	os.Geteuid() != 0	branch	Only root may give a folder away, and only root makes one for another user.
-internal/folders/owner_unix.go	owner.same	o.user == other.user	branch	Compares the user IDs of the file system; a group does not own a folder.
-internal/folders/usage_unix.go	usage.of	!info.IsDir() && stat.Nlink > 1	branch	Reads the link count of the file system, as du does. Every folder has several links.
-internal/folders/usage_unix.go	usage.of	if u[id]	nesting	A file with two names takes its space once, as du counts it.
-internal/folders/usage_unix.go	usage.of	stat.Nlink > 1	branch	Reads the link count of the file system, as du does.
-internal/folders/usage_unix.go	usage.of	u[id]	branch	A file with two names takes its space once, as du counts it.
 main.go	exitCode	ok	branch	Tells a program that failed from one that did not run.
 main.go	run	args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	args[0] == "status"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	len(args) > 0	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	len(args) > 0 && args[0] == "runner"	branch	The first word of the command line picks the sweep, as a CLI does.
+main.go	run	len(args) > 0 && args[0] == "status"	branch	The first word of the command line picks the sweep, as a CLI does.
 main.go	run	m.home == ""	branch	Without a home folder every cache path would start at the root.
 main.go	run	s.clean()	branch	Only a sweep that nothing stopped says that it is done.
 main.go	searchPath	home == ""	branch	Without a home folder there are no shims to look for.
@@ -84,39 +81,48 @@ podman.go	runnerSweep.podman	podman.CheckEngine(s.askPodman("info", "--format", 
 podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podmanContainers	if s.podmanMayGoOn()	nesting	A last look for a job right before each removal; the core gives the answer.
 podman.go	runnerSweep.podmanContainers	s.podmanMayGoOn()	branch	A last look for a job right before each removal; the core gives the answer.
-podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn()	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
-podman.go	runnerSweep.podmanImage	!podman.InUse(containers, id) && s.podmanMayGoOn() && s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
-podman.go	runnerSweep.podmanImage	!s.mayRemoveImage(rules, id)	branch	The order of the looks: the cheap one first, then the containers, a job, and the image once more. Each answer is the core's.
+podman.go	runnerSweep.podmanImage	!ok	branch	The core says whether the image may go; when it may not, nothing happens.
+podman.go	runnerSweep.podmanImage	!s.podmanMayGoOn()	branch	The last wait: the core read the job check, and the second look comes after it.
+podman.go	runnerSweep.podmanImage	added != ""	branch	The core names a name that the look did not see; then no name of that image goes.
+podman.go	runnerSweep.podmanImage	podman.InUse(containers, id) || !ok	branch	Both answers are the core's, read again after the wait and before the first name goes.
 podman.go	runnerSweep.podmanMayGoOn	s.settings.PodmanIgnoresJobs() || s.mayGoOn("podman")	branch	The core says when a job does not matter; otherwise the processes are read.
 podman.go	runnerSweep.podmanOfOwners	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
 podman.go	runnerSweep.podmanOfOwners	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 podman.go	runnerSweep.podmanOfOwners	runner.PodmanArgsFor(name, owner, home, s.self)	pingpong	The system names the user only after the core picked whom to ask for.
 podman.go	runnerSweep.podmanRemove	code != 0	branch	Podman refuses what a job took meanwhile; that is reported and stops nothing.
 podman.go	runnerSweep.podmanRemove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+podman.go	runnerSweep.removeImage	code != 0	branch	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	code != 0	branch	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	if code != 0	nesting	The exit code of a program is plumbing; what it complained about goes into the log.
+podman.go	runnerSweep.removeImage	s.settings.DryRun	branch	A dry run says what would go and runs no command of Podman.
 runner.go	runRunner	!s.settings.PodmanOnly	branch	The core read the setting; the other stages are left out as asked.
-runner.go	runRunner	mistake == nil && s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
 runner.go	runRunner	range installs	nesting	Every runner of the machine is swept in turn.
-runner.go	runRunner	s.goos == "windows"	branch	Windows has no sweep of its own here: it starts one on each side.
 runner.go	runRunner	s.settings.ExitCodeOfAMistake()	pingpong	The hook stamps its workspace even when a setting is wrong, and then nothing is deleted.
 runner.go	runRunner	s.settings.Skips(check)	pingpong	The processes are read only after the hook stamped its workspace.
-runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
-runner.go	runnerSweep.bothSides	failed != 0	branch	A side that fails is reported and does not stop the other one.
-runner.go	runnerSweep.bothSides	runner.WindowsArgs(s.windowsRunner, env)	pingpong	The two sides run one after the other, so that their lines do not mix.
+runner.go	runnerSweep.bunLitter	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
+runner.go	runnerSweep.bunLitter	len(stale) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.bunLitter	len(stale) > 0 && (s.settings.DryRun || s.mayGoOn("bun"))	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.bunLitter	s.settings.DryRun || s.mayGoOn("bun")	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.clearTrash	!s.settings.DryRun	branch	A dry run says what is left and deletes nothing.
 runner.go	runnerSweep.clearTrash	tree.HasTrash()	branch	A dry run says what is left and deletes nothing.
 runner.go	runnerSweep.coldWorkspaces	!install.HasFile(".runner")	branch	Without the file .runner the folder is no install, and its work folder is somebody's own.
 runner.go	runnerSweep.coldWorkspaces	entry.Kind != runner.Folder	branch	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
 runner.go	runnerSweep.coldWorkspaces	if entry.Kind != runner.Folder	nesting	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
+runner.go	runnerSweep.distroSide	failed != 0	branch	A side that fails is reported and does not stop the other one.
 runner.go	runnerSweep.installs	range found	nesting	Looks for installs in the usual places when none was named.
 runner.go	runnerSweep.installs	range s.installsAt	nesting	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.installs	runner.InstallMark(s.goos)	pingpong	The system is asked for the installs only after the core named the file that marks one.
 runner.go	runnerSweep.installs	runner.MaySweep(s.user, install.Owner())	pingpong	The owner is known only once the folder is open.
 runner.go	runnerSweep.installs	s.settings.Install == ""	branch	Looks for installs in the usual places when none was named.
-runner.go	runnerSweep.mayGoOn	check.Stops()	pingpong	The processes are read again before each stage; the core gives the answer.
 runner.go	runnerSweep.remove	cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)	pingpong	The size is measured before the folder goes, and written as du does.
 runner.go	runnerSweep.remove	range names	nesting	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.remove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.removeFiles	len(names) == 0	branch	Without a file there is nothing to say.
 runner.go	runnerSweep.removeFiles	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.scratch	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
+runner.go	runnerSweep.scratch	len(oldFiles) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.scratch	len(oldFiles) > 0 && (s.settings.DryRun || s.mayGoOn("scratch"))	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
+runner.go	runnerSweep.scratch	s.settings.DryRun || s.mayGoOn("scratch")	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.stamp	!work.Any([]string{s.settings.Finished})	branch	A repository that was never checked out has no folder to stamp.
 runner.go	runnerSweep.stamp	s.settings.Finished == ""	branch	The core named no workspace that ended.
 runner.go	runnerSweep.supersededTools	range runner.SupersededVersions(runner.Folders(s.list(work, at)), s.settings.KeepSeries)	nesting	Each folder can be listed only after the one above it.
@@ -130,6 +136,50 @@ runner.go	runnerSweep.system	if !s.Has(command[0])	nesting	A tool that is not in
 runner.go	runnerSweep.system	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 runner.go	runnerSweep.system	if s.settings.DryRun	nesting	A dry run says what it would run.
 runner.go	runnerSweep.system	s.settings.DryRun	branch	A dry run says what it would run.
+status.go	report.folders	range marks	nesting	A pattern matches several installs, and each one is read on its own.
+status.go	report.folders	runner.InstallMark(r.goos)	pingpong	A pattern matches several installs, and each one is read on its own.
+status.go	report.github	!asked	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	!failed[scope]	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	!r.Has("gh")	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	code != 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	failed[scope]	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if !asked	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if !failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	if failed[scope]	nesting	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	len(locals) == 0	branch	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.github	status.ReadSeen(answer)	pingpong	One listing answers for every runner of a scope, so the server is asked once per scope, and an error of the API is a doubt, not a verdict.
+status.go	report.identity	missing || shut != nil	branch	A .runner that was never written and one that stayed shut are different answers, and only the second is a file that this user could not read.
+status.go	report.identity	shut != nil	branch	A .runner that was never written and one that stayed shut are different answers, and only the second is a file that this user could not read.
+status.go	report.installs	if shut != nil	nesting	While the .env of an install stayed shut its hook is unknown, so nothing else about that install is read.
+status.go	report.installs	shut != nil	branch	While the .env of an install stayed shut its hook is unknown, so nothing else about that install is read.
+status.go	report.installs	status.ReadHook(text)	pingpong	A pattern matches several installs, and each one is read on its own.
+status.go	report.jobs	status.Refused(text, refusal)	pingpong	The logs of the jobs are read one by one; only the sentence that names this hook counts.
+status.go	report.linuxSide	status.ReadCount(keepalive)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
+status.go	report.linuxSide	status.ReadDisk(disk)	pingpong	Each program of the machine is asked in turn, and its answer is read at once.
+status.go	report.locals	if name == "" || url == ""	nesting	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	listeners > 0	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	name == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	name == "" || url == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.locals	url == ""	branch	An install whose .runner cannot be read has no identity for the server, and a program that waits for a job says that this one is up.
+status.go	report.sides	failed != 0	branch	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	r.windows(distro, status.Running(listed, distro)).Lines()	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.DistroArgs(distro, r.linux, "--identities")	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.DistroArgs(distro, r.linux, "--side")	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.ReadIdentities(answer, distro)	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.sides	status.Unreachable(distro)	pingpong	A machine with a distro has a second side, which answers for itself and is reached over wsl.exe.
+status.go	report.task	code == 0	branch	schtasks says that it does not know the task by failing, and the shape and the runs are two questions.
+status.go	report.windows	code == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	codeOfConfig == 0	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	if shut != nil	nesting	An install whose .runner stayed shut gets no verdict at all, so the service is not even asked about.
+status.go	report.windows	name != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	name != "" && url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	shut != nil	branch	An install whose .runner stayed shut gets no verdict at all, so the service is not even asked about.
+status.go	report.windows	status.ReadService(state, config)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	status.Service(name, url)	pingpong	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	report.windows	url != ""	branch	Task Scheduler and the service control manager say that they do not know a name by failing.
+status.go	runStatus	switch strings.Join(args, " ")	switch	The words of the command line pick the report, as a CLI does.
+status.go	runnable	err == nil && info.Mode()&0o111 != 0	branch	A payload that is not there, or that may not be started, is not installed.
+status.go	runnable	info.Mode()&0o111 != 0	branch	A payload that is not there, or that may not be started, is not installed.
 steps.go	steps.clearTrash	!s.mayGoOn(filepath.Join(tree.Path(), cleanup.Trash))	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
 steps.go	steps.clearTrash	!tree.HasTrash()	branch	Without a trash no job check is needed.
 steps.go	steps.remove	!s.mayGoOn(label)	branch	The sweep ends here: the core answered the job check, and the answer is passed on.

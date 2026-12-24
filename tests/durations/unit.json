@@ -1744,8 +1744,6 @@
   "tests/unit/test_block_secrets_hook.py::test_a_secret_in_a_large_write_is_blocked[key-in-the-middle]": 0.152,
   "tests/unit/test_block_secrets_hook.py::test_a_secret_in_a_large_write_is_blocked[key-then-1MiB]": 0.131,
   "tests/unit/test_block_secrets_hook.py::test_benign_content_is_allowed[plain configuration text, nothing secret]": 0.009,
-  "tests/unit/test_block_secrets_hook.py::test_benign_content_is_allowed[set GITLAB_TOKEN to your glpat- token from the UI]": 0.014,
-  "tests/unit/test_block_secrets_hook.py::test_credential_shapes_are_blocked[glpat-xxxxxxxxxxxxxxxxxxxx]": 0.009,
   "tests/unit/test_block_secrets_hook.py::test_secret_via_notebook_new_source_is_blocked": 0.016,
   "tests/unit/test_bootstrap_ps1.py::test_ascii_only": 0.001,
   "tests/unit/test_bootstrap_ps1.py::test_base_tool_set_membership": 0,

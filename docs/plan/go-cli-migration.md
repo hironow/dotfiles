@@ -221,8 +221,8 @@
 | 1 | `glossary/`(用語集、モデル、CI の job)。コードは変えない | なし |
 | 2 | `disk-gc caches report` と `clean`(`just disk-report`、`just disk-gc`) | `disk_gc.sh` |
 | 3 | `disk-gc runner` の Linux 側と、Windows から WSL を呼ぶ部分。`install_runner_gc.sh` が配るものも、同じ PR で Go の binary と短い `.sh` に変える | `runner_gc.sh` |
-| 4 | `disk-gc runner` の Windows 側。`install_runner_gc_win.ps1` は同じ path を登録するので、変えるのは exe を build する手順だけ | `runner_gc_win.ps1` の中身 |
-| 5 | `disk-gc status`(`just status` の runner の部分) | `gc_status.sh`、`gc_github_status.sh` |
+| 4 | `disk-gc runner` の Windows 側。`install_runner_gc_win.ps1` は同じ path を登録するので、変えるのは exe を build する手順だけ(済) | `runner_gc_win.ps1` の中身 |
+| 5 | `disk-gc status`(`just status` の runner の部分)(済) | `gc_status.sh`、`gc_github_status.sh` |
 | 6 | 導入と、task・service・WSL の道具(`install_runner_gc*`、`runner_*_win.ps1`、`wsl_*`) | 始めるときに分け方を決める |
 
 3 と 4 は OS ごとに別の実装を 1 つずつ置き換える。いまも OS ごとに 1 つずつあるので、同じ OS の掃除が main に 2 つ並ぶことは無い(ADR-0106 の D3)。
@@ -282,7 +282,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - 場所は `glossary/`。root の `justfile` に `mod glossary` を足す(ADR-0092 の D8)。始点は「コードはあるが、用語集が無い」(B)。
 - 題材は、掃除の対象、job の使用、保存期間、残す印、途中で止まった掃除。「止まる場面」は、掃除が途中で止まること(task の 30 分の上限、再起動、`wsl --shutdown`)と、そのとき使用中だった job である。
 - いまのコードのとおりの設計は反例を、直した設計は全状態の検査を付ける。業務で決まっていない点は、推測で埋めずに問いとして残す。
-- 既存の `scripts/spec/podman_image_gc.qnt` は、PR 3 の後に、それだけの小さな PR で用語集へ移す(PR 3 は大きいので分けた)。それまでは `just spec-check` が今までどおり動かす。
+- 既存の `scripts/spec/podman_image_gc.qnt` は、PR 3 の後に、それだけの小さな PR で用語集へ移した(`glossary/Spec/podman_image.qnt`)。乱数で一部だけを見る `just spec-check` は消し、`just glossary-check` が全状態を調べる。PowerShell のスクリプトを通すテストは、いつもの `just test-unit` で動く。
 - CI の専用の workflow(`glossary.yaml`)で、いつも `just glossary-check` を動かす。`just check` と `just ci` には入れない。dev container と WSL には Lean が無いからである。手元では、`glossary/` か、用語が指すコードを変えたときに動かす。CI では、Lean、Quint、Apalache を、版と SHA-256 を固定して入れる。Java は、GitHub の runner に入っているものを使う。Quint の版は、repo の今の版(0.35.0)にそろえる。
 
 ### PR 2 で決めたこと
@@ -301,6 +301,50 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **container は、全部を読んでから消す。** 1 つでも読めなければ、container も image も残す。元は、読めた順に消していた。
 - **`_work` の中の link は残す。** `.github` のように `.` で始まる名前の workspace は、元は見ていなかったが、集める。
 - **hook の掃除は、job を失敗させない。** 掃除が失敗しても、hook は理由を出して 0 で終わる。
+
+### PR 4 で決めたこと
+
+- **job の一覧は、OS にそのまま聞く。** Windows には `ps` が無い。`tasklist` は親の process を出さないので、`--job-end` の先祖の除外ができない。`CreateToolhelp32Snapshot`(標準ライブラリの `syscall`)で 1 回だけ取る。一覧の終わり以外で止まったら「分からない」と読む。core は、Unix の文字列と Windows の snapshot の両方から同じ `Snapshot` を受け取る。
+- **Windows にだけある段を 2 つ足す。** `_work/_temp`(取り消された job の一時ファイル。Linux の runner は disk 上の別の `TMPDIR` を使う)と、bun が名前を変えて残した `%USERPROFILE%\.bun\bin\*.stale-*`(1 日より古いもの)。どちらも元の script にあった。どちらも、ほかの段と同じく job を調べてから消す。フォルダーは消す手順を通り、ファイルは直接消す。
+- **Windows も toolcache の段を通る。** 元の script は `_work/_tool` を見ていなかった。同じ core を使うので、系列の規則がそのまま効く。
+- **installer の archive は、`.tar.gz` と `.zip` の両方。** 元は OS ごとに片方だけだった。1 つの規則にする。archive は runner の一部ではないので、`bin`・`externals` が link かどうかとは関係なく、1 日たてば消す。link が無い machine(素の install)では version のフォルダーだけが残る。元の Windows の script も、link を見ずに archive を集めていた。
+- **`-SkipPodman` は廃止する。** Podman の段は、job が使うものを消さない。残すと、engine が増えるだけである。launcher は、付けられたら理由を出して無視する。
+- **launcher は、いつも `--job-end` を付ける。** hook の値には引数を書けないので、hook と毎時の task は同じ path を通る。毎時の task の先祖に `Runner.Worker` はいないので、job の検査では差は出ない。差が出るのは WSL distro の側だけで、毎時の Windows task は distro を掃除しない。distro には自分の timer があるので、これでよい(下の「distro の側は、人が起こした掃除だけ」)。`just runner-gc` は binary を直接呼ぶ。
+- **distro の側は、人が起こした掃除だけ。** `Settings.SweepsTheDistro(goos)` が core で決める。条件は Windows であること、`--job-end` でないこと、`RUNNER_GC_ROOT` が無いことの 3 つ。job の終わりごとに distro を起こせば、distro 自身の毎時 timer の横で二重に掃除することになり、`RUNNER_GC_WSL_DISTRO` を持たない runner では毎回失敗を印字する。1 つの install に絞った掃除が、別の machine の runner に手を出すのも誤りである。
+- **launcher は、自分より古い build を止める。** 古い build は Windows の側を launcher を起こして掃除するので、印が無ければ launcher と build が互いを起こし続ける(hook に時間の上限は無い)。launcher は `RUNNER_GC_LAUNCHED=1` を環境に置き、すでに在れば理由を印字して 0 で終わる。pull しただけの machine は、`just runner-gc-install` で build し直すまで Windows の側を消さない。
+- **exe が無い machine では、何も消さずに 0 で終わる。** `git pull` しただけの machine で、job の終わりが失敗しないため。
+
+### PR 5 で決めたこと
+
+- **status は読むだけで、いつも 0 で終わる。** 直し方を出す報告なので、赤い行があっても終了コードは変えない。使い方の誤りだけが 2 である。
+- **判定は core に置く。** `internal/status` は、machine が答えた値を受け取り、`OK`・`WARN`・`FAIL`・事実の行を返す。色を付けるのも core である。shell は、programs を呼んで答えを渡すだけにする。
+- **Windows の task と service は、`schtasks` と `sc` に聞く。** PowerShell は通さない。日本語の Windows では、どちらの出力も語が訳されるので、読むのは数だけにする(`START_TYPE : 2`、`Last Result` の列、`267009`=実行中、`267011`=未実行)。task の形(trigger、LogonType、起こす program)は、訳されない XML から読む。
+- **task の「実行中」は、語で判定しない。** 元の script は `State -eq 'Running'` を見ていた。訳されるので、二重起動が断られた(`0x800710E0`)ことを OK と読む条件を、「distro が動いている」という効果に変える。
+- **WSL 側は、自分で自分を報告する。** sweep と同じく、Windows は distro の中の Linux の build を `status --side` で動かし、その出力をそのまま流す。`--side` は、その側の行だけを出す。見出しと GitHub の欄は、聞いた側が 1 回だけ出す。人向けの報告を読み返すことはしない。
+- **GitHub に聞く runner は、`disk-gc status --identities` で受け取る。** 片側ずつ `name・url・動いているか` を 1 行で返す。直し方は、読む人の居る側で変わるので(Windows からは `wsl -d <distro> -u root -e ...`、Linux では `sudo ...`)、読む側が作る。owner ごとに 1 回だけ聞くのは元と同じである。
+- **消えた検査は、Go のテストが持つ。** script を読んでいた repo-lint の fact(hook の判定、拒否の検索、interactive mode、止まった service、trigger の形、`267009` の除外、distro の状態を先に取ること)は、`internal/status` と `status_test.go` のテストに置き換える。
+
+### 所有者の決定: name が複数の image も消す(2026-12-24)
+
+使われていない image は、name が 2 つ以上あっても自動で消す。残る条件は今までどおりで、保存期間より古いこと、どの container も使っていないこと、`keep/` の name が 1 つも無いことである。`keep/` の name が 1 つでもあれば、その image は丸ごと残る。
+
+- **`--force` は使わない。** container ごと消えてしまい、始まったばかりの job に対する最後の守りが無くなる。代わりに、最後の 1 つを残して name を 1 つずつ外してから、ID で `rmi --no-prune` する。残した 1 つは image と一緒に消える。Podman 自身の拒否が、そのまま最後の守りとして残る。
+- **最後の 1 つを残す理由。** 2 回目の確認の後は、誰も見ない。name が残っていれば、その後に `keep/` が付いた image は name が 2 つになり、Podman が断る。使い始められた image も断られ、name を 1 つは持ったまま残る。はじめは全部外していて、この守りを自分で無くしていた(PR のレビューで見つかった)。
+- **2 回目の確認の位置。** 最後の待ち(job の検査)の後、最初の変更の直前に、container の一覧と image の name を取り直す。
+- **外すのは、見た name だけ。** 「全部」ではなく、2 回目に見た name を外す。1 回目に見たときより name が増えていれば(`keep/` が付いたときなど)、1 つも外さずにその image を残す。`AddedName` が core で決める。
+- **途中で止まったとき。** image は、外した分だけ name が減って残る。それより悪くはならない。外した name は log に出すので、人が `podman tag` で戻せる。次の掃除が続きを終えられる。
+- **Podman 5.7.0 で確かめた事実**(WSL の Ubuntu-26.04 で、`--root`・`--runroot` を分けた storage に `FROM scratch` の image を作って試した。この machine の image には触っていない)。
+    - name が 2 つある image を ID で消そうとすると断る: `unable to delete image "<id>" by digest with more than one tag ([...]): please force removal`。
+    - `untag <id> <tag>` は通り、その repository の digest 参照(`RepoDigests`)も一緒に消える。
+    - digest 参照そのものは外せない。`untag` も `rmi --no-prune` も `<ref>: tag not known` と断る。digest で取った name(`ghcr.io/...@sha256:...`)は `RepoTags` に出ないので、掃除は数えない。`rmi` の答えに従い、断られればその image は残る。
+    - name が 1 つだけになった image は、ID の `rmi --no-prune` が通り、その name も一緒に消える。
+    - name を全部外した image は `RepoTags: []` になり、次の掃除が続きを終えられる。
+- **dry run は、その image を name ごと出す。** `DRY-RUN: podman: would remove image <id>, names ["one:1" "two:2"]`。
+- **Podman が断った理由を log に出す。** 標準エラーの 1 行目を、200 文字まで。ポートを広げて、プログラムの苦情を呼び手が読めるようにした。
+
+### PR 6(導入と task・service・WSL の道具)
+
+分け方はここでは決めない。移行の決定は ADR-0106 にあり、どの script がどの CLI のどの command になるかは、その PR の branch で決める。
 
 ### 確かめ方
 

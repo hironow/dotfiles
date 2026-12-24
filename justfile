@@ -380,7 +380,7 @@ ci-audit *args:
       )
     fi
     if [ "$named" -eq 0 ]; then
-      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-podman-gc-compat.yaml test-just.yaml)
+      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-just.yaml)
     fi
     if [ "$explicit_repo" -eq 0 ]; then
       repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
@@ -674,8 +674,8 @@ clean-all: clean clean-cache
 [group('runner')]
 [linux]
 [windows]
-status:
-    bash scripts/gc_status.sh
+status: _disk-gc-build
+    @output/disk-gc/disk-gc status
     @echo '--- AI tooling (rtk / headroom / hooks) ---'
     @{{ UV_RUN }} scripts/ai_tools_check.py
 
@@ -952,9 +952,10 @@ test-unit *args:
     uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0 pytest -q -ra -n auto --dist loadgroup -p no:cacheprovider {{ args }} tests/unit/
     @echo '✅ Unit tests finished.'
 
-# Test (Windows PowerShell 5.1): the GC (disk-gc calls powershell.exe)
-# and bootstrap.ps1 on a new machine run on 5.1, which reads some input
-# differently from the pwsh 7 that test-unit uses. Run their tests on 5.1.
+# Test (Windows PowerShell 5.1): the launcher of the runner GC (the hourly
+# task starts it through powershell.exe) and bootstrap.ps1 on a new machine
+# run on 5.1, which reads some input differently from the pwsh 7 that
+# test-unit uses. Run their tests on 5.1.
 [doc('Test: the GC and bootstrap scripts on Windows PowerShell 5.1')]
 [group('test')]
 [script]
@@ -967,8 +968,7 @@ test-windows-powershell:
       "5.1."*" Desktop") echo "🧪 Windows PowerShell $identity" ;;
       *) echo "expected Windows PowerShell 5.1 Desktop, got '$identity'" >&2; exit 1 ;;
     esac
-    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1
-    uvx pytest -q -ra tests/unit/test_podman_gc_simulation.py -k powershell
+    export DOTFILES_TEST_PWSH=powershell.exe
     uvx pytest -q -ra tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
 
 # Test (install): mandatory owned-image build from a tracked-only context.
@@ -1094,20 +1094,6 @@ lint:
     @just repo-lint
     @echo '✅ lint done.'
 
-# Formal GC safety: bounded seeded model traces plus real-script fake-I/O replay.
-[group('lint')]
-[script]
-spec-check:
-    set -euo pipefail
-    for spec in scripts/spec/*.qnt; do
-      [ -f "$spec" ] || { echo 'No safety models found in scripts/spec' >&2; exit 1; }
-      {{ QUINT }} typecheck "$spec"
-      {{ QUINT }} test "$spec" --backend typescript --max-samples 100
-      {{ QUINT }} run "$spec" --backend typescript --invariant Safety --max-samples 1000 --max-steps 12 --seed 565 --verbosity 1
-    done
-    # One worker per core, as `just test-unit` runs the same file.
-    {{ UV_RUN }} --group dev --with pytest-xdist==3.8.0 pytest -n auto -q tests/unit/test_podman_gc_simulation.py
-
 # check: strict gate, never writes. `just ci`, `just check-all`, and CI's
 # check.yaml run it; CI runs its three parts (check-except-go, go-lint,
 # go-test) as parallel jobs (ADR-0089). The Go legs run last: golangci for three
@@ -1132,7 +1118,6 @@ check-except-go:
     @echo '🔎 Python (ty check per platform, ADR 0044)...'
     @just check-ty
     @just rttm-check
-    @just spec-check
     @echo '🔎 Shell (shellcheck)...'
     git ls-files -z '*.sh' ':!emulator' | xargs -0 -r mise x -- shellcheck
     @echo '🔎 Markdown (markdownlint-cli2)...'

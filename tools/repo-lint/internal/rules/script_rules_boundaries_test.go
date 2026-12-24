@@ -116,12 +116,3 @@ func TestWatchdogInstallBranchAtStart(t *testing.T) {
 		t.Errorf("install branch at start: %v", got)
 	}
 }
-
-func TestRefusedStartWindowIncludesFirstCharacter(t *testing.T) {
-	for _, pad := range []int{0, 900} {
-		text := strings.Repeat("x", pad) + "autostart last run: Running (0x800710E0)"
-		if got := refusedStartExempted(map[string]string{gcStatusScript: text}); len(got) != 0 {
-			t.Errorf("label at %d: %v", pad, got)
-		}
-	}
-}

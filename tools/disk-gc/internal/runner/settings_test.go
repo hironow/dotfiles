@@ -131,3 +131,26 @@ func TestVariablesNameEverythingThatIsRead(t *testing.T) {
 		t.Errorf("live: %q", got)
 	}
 }
+
+// The hook at the end of a job would wake the distro and sweep it again at
+// every job, beside the hourly timer the distro has of its own, and a sweep
+// held to one install must not reach the runner of another machine.
+func TestOnlyASweepThatAPersonStartsTakesInTheDistro(t *testing.T) {
+	var person Settings
+	if !person.SweepsTheDistro("windows") {
+		t.Error("windows: the distro is left out")
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		if person.SweepsTheDistro(goos) {
+			t.Errorf("%s: a distro of its own", goos)
+		}
+	}
+	for name, settings := range map[string]Settings{
+		"the end of a job": {JobEnd: true},
+		"one install":      {Install: "C:/actions-runner"},
+	} {
+		if settings.SweepsTheDistro("windows") {
+			t.Errorf("%s: the distro is taken in", name)
+		}
+	}
+}

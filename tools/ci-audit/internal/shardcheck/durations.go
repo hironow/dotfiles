@@ -4,7 +4,7 @@ import "regexp"
 
 // secretShape matches text that looks like a credential. The cases of a
 // secret scanner's own tests carry such text in their ids.
-const excludedIDPattern = `(?i)(sk-|sk_live|ghp_|github_pat_|xox[bp]-|AKIA|AIza|-----BEGIN)`
+const excludedIDPattern = `(?i)(sk-|sk_live|ghp_|github_pat_|xox[bp]-|glpat-|AKIA|AIza|tskey-|-----BEGIN)`
 
 // PublishableDurations drops the ids that hold credential-shaped text. The
 // durations file is committed, and GitHub's push protection and the repo's

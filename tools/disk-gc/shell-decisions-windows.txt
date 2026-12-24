@@ -1,0 +1,2 @@
+free_windows.go	diskFree	done == 0	branch	Asks Windows for the free space of the disk that holds a path; a call that failed says nothing.
+internal/folders/usage_windows.go	usage.of	!info.Mode().IsRegular()	branch	Only a file takes space of its own; a folder and a link do not.

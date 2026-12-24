@@ -42,8 +42,8 @@ check-ty:
 [windows]
 test-windows-powershell:
     case "$(x)" in "5.1."*" Desktop") ;; *) exit 1 ;; esac
-    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1
-    uv run pytest tests/unit/test_podman_gc_simulation.py -k powershell tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
+    export DOTFILES_TEST_PWSH=powershell.exe
+    uv run pytest tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
 
 go-lint:
     for goos in windows linux darwin; do
@@ -77,8 +77,8 @@ site-serve:
 pages-serve:
     go run ./tools/simple-server -host 127.0.0.1 -dir site
 
-status:
-    bash scripts/gc_status.sh
+status: _disk-gc-build
+    @output/disk-gc/disk-gc status
 
 run-hidden-build:
     go build -ldflags=-H=windowsgui -o output/run-hidden/run-hidden.exe ./tools/run-hidden
@@ -130,7 +130,6 @@ func TestJustfileRecipeFacts(t *testing.T) {
 			justfilePath:     factsJustfile,
 			templateJustfile: factsTemplate,
 			templateGate:     "jobs:\n  gate:\n    steps:\n      - name: gate\n        run: just check\n",
-			gcStatusScript:   "grep 'is not a valid path to a script'\ncase x in *.ps1|*.sh) ;; esac\n",
 		}
 	}
 	j, tpl := justfilePath, templateJustfile
@@ -140,6 +139,13 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"the staged scan loses the gate", edit(j, "staged {{ FORBIDDEN_TOKEN_GATE }}", "staged"), "FORBIDDEN_TOKEN_GATE"},
 		{"ci-audit splits its arguments", edit(j, "[positional-arguments]\nci-audit", "ci-audit"), "positional-arguments"},
 		{"ci-audit reads its arguments otherwise", edit(j, `args=("$@")`, "args={{ args }}"), `args=("$@")`},
+		// Only the paragraph of the recipe counts: an attribute belongs to
+		// the recipe below it, so one on another recipe gives ci-audit
+		// nothing.
+		{"the attribute sits on another recipe", func(in Inputs) {
+			edit(j, "[positional-arguments]\nci-audit", "ci-audit")(in)
+			edit(j, "install-hooks:", "[positional-arguments]\ninstall-hooks:")(in)
+		}, "positional-arguments"},
 		{"the passphrase recipe is gone", edit(j, "_tailnet-encryption:", "_tailnet-key:"), "_tailnet-encryption"},
 		{"the passphrase file is gone", edit(j, "cat tailnet.passphrase", "cat key"), "tailnet.passphrase"},
 		{"tailnet-init takes a backend config", edit(j, "    tofu init\n", "    tofu init -backend-config=backend.hcl\n"), "backend-config"},
@@ -151,7 +157,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"the 5.1 leg leaves group test", edit(j, "[group('test')]\n[windows]\ntest-windows-powershell", "[group('lint')]\n[windows]\ntest-windows-powershell"), "test-windows-powershell"},
 		{"the 5.1 leg leaves Windows", edit(j, "[group('test')]\n[windows]\ntest-windows-powershell", "[group('test')]\ntest-windows-powershell"), "test-windows-powershell"},
 		{"the 5.1 leg checks no runtime", edit(j, `"5.1."*" Desktop")`, `"5."*)`), "5.1"},
-		{"the 5.1 leg exports before the check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1\n", "    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1\n    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n"), "esac"},
+		{"the 5.1 leg exports before the check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n    export DOTFILES_TEST_PWSH=powershell.exe\n", "    export DOTFILES_TEST_PWSH=powershell.exe\n    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n"), "esac"},
 		{"the 5.1 leg loses the runtime check", edit(j, "    case \"$(x)\" in \"5.1.\"*\" Desktop\") ;; *) exit 1 ;; esac\n", ""), "esac"},
 		{"the 5.1 leg drops a suite", edit(j, " tests/unit/test_bootstrap_ps1.py", ""), "test_bootstrap_ps1.py"},
 		{"go-lint drops a GOOS", edit(j, "for goos in windows linux darwin", "for goos in linux darwin"), "GOOS"},
@@ -176,9 +182,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"a server binds everywhere", edit(j, "-b 127.0.0.1 -d site/", "-b 0.0.0.0 -d site/"), "http.server"},
 		{"a server serves the checkout", edit(j, "-dir site", "-dir ."), "-dir"},
 		{"a server listens on every host", edit(j, "-host 127.0.0.1", "-host 0.0.0.0"), "-host"},
-		{"status stops reading job logs", edit(gcStatusScript, "is not a valid path to a script", "rejected"), "is not a valid path to a script"},
-		{"status stops checking the extension", edit(gcStatusScript, "*.ps1|*.sh", "*"), ".ps1"},
-		{"status runs something else", edit(j, "bash scripts/gc_status.sh", "bash scripts/status.sh"), "gc_status.sh"},
+		{"status runs something else", edit(j, "@output/disk-gc/disk-gc status", "bash scripts/status.sh"), "the built disk-gc"},
 		{"run-hidden gets a console", edit(j, "-ldflags=-H=windowsgui ", ""), "windowsgui"},
 		{"submodules use git 2.44's flag", edit(j, "git -c submodule.recurse=false submodule update --remote", "git submodule update --no-recurse-submodules --remote"), "submodule"},
 		// The test read only a space or a tab as indentation, so an NBSP line

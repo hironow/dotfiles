@@ -27,11 +27,14 @@ func TestTheJobCheckKnowsItsOwnJobFromAnotherOne(t *testing.T) {
 		"a name with spaces":         {quiet + "   90     1 my Runner.Worker\n", cleanup.Idle, cleanup.Idle},
 		"a process without a name":   {quiet + "   90     1 \n", cleanup.Idle, cleanup.Idle},
 		"windows line ends":          {strings.ReplaceAll(inJob, "\n", "\r\n"), cleanup.Busy, cleanup.Idle},
+		// Windows names the file of the program, whatever its letters.
+		"the program of windows": {quiet + "   90     1 Runner.Worker.exe\n", cleanup.Busy, cleanup.Busy},
+		"another spelling":       {quiet + "   90     1 RUNNER.WORKER.EXE\n", cleanup.Busy, cleanup.Busy},
 	} {
-		if got := Check(c.list, 0, 50, false); got != c.always {
+		if got := Check(ReadProcesses(c.list, 0), 50, false); got != c.always {
 			t.Errorf("%s: %v, want %v", name, got, c.always)
 		}
-		if got := Check(c.list, 0, 50, true); got != c.atEnd {
+		if got := Check(ReadProcesses(c.list, 0), 50, true); got != c.atEnd {
 			t.Errorf("%s, at the end of a job: %v, want %v", name, got, c.atEnd)
 		}
 	}
@@ -52,11 +55,47 @@ func TestAnIncompleteProcessListIsNoAnswer(t *testing.T) {
 		"not a number":          {"    1     0 systemd\n   50     1 disk-gc\n    x     1 a\n", 0},
 		"no parent":             {"    1     0 systemd\n   50     1 disk-gc\n   60\n", 0},
 	} {
-		if got := Check(c.list, c.code, 50, false); got != cleanup.Unknown {
+		if got := Check(ReadProcesses(c.list, c.code), 50, false); got != cleanup.Unknown {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
-	if got := Check("    1     0 init\n   50    60 a\n   60    50 b\n", 0, 50, true); got != cleanup.Idle {
+	if got := Check(ReadProcesses("    1     0 init\n   50    60 a\n   60    50 b\n", 0), 50, true); got != cleanup.Idle {
 		t.Errorf("a loop of parents: %v", got)
+	}
+}
+
+// The machine of Windows answers without a program, and has no first process
+// with the number 1.
+func TestASnapshotOfWindowsNeedsNoFirstProcess(t *testing.T) {
+	sweep := Process{ID: 7000, Parent: 6000, Name: "disk-gc.exe"}
+	shell := Process{ID: 6000, Parent: 5000, Name: "powershell.exe"}
+	job := Process{ID: 5000, Parent: 400, Name: "Runner.Worker.exe"}
+	other := Process{ID: 5500, Parent: 400, Name: "Runner.Worker.exe"}
+	for name, c := range map[string]struct {
+		snapshot      Snapshot
+		always, atEnd cleanup.JobCheck
+	}{
+		"no job": {
+			Snapshot{Processes: []Process{sweep, shell}, Whole: true}, cleanup.Idle, cleanup.Idle,
+		},
+		"the job that ends": {
+			Snapshot{Processes: []Process{sweep, shell, job}, Whole: true}, cleanup.Busy, cleanup.Idle,
+		},
+		"another job too": {
+			Snapshot{Processes: []Process{sweep, shell, job, other}, Whole: true}, cleanup.Busy, cleanup.Busy,
+		},
+		"the list could not be read": {
+			Snapshot{Processes: []Process{sweep, shell}}, cleanup.Unknown, cleanup.Unknown,
+		},
+		"a list without the sweep": {
+			Snapshot{Processes: []Process{shell, job}, Whole: true}, cleanup.Unknown, cleanup.Unknown,
+		},
+	} {
+		if got := Check(c.snapshot, sweep.ID, false); got != c.always {
+			t.Errorf("%s: %v, want %v", name, got, c.always)
+		}
+		if got := Check(c.snapshot, sweep.ID, true); got != c.atEnd {
+			t.Errorf("%s, at the end of a job: %v, want %v", name, got, c.atEnd)
+		}
 	}
 }

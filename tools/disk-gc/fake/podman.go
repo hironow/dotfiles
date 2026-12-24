@@ -41,6 +41,9 @@ func (p *Podman) answer(args []string) Answer {
 		p.Before(command)
 	}
 	id := args[len(args)-1]
+	if len(args) == 3 && args[0] == "untag" {
+		return p.untag(args[1], args[2])
+	}
 	switch strings.TrimSuffix(command, " "+id) {
 	case "":
 	case "info --format":
@@ -100,12 +103,32 @@ func (p *Podman) removeContainer(id string) Answer {
 	return Answer{Out: id + "\n"}
 }
 
+// untag takes one name from an image, as `podman untag` does. A name that the
+// image does not carry is unknown, whatever else it carries.
+func (p *Podman) untag(id, name string) Answer {
+	at := slices.IndexFunc(p.Images, func(i Image) bool { return i.ID == id })
+	if at < 0 {
+		return Answer{Err: "Error: " + id + ": image not known\n", Code: 125}
+	}
+	tag := slices.Index(p.Images[at].Tags, name)
+	if tag < 0 {
+		return Answer{Err: "Error: " + name + ": tag not known\n", Code: 125}
+	}
+	p.Images[at].Tags = slices.Delete(p.Images[at].Tags, tag, tag+1)
+	return Answer{}
+}
+
 // removeImage refuses an image that a container uses, or that has two tags.
 func (p *Podman) removeImage(id string) Answer {
 	at := slices.IndexFunc(p.Images, func(i Image) bool { return i.ID == id })
-	used := slices.ContainsFunc(p.Containers, func(c Container) bool { return strings.TrimPrefix(c.Image, "sha256:") == id })
-	if at < 0 || used || len(p.Images[at].Tags) > 1 {
-		return Answer{Code: 2}
+	if at < 0 {
+		return Answer{Err: "Error: " + id + ": image not known\n", Code: 125}
+	}
+	if slices.ContainsFunc(p.Containers, func(c Container) bool { return strings.TrimPrefix(c.Image, "sha256:") == id }) {
+		return Answer{Err: "Error: image used by a container: image is in use by a container\n", Code: 2}
+	}
+	if tags := p.Images[at].Tags; len(tags) > 1 {
+		return Answer{Err: fmt.Sprintf("Error: unable to delete image %q by digest with more than one tag (%v): please force removal\n", id, tags), Code: 2}
 	}
 	p.Images = slices.Delete(p.Images, at, at+1)
 	return Answer{}
