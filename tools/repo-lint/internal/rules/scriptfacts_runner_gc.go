@@ -8,13 +8,12 @@ import (
 
 // The runner GC scripts (ADR-0035, ADR-0067) and the tests that read them.
 const (
-	gcWin          = "scripts/runner_gc_win.ps1"
-	gcInstallSh    = "scripts/install_runner_gc.sh"
-	gcInstallWin   = "scripts/install_runner_gc_win.ps1"
-	compactSh      = "scripts/wsl_compact.sh"
-	vhdxLib        = "scripts/wsl_vhdx_lib.sh"
-	fsckSh         = "scripts/wsl_fsck.sh"
-	githubStatusSh = "scripts/gc_github_status.sh"
+	gcWin        = "scripts/runner_gc_win.ps1"
+	gcInstallSh  = "scripts/install_runner_gc.sh"
+	gcInstallWin = "scripts/install_runner_gc_win.ps1"
+	compactSh    = "scripts/wsl_compact.sh"
+	vhdxLib      = "scripts/wsl_vhdx_lib.sh"
+	fsckSh       = "scripts/wsl_fsck.sh"
 )
 
 // runnerGcFacts: the runner GC, compaction and status scripts keep
@@ -57,7 +56,6 @@ func runnerGcFacts() Rule {
 			matches(gcInstallSh, `_dest="/usr/local/bin/runner-gc\.sh"`)),
 		fact("test_windows_hook_is_a_path_not_a_command_line",
 			matches(gcInstallWin, `(?m)^\s*\$hookCmd\s*=\s*\$payload\s*(-replace\s+'\\\\',\s*'/')?\s*$`)),
-		fact("test_status_never_claims_proof_for_a_hook_that_is_not_set", unsetHookStops),
 		fact("test_windows_installer_survives_without_elevation",
 			has(gcInstallWin, "S4U"),
 			matches(gcInstallWin, `catch\s*\{`)),
@@ -66,23 +64,14 @@ func runnerGcFacts() Rule {
 			has(gcInstallWin, "-Verb RunAs", "'-Retention'", "'-Distro'", "Start-Transcript", "only while signed in")),
 		fact("test_windows_hook_path_is_dotenv_parseable",
 			matches(gcInstallWin, `-replace\s+'\\\\'\s*,\s*'/'`)),
-		fact("test_rejection_scan_is_anchored_to_the_hook_path", rejectionAnchored),
-		fact("test_rejection_scan_matches_literally", rejectionLiteral),
 		fact("test_fsck_shares_the_locate_hint",
 			lacks(fsckSh, "--get-location"),
 			has(fsckSh, "wsl_vhdx_locate_hint")),
-		fact("test_status_feeds_the_github_section", has(gcStatusScript, "gc_github_status.sh")),
-		fact("test_github_section_builds_slashless_endpoints_for_both_scopes",
-			has(githubStatusSh, "orgs/", "repos/", "--paginate", "--jq"),
-			lacks(githubStatusSh, `gh api "/`, "gh api '/")),
-		fact("test_zombie_runbook_survives_its_own_advice",
-			has(githubStatusSh, "5 min"),
-			has(gcStatusScript, "runner-svc-restart", "-Force", "systemctl restart", "actions.runner.%s.%s.service")),
 	}
 	return factRule(
 		"runner-gc-facts",
 		"the runner GC scripts keep their guards: job detection, no unfiltered prune, advisory compaction, the hook's shape, the workspace sweep's proofs",
-		[]string{gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh, gcStatusScript, githubStatusSh},
+		[]string{gcWin, gcInstallSh, gcInstallWin, compactSh, vhdxLib, fsckSh},
 		runnerGcFactList,
 	)
 }
@@ -100,158 +89,17 @@ func dispatchersDisableMsys(files map[string]string) []string {
 	return out
 }
 
-// noUnfilteredPrune: an aggressive prune also clears the unfiltered mount
-// cache (ADR-0067); comments may name it.
-func noUnfilteredPrune(path string) factCheck {
-	forcedRmi := regexp.MustCompile(`podman rmi .*-(?:f|-force)`)
-
-	unfilteredPrune := regexp.MustCompile(`podman (?:image|system|builder|buildx) prune`)
-
-	return func(files map[string]string) []string {
-		active := strings.Join(codeLinesOf(files[path]), "\n")
-		var out []string
-		if unfilteredPrune.MatchString(active) || strings.Contains(active, "'prune'") || forcedRmi.MatchString(active) {
-			out = append(out, path+" prunes or force-removes images outside a comment")
-		}
-		return out
-	}
-}
-
-func newGciAssignment() *regexp.Regexp { return pyRegexp(`^\s*\$(\w+)\s*=\s*Get-ChildItem`) }
-
-// countedCollectionsWrapped: under powershell.exe 5.1 a single Get-ChildItem
-// result has no .Count, so a counted collection is wrapped in @().
-func countedCollectionsWrapped(files map[string]string) []string {
-	gciAssignment := newGciAssignment()
-
-	text := files[gcWin]
-	var out []string
-	for line := range strings.SplitSeq(text, "\n") {
-		m := gciAssignment.FindStringSubmatch(line)
-		if m != nil && regexp.MustCompile(`\$`+regexp.QuoteMeta(m[1])+`\.Count`).MatchString(text) {
-			out = append(out, fmt.Sprintf("%s counts an unwrapped collection: %s", gcWin, strings.TrimSpace(line)))
-		}
-	}
-	return out
-}
-
-const unsetHook = "hook: not set in"
-
-const rejection = "is not a valid path to a script"
-
-// unsetHookStops: a branch that reports an unset hook does not fall through
-// to the accept/reject verdict.
-func unsetHookStops(files map[string]string) []string {
-	var lines []string
-	for line := range strings.SplitSeq(files[gcStatusScript], "\n") {
-		if strings.Contains(line, unsetHook) {
-			lines = append(lines, line)
-		}
-	}
-	if len(lines) == 0 {
-		return []string{"status must still report a hook that is not configured"}
-	}
-	var out []string
-	for _, line := range lines {
-		if !strings.Contains(line, "continue") {
-			out = append(out, "an unset hook falls through to the verdict: "+strings.TrimSpace(line))
-		}
-	}
-	return out
-}
-
 // noAndOrChains: `A && B || C` runs C when B fails.
 func noAndOrChains(files map[string]string) []string {
 	chain := regexp.MustCompile(`&&.*\|\|`)
 	var out []string
-	for _, path := range []string{gcInstallSh, compactSh, gcStatusScript} {
+	for _, path := range []string{gcInstallSh, compactSh} {
 		for line := range strings.SplitSeq(files[path], "\n") {
 			stripped := strings.TrimSpace(line)
 			if !strings.HasPrefix(stripped, "#") && chain.MatchString(stripped) {
 				out = append(out, fmt.Sprintf("%s: spell as if/else: %s", path, stripped))
 			}
 		}
-	}
-	return out
-}
-
-// podmanJSONDateKind: pwsh 7.5+ reads JSON dates as strings only when asked,
-// and 5.1 has no DateKind; the cmdlet is probed, never configured globally.
-func podmanJSONDateKind(files map[string]string) []string {
-	podmanJSONBody := regexp.MustCompile(`(?ms)^function Get-PodmanJson \{\n(.*?)^\}\n`)
-
-	script := files[gcWin]
-	m := podmanJSONBody.FindStringSubmatch(script)
-	if m == nil {
-		return []string{gcWin + " must define Get-PodmanJson"}
-	}
-	body := m[1]
-	var out []string
-	for _, want := range []string{
-		"$cmdlet = Microsoft.PowerShell.Core\\Get-Command -Name ConvertFrom-Json -CommandType Cmdlet -ErrorAction Stop\n",
-		"if ($cmdlet.Parameters.ContainsKey('DateKind')) { $convert.DateKind = 'String' }",
-		"$parsed = Microsoft.PowerShell.Utility\\ConvertFrom-Json @convert",
-		"    return $parsed\n",
-	} {
-		if !strings.Contains(body, want) {
-			out = append(out, fmt.Sprintf("Get-PodmanJson must hold %q", strings.TrimSpace(want)))
-		}
-	}
-	code := codeLinesOf(script)
-	count := 0
-	for _, line := range code {
-		count += strings.Count(line, "DateKind")
-	}
-	if count != 2 {
-		out = append(out, fmt.Sprintf("DateKind must appear only in the capability test, not %d times", count))
-	}
-	if strings.Contains(script, "PSDefaultParameterValues") {
-		out = append(out, "DateKind must not be set through PSDefaultParameterValues")
-	}
-	calls := 0
-	for _, line := range code {
-		if strings.Contains(line, "ConvertFrom-Json") {
-			calls++
-			if !strings.Contains(body, strings.TrimSpace(line)) {
-				out = append(out, "ConvertFrom-Json outside Get-PodmanJson: "+strings.TrimSpace(line))
-			}
-		}
-	}
-	if calls == 0 {
-		out = append(out, "ConvertFrom-Json must be called through Get-PodmanJson")
-	}
-	return out
-}
-
-// rejectionAnchored: both legs search for "<hook> <phrase>", never the
-// phrase alone, which a PR body quoting it would match.
-func rejectionAnchored(files map[string]string) []string {
-	hookVariable := regexp.MustCompile(`(?i)\$\{?_?h`)
-
-	var out []string
-	for line := range strings.SplitSeq(files[gcStatusScript], "\n") {
-		if strings.Contains(line, rejection) && !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") && !hookVariable.MatchString(line) {
-			out = append(out, "a rejection search without the hook path: "+strings.TrimSpace(line))
-		}
-	}
-	return out
-}
-
-// rejectionLiteral: a hook path is a filesystem path, not a regex.
-func rejectionLiteral(files map[string]string) []string {
-	used := 0
-	var out []string
-	for line := range strings.SplitSeq(files[gcStatusScript], "\n") {
-		if !strings.Contains(line, rejection) {
-			continue
-		}
-		used++
-		if !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") && !strings.Contains(line, "grep -lF") && !strings.Contains(line, "-SimpleMatch") {
-			out = append(out, "the hook path must be matched literally: "+strings.TrimSpace(line))
-		}
-	}
-	if used == 0 {
-		out = append(out, "status must still detect the runner's rejection message")
 	}
 	return out
 }

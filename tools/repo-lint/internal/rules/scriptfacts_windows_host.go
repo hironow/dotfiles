@@ -33,7 +33,6 @@ func windowsHostFacts() Rule {
 			matches(runnerModeWin, `ExecutionTimeLimit.*Zero|-ExecutionTimeLimit 0`),
 			anyOf(hasFold(runnerModeWin, "'disabled'"), has(runnerModeWin, "start= disabled"))),
 		fact("test_service_mode_is_the_inverse", has(runnerModeWin, "Unregister-ScheduledTask", "delayed-auto")),
-		fact("test_status_recognises_deliberate_interactive_mode", has(gcStatusScript, "dotfiles-runner-interactive")),
 		fact("test_interactive_mode_reowns_foreign_work_checkouts",
 			has(runnerModeWin, "takeown", "_PipelineMapping"),
 			takeownWithoutA),
@@ -107,8 +106,6 @@ func windowsHostFacts() Rule {
 			anyOf(has(runnerSvcWin, "safe.directory"), has(runnerSvcWin, "takeown"))),
 		fact("test_installer_verifies_the_machine_path_onion",
 			has(runnerSvcWin, "scoop", "bun", "mise", "restore_machine_path.ps1", "SYSTEM")),
-		fact("test_status_surfaces_a_stopped_or_disabled_service",
-			has(gcStatusScript, "Get-Service", "Runner.Listener", "Disabled", "runner-svc-install")),
 		// tests/unit/test_wsl_fsck.py
 		fact("test_fsck_stays_advisory",
 			has(fsckSh, "--shutdown"),
@@ -135,7 +132,7 @@ func windowsHostFacts() Rule {
 	return factRule(
 		"windows-host-facts",
 		"the Windows runner host scripts keep their guards: no killed jobs, UAC conventions, no hard-coded host, REG_EXPAND_SZ PATH writes, an advisory fsck",
-		[]string{runnerModeWin, runnerWatchdogWin, runnerSvcWin, restartSvcWin, machinePathPs1, fsckSh, gcStatusScript, doctorScript},
+		[]string{runnerModeWin, runnerWatchdogWin, runnerSvcWin, restartSvcWin, machinePathPs1, fsckSh, doctorScript},
 		windowsHostFactList,
 	)
 }

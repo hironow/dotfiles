@@ -111,11 +111,6 @@ MSYS_NO_PATHCONV=1 wsl.exe -l --running
 log_warn wsl-ro "run just wsl-fsck"
 `
 
-const statusWinFixture = `Get-Task 'dotfiles-runner-interactive'
-$svc = Get-Service actions.runner.*
-if ($svc.StartType -eq 'Disabled' -and -not (Get-Process Runner.Listener)) { 'FAIL run just runner-svc-install' }
-`
-
 func windowsHostBase() Inputs {
 	return Inputs{
 		runnerModeWin:     modeWinFixture,
@@ -124,7 +119,6 @@ func windowsHostBase() Inputs {
 		restartSvcWin:     restartWinFixture,
 		machinePathPs1:    machinePathFixture,
 		fsckSh:            fsckFixture,
-		gcStatusScript:    statusWinFixture,
 		doctorScript:      doctorFixture,
 	}
 }
@@ -138,7 +132,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"the task has a time limit", edit(m, "-ExecutionTimeLimit ([TimeSpan]::Zero)", "-ExecutionTimeLimit (New-TimeSpan -Days 3)"), "test_interactive_mode_shape"},
 		{"the service stays delayed-auto", edit(m, "start= disabled", "start= demand"), "test_interactive_mode_shape"},
 		{"service mode stays manual", edit(m, "start= delayed-auto", "start= demand"), "test_service_mode_is_the_inverse"},
-		{"status calls interactive mode a warning", edit(gcStatusScript, "Get-Task 'dotfiles-runner-interactive'\n", ""), "test_status_recognises_deliberate_interactive_mode"},
 		{"takeown gives Administrators", edit(m, "takeown /F $dir /R /D Y", "takeown /F $dir /A /R /D Y"), "test_interactive_mode_reowns_foreign_work_checkouts"},
 		{"the watchdog kills", edit(wd, "    Start-ScheduledTask -TaskName $interactiveTask\n", "    Stop-Process -Name Runner.Worker\n    Start-ScheduledTask -TaskName $interactiveTask\n"), "test_watchdog_exists_and_is_generic"},
 		{"the watchdog restarts silently", edit(wd, "'runner-watchdog-win.log'", "'x.log'"), "test_watchdog_writes_a_log_line_on_every_restart"},
@@ -170,7 +163,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"no failure flag", edit(sv, "sc.exe failureflag $svc 1\n", ""), "test_installer_service_shape"},
 		{"no work ownership warning", edit(sv, "Write-Output '_work owned by the user: run takeown or git safe.directory'\n", ""), "test_installer_warns_about_localsystem_work_ownership"},
 		{"no PATH onion check", edit(sv, "; SYSTEM sees no per-user state", ""), "test_installer_verifies_the_machine_path_onion"},
-		{"status ignores a disabled service", edit(gcStatusScript, "'FAIL run just runner-svc-install'", "'WARN'"), "test_status_surfaces_a_stopped_or_disabled_service"},
 		{"fsck repairs itself", edit(fk, "root=\"$(", "MSYS_NO_PATHCONV=1 wsl.exe -d \"$helper\" -e e2fsck -fy /dev/sdc\nroot=\"$("), "test_fsck_stays_advisory"},
 		{"fsck walks for the vhdx", edit(fk, "vhdx=\"$(wsl_vhdx_path \"$distro\")\"", "vhdx=\"$(find /mnt/c -name ext4.vhdx | head -1)\""), "test_fsck_uses_the_shared_vhdx_resolver"},
 		{"fsck reads dmesg", func(in Inputs) {

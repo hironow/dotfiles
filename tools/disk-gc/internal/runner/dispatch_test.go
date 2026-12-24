@@ -27,7 +27,6 @@ func TestTheLinuxSideGetsWhatWasSetForBoth(t *testing.T) {
 	}
 }
 
-
 // Podman keeps the images of each user apart, so the sweep of root looks into
 // the Podman of the runner's user as that user.
 func TestTheSweepOfAnotherUserReachesOnlyTheirPodman(t *testing.T) {

@@ -8,14 +8,13 @@ import (
 )
 
 const (
-	templateGate   = "templates/agent-baseline/.github/workflows/quality-gate.yaml"
-	doctorScript   = "scripts/doctor.sh"
-	gcStatusScript = "scripts/gc_status.sh"
+	templateGate = "templates/agent-baseline/.github/workflows/quality-gate.yaml"
+	doctorScript = "scripts/doctor.sh"
 )
 
 // factFiles are the texts the recipe facts read.
 type factFiles struct {
-	just, template, gate, doctor, gcStatus string
+	just, template, gate, doctor string
 }
 
 // A recipe fact is a test that read the justfile, ported with the part of the
@@ -172,7 +171,6 @@ func justfileRecipeFacts() Rule {
 			{Path: templateJustfile, Format: Text},
 			{Path: templateGate, Format: Text},
 			{Path: doctorScript, Format: Text},
-			{Path: gcStatusScript, Format: Text},
 		},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
@@ -181,7 +179,6 @@ func justfileRecipeFacts() Rule {
 			f.template, _ = in[templateJustfile].(string)
 			f.gate, _ = in[templateGate].(string)
 			f.doctor, _ = in[doctorScript].(string)
-			f.gcStatus, _ = in[gcStatusScript].(string)
 			for _, fact := range recipeFacts {
 				fact(r, f)
 			}
@@ -515,24 +512,21 @@ func serverFacts(r *report, f factFiles) {
 	}
 }
 
-func newStatusWired() *regexp.Regexp { return pyRegexp(`(?m)^status:\n\s+bash scripts/gc_status\.sh`) }
+func newStatusWired() *regexp.Regexp {
+	return pyRegexp(`(?m)^status: _disk-gc-build\n\s+@output/disk-gc/disk-gc status`)
+}
 
 func newRunHiddenBuild() *regexp.Regexp { return pyRegexp(`(?ms)^run-hidden-build:\n(.*?)(?:^\S|\z)`) }
 
-// runnerFacts: status validates the runner hook rather than its presence,
+// runnerFacts: `just status` reads the machine through the built program,
 // and run-hidden is a GUI-subsystem binary that opens no window.
 func runnerFacts(r *report, f factFiles) {
 	runHiddenBuild := newRunHiddenBuild()
 
 	statusWired := newStatusWired()
 
-	for _, s := range []string{"is not a valid path to a script", ".ps1", ".sh"} {
-		if !strings.Contains(f.gcStatus, s) {
-			r.addAt(gcStatusScript, "status must check the runner hook (%s): the job log holds the only record of a rejection", s)
-		}
-	}
 	if !statusWired.MatchString(f.just) {
-		r.add("`just status` must run bash scripts/gc_status.sh")
+		r.add("`just status` must run the built disk-gc, which reads the machine")
 	}
 	m := runHiddenBuild.FindStringSubmatch(f.just)
 	for _, s := range []string{"tools/run-hidden", "-H=windowsgui", "output/run-hidden/run-hidden.exe"} {

@@ -77,8 +77,8 @@ site-serve:
 pages-serve:
     go run ./tools/simple-server -host 127.0.0.1 -dir site
 
-status:
-    bash scripts/gc_status.sh
+status: _disk-gc-build
+    @output/disk-gc/disk-gc status
 
 run-hidden-build:
     go build -ldflags=-H=windowsgui -o output/run-hidden/run-hidden.exe ./tools/run-hidden
@@ -131,7 +131,6 @@ func TestJustfileRecipeFacts(t *testing.T) {
 			templateJustfile: factsTemplate,
 			templateGate:     "jobs:\n  gate:\n    steps:\n      - name: gate\n        run: just check\n",
 			doctorScript:     "just validate-path-windows\n",
-			gcStatusScript:   "grep 'is not a valid path to a script'\ncase x in *.ps1|*.sh) ;; esac\n",
 		}
 	}
 	j, tpl := justfilePath, templateJustfile
@@ -141,6 +140,13 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"the staged scan loses the gate", edit(j, "staged {{ FORBIDDEN_TOKEN_GATE }}", "staged"), "FORBIDDEN_TOKEN_GATE"},
 		{"ci-audit splits its arguments", edit(j, "[positional-arguments]\nci-audit", "ci-audit"), "positional-arguments"},
 		{"ci-audit reads its arguments otherwise", edit(j, `args=("$@")`, "args={{ args }}"), `args=("$@")`},
+		// Only the paragraph of the recipe counts: an attribute belongs to
+		// the recipe below it, so one on another recipe gives ci-audit
+		// nothing.
+		{"the attribute sits on another recipe", func(in Inputs) {
+			edit(j, "[positional-arguments]\nci-audit", "ci-audit")(in)
+			edit(j, "install-hooks:", "[positional-arguments]\ninstall-hooks:")(in)
+		}, "positional-arguments"},
 		{"the passphrase recipe is gone", edit(j, "_tailnet-encryption:", "_tailnet-key:"), "_tailnet-encryption"},
 		{"the passphrase file is gone", edit(j, "cat tailnet.passphrase", "cat key"), "tailnet.passphrase"},
 		{"tailnet-init takes a backend config", edit(j, "    tofu init\n", "    tofu init -backend-config=backend.hcl\n"), "backend-config"},
@@ -177,9 +183,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"a server binds everywhere", edit(j, "-b 127.0.0.1 -d site/", "-b 0.0.0.0 -d site/"), "http.server"},
 		{"a server serves the checkout", edit(j, "-dir site", "-dir ."), "-dir"},
 		{"a server listens on every host", edit(j, "-host 127.0.0.1", "-host 0.0.0.0"), "-host"},
-		{"status stops reading job logs", edit(gcStatusScript, "is not a valid path to a script", "rejected"), "is not a valid path to a script"},
-		{"status stops checking the extension", edit(gcStatusScript, "*.ps1|*.sh", "*"), ".ps1"},
-		{"status runs something else", edit(j, "bash scripts/gc_status.sh", "bash scripts/status.sh"), "gc_status.sh"},
+		{"status runs something else", edit(j, "@output/disk-gc/disk-gc status", "bash scripts/status.sh"), "the built disk-gc"},
 		{"run-hidden gets a console", edit(j, "-ldflags=-H=windowsgui ", ""), "windowsgui"},
 		{"submodules use git 2.44's flag", edit(j, "git -c submodule.recurse=false submodule update --remote", "git submodule update --no-recurse-submodules --remote"), "submodule"},
 		// The test read only a space or a tab as indentation, so an NBSP line

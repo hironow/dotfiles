@@ -5,6 +5,7 @@
 //	disk-gc caches clean    delete them
 //	disk-gc runner          delete what the runners of this machine left
 //	disk-gc runner --job-end   the same, from the hook at the end of a job
+//	disk-gc status          say whether the sweep of this machine happens
 //
 // On Windows it does the same in the WSL distro as well. Exit 0 also stands for
 // "a job, or another sweep, is running, so nothing more was deleted"; 2 for a
@@ -150,9 +151,12 @@ func run(args []string, m machine, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "runner" {
 		return runRunner(args[1:], m, stdout)
 	}
+	if len(args) > 0 && args[0] == "status" {
+		return runStatus(args[1:], m, stdout)
+	}
 	mode, ok := cleanup.ReadMode(args)
 	if !ok {
-		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean, or disk-gc runner [--job-end]")
+		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean, disk-gc runner [--job-end], or disk-gc status")
 		return 2
 	}
 	if m.home == "" {

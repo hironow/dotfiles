@@ -658,8 +658,8 @@ clean-all: clean clean-cache
 [group('runner')]
 [linux]
 [windows]
-status:
-    bash scripts/gc_status.sh
+status: _disk-gc-build
+    @output/disk-gc/disk-gc status
     @echo '--- AI tooling (rtk / headroom / hooks) ---'
     @{{ UV_RUN }} scripts/ai_tools_check.py
 

@@ -27,30 +27,21 @@ Start-Process powershell.exe -Verb RunAs -ArgumentList @('-Retention', $Retentio
 Start-Transcript -Path x
 `
 
-const statusShFixture = `[ -n "$hook" ] || { echo "hook: not set in $env"; continue; }
-grep -lF "${_h} is not a valid path to a script" x
-Select-String -SimpleMatch -Pattern ($h + ' is not a valid path to a script')
-bash "$dir/gc_github_status.sh"
-echo "just runner-svc-restart -Force"
-printf 'systemctl restart actions.runner.%s.%s.service'
-`
-
 func gcBase() Inputs {
 	return Inputs{
-		gcWin:          gcWinFixture,
-		gcInstallSh:    installShFixture,
-		gcInstallWin:   installWinFixture,
-		compactSh:      "# never runs wsl --shutdown itself\necho 'run: wsl --shutdown'\ndu -B1 \"$vhdx\"\nvhdx=\"$(wsl_vhdx_path \"$distro\")\"\n",
-		vhdxLib:        "reg.exe query 'HKCU\\...\\Lxss' /s | grep DistributionName\n",
-		fsckSh:         "wsl_vhdx_locate_hint \"$distro\"\n",
-		gcStatusScript: statusShFixture,
-		githubStatusSh: "gh api \"orgs/$o/actions/runners\" --paginate --jq '.runners[]'\ngh api \"repos/$r/actions/runners\" --paginate --jq '.runners[]'\necho 'wait 5 min for the self-heal'\n",
+		gcWin:        gcWinFixture,
+		gcInstallSh:  installShFixture,
+		gcInstallWin: installWinFixture,
+		compactSh:    "# never runs wsl --shutdown itself\necho 'run: wsl --shutdown'\ndu -B1 \"$vhdx\"\nvhdx=\"$(wsl_vhdx_path \"$distro\")\"\n",
+		vhdxLib:      "reg.exe query 'HKCU\\...\\Lxss' /s | grep DistributionName\n",
+		fsckSh:       "wsl_vhdx_locate_hint \"$distro\"\n",
 	}
 }
 
 func TestRunnerGcFacts(t *testing.T) {
 	w, is, iw := gcWin, gcInstallSh, gcInstallWin
 	runCases(t, runnerGcFacts(), gcBase, []ruleCase{
+		{"an and-or chain", edit(gcInstallSh, "powershell.exe -File install_runner_gc_win.ps1", `[ -n "$x" ] && echo a || echo b`+"\n"+"powershell.exe -File install_runner_gc_win.ps1"), "test_no_ambiguous_and_or_chains"},
 		{"wsl.exe without MSYS guards", edit(is, "MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' wsl.exe", "wsl.exe"), "test_dispatchers_disable_msys_path_conversion"},
 		{"the launcher deletes by itself", edit(w, "& $exe runner --job-end", "Remove-Item -Recurse -Force $work"), "the launcher starts the sweep of Go and nothing else"},
 		{"the launcher sweeps without --job-end", edit(w, "& $exe runner --job-end", "& $exe runner"), "the launcher starts the sweep of Go and nothing else"},
@@ -72,17 +63,10 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"the resolver ignores the distro", edit(vhdxLib, "grep DistributionName", "grep BasePath"), "test_compaction_resolves_vhdx_for_the_target_distro"},
 		{"the payload has no extension", edit(is, `_dest="/usr/local/bin/runner-gc.sh"`, `_dest="/usr/local/bin/runner-gc"`), "test_hook_payload_carries_a_script_extension"},
 		{"the Windows hook is a command line", edit(iw, "$hookCmd = $payload -replace '\\\\', '/'", "$hookCmd = \"powershell.exe -File $payload\""), "test_windows_hook_is_a_path_not_a_command_line"},
-		{"an unset hook falls through", edit(gcStatusScript, `echo "hook: not set in $env"; continue;`, `echo "hook: not set in $env";`), "test_status_never_claims_proof_for_a_hook_that_is_not_set"},
 		{"no S4U fallback", edit(iw, "try { Register-ScheduledTask x } catch { Write-Output 'fires only while signed in' }", "Register-ScheduledTask x; 'fires only while signed in'"), "test_windows_installer_survives_without_elevation"},
-		{"an and-or chain", edit(gcStatusScript, `bash "$dir/gc_github_status.sh"`, `[ -n "$x" ] && echo a || echo b`+"\n"+`bash "$dir/gc_github_status.sh"`), "test_no_ambiguous_and_or_chains"},
 		{"no UAC relaunch", edit(iw, "-Verb RunAs ", ""), "test_gc_installer_offers_uac_elevation_for_s4u"},
 		{"the hook path keeps backslashes", edit(iw, "$hookCmd = $payload -replace '\\\\', '/'", "$hookCmd = $payload"), "test_windows_hook_path_is_dotenv_parseable"},
-		{"a phrase search without the hook", edit(gcStatusScript, `grep -lF "${_h} is not a valid path to a script" x`, `grep -lF "is not a valid path to a script" x`), "test_rejection_scan_is_anchored_to_the_hook_path"},
-		{"a regex phrase search", edit(gcStatusScript, `grep -lF "${_h} is`, `grep -l "${_h} is`), "test_rejection_scan_matches_literally"},
 		{"fsck uses --get-location", edit(fsckSh, "wsl_vhdx_locate_hint", "wsl.exe --get-location"), "test_fsck_shares_the_locate_hint"},
-		{"status skips the GitHub section", edit(gcStatusScript, `bash "$dir/gc_github_status.sh"`, ":"), "test_status_feeds_the_github_section"},
-		{"a leading-slash endpoint", edit(githubStatusSh, `gh api "orgs/`, `gh api "/orgs/`), "test_github_section_builds_slashless_endpoints_for_both_scopes"},
-		{"no -Force hint", edit(gcStatusScript, "just runner-svc-restart -Force", "just runner-svc-restart"), "test_zombie_runbook_survives_its_own_advice"},
 		// Python's \s holds NBSP, and é is a word character (CPython 3.14.5).
 		{"sed -i after NBSP", edit(is, "_dest=", "sed\u00a0-i 's/x/y/' .env\n_dest="), "test_installer_upserts_hook_without_duplicating"},
 	})
