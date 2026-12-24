@@ -9,20 +9,34 @@ import (
 	"syscall"
 )
 
-// started is a proxy this launch started.
+// started is a proxy this launch started. The launch reaps it, so a proxy that
+// has finished is really gone and not a zombie: signal 0 would still succeed
+// for a zombie, and waitReady would then wait out the whole limit for a proxy
+// that died in its first second.
 type started struct {
 	process *os.Process
 	log     *os.File
+	// gone is closed once the proxy has been waited for.
+	gone <-chan struct{}
 }
 
 func (s started) Alive() bool {
-	// Signal 0 asks whether the process is still there.
-	return s.process != nil && s.process.Signal(syscall.Signal(0)) == nil
+	if s.process == nil {
+		return false
+	}
+	select {
+	case <-s.gone:
+		return false
+	default:
+		return true
+	}
 }
 
 // Stop ends the proxy and every process it started: it leads its own session.
+// A proxy that has already been reaped is left alone: its process id may
+// belong to somebody else by now, and the session died with it.
 func (s started) Stop() {
-	if s.process != nil {
+	if s.process != nil && s.Alive() {
 		_ = syscall.Kill(-s.process.Pid, syscall.SIGTERM)
 	}
 	if s.log != nil {
@@ -56,5 +70,10 @@ func (proxyHost) Start(command []string, env map[string]string, logPath string) 
 		log.Close()
 		return nil, err
 	}
-	return started{process: runner.Process, log: log}, nil
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		_ = runner.Wait()
+	}()
+	return started{process: runner.Process, log: log, gone: gone}, nil
 }
