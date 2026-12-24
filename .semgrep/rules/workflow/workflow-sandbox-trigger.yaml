@@ -1,0 +1,11 @@
+rules:
+  # The dev container tests take 28 to 38 minutes and, in the 30 days before
+  # ADR-0105, found nothing that a faster check had not found (its Context).
+  # They run on main and on demand, never on a pull request.
+  - id: workflow-sandbox-stays-off-pull-requests
+    message: The dev container tests do not run on pull requests (ADR-0105 D3); start them by hand with `gh workflow run test-just.yaml --ref <branch>`.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: '(?m)^  pull_request(_target)?:'
+      - pattern-regex: '(?s)\Aname: Just Sandbox Tests\n.*'

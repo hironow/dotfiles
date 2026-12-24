@@ -65,7 +65,7 @@ The owner accepted option A on 2026-11-26. These requirements are adopted (MUST)
 
 Updated at acceptance (2026-11-26) for ADR-0089, which changed when the dev container tests run.
 `.github/workflows/check.yaml` runs `just check` without a container on every ready pull request (three parallel jobs behind one gate).
-`.github/workflows/test-just.yaml` runs `just test` on pushes to main, on demand, and on the ready pull requests that change anything outside its `paths-ignore` (ADR-0089).
+`.github/workflows/test-just.yaml` runs `just test` on pushes to main and on demand (ADR-0105 D3; until 2026-12-25 also on the pull requests that could break it, ADR-0089).
 Its sandbox tests run real `just fmt`, `just lint` and `just check` on disposable tracked-only trees.
 The sandbox mise wrapper intercepts only the obsolete prettier invocation, not the checks below.
 The nine-hook set of D1 is also held by a repo-lint rule (`tools/repo-lint/internal/rules/prek.go`, ADR-0093 D6).
@@ -75,7 +75,7 @@ The nine-hook set of D1 is also held by a repo-lint rule (`tools/repo-lint/inter
 | `just-fmt` | Strict ruff, Markdown and JS format checks in `just check` (`check.yaml`); sandbox `test_just_fmt_passes_on_clean_tree` |
 | `just-lint` | `just check` (`check.yaml`): ruff, ty, RTTM lint/type checks, shellcheck, Markdown, JS lint/type checks, Pi tests, quarantine, MCP runner and version consistency; sandbox `test_just_lint_passes_on_clean_tree` |
 | `just-check` | `check.yaml` on every ready pull request, including the per-platform ty/Go gates; sandbox `test_just_check_passes_on_clean_tree` |
-| `just-test` | `test-just.yaml` runs `just test` on main, on demand, and on the pull requests that can break it (ADR-0089) |
+| `just-test` | `test-just.yaml` runs `just test` on main and on demand (ADR-0105 D3) |
 | Two whitespace fixers | New read-only hygiene leg of `just check`, with CLI tests in Unit Tests |
 
 This inventory does not claim that CI runs each check only once.
