@@ -66,6 +66,36 @@ func TestEachBrokenPartOfTheWindowsSideIsReported(t *testing.T) {
 	}
 }
 
+// What nobody could read is neither right nor wrong: the report says so once,
+// and judges what else it knows about the task.
+func TestSettingsThatCouldNotBeReadAreNoVerdict(t *testing.T) {
+	for name, task := range map[string]func(*Windows) *Task{
+		"dotfiles-runner-gc":       func(w *Windows) *Task { return &w.Sweep },
+		"dotfiles-wsl-autostart":   func(w *Windows) *Task { return &w.Autostart },
+		"dotfiles-runner-watchdog": func(w *Windows) *Task { return &w.Others[0] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			side := working()
+			side.Others = []Task{{Name: "dotfiles-runner-watchdog", Registered: true, Execute: `C:\tools\run-hidden.exe`}}
+			shut := task(&side)
+			shut.Logon, shut.Triggers, shut.Execute, shut.Unread = "", nil, "", "XML syntax error on line 3"
+			lines := side.Lines()
+			got := text(lines)
+			if Worst(lines) != Doubt || strings.Count(got, "WARN") != 1 {
+				t.Errorf("worst %d, want one doubt:\n%s", Worst(lines), got)
+			}
+			if !strings.Contains(got, name+": its settings could not be read (XML syntax error on line 3)") {
+				t.Errorf("%s", got)
+			}
+		})
+	}
+	side := working()
+	side.Sweep.Unread, side.Sweep.Result = "x", 1
+	if got := text(side.Lines()); !strings.Contains(got, "(result 1)") {
+		t.Errorf("the last run is hidden as well:\n%s", got)
+	}
+}
+
 // A machine without a native runner is not broken: the distro may hold the
 // only one.
 func TestAMachineWithoutANativeRunnerSaysSoWithoutAnAlarm(t *testing.T) {

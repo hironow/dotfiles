@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -78,14 +77,17 @@ func (r *report) ask(name string, args ...string) (text string, code int) {
 // runStatus says whether the sweep of this machine really happens.
 func runStatus(args []string, m machine, out io.Writer) int {
 	r := report{machine: m, out: out}
-	own := slices.Contains(args, "--identities")
-	if len(args) > 1 || len(args) == 1 && !own {
-		fmt.Fprintln(out, "usage: disk-gc status [--identities]")
-		return 2
-	}
-	if own {
+	switch strings.Join(args, " ") {
+	case "":
+	case "--side":
+		r.lines(r.linuxSide().Lines())
+		return 0
+	case "--identities":
 		fmt.Fprint(out, status.Identities(r.locals()))
 		return 0
+	default:
+		fmt.Fprintln(out, "usage: disk-gc status [--side|--identities]")
+		return 2
 	}
 	r.say("🧹 disk-GC status")
 	locals := r.sides()
@@ -112,12 +114,12 @@ func (r *report) sides() []status.Local {
 	r.lines(r.windows(distro, status.Running(listed, distro)).Lines())
 	r.heading("WSL leg (distro '%s')", distro)
 	locals := r.locals()
-	if failed := r.Show(readable{r.out}, "wsl.exe", status.DistroArgs(distro, r.linux)...); failed != 0 {
+	if failed := r.Show(readable{r.out}, "wsl.exe", status.DistroArgs(distro, r.linux, "--side")...); failed != 0 {
 		r.lines([]status.Line{status.Unreachable(distro)})
 		return locals
 	}
 	answer, _ := r.ask("wsl.exe", status.DistroArgs(distro, r.linux, "--identities")...)
-	return append(locals, status.ReadIdentities(answer)...)
+	return append(locals, status.ReadIdentities(answer, distro)...)
 }
 
 // linux reads the side that systemd runs.
@@ -186,12 +188,8 @@ func (r *report) windows(distro string, running bool) status.Windows {
 // language changes; of the line of numbers only the result is read.
 func (r *report) task(name string) status.Task {
 	shape, code := r.ask("schtasks", "/query", "/tn", name, "/xml", "ONE")
-	task := status.Task{Name: name, Registered: code == 0}
-	task.Logon, task.Triggers, task.Execute = status.ReadTaskShape(shape)
 	runs, _ := r.ask("schtasks", "/query", "/tn", name, "/fo", "CSV", "/v", "/nh")
-	read := status.ReadTaskRun(runs)
-	task.Ran, task.Result, task.Last, task.Next, task.State = read.Ran, read.Result, read.Last, read.Next, read.State
-	return task
+	return status.ReadTask(name, code == 0, shape, runs)
 }
 
 // folders are the runners of this side.
@@ -288,7 +286,7 @@ func (r *report) restart(name, url string) string {
 	if runner.HasDistro(r.goos) {
 		return "just runner-svc-restart (turned down with 'a job is executing'? giving up on a hung job needs just runner-svc-restart-force)"
 	}
-	return "systemctl restart " + status.Unit(name, url)
+	return "sudo systemctl restart " + status.Unit(name, url)
 }
 
 // github asks the server about the runners that the legs found. It never fails

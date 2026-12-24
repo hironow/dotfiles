@@ -17,11 +17,27 @@ import (
 // that holds everywhere.
 const NeverRan = 267011
 
+// ReadTask puts together what schtasks answered about one task: known says
+// that it knows the name at all, shape is the XML of the task, and runs the
+// line about its runs.
+func ReadTask(name string, known bool, shape, runs string) Task {
+	task := Task{Name: name, Registered: known}
+	if known {
+		var err error
+		if task.Logon, task.Triggers, task.Execute, err = ReadTaskShape(shape); err != nil {
+			task.Unread = err.Error()
+		}
+	}
+	run := ReadTaskRun(runs)
+	task.Ran, task.Result, task.Last, task.Next, task.State = run.Ran, run.Result, run.Last, run.Next, run.State
+	return task
+}
+
 // ReadTaskShape reads the XML of a task: how it signs in, what fires it, and
-// the program it starts. Task Scheduler writes the XML as UTF-16, so the
-// caller strips the zero bytes and the declaration keeps a charset that this
-// reader lets through.
-func ReadTaskShape(text string) (logon string, triggers []string, execute string) {
+// the program it starts. The declaration says UTF-16, but schtasks writes the
+// XML in the code page of Windows, so a letter of a user name may be no UTF-8.
+// Such a letter is replaced: only that name carries one, and it is not judged.
+func ReadTaskShape(text string) (logon string, triggers []string, execute string, err error) {
 	var task struct {
 		Triggers struct {
 			Any []struct {
@@ -40,13 +56,11 @@ func ReadTaskShape(text string) (logon string, triggers []string, execute string
 			} `xml:"Exec"`
 		} `xml:"Actions"`
 	}
-	// The declaration says UTF-16, which the caller already turned into the
-	// bytes of its letters, so it goes before the reading starts.
 	if _, after, found := strings.Cut(text, "?>"); found {
 		text = after
 	}
-	if err := xml.Unmarshal([]byte(text), &task); err != nil {
-		return "", nil, ""
+	if err := xml.Unmarshal([]byte(strings.ToValidUTF8(text, "?")), &task); err != nil {
+		return "", nil, "", err
 	}
 	for _, trigger := range task.Triggers.Any {
 		triggers = append(triggers, trigger.XMLName.Local)
@@ -57,7 +71,7 @@ func ReadTaskShape(text string) (logon string, triggers []string, execute string
 	if len(task.Actions.Exec) > 0 {
 		execute = task.Actions.Exec[0].Command
 	}
-	return logon, triggers, execute
+	return logon, triggers, execute, nil
 }
 
 // principalOf reads how a task signs in. The users that Windows itself owns
@@ -84,7 +98,8 @@ type TaskRun struct {
 
 // ReadTaskRun reads the line that `schtasks /fo CSV /v` writes about one task.
 // Only the order of the columns is the same in every language, so the result
-// is read as a number and the rest is only shown.
+// is read as a number and the rest is only shown. schtasks gives the 32 bits
+// of the result a sign, which the documents of Windows do not.
 func ReadTaskRun(text string) TaskRun {
 	reader := csv.NewReader(strings.NewReader(text))
 	reader.FieldsPerRecord = -1
@@ -101,6 +116,9 @@ func ReadTaskRun(text string) TaskRun {
 		result, err := strconv.Atoi(strings.TrimSpace(record[6]))
 		if err != nil {
 			continue
+		}
+		if result < 0 {
+			result += 1 << 32
 		}
 		return TaskRun{Ran: result != NeverRan, Result: result, Last: record[5], Next: record[2], State: record[3]}
 	}
@@ -182,16 +200,15 @@ func ReadSeen(text string) (seen []Seen) {
 	return seen
 }
 
-// ReadDisk reads what df said about the root of a Linux side.
+// ReadDisk reads what df said about the root of a Linux side. The first line
+// is the heading, in the language of the machine.
 func ReadDisk(text string) string {
-	for line := range strings.SplitSeq(text, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 6 || fields[0] == "Filesystem" {
-			continue
-		}
-		return fields[2] + " used, " + fields[3] + " free (" + fields[4] + ")"
+	_, answer, _ := strings.Cut(text, "\n")
+	fields := strings.Fields(answer)
+	if len(fields) < 6 {
+		return "unknown"
 	}
-	return "unknown"
+	return fields[2] + " used, " + fields[3] + " free (" + fields[4] + ")"
 }
 
 // CountLines counts the lines of an answer that carry anything.
@@ -225,23 +242,28 @@ func Running(text, distro string) bool {
 }
 
 // Identities renders the runners of one side for the side that asks the
-// server, one line each.
+// server, one line each. How to restart one is not in it: the command depends
+// on the side where a person reads it.
 func Identities(locals []Local) string {
 	var out strings.Builder
 	for _, local := range locals {
-		out.WriteString(local.Name + "\t" + local.URL + "\t" + strconv.FormatBool(local.Up) + "\t" + local.Restart + "\n")
+		out.WriteString(local.Name + "\t" + local.URL + "\t" + strconv.FormatBool(local.Up) + "\n")
 	}
 	return out.String()
 }
 
-// ReadIdentities reads back what Identities wrote.
-func ReadIdentities(text string) (locals []Local) {
+// ReadIdentities reads back what Identities wrote in the distro.
+func ReadIdentities(text, distro string) (locals []Local) {
 	for line := range strings.SplitSeq(text, "\n") {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
-		if len(fields) != 4 || fields[0] == "" {
+		if len(fields) != 3 || fields[0] == "" {
 			continue
 		}
-		locals = append(locals, Local{Name: fields[0], URL: fields[1], Up: fields[2] == "true", Restart: fields[3]})
+		name, url := fields[0], fields[1]
+		locals = append(locals, Local{
+			Name: name, URL: url, Up: fields[2] == "true",
+			Restart: "wsl -d " + distro + " -u root -e systemctl restart " + Unit(name, url),
+		})
 	}
 	return locals
 }

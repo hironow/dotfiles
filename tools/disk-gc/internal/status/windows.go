@@ -34,6 +34,10 @@ type Task struct {
 	Triggers []string
 	// Execute is the program of the first action.
 	Execute string
+	// Unread is why the XML of a registered task could not be read. Then
+	// Logon, Triggers and Execute are unknown, and nothing is claimed about
+	// them.
+	Unread string
 	// Ran says that the task has run since it was registered; Result is what
 	// it ended with, and Last and Next are the two times, as Windows wrote
 	// them.
@@ -91,6 +95,10 @@ func (w Windows) Lines() []Line {
 	lines = append(lines, w.sweepTask()...)
 	lines = append(lines, w.autostartTask()...)
 	for _, task := range append([]Task{w.Sweep, w.Autostart}, w.Others...) {
+		if task.Unread != "" {
+			lines = append(lines, doubt("%s: its settings could not be read (%s) — how it signs in, what starts it and whether it opens a window are unchecked", task.Name, task.Unread))
+			continue
+		}
 		if window := startsAWindow(task); window != nil {
 			lines = append(lines, *window)
 		}
@@ -117,7 +125,10 @@ func (w Windows) sweepTask() []Line {
 	if !w.Sweep.Registered {
 		return []Line{broken("scheduled task '%s' is not registered (run: just runner-gc-install)", w.Sweep.Name)}
 	}
-	lines := []Line{good("scheduled task: %s", w.Sweep.State), w.Sweep.principal()}
+	lines := []Line{good("scheduled task: %s", w.Sweep.State)}
+	if w.Sweep.Unread == "" {
+		lines = append(lines, w.Sweep.principal())
+	}
 	switch {
 	case !w.Sweep.Ran:
 		lines = append(lines, doubt("last run: never since it was registered"))
@@ -148,9 +159,11 @@ func (w Windows) autostartTask() []Line {
 		return []Line{broken("autostart task '%s' is not registered (run: just runner-gc-install)", w.Autostart.Name)}
 	}
 	var lines []Line
-	if hasLogonTrigger(w.Autostart.Triggers) {
+	switch {
+	case w.Autostart.Unread != "":
+	case hasLogonTrigger(w.Autostart.Triggers):
 		lines = append(lines, good("autostart task: a logon trigger (%s)", w.Autostart.State))
-	} else {
+	default:
 		lines = append(lines, broken("autostart task: no logon trigger — run: just runner-gc-install"))
 	}
 	switch {

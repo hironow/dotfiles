@@ -215,9 +215,56 @@ func TestTheRunnersOfASideTravelAsTheirOwnAnswer(t *testing.T) {
 	h.configure(t, "/usr/local/bin/runner-gc.sh")
 	h.fakes.Answers = linuxAnswers()
 	out, code := h.report(t, "--identities")
-	if code != 0 || out != "ci box\thttps://github.com/an-org\ttrue\tsystemctl restart actions.runner.an-org.ci_box.service\n" {
+	if code != 0 || out != "ci box\thttps://github.com/an-org\ttrue\n" {
 		t.Errorf("exit %d: %q", code, out)
 	}
+}
+
+// The report of the other side shows this one under its own heading, and asks
+// the server itself.
+func TestOneSideAloneIsAskedForItsLinesOnly(t *testing.T) {
+	h := newHost(t)
+	h.configure(t, "/usr/local/bin/runner-gc.sh")
+	h.fakes.Answers = linuxAnswers()
+	out, code := h.report(t, "--side")
+	if code != 0 || !strings.Contains(out, "timer: active (enabled)") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	for _, other := range []string{"──", "disk-GC status", "GitHub", "Collect now"} {
+		if strings.Contains(out, other) {
+			t.Errorf("%q does not belong to one side\n%s", other, out)
+		}
+	}
+	for _, line := range h.fakes.Ran {
+		if strings.HasPrefix(line, "gh ") {
+			t.Errorf("asked the server: %s", line)
+		}
+	}
+}
+
+// Each command is for the side that the reader sits on.
+func TestALostSessionNamesACommandThatWorksWhereItIsRead(t *testing.T) {
+	const listing = "gh api --paginate orgs/an-org/actions/runners --jq .runners[] | [.name, .status, (.busy|tostring)] | @tsv"
+	t.Run("on Linux", func(t *testing.T) {
+		h := newHost(t)
+		h.configure(t, "/usr/local/bin/runner-gc.sh")
+		h.fakes.Answers = linuxAnswers()
+		h.fakes.Answers[listing] = fake.Answer{Out: "ci box\toffline\tfalse\n"}
+		if out, _ := h.report(t); !strings.Contains(out, ": sudo systemctl restart actions.runner.an-org.ci_box.service") {
+			t.Errorf("%s", out)
+		}
+	})
+	t.Run("on Windows for the distro", func(t *testing.T) {
+		h := newHost(t)
+		h.windows(t)
+		h.configure(t, `C:\repo\scripts\runner_gc_win.ps1`)
+		h.fakes.Answers = windowsAnswers()
+		h.fakes.Answers[listing] = fake.Answer{Out: "ci box\tonline\tfalse\nwsl box\toffline\tfalse\n"}
+		out, _ := h.report(t)
+		if !strings.Contains(out, ": wsl -d Ubuntu-26.04 -u root -e systemctl restart actions.runner.an-org.wsl_box.service") {
+			t.Errorf("%s", out)
+		}
+	})
 }
 
 func TestAReportThatWasAskedForNothingKnownSaysSo(t *testing.T) {
@@ -262,13 +309,14 @@ func windowsAnswers() map[string]fake.Answer {
 		},
 	}
 	answers[wslStatus] = fake.Answer{Out: "  the distro answered\n"}
-	answers[wslStatus+" --identities"] = fake.Answer{
-		Out: "wsl box\thttps://github.com/an-org\ttrue\tsystemctl restart actions.runner.an-org.wsl_box.service\n",
-	}
+	answers[wslAsked+" --identities"] = fake.Answer{Out: "wsl box\thttps://github.com/an-org\ttrue\n"}
 	return answers
 }
 
-const wslStatus = `wsl.exe -d Ubuntu-26.04 -u root -e sh -c exec "$(wslpath -u "$0")" status "$@" C:/repo/output/disk-gc/disk-gc-linux`
+const (
+	wslAsked  = `wsl.exe -d Ubuntu-26.04 -u root -e sh -c exec "$(wslpath -u "$0")" status "$@" C:/repo/output/disk-gc/disk-gc-linux`
+	wslStatus = wslAsked + " --side"
+)
 
 func TestTheReportOfWindowsReadsBothSidesAndAsksTheServerOnce(t *testing.T) {
 	h := newHost(t)
@@ -327,6 +375,9 @@ func TestTheReportOfWindowsNamesWhatIsBroken(t *testing.T) {
 			a["sc query actions.runner.an-org.ci box"] = fake.Answer{Out: "  STATE : 1  STOPPED\n"}
 			a["sc qc actions.runner.an-org.ci box"] = fake.Answer{Out: "  START_TYPE : 4   DISABLED\n"}
 		}, "offline without a word"},
+		"a task whose settings are garbled": {func(h *host) {
+			h.fakes.Answers["schtasks /query /tn dotfiles-wsl-autostart /xml ONE"] = fake.Answer{Out: "<Task><Triggers>"}
+		}, "dotfiles-wsl-autostart: its settings could not be read"},
 		"the distro is down": {func(h *host) {
 			a := h.fakes.Answers
 			a["wsl.exe --list --quiet --running"] = fake.Answer{}
