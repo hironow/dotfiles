@@ -75,8 +75,16 @@ func TestTheIdentityOfARunnerComesFromItsConfig(t *testing.T) {
 	if name, _, err := ReadIdentity("broken"); name != "" || err == nil {
 		t.Errorf("%q %v", name, err)
 	}
-	if name, _, err := ReadIdentity(`{"agentName": "", "gitHubUrl": ""}`); name != "" || err == nil {
-		t.Errorf("%q %v", name, err)
+	// Half an identity is none: the name alone names no server to ask, and a
+	// server alone names no runner to look for.
+	for _, half := range []string{
+		`{"agentName": "", "gitHubUrl": ""}`,
+		`{"agentName": "win box", "gitHubUrl": ""}`,
+		`{"agentName": "", "gitHubUrl": "https://github.com/an-org"}`,
+	} {
+		if name, url, err := ReadIdentity(half); name != "" || url != "" || err == nil {
+			t.Errorf("%s: %q %q %v", half, name, url, err)
+		}
 	}
 }
 
