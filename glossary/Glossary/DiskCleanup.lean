@@ -3,7 +3,7 @@ import Glossary.Claim
 /-!
 # runner と disk の掃除
 
-self-hosted の GitHub Actions runner がある機体で、たまったフォルダー、container、image を
+self-hosted の GitHub Actions runner がある machine で、たまったフォルダー、container、image を
 消す仕事の言葉。`tools/disk-gc`(もとは `scripts/disk_gc.sh` と `scripts/runner_gc.sh`)と
 `scripts/runner_gc_win.ps1` を読んで書いた。直した設計は `tools/disk-gc` に入っている。Windows の
 runner の掃除には、まだ無い。
@@ -30,7 +30,7 @@ open Term
 def terms : List (Entry Term Ctx) := [
   -- runner と job
   { id := runnerInstall, label := "runner の置き場所", context := .runner,
-    gloss := "GitHub Actions の runner を入れたフォルダー。`_work`、`_diag`、`bin` を持つ。1 台の機体に、Windows のものと WSL のものが 1 つずつ在りうる",
+    gloss := "GitHub Actions の runner を入れたフォルダー。`_work`、`_diag`、`bin` を持つ。1 台の machine に、Windows のものと WSL のものが 1 つずつ在りうる",
     anchors := ["tools/disk-gc/runner.go#func (s *runnerSweep) installs()",
                 "scripts/runner_gc_win.ps1#$runnerRoots = @("] },
   { id := job, label := "job", context := .runner,
@@ -66,18 +66,18 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [runnerInstall, job, target],
     anchors := ["tools/disk-gc/internal/runner/selection.go#\"_actions\", \"_diag\", \"_PipelineMapping\", \"_temp\", \"_tool\", \"_update\", cleanup.Trash:",
                 "scripts/runner_gc_win.ps1#$RunnerManaged = @('_actions', '_diag', '_PipelineMapping', '_temp', '_tool', '_update')"] },
-  { id := toolVersion, label := "toolcache の版", context := .cleanup,
-    gloss := "`setup-*` が入れた道具の版 1 つ。`_work/_tool/<道具>/<版>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。Windows の掃除は、これを消さない",
+  { id := toolVersion, label := "toolcache の version", context := .cleanup,
+    gloss := "`setup-*` が入れた道具の version 1 つ。`_work/_tool/<道具>/<version>/`。中に `<arch>.complete` があると、runner は「入っている」と読む。Windows の掃除は、これを消さない",
     defDeps := [runnerInstall, target],
     anchors := ["tools/disk-gc/runner.go#func (s *runnerSweep) supersededTools(",
                 "!scripts/runner_gc_win.ps1#_work\\_tool"] },
   { id := toolSeries, label := "系列", context := .cleanup,
-    gloss := "toolcache の版の、major と minor までが同じ集まり。`1.25.8` と `1.25.11` は、同じ `1.25` の系列である。新しい順に 5 つの系列を残し、それぞれの中でいちばん新しい版だけを残す(`RUNNER_GC_TOOLCACHE_KEEP`)",
+    gloss := "toolcache の version の、major と minor までが同じ集まり。`1.25.8` と `1.25.11` は、同じ `1.25` の系列である。新しい順に 5 つの系列を残し、それぞれの中でいちばん新しい version だけを残す(`RUNNER_GC_TOOLCACHE_KEEP`)",
     defDeps := [toolVersion],
     anchors := ["tools/disk-gc/internal/runner/selection.go#func series(version string) string {",
                 "tools/disk-gc/internal/runner/settings.go#cmp.Or(env[varKeepSeries], \"5\")"] },
-  { id := supersededRunner, label := "runner の古い版", context := .cleanup,
-    gloss := "runner の自動更新が残した `bin.<版>`、`externals.<版>`、installer の書庫、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<版>` と `externals.<版>` は、いま動いている runner そのものなので消さない。その置き方のとき、Linux は残りの 2 つも消さない。Windows は、installer の書庫と `_work/_update` を消す",
+  { id := supersededRunner, label := "runner の古い version", context := .cleanup,
+    gloss := "runner の自動更新が残した `bin.<version>`、`externals.<version>`、installer の archive、`_work/_update`。24 時間より古いものだけを消す。`bin` と `externals` が link でない置き方では、`bin.<version>` と `externals.<version>` は、いま動いている runner そのものなので消さない。その置き方のとき、Linux は残りの 2 つも消さない。Windows は、installer の archive と `_work/_update` を消す",
     defDeps := [runnerInstall, target],
     anchors := ["tools/disk-gc/internal/runner/selection.go#changed.Before(now.Add(-24 * time.Hour))",
                 "scripts/runner_gc_win.ps1#$staleCutoff = (Get-Date).AddHours(-24)"] },
@@ -142,7 +142,7 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [sweep],
     anchors := ["scripts/install_runner_gc.sh#OnCalendar=hourly",
                 "scripts/install_runner_gc_win.ps1#-RepetitionInterval (New-TimeSpan -Hours 1)"] },
-  { id := dryRun, label := "予行", context := .cleanup,
+  { id := dryRun, label := "dry run", context := .cleanup,
     gloss := "消すはずのものを出すだけで、何も消さない掃除",
     defDeps := [sweep],
     anchors := ["tools/disk-gc/internal/runner/settings.go#env[varDryRun] == \"1\"",
@@ -159,7 +159,7 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [sweep],
     anchors := ["scripts/install_runner_gc_win.ps1#-ExecutionTimeLimit (New-TimeSpan -Minutes 30)"] },
   { id := tornFolder, label := "消しかけのフォルダー", context := .cleanup,
-    gloss := "中身の一部だけが消えたフォルダー。toolcache の版では、中身が欠けたまま `<arch>.complete` だけが残りうる。コードには、これを見分ける仕組みが無い",
+    gloss := "中身の一部だけが消えたフォルダー。toolcache の version では、中身が欠けたまま `<arch>.complete` だけが残りうる。コードには、これを見分ける仕組みが無い",
     defDeps := [target, sweep] },
 
   -- 直した設計
