@@ -46,13 +46,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue'
 
 # A build from before this script sweeps Windows by starting this script, so
-# the two would start each other without end. The mark is set for the build
-# below and for everything it starts.
+# the two would start each other without end. The mark below is set for the
+# build and for everything it starts.
 if ($env:RUNNER_GC_LAUNCHED) {
     Write-Host '[runner-gc-win] the build is older than this script; nothing deleted (run: just runner-gc-install)'
     exit 0
 }
-$env:RUNNER_GC_LAUNCHED = '1'
 
 $exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'output\disk-gc\disk-gc.exe'
 if (-not (Test-Path -LiteralPath $exe)) {
@@ -60,20 +59,41 @@ if (-not (Test-Path -LiteralPath $exe)) {
     exit 0
 }
 
-if ($Retention) { $env:RUNNER_GC_RETENTION = $Retention }
-if ($KeepTagPrefix) { $env:RUNNER_GC_KEEP_TAG_PREFIX = $KeepTagPrefix }
-if ($RunnerRoot) { $env:RUNNER_GC_ROOT = $RunnerRoot }
-if ($PodmanOnly) { $env:RUNNER_GC_PODMAN_ONLY = '1' }
-if ($DryRun) { $env:RUNNER_GC_DRY_RUN = '1' }
-if ($Force) { $env:RUNNER_GC_FORCE = '1' }
+$settings = @{ RUNNER_GC_LAUNCHED = '1' }
+if ($Retention) { $settings['RUNNER_GC_RETENTION'] = $Retention }
+if ($KeepTagPrefix) { $settings['RUNNER_GC_KEEP_TAG_PREFIX'] = $KeepTagPrefix }
+if ($RunnerRoot) { $settings['RUNNER_GC_ROOT'] = $RunnerRoot }
+if ($PodmanOnly) { $settings['RUNNER_GC_PODMAN_ONLY'] = '1' }
+if ($DryRun) { $settings['RUNNER_GC_DRY_RUN'] = '1' }
+if ($Force) { $settings['RUNNER_GC_FORCE'] = '1' }
 if ($SkipPodman) {
     # The Go sweep has no such switch: its Podman stage deletes nothing that
     # a job uses, and leaving it out would only let the engine grow.
     Write-Host '[runner-gc-win] -SkipPodman is gone; the Podman stage runs'
 }
 
-& $exe runner --job-end
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "[runner-gc-win] the sweep ended with $LASTEXITCODE; the job goes on"
+# A person may start this script from a PowerShell window, whose environment
+# outlives it. What is handed over goes back afterwards, so that neither the
+# mark nor -Force reaches the next call.
+$before = @{}
+foreach ($name in $settings.Keys) {
+    $before[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+try {
+    foreach ($name in $settings.Keys) {
+        Set-Item -LiteralPath "Env:$name" -Value $settings[$name]
+    }
+    & $exe runner --job-end
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[runner-gc-win] the sweep ended with $LASTEXITCODE; the job goes on"
+    }
+} finally {
+    foreach ($name in $before.Keys) {
+        if ($null -eq $before[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$name" -Value $before[$name]
+        }
+    }
 }
 exit 0

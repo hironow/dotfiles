@@ -399,6 +399,60 @@ def test_an_older_build_cannot_start_the_launcher_again(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
+def test_a_call_leaves_nothing_behind_in_the_session_that_made_it(
+    tmp_path: Path,
+) -> None:
+    """A person may start the script twice from one PowerShell window.
+
+    What the first call handed over must not reach the second one: a leftover
+    mark stops it with a wrong reason, and a leftover -Force would sweep beside
+    a job.
+    """
+    assert PWSH is not None
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = scripts / GC_WIN.name
+    shutil.copy(GC_WIN, launcher)
+    built = tmp_path / "output" / "disk-gc"
+    built.mkdir(parents=True)
+    # Any program that fails on these arguments will do: the launcher says so
+    # each time it really started one.
+    failing = built / "disk-gc.exe"
+    if sys.platform == "win32":
+        system = Path(os.environ["SYSTEMROOT"]) / "System32"
+        shutil.copy(system / "where.exe", failing)
+    else:
+        failing.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+        failing.chmod(0o755)
+    names = ("LAUNCHED", "RETENTION", "FORCE", "DRY_RUN", "KEEP_TAG_PREFIX")
+    left = " ".join(f"{name}=$env:RUNNER_GC_{name}" for name in names)
+    proc = subprocess.run(
+        [
+            PWSH,
+            *GC_START[:-1],
+            "-Command",
+            f"& '{launcher}' -Retention 3h -Force -DryRun -KeepTagPrefix mine/; "
+            f"& '{launcher}'; Write-Output \"{left}\"",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        env={
+            **{k: v for k, v in os.environ.items() if not k.startswith("RUNNER_GC_")},
+            "RUNNER_GC_KEEP_TAG_PREFIX": "own/",
+        },
+        timeout=120,
+    )
+    assert proc.stdout.count("the sweep ended with") == 2, proc.stdout + proc.stderr
+    assert "older than this script" not in proc.stdout
+    assert (
+        "LAUNCHED= RETENTION= FORCE= DRY_RUN= KEEP_TAG_PREFIX=own/" in proc.stdout
+    ), proc.stdout
+
+
+@pytest.mark.skipif(PWSH is None, reason="needs pwsh to run the launcher")
 def test_the_launcher_goes_on_without_a_build(tmp_path: Path) -> None:
     """A machine that pulled this repository has no build until it is made."""
     proc = _launcher(tmp_path, "-Retention", "2h")
