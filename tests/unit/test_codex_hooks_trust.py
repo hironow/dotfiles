@@ -512,7 +512,8 @@ def _with_hooks_json(home: Path, groups: list[dict]) -> Path:
 
 
 def _environment(tmp_path: Path) -> dict[str, str]:
-    return {"HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "data")}
+    home = "USERPROFILE" if os.name == "nt" else "HOME"
+    return {home: str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "data")}
 
 
 def _link(tmp_path: Path) -> Path:

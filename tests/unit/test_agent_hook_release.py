@@ -250,3 +250,58 @@ def test_release_file_still_refuses_what_is_not_a_release() -> None:
         f"dotfiles/agent-hooks/releases/0123456789abcdef/{name}",  # relative
     ):
         assert not release.RELEASE_FILE.fullmatch(path), path
+
+
+def test_a_program_is_built_with_the_go_of_its_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows looks a program up on this process's PATH, whatever the
+    environment it gets, so the Go is named by its path."""
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **_: object) -> release.Outcome:
+        calls.append(args)
+        return release.Outcome()
+
+    monkeypatch.setattr(release, "run", run)
+    suffix = ".exe" if os.name == "nt" else ""
+    go = tmp_path / f"go{suffix}"
+    go.write_bytes(b"")
+    go.chmod(0o755)
+    env = {"PATH": str(tmp_path)}
+    program, built = release.build_program("homesync", tmp_path / "out", env)
+    assert built.ok and program == str(tmp_path / "out" / f"homesync{suffix}")
+    [call] = calls
+    assert os.path.normcase(call[0]) == os.path.normcase(str(go))
+    assert call[1:] == ["build", "-o", program, "./cmd/homesync"]
+
+
+def test_a_program_without_go_says_so(tmp_path: Path) -> None:
+    _, built = release.build_program("homesync", tmp_path, {"PATH": str(tmp_path)})
+    assert not built.ok and built.reason == "missing: go"
+
+
+@pytest.mark.parametrize(
+    ("harness", "system", "shell"),
+    [
+        ("claude", "Darwin", []),
+        ("claude", "Windows", []),
+        ("codex", "Linux", ["--shell", "sh"]),
+        ("codex", "Windows", ["--shell", "powershell"]),
+        ("codex", "windows", ["--shell", "powershell"]),
+    ],
+)
+def test_a_render_is_asked_for_the_shell_that_runs_it(
+    harness: str, system: str, shell: list[str]
+) -> None:
+    assert release.render_command("P", "L", harness, system) == [
+        "P",
+        "render",
+        "--harness",
+        harness,
+        "--os",
+        system.lower(),
+        *shell,
+        "--binary",
+        "L",
+    ]

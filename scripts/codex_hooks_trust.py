@@ -106,21 +106,9 @@ def expected_hooks(
 
 def render_codex(link: Path, system: str) -> tuple[Hooks | None, str]:
     """R: agent-hook's render for Codex through the home's stable link, in
-    the sh form sync writes; or None and why not."""
-    os_name = {"Darwin": "darwin", "Linux": "linux"}.get(system, system.lower())
+    the form sync writes; or None and why not."""
     outcome = release_tools.run(
-        [
-            str(link),
-            "render",
-            "--harness",
-            "codex",
-            "--os",
-            os_name,
-            "--shell",
-            "sh",
-            "--binary",
-            str(link),
-        ],
+        release_tools.render_command(str(link), str(link), "codex", system),
         timeout=release_tools.PROGRAM_TIMEOUT,
     )
     if not outcome.ok:

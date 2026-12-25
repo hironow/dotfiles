@@ -2,7 +2,8 @@
 
 run() starts a program with a deadline and keeps a bounded share of what it
 prints. go_environment() finds the Go that tools/agent-hooks builds with, and
-build_hookrelease() and check_release() build and run cmd/hookrelease there.
+build_program() builds one of its programs. render_command() is the call that
+prints what a home registers.
 """
 
 import os
@@ -188,20 +189,47 @@ def go_environment(env: Mapping[str, str]) -> tuple[dict[str, str], Outcome]:
     return selected, Outcome()
 
 
-def build_hookrelease(directory: Path, env: Mapping[str, str]) -> tuple[str, Outcome]:
-    """Build cmd/hookrelease into directory, with env's Go (go_environment).
+def build_program(
+    name: str, directory: Path, env: Mapping[str, str]
+) -> tuple[str, Outcome]:
+    """Build cmd/<name> into directory, with env's Go (go_environment).
 
-    It runs the program directly, not through the recipe: `go run` turns a
-    child's exit 2 into 1.
+    The caller runs the program directly, not with `go run`, which turns a
+    child's exit 2 into 1. Go is named by its path: Windows looks a program
+    up on this process's PATH, not on env's.
     """
-    checker = str(directory / "hookrelease")
+    program = str(directory / (name + (".exe" if os.name == "nt" else "")))
+    go = shutil.which("go", path=env.get("PATH", ""))
+    if go is None:
+        return program, Outcome(None, reason="missing: go")
     built = run(
-        ["go", "build", "-o", checker, "./cmd/hookrelease"],
+        [go, "build", "-o", program, f"./cmd/{name}"],
         cwd=MODULE,
         env=env,
         timeout=CHECK_TIMEOUT,
     )
-    return checker, built
+    return program, built
+
+
+def render_command(program: str, link: str, harness: str, system: str) -> list[str]:
+    """The call that prints the registration of a home whose binary is link.
+
+    Claude starts the binary itself. Codex hands the command to a shell, which
+    is PowerShell on Windows.
+    """
+    os_name = system.lower()
+    shell = "powershell" if os_name == "windows" else "sh"
+    return [
+        program,
+        "render",
+        "--harness",
+        harness,
+        "--os",
+        os_name,
+        *(["--shell", shell] if harness == "codex" else []),
+        "--binary",
+        link,
+    ]
 
 
 def check_release(checker: str, path: str, env: Mapping[str, str]) -> Outcome:

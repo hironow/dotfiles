@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import errno
-import fcntl
 import json
 import os
 import re
@@ -69,7 +68,9 @@ class GoReleaseSource:
             )
         try:
             with TemporaryDirectory(prefix="agent-hook-source-") as temporary:
-                checker, built = release_tools.build_hookrelease(Path(temporary), env)
+                checker, built = release_tools.build_program(
+                    "hookrelease", Path(temporary), env
+                )
                 if not built.ok:
                     return ReleaseOffer(None, f"hookrelease build tool: {built.reason}")
                 published_path = None
@@ -142,21 +143,10 @@ class GoReleaseSource:
         system: str,
         harness: str = "claude",
     ) -> Outcome:
-        # Codex reads its launcher through a shell: the sh form, as doctor
-        # renders it (scripts/agent_hook_doctor.py, _render).
-        shell = ["--shell", "sh"] if harness == "codex" else []
         return release_tools.run(
-            [
-                str(evidence.path),
-                "render",
-                "--harness",
-                harness,
-                "--os",
-                {"Darwin": "darwin", "Linux": "linux"}.get(system, system.lower()),
-                *shell,
-                "--binary",
-                str(link),
-            ],
+            release_tools.render_command(
+                str(evidence.path), str(link), harness, system
+            ),
             cwd=release_tools.MODULE,
             env=self.env,
             timeout=release_tools.PROGRAM_TIMEOUT,
@@ -267,6 +257,9 @@ class PosixDisk(wiring.RealDisk):
     def lock_releases(self, path: Path) -> Generator[None]:
         if sys.platform == "win32":  # for the type checker: fcntl is POSIX's
             raise NotImplementedError("release locks are POSIX only")
+        # POSIX only, imported here so that this module loads on Windows.
+        import fcntl
+
         descriptor = open_descriptor(path, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)

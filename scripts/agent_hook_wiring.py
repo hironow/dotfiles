@@ -44,14 +44,19 @@ class Roots:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Roots":
+        # The folders of Go's os.UserHomeDir, which the binary itself uses.
+        home_variable = "USERPROFILE" if sys.platform == "win32" else "HOME"
+
         def root(variable: str, fallback: str) -> Path:
             xdg = env.get(variable, "")
             if xdg and Path(xdg).is_absolute():
                 return Path(xdg) / "dotfiles/agent-hooks"
-            home = env.get("HOME", "")
+            home = env.get(home_variable, "")
             if home and Path(home).is_absolute():
                 return Path(home) / ".local" / fallback / "dotfiles/agent-hooks"
-            raise ValueError(f"{variable} or HOME must be usable and absolute")
+            raise ValueError(
+                f"{variable} or {home_variable} must be usable and absolute"
+            )
 
         return cls(root("XDG_DATA_HOME", "share"), root("XDG_STATE_HOME", "state"))
 

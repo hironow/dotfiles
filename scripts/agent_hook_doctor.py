@@ -25,9 +25,10 @@ from agent_hook_release import (
     PROGRAM_TIMEOUT,
     RELEASE_FILE,
     Outcome,
-    build_hookrelease,
+    build_program,
     check_release,
     go_environment,
+    render_command,
     run,
 )
 from codex_shells import (  # noqa: F401 (re-exported for doctor's callers and tests)
@@ -547,11 +548,7 @@ def _blocks(doc: object) -> dict[str, list[dict]]:
 
 
 def _render(path: str, harness: str, system: str) -> Render:
-    args = [path, "render", "--harness", harness, "--os", system]
-    if harness == "codex":
-        args.extend(["--shell", "sh"])
-    args.extend(["--binary", path])
-    outcome = run(args, timeout=PROGRAM_TIMEOUT)
+    outcome = run(render_command(path, path, harness, system), timeout=PROGRAM_TIMEOUT)
     if not outcome.ok:
         return Render(outcome)
     if outcome.stdout_bytes > OUTPUT_LIMIT:
@@ -687,7 +684,7 @@ def _release_checks(
         return tuple(Release(path, outcome) for path in paths)
     try:
         with tempfile.TemporaryDirectory(prefix="agent-hook-doctor-") as temporary:
-            checker, built = build_hookrelease(Path(temporary), selected)
+            checker, built = build_program("hookrelease", Path(temporary), selected)
             if not built.ok:
                 return tuple(
                     Release(
