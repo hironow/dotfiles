@@ -70,7 +70,7 @@
 | 反例あり | 直した設計で、宣言に在る skill だけを片付けても、前に在った skill の本名は空のままにならない | 片付け, 宣言, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_declared_only.comesBack` |
 | 反例あり | 直した設計で、印を置いた後にだけ書いても、自分の複製と人の直しを取り違えない | 次の印, 自分の複製, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_record_last.readsRight` |
 | 反例あり | 直した設計で、強制の回が、置き換える前にいま在るものの印を記録に書いても、次の回は、強制無しに人の直しを置き換えない | 印, 強制, 人の直し, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_force_fingerprint.personKept` |
-| 反例あり | いまの Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_today.recordWhole` |
+| 反例あり | 前の Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_today.recordWhole` |
 | 証明済み | 直した書き方(一時ファイルに書いてから rename する)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.recordWhole` |
 | 証明済み | 直した書き方では、どこで止まっても、済んだという記録が在れば、移行は plugin を一度は off にしている | 移行の記録, 確認, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.doneMeansTurnedOff` |
 | 反例あり | 直した書き方では、どこで止まっても、人が on に戻した plugin は、また off にならない | 移行の記録, 確認, 人の選択, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_fixed.choiceKept` |

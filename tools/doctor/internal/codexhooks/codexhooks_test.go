@@ -86,7 +86,7 @@ func TestAnEnabledPluginWithAScriptHookIsAWarning(t *testing.T) {
 		"Stop":[{"hooks":[{"command":"./b.sh"},{"command":"./c.sh"}]}],
 		"SessionStart":[{"hooks":[{"command":"node x.mjs"}]}],
 		"PostToolUse":[{"hooks":[{"command":"./b.sh"}]}]}}`)}
-	only(t, windowsWith(file), report.Warn, "warp@mk", "(PostToolUse, Stop)", "CODEX_BANNED", "just deploy")
+	only(t, windowsWith(file), report.Warn, "warp@mk", "(PostToolUse, Stop)", "codexBanned", "just deploy")
 }
 
 func TestABareEventMapIsReadToo(t *testing.T) {

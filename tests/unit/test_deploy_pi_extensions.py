@@ -14,23 +14,15 @@ DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 STEPS_BLOCK = DEPLOY[
     DEPLOY.index("AGENT_STEPS='") : DEPLOY.index('case "$(uname -s)" in')
 ]
-# The first step is the Jev launcher, which runs through its own recipe so the
-# binary is built first; the rest are scripts deploy runs directly.
-AGENT_SCRIPTS = (
-    "jev",
-    "codex_agy_plugins.py",
-    "claude_plugins.py",
-    "headroom_mcp.py",
-    "agent_mcp.py",
-)
-RECOVERY_RECIPES = (
+# Every step runs through its own recipe, so its binary is built first.
+RELEASE_RECIPES = (
     "pi-extensions-install",
     "codex-agy-plugins-install",
     "claude-plugins-install",
-    "headroom-mcp-register",
-    "agent-mcp-install",
-    "doctor-build",
 )
+MCP_RECIPES = ("headroom-mcp-register", "agent-mcp-install")
+AGENT_RECIPES = (*RELEASE_RECIPES, *MCP_RECIPES)
+RECOVERY_RECIPES = (*AGENT_RECIPES, "doctor-build")
 
 needs_posix = pytest.mark.skipif(
     os.name != "posix", reason="uses an isolated POSIX PATH"
@@ -71,6 +63,17 @@ def test_the_jev_recipes_build_the_binary_before_they_run_it() -> None:
         printed = done.stderr + done.stdout
         build = printed.index("go build -trimpath -o ../../output/jev/")
         assert build < printed.index("output/jev/jev"), printed
+
+
+@needs_just
+def test_the_agent_recipes_build_the_binary_before_they_run_it() -> None:
+    for recipe in AGENT_RECIPES[1:]:
+        done = _just("--dry-run", recipe, "--check")
+        assert done.returncode == 0, f"{recipe}: {done.stderr}"
+        printed = done.stderr + done.stdout
+        build = printed.index("go build -trimpath -o ../../output/doctor/")
+        assert build < printed.index("output/doctor/agent-plugins"), printed
+        assert "--check" in printed, printed
 
 
 def _isolated_deploy(
@@ -131,7 +134,7 @@ def _isolated_deploy(
             "  agent-bump) "
             + ('echo "v0.2.0 ' + "a" * 40 + '" ;;' if release else "exit 1 ;;")
             + "\n"
-            "  pi-extensions-install|doctor-build) ;;\n"
+            "  doctor-build) ;;\n"
             "  *) exit 1 ;;\n"
             "esac",
         )
@@ -139,7 +142,7 @@ def _isolated_deploy(
         stub(
             "mise",
             log_mise
-            + '\ncase "$6" in *plugins.py|*extensions.py) echo "release=$DOTFILES_EGM_TAG $DOTFILES_EGM_COMMIT";; esac',
+            + '\ncase "$8" in *-plugins-install|pi-extensions-install) echo "release=$DOTFILES_EGM_TAG $DOTFILES_EGM_COMMIT";; esac',
         )
     if pi:
         stub("pi", f'{{ {receipt}; }} >> "$CALLS"; exit 92')
@@ -180,15 +183,15 @@ def test_deploy_runs_the_agent_steps_after_mise_installs(
     tmp_path: Path, uname: str, corepack: str
 ) -> None:
     output, calls, scripts = _isolated_deploy(tmp_path, uname=uname, mise=True)
-    assert output.count("release=v0.2.0 " + "a" * 40) == 2
+    assert output.count("release=v0.2.0 " + "a" * 40) == len(RELEASE_RECIPES)
     justfile = str(scripts.parent / "justfile")
     assert calls == [
         [corepack, "mise", "-C", "/", "install"],
         ["just", "--justfile", justfile, "agent-bump", "--resolve-egm"],
-        ["just", "--justfile", justfile, "pi-extensions-install"],
         *(
-            [corepack, "mise", "-C", "/", "exec", "--", "python", str(scripts / script)]
-            for script in AGENT_SCRIPTS[1:]
+            [corepack, "mise", "-C", "/", "exec", "--"]
+            + ["just", "--justfile", justfile, recipe]
+            for recipe in AGENT_RECIPES
         ),
         ["just", "--justfile", justfile, "doctor-build"],
     ]
@@ -196,14 +199,12 @@ def test_deploy_runs_the_agent_steps_after_mise_installs(
 
 @needs_posix
 def test_release_failure_keeps_plugins_and_runs_mcp(tmp_path: Path) -> None:
-    output, calls, scripts = _isolated_deploy(
+    output, calls, _scripts = _isolated_deploy(
         tmp_path, uname="Linux", mise=True, release=False
     )
     assert "EGM" in output
     ran = [call for call in calls if call[0] != "just"]
-    assert [call[-1] for call in ran[1:]] == [
-        str(scripts / script) for script in AGENT_SCRIPTS[3:]
-    ]
+    assert tuple(call[-1] for call in ran[1:]) == MCP_RECIPES
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
@@ -214,8 +215,8 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
     mise = bin_dir / "mise"
     mise.write_text(
         "#!/bin/sh\n"
-        f'printf "%s %s\\n" "${{MISE_NODE_COREPACK:-}}" "$6" >> "{log.as_posix()}"\n'
-        'case "$6" in *claude_plugins.py) exit 1 ;; esac\n',
+        f'printf "%s %s\\n" "${{MISE_NODE_COREPACK:-}}" "$8" >> "{log.as_posix()}"\n'
+        'case "$8" in claude-plugins-install) exit 1 ;; esac\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -238,11 +239,9 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
     )
     assert done.returncode == 0, done.stderr
     calls = log.read_text(encoding="utf-8").splitlines()
-    assert [call.split()[0] for call in calls] == ["0", "0", "0", "0"]
-    assert tuple(call.rsplit("/", 1)[-1] for call in calls) == AGENT_SCRIPTS[1:]
-    assert "WARN: claude_plugins.py failed; run 'just claude-plugins-install'" in (
-        done.stdout
-    )
+    assert [call.split() for call in calls] == [["0", r] for r in AGENT_RECIPES]
+    warning = "claude-plugins-install failed; run 'just claude-plugins-install'"
+    assert f"WARN: {warning}" in done.stdout
     assert "==> Registering headroom's MCP server..." in done.stdout
 
 

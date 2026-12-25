@@ -16,7 +16,7 @@
 ## どこまでやったか
 
 - 始点は「コードはあるが、用語集が無い」(B)。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh`、それらの installer、`docs/runbook/runner-disk-gc.md` を、`main` の `56eb66b7` で読んだ。用語集を書いたときは、既存のコードを変えていない。その後、`scripts/disk_gc.sh` と `scripts/runner_gc.sh` は `tools/disk-gc`(Go)に移し、直した設計で消すようにした。Windows の runner の掃除は、まだ元のままである。
-- 「agent home への書き込み」は、`scripts/skills_lock.py` と `scripts/claude_plugins.py` を `ae0b559e` で読んで書いた。その後、skill を置く仕事は `tools/doctor/cmd/skills-lock`(Go)に移し、直した設計にした。plugin の移行は、まだ元のままである。
+- 「agent home への書き込み」は、`scripts/skills_lock.py` と `scripts/claude_plugins.py` を `ae0b559e` で読んで書いた。その後、skill を置く仕事は `tools/doctor/cmd/skills-lock`(Go)に移し、直した設計にした。plugin の移行も `tools/doctor/cmd/agent-plugins`(Go)に移し、記録を直した書き方にした。
 - 到達したのは、どちらも段階 1。段階 2(問いを業界の慣行と比べる)と段階 3(道具を使わないモデルとの比較、方針の案)は、していない。
 - skill の `scan_terms.py` は、`.sh` と `.ps1` を読まない。言葉は、手で読んで拾った。だから、拾い漏れを機械は見つけない。
 

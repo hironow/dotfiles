@@ -5,8 +5,8 @@ import Glossary.Claim
 
 dotfiles の道具が agent home に書き込む仕事のうち、途中で止まると、人が直すまで戻らないものの言葉。
 2 つある。skill を各 home に置く仕事と、plugin の移行を済ませたと記録する仕事である。
-skill を置く仕事は `tools/doctor/cmd/skills-lock`、移行は `scripts/claude_plugins.py` が行う。
-「前の Python」は、`skills-lock` に替えた `scripts/skills_lock.py` のことである。
+skill を置く仕事は `tools/doctor/cmd/skills-lock`、移行は `tools/doctor/cmd/agent-plugins` が行う。
+「前の Python」は、この 2 つに替えた `scripts/skills_lock.py` と `scripts/claude_plugins.py` のことである。
 -/
 
 namespace Glossary.AgentHomeWrites
@@ -96,15 +96,15 @@ def terms : List (Entry Term Ctx) := [
   { id := migration, label := "移行", context := .plugin,
     gloss := "使うのをやめた plugin をひとそろい、home ごとに 1 度だけ off にすること。宣言の `retired` の 1 件",
     defDeps := [agentHome],
-    anchors := ["scripts/claude_plugins.py#retired={mid: tuple(ids)"] },
+    anchors := ["tools/doctor/internal/plugins/declaration.go#type Migration struct"] },
   { id := confirmation, label := "確認", context := .plugin,
     gloss := "移行の plugin が全部 off になったことを、一覧を読み直して確かめること",
     defDeps := [migration],
-    anchors := ["scripts/claude_plugins.py#def converged_migrations("] },
+    anchors := ["tools/doctor/internal/plugins/record.go#stillOn := slices.ContainsFunc(migration.Plugins"] },
   { id := migrationRecord, label := "移行の記録", context := .plugin,
     gloss := "その home で済んだ移行の一覧。`claude-plugins.sync-state.json`。確認の後に書く。読めなければ、その home では移行を 1 つもしない",
     defDeps := [migration, confirmation],
-    anchors := ["scripts/claude_plugins.py#def read_state("] },
+    anchors := ["tools/doctor/internal/plugins/record.go#func ParseRecord("] },
   { id := personsChoice, label := "人の選択", context := .plugin,
     gloss := "移行が off にした plugin を、人が on に戻すこと。記録が在れば、次の回は止め直さない",
     defDeps := [migration] },
@@ -189,9 +189,9 @@ def claims : List (Claim Term) := [
     statement := "直した設計で、鍵が無く、置く仕事が 2 つ重なっても、前に在った skill の本名は空のままにならない",
     verdict := .counterexample, evidence := .violated (writes "placement_without_lock" "comesBack") },
 
-  -- plugin の移行の記録
+  -- plugin の移行の記録。直した書き方は `agent-plugins` のもの
   { about := [migrationRecord, migrationInterruption],
-    statement := "いまの Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない",
+    statement := "前の Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない",
     verdict := .counterexample, evidence := .violated (writes "migration_today" "recordWhole") },
   { about := [migrationRecord, migrationInterruption],
     statement := "直した書き方(一時ファイルに書いてから rename する)では、書いている途中で止まっても、読めない記録は残らない",

@@ -78,6 +78,9 @@ func TestSettingsAreReadOncePerInstall(t *testing.T) {
 	wantTexts(t, "an update asks", declared.ToAsk(updated, second), "a@m")
 	wantRecord(t, "an update", second, updated, plugins.Answers{"a@m": said(`{"schema": {}}`)},
 		`{"retired":["first","second"],"schemas":{"a@m":{"key":"1|tuesday","needed":[]},"b@m":{"key":"2|monday","needed":[]}}}`+"\n")
+	wantRecord(t, "an update with the same settings", second, []plugins.Installed{listed[0], user("b@m", "2", "tuesday")},
+		plugins.Answers{"b@m": said(`{"schema": {}}`)},
+		`{"retired":["first","second"],"schemas":{"a@m":{"key":"1|monday","needed":["area","odd","token"]},"b@m":{"key":"2|tuesday","needed":[]}}}`+"\n")
 }
 
 func TestAPluginReadFromAFolderIsReadEveryTime(t *testing.T) {

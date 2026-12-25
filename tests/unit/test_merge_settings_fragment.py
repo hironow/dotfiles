@@ -111,7 +111,7 @@ def test_toplevel_keys_upserted_and_unrelated_preserved(
             "theme": "dark-daltonized",
             "language": "japanese",
             "enabledPlugins": {"x@y": True},
-            # written by `claude plugin marketplace add` (scripts/claude_plugins.py)
+            # written by `claude plugin marketplace add` (agent-plugins)
             "extraKnownMarketplaces": {
                 "y": {"source": {"source": "github", "repo": "o/r"}}
             },

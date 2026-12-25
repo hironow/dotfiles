@@ -141,7 +141,7 @@
 | 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、人の直しは、強制無しに置き換えられない | 配置の鍵, 人の直し | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.personKept` |
 | 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、自分の複製と人の直しを取り違えない | 配置の鍵, 自分の複製 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.readsRight` |
 | 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、前に在った skill の本名は空のままにならない | 配置の鍵, 片付け, consumer | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.comesBack` |
-| 反例あり | いまの Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_today.recordWhole` |
+| 反例あり | 前の Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_today.recordWhole` |
 | 証明済み | 直した書き方(一時ファイルに書いてから rename する)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.recordWhole` |
 | 証明済み | 直した書き方では、記録した後に人が on に戻した plugin は、また off にならない | 移行の記録, 人の選択 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.choiceAfterRecordKept` |
 | 証明済み | 直した書き方では、どこで止まっても、済んだという記録が在れば、移行は plugin を一度は off にしている | 移行の記録, 確認, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.doneMeansTurnedOff` |

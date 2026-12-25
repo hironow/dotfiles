@@ -425,8 +425,8 @@ agent-bump *args:
 # `just deploy` already runs this. --check: report only.
 [doc('Install the Claude Code plugins every Claude home shares')]
 [group('agents')]
-claude-plugins-install *args:
-    @{{ UV_RUN }} scripts/claude_plugins.py {{ args }}
+claude-plugins-install *args: doctor-build
+    @output/doctor/agent-plugins claude {{ args }}
 
 # Codex and Antigravity have no declaration of their own: this follows the Pi
 # pin of EGM (Codex's marketplace at the same tag, Antigravity from the verified
@@ -435,8 +435,8 @@ claude-plugins-install *args:
 # Install the plugins dotfiles gives Codex and Antigravity (EGM)
 [doc('Install the plugins dotfiles gives Codex and Antigravity (EGM)')]
 [group('agents')]
-codex-agy-plugins-install *args:
-    @{{ UV_RUN }} scripts/codex_agy_plugins.py {{ args }}
+codex-agy-plugins-install *args: doctor-build
+    @output/doctor/agent-plugins codex-agy {{ args }}
 
 # Register headroom's MCP server (headroom_compress / _retrieve / _stats) in
 # every Claude home, with its egress switches pinned on the server itself.
@@ -444,8 +444,8 @@ codex-agy-plugins-install *args:
 # .claude.json. `just deploy` already runs this. --check: report only.
 [doc('Register the headroom MCP server in every Claude home')]
 [group('agents')]
-headroom-mcp-register *args:
-    @{{ UV_RUN }} scripts/headroom_mcp.py {{ args }}
+headroom-mcp-register *args: doctor-build
+    @output/doctor/agent-plugins headroom-mcp {{ args }}
 
 # dump/harness/mcp-servers.json, through each agent's own `mcp add` (ADR 0087).
 # Prints how to set up what a run cannot: a server that needs an API key, and
@@ -454,8 +454,8 @@ headroom-mcp-register *args:
 # Register the declared MCP servers with Claude, Codex, Pi and Antigravity
 [doc('Register the declared MCP servers with Claude, Codex, Pi and Antigravity')]
 [group('agents')]
-agent-mcp-install *args:
-    @{{ UV_RUN }} scripts/agent_mcp.py {{ args }}
+agent-mcp-install *args: doctor-build
+    @output/doctor/agent-plugins mcp {{ args }}
 
 # After an rtk upgrade (doctor's rtk-pi-extension WARN): re-vendor rtk's own
 # Pi extension into config/pi/extensions/rtk.ts, header kept, body verbatim.
@@ -2058,7 +2058,7 @@ doctor:
 # The checks move from scripts/doctor.sh into tools/doctor one group at a
 # time. Every path that runs the doctor builds first, so no machine diagnoses
 # itself with a build older than its checkout.
-[doc('Build the doctor and skills-lock tools (doctor never installs a compiler)')]
+[doc('Build doctor, skills-lock and agent-plugins (doctor never installs a compiler)')]
 [group('doctor')]
 doctor-build:
     @cd tools/doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/doctor/ ./...

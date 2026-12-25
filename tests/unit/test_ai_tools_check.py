@@ -347,24 +347,33 @@ def test_a_codex_check_that_cannot_run_warns() -> None:
 
 
 def test_a_check_inside_the_doctor_that_cannot_run_names_the_build() -> None:
-    facts = _facts(checks={"codex": {"codex-plugin-hooks": None}})
+    facts = _facts(checks={"codex": {"doctor --only codex-plugin-hooks": None}})
     assert (
         "WARN",
         "codex",
-        "codex-plugin-hooks failed to run -- run: just doctor-build",
+        "doctor --only codex-plugin-hooks failed to run -- run: just doctor-build",
     ) in check.report(facts)
 
 
-def test_every_codex_checker_is_started_as_what_it_is() -> None:
-    commands = [check.checker_command(name) for name in check.CHECKERS["codex"][1]]
-    assert [command[-2:] for command in commands] == [
-        [str(check.ROOT / "scripts" / "codex_hooks_trust.py"), "--check"],
-        [str(check.ROOT / "scripts" / "codex_sandbox_tools.py"), "--check"],
-        ["--only", "codex-plugin-hooks"],
-    ]
-    doctor = Path(commands[2][0])
-    assert doctor.parent == check.ROOT / "output" / "doctor"
-    assert doctor.stem == "doctor"
+def test_every_checker_is_started_as_what_it_is() -> None:
+    root = ["--root", str(check.ROOT)]
+    scripts = check.ROOT / "scripts"
+    commands = {
+        name: check.checker_command(name)
+        for _absent, names in check.CHECKERS.values()
+        for name in names
+    }
+    assert {name: command[1:] for name, command in commands.items()} == {
+        "codex_hooks_trust.py": [str(scripts / "codex_hooks_trust.py"), "--check"],
+        "codex_sandbox_tools.py": [str(scripts / "codex_sandbox_tools.py"), "--check"],
+        "doctor --only codex-plugin-hooks": ["--only", "codex-plugin-hooks", *root],
+        "agent-plugins claude --check": ["claude", "--check", *root],
+        "agent-plugins headroom-mcp --check": ["headroom-mcp", "--check", *root],
+    }
+    for name, command in commands.items():
+        if not name.endswith(".py"):
+            assert Path(command[0]).parent == check.ROOT / "output" / "doctor"
+            assert Path(command[0]).stem == name.split()[0]
 
 
 @pytest.mark.parametrize(

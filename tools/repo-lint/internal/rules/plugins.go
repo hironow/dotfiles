@@ -31,7 +31,7 @@ func newNamedSkill() pyPattern { return pyCompile("\\bthe `([a-z0-9][a-z0-9:-]*)
 // stale exception would let a later marketplace of that name go unpinned.
 func claudePluginsPinned() Rule {
 	// releaseTag is the ref of a pinned marketplace: a release tag
-	// (v1.0.6), as claude_plugins.py reads it.
+	// (v1.0.6), as agent-plugins reads it.
 	releaseTag := regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
 	// unpinnedMarketplaces publish no tags, so they are declared without a ref
 	// (ADR 0056): the CLI clones `--branch <ref>` and cannot take a commit SHA. A
