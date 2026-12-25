@@ -2,6 +2,7 @@ internal/launch/launch.go	awaitStage	time.Now().Before(deadline)	branch	Read the
 internal/launch/launch.go	decideInput	call.PathResolution == ir.PathsPi	branch	Fetch the machine home directory only for calls requesting Pi path resolution.
 internal/launch/launch.go	decideInput	event.Transport() == ir.TransportShim	branch	Validate the shim wire envelope before handing the payload to the event decoder.
 internal/launch/launch.go	decideInput	failure != nil	branch	Report a recovered hook panic and use the manifest policy’s failure outcome.
+internal/launch/launch.go	decideInput	hookpolicy.AfterRewrite(outcome, err == nil)	pingpong	The core says what a call becomes after the codec tried to write the rewrite.
 internal/launch/launch.go	decideInput	if outcome.Action == ir.Block	nesting	Select diagnostic text describing the action already returned by the failure policy.
 internal/launch/launch.go	decideInput	outcome.Action == ir.Block	branch	Select diagnostic text describing the action already returned by the failure policy.
 internal/launch/launch.go	decideInput	outcome.Action == ir.Rewrite	branch	Run the event codec’s rewrite check only when a replacement field was supplied.
@@ -30,6 +31,7 @@ internal/launch/locate.go	gitRoot	if parent == dir	nesting	End the filesystem wa
 internal/launch/locate.go	gitRoot	parent == dir	branch	End the filesystem walk at a directory that is its own parent.
 internal/launch/locate.go	locate	!workspace.IsString || !strings.HasPrefix(workspace.Text, "/")	branch	Only absolute workspace strings can be resolved physically without a session cwd.
 internal/launch/locate.go	locate	if !workspace.IsString || !strings.HasPrefix(workspace.Text, "/")	nesting	Only absolute workspace strings can be resolved physically without a session cwd.
+internal/launch/locate.go	locate	project.Directory(project.Candidates{File: real, Workspaces: workspaces, GitRoot: gitRoot(path.Dir(real), machine)})	pingpong	The core picks the project from the places that were resolved on the disk.
 internal/launch/machine.go	ExecMachine.IsRegularFile	err == nil && info.Mode().IsRegular()	branch	Read the regular-file mode only after stat succeeds.
 internal/launch/machine.go	ExecMachine.IsWindows	runtime.GOOS == "windows"	branch	Expose the build OS to adapters that interpret native paths.
 internal/launch/machine.go	commandContext	!deadline.IsZero()	branch	Install a context deadline only when the stage or command provided one.
@@ -41,16 +43,29 @@ internal/launch/toolhooks.go	claudeRTK	!ok	branch	Stop when the subprocess suppl
 internal/launch/toolhooks.go	claudeRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
 internal/launch/toolhooks.go	claudeRTK	!rtkjson.IsObject(call.Native)	branch	Start the Claude adapter only when its codec recognizes an object payload.
 internal/launch/toolhooks.go	claudeRTK	!rtkpolicy.ClaudeCandidate(candidate, machine.IsWindows()) || !machine.IsExecutable(candidate)	branch	Probe executable access only for a launcher path accepted by the Claude policy.
+internal/launch/toolhooks.go	claudeRTK	hookpolicy.Runnable(found, mise.Relative)	pingpong	The core says which program may run; its answer needs the PATH lookup before it, and the run comes after.
 internal/launch/toolhooks.go	claudeRTK	machine.IsWindows()	branch	Convert the native launcher path using the host’s path syntax.
+internal/launch/toolhooks.go	claudeRTK	rtkpolicy.AsPosixWindows(candidate)	pingpong	The core compares the path in the form of this system once the launcher is known.
+internal/launch/toolhooks.go	claudeRTK	rtkpolicy.ClaudeCandidate(candidate, machine.IsWindows())	pingpong	The core accepts or refuses the path that mise named before the disk is asked about it.
+internal/launch/toolhooks.go	claudeRTK	rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit)	pingpong	The answer of the program that just ran goes to the core, which says whether it is usable.
+internal/launch/toolhooks.go	claudeRTK	rtkpolicy.VetoCwd(cwdValue, present, machine.Getwd())	pingpong	The core compares the folder of the call with that of this process, after rtk answered.
 internal/launch/toolhooks.go	codexRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
 internal/launch/toolhooks.go	codexRTK	!ok	branch	Stop when the subprocess supplied no usable answer or the codec returned no answer to forward.
 internal/launch/toolhooks.go	codexRTK	!onPathFound	branch	Clear the program fields when PATH returned no entry.
 internal/launch/toolhooks.go	codexRTK	found	branch	Run mise which only if the process lookup found mise.
+internal/launch/toolhooks.go	codexRTK	hookpolicy.Runnable(found, program.Relative)	pingpong	The core says which program may run; its answer needs the PATH lookup before it, and the run comes after.
 internal/launch/toolhooks.go	codexRTK	launcher == ""	branch	Skip spawning when the launcher policy selected no executable.
+internal/launch/toolhooks.go	codexRTK	rtkpolicy.NamesPath(launcher, machine.IsWindows())	pingpong	The core compares the path in the form of this system once the launcher is known.
+internal/launch/toolhooks.go	codexRTK	rtkpolicy.SelectCodex(miseAnswer, onPath.Path, onPath.Relative)	pingpong	The core picks the launcher from what mise and PATH answered.
+internal/launch/toolhooks.go	codexRTK	rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit)	pingpong	The answer of the program that just ran goes to the core, which says whether it is usable.
 internal/launch/toolhooks.go	formatterHook	!placed	branch	Skip command execution when the file could not be placed in a project.
+internal/launch/toolhooks.go	formatterHook	bashsubst.Output(string(result.Stdout))	pingpong	The core trims the output of the formatter that just ran.
 internal/launch/toolhooks.go	formatterHook	call.HookCwd == ir.HookCwdRegistration	branch	Resolve the project before launching formatters from a registration directory.
 internal/launch/toolhooks.go	formatterHook	call.Transport == ir.TransportShim	branch	For shim transport, verify the physical working directory before invoking project tools.
 internal/launch/toolhooks.go	formatterHook	call.Transport == ir.TransportShim && !inShimCwd(call, machine)	branch	For shim transport, verify the physical working directory before invoking project tools.
+internal/launch/toolhooks.go	formatterHook	candidate.Plan(machine.IsRegularFile(target))	pingpong	The core plans the commands once the disk said what the target is.
+internal/launch/toolhooks.go	formatterHook	formatter.Select(target)	pingpong	The core picks the formatter for each file, after the file was placed in its project.
+internal/launch/toolhooks.go	formatterHook	hookpolicy.Runnable(found, program.Relative)	pingpong	The core says which program may run; its answer needs the PATH lookup before it, and the run comes after.
 internal/launch/toolhooks.go	formatterHook	i == formatting.Reported	branch	Capture combined output for the command identified by the formatter plan.
 internal/launch/toolhooks.go	formatterHook	if !placed	nesting	Skip command execution when the file could not be placed in a project.
 internal/launch/toolhooks.go	formatterHook	if call.HookCwd == ir.HookCwdRegistration	nesting	Resolve the project before launching formatters from a registration directory.
@@ -58,6 +73,8 @@ internal/launch/toolhooks.go	formatterHook	if reported && err == nil	nesting	For
 internal/launch/toolhooks.go	formatterHook	range formatting.Commands	nesting	Execute the formatter plan’s commands in order.
 internal/launch/toolhooks.go	formatterHook	reported && err == nil	branch	Forward the designated command’s captured output only when the process ran.
 internal/launch/toolhooks.go	inShimCwd	!ok || !cwd.IsString	branch	RealPath requires a string cwd from the shim payload.
+internal/launch/toolhooks.go	piRTK	hookpolicy.Runnable(found, program.Relative)	pingpong	The core says which program may run; its answer needs the PATH lookup before it, and the run comes after.
+internal/launch/toolhooks.go	piRTK	rtkpolicy.PiRewrite(command, rtkpolicy.PiRun{Ended: err == nil, Signaled: result.Signaled, Exit: result.Exit, Stdout: result.Stdout})	pingpong	The answer of the program that just ran goes to the core, which says whether it is usable.
 internal/launch/toolhooks.go	rtkHook	switch call.Harness	switch	Dispatch to the harness-specific wire protocol and subprocess adapter.
 internal/launch/toolhooks.go	runRTKAs	rtkpolicy.ToolOutput(result.Stdout, err == nil, result.Exit) == ""	branch	Do not send rejected process output to the JSON decoder.
 internal/rtkjson/answer.go	Claude	!ok	branch	Return no answer when the nested RTK input object could not be decoded.
