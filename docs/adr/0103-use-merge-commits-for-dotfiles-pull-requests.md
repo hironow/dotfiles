@@ -2,7 +2,7 @@
 
 - **ID:** ADR-0103
 - **Title:** dotfiles の PR は merge commit で取り込む
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md)
 - **Date:** 2026-12-06
 - **Decided-date:** 2026-12-06
 - **Decision-maker:** Repository owner

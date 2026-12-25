@@ -1,5 +1,7 @@
 # dotfiles
 
+![trunk-based: queue](.tbd/badge.svg) [![tbd-trunk](https://github.com/hironow/dotfiles/actions/workflows/tbd-trunk.yaml/badge.svg)](https://github.com/hironow/dotfiles/actions/workflows/tbd-trunk.yaml)
+
 Repository of configurations for Zsh, mise, just, AI agents, and more, plus scripts to deploy them to macOS, Linux, Windows, and Dev Containers.
 
 ## Structure

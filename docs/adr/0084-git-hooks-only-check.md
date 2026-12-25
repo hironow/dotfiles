@@ -2,7 +2,7 @@
 
 - **id**: ADR-0084
 - **title**: Git hooks only check: no hook writes a file or runs at pre-push
-- **status**: Accepted
+- **status**: Accepted; partly superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (D1 and D2, for the two hooks of `tbd` only)
 - **date**: 2026-11-20
 - **decided-date**: 2026-11-20
 - **decision-maker**: Hiroto N.

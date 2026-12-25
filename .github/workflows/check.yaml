@@ -1,10 +1,9 @@
 name: Check
 
-# `just check` is the full lint gate: check-except-go, go-lint, go-test. It used
-# to run on pull requests only inside the dev container job; that job now runs
-# on main (test-just.yaml, ADR-0089). These jobs run the three parts in
-# parallel, without a container, on every ready pull request and on main. The
-# gate `check` keeps the name the single job had.
+# `just check` is the full lint gate: check-except-go, go-lint, go-test. These
+# jobs run the three parts in parallel, without a container, for every change in
+# the queue (tbd-queue.yaml), on every ready pull request, and on main. The gate
+# `check` keeps the name the single job had.
 on:
   push:
     branches: [main]

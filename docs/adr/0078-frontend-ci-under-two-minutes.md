@@ -2,7 +2,7 @@
 
 - **id**: ADR-0078
 - **title**: フロントエンドの CI を 2 分未満に保つ規則を、全エージェント共通の指示に足す
-- **status**: Accepted; partly superseded by [ADR-0088](0088-ci-speed-standard-for-every-language.md) (D1, D3, D5) and by [ADR-0092](0092-generated-docs-code-as-spec-provable-glossary.md) (D8's test clause)
+- **status**: Accepted; partly superseded by [ADR-0088](0088-ci-speed-standard-for-every-language.md) (D1, D3, D5) and by [ADR-0092](0092-generated-docs-code-as-spec-provable-glossary.md) (D8's test clause), and in repositories that use `tbd` by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (the end of D6)
 - **date**: 2026-11-16
 - **decided-date**: 2026-11-16
 - **decision-maker**: Hiroto N.

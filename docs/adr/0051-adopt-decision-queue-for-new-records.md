@@ -1,7 +1,7 @@
 # 0051. 新しい決定記録をdecision queueで追跡する
 
 **Date:** 2026-10-06
-**Status:** Accepted
+**Status:** Accepted; partly superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (item 4)
 **ID:** ADR-0051
 **Title:** 新しい決定記録をdecision queueで追跡する
 **Decided-date:** 2026-10-06

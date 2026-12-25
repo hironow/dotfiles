@@ -2,7 +2,7 @@
 
 - **id**: ADR-0104
 - **title**: Agents keep to the task, run the full gate once, and report for a reader who was not there
-- **status**: Accepted
+- **status**: Accepted; partly superseded by [ADR-0105](0105-dotfiles-lands-changes-through-a-commit-queue.md) (D5, in repositories that use `tbd`)
 - **date**: 2026-12-22
 - **decided-date**: 2026-12-22
 - **decision-maker**: Hiroto N.

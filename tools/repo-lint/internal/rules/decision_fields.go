@@ -23,11 +23,11 @@ func decisionHeader(text string) map[string]string {
 }
 
 // DecisionFields governs new records and decisions on proposals. Do not force a
-// retrospective rewrite of the log (including rows predating the PR URL convention).
+// retrospective rewrite of the log (including rows predating the URL convention).
 func DecisionFields(file, old, next, queue string) error {
 	firstState := newFirstState()
 
-	publicPR := regexp.MustCompile(`https://github\.com/hironow/dotfiles/pull/[1-9][0-9]*(?:[)#/[:space:]]|$)`)
+	publicTrace := regexp.MustCompile(`https://github\.com/hironow/dotfiles/(?:pull|issues)/[1-9][0-9]*(?:[)#/[:space:]]|$)`)
 
 	recordPath := newRecordPath()
 
@@ -93,8 +93,8 @@ func DecisionFields(file, old, next, queue string) error {
 		if section != wantSection || len(cells) != count {
 			return fmt.Errorf("%s row must be in %s with %d columns", id, wantSection, count)
 		}
-		if cells[4] != header["author-contact"] || cells[6] != header["decision-maker-contact"] || cells[7] != header[dateKey] || !publicPR.MatchString(cells[trace]) {
-			return fmt.Errorf("%s queue contacts, date or public consultation PR missing or inconsistent", id)
+		if cells[4] != header["author-contact"] || cells[6] != header["decision-maker-contact"] || cells[7] != header[dateKey] || !publicTrace.MatchString(cells[trace]) {
+			return fmt.Errorf("%s queue contacts, date or public consultation PR or issue missing or inconsistent", id)
 		}
 		if !strings.HasSuffix(cells[count-1], "("+strings.TrimPrefix(file, "docs/")+")") {
 			return fmt.Errorf("%s queue source does not match record", id)

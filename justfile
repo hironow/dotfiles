@@ -326,6 +326,44 @@ wslconfig:
 deploy:
     @bash scripts/deploy.sh
 
+# GitHub's settings for the commit queue. `tbd apply-github` also turns pull
+# requests and Dependabot's security updates off, lets no Dependabot branch in,
+# and accepts a stale pull request; this repository decided otherwise (ADR-0105),
+# so every run sets those again. Agents read the issues, so only collaborators
+# open them; GitHub offers that setting through GraphQL only.
+[doc('Setup: apply the GitHub settings of the commit queue (admin only; ADR-0105)')]
+[group('setup')]
+[script]
+tbd-apply-github:
+    set -euo pipefail
+    repo='repos/{owner}/{repo}'
+    change_ruleset() { # <name> <jq filter over the ruleset>
+      local id
+      id="$(gh api "$repo/rulesets" --jq ".[] | select(.name == \"$1\") | .id")"
+      [ -n "$id" ] || { echo "no ruleset $1" >&2; return 1; }
+      gh api "$repo/rulesets/$id" --jq "{name, target, enforcement, bypass_actors, conditions, rules} | $2" |
+        gh api -X PUT "$repo/rulesets/$id" --input - --silent
+    }
+    bash .tbd/bin/tbd apply-github
+    echo '--- ADR-0105 ---'
+    gh api -X PATCH "$repo" -F has_pull_requests=true --silent
+    gh api -X PUT "$repo/automated-security-fixes" --silent
+    change_ruleset tbd-no-other-branches '.conditions.ref_name.exclude += ["refs/heads/dependabot/**/*"]'
+    change_ruleset tbd-trunk '(.rules[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy) = true'
+    gh api graphql --silent -f id="$(gh api "$repo" --jq .node_id)" -f query='
+      mutation($id: ID!) {
+        updateRepository(input: {repositoryId: $id, issueCreationPolicy: COLLABORATORS_ONLY}) {
+          clientMutationId
+        }
+      }'
+    # `tbd apply-github` ends with 0 even when it could not make a ruleset.
+    gh api "$repo/rules/branches/main" --jq '
+      if any(.[]; .type == "required_status_checks"
+        and .parameters.strict_required_status_checks_policy
+        and any(.parameters.required_status_checks[]; .context == "tbd-verify" and .integration_id == 15368))
+      then empty else error("main accepts a commit that tbd-verify did not pass") end'
+    echo 'Pull requests, security updates and Dependabot branches are on. main refuses a stale pull request, and only collaborators open issues.'
+
 # Restore declared Pi packages, install the dotfiles Pi extensions (Jev, rtk), remove retired ones.
 [group('agents')]
 pi-extensions-install: jev-build
