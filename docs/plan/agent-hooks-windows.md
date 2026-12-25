@@ -311,7 +311,7 @@ So a sync that an agent runs in the app, on a machine with no `%LOCALAPPDATA%\do
 
 Asking whether the process is packaged does not help: `GetCurrentPackageFullName` answered "no package" in that same shell.
 
-**The decision.** Windows uses the POSIX layout: `XDG_DATA_HOME`, or `%USERPROFILE%\.local\share`, for the releases and the links; `XDG_STATE_HOME`, or `%USERPROFILE%\.local\state`, for the lock, the journals and the log. The code loses its Windows branches for this, and a test keeps every OS away from the real folders in the same way. Nothing moves on any machine, because `build` never worked on Windows before this change and no home is wired.
+**The decision.** Windows uses the POSIX layout: `XDG_DATA_HOME`, or `%USERPROFILE%\.local\share`, for the releases and the links; `XDG_STATE_HOME`, or `%USERPROFILE%\.local\state`, for the lock, the journals and the log. The code loses its Windows branches for this, and a test keeps every OS away from the real folders in the same way. Nothing has to move on any machine: no home is wired, and `build` had worked on Windows only since #848, a few hours before.
 
 ### B5. `just agent-hooks-build` on native Windows
 
