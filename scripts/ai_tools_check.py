@@ -55,13 +55,13 @@ PI_EXTENSIONS = ("jev-sonnet-fallback.ts", "rtk.ts")
 HEADROOM_CLAUDE_MARKERS = ("headroom-init-claude",)
 HEADROOM_CODEX_MARKERS = ("headroom-init-codex", "# --- Headroom init provider ---")
 CODEX_FILES = ("hooks.json", "config.toml")
-# Codex checkers in scripts/, each printing doctor lines for `--check`
-# Checkers in scripts/ by the tool they need on PATH, each printing doctor lines
-# for `--check`, and the line shown when that tool is missing
+# Checkers by the tool they need on PATH, each printing doctor lines, and the
+# line shown when that tool is missing. A `.py` is a script in scripts/, run
+# with `--check`; any other name is a check inside the built doctor.
 CHECKERS = {
     "codex": (
         "codex-hooks",
-        ("codex_hooks_trust.py", "codex_sandbox_tools.py", "codex_plugin_hooks.py"),
+        ("codex_hooks_trust.py", "codex_sandbox_tools.py", "codex-plugin-hooks"),
     ),
     "claude": ("claude-plugins", ("claude_plugins.py", "headroom_mcp.py")),
 }
@@ -437,7 +437,12 @@ def _checkers(facts: Facts) -> list[Line]:
             continue
         for script, out in outputs.items():
             if out is None:
-                lines.append(("WARN", tool, f"{script} --check failed to run"))
+                failed = (
+                    f"{script} --check failed to run"
+                    if script.endswith(".py")
+                    else f"{script} failed to run -- run: just doctor-build"
+                )
+                lines.append(("WARN", tool, failed))
                 continue
             lines += doctor_lines.parse(out)
     return lines
@@ -700,9 +705,17 @@ def report(facts: Facts) -> list[Line]:
 # ---- Imperative shell ----
 
 
+def checker_command(name: str) -> list[str]:
+    if name.endswith(".py"):
+        return [sys.executable, str(ROOT / "scripts" / name), "--check"]
+    doctor = "doctor.exe" if os.name == "nt" else "doctor"
+    return [str(ROOT / "output" / "doctor" / doctor), "--only", name]
+
+
 def _run(args: list[str], *, checker: bool = False) -> str | None:
     """stdout of a command, or None when it cannot run or fails (a checker's
-    exit 1 still carries its WARN lines: see checker_output)."""
+    exit 1 still carries its WARN lines: see checker_output). A checker's exit
+    2 is a usage error: a doctor older than this checkout knows no such check."""
     try:
         done = subprocess.run(
             args,
@@ -715,7 +728,11 @@ def _run(args: list[str], *, checker: bool = False) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     if checker:
-        return checker_output(done.returncode, done.stdout)
+        return (
+            None
+            if done.returncode == 2
+            else checker_output(done.returncode, done.stdout)
+        )
     return done.stdout.strip() if done.returncode == 0 else None
 
 
@@ -881,11 +898,7 @@ def gather(home: Path) -> Facts:
     codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex")
     checks = {
         tool: {
-            script: _run(
-                [sys.executable, str(ROOT / "scripts" / script), "--check"],
-                checker=True,
-            )
-            for script in scripts
+            script: _run(checker_command(script), checker=True) for script in scripts
         }
         if shutil.which(tool)
         else None

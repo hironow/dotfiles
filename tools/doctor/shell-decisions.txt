@@ -64,6 +64,12 @@ cmd/skills-lock/store.go	tool.visibility	answer.ExitCode == 0	branch	Asks about 
 cmd/skills-lock/store.go	tool.visibility	err == nil && answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
 cmd/skills-lock/store.go	tool.visibility	if err == nil && answer.ExitCode == 0	nesting	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
 cmd/skills-lock/store.go	tool.visibility	skills.VisibilityOf(answer.Stdout)	pingpong	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+gather.go	doctor.codexHooks	codexhooks.FileAt(name, text, problem)	pingpong	The core names the places to look at; the file at each one is read before the core sees it.
+gather.go	doctor.codexHooks	d.host.OS != machine.Windows	branch	These hooks open a window on Windows only, so Codex is not asked elsewhere: its answer takes seconds.
+gather.go	doctor.facts	d.host.OS == machine.Windows	branch	Only a Windows host has a registry, a PowerShell profile and WinGet to read.
+gather.go	doctor.facts	d.host.WSL	branch	The recipe looks for Windows folders in PATH, and only a WSL host can have them.
+gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; what they say goes back to it with everything else.
+integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
 internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
 internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.
 internal/system/folders.go	Folders.KindOf	info.IsDir()	branch	Translates what the file system says into the core's words.
@@ -76,3 +82,23 @@ internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows"
 internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows" || info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+leftovers.go	doctor.npmRogue	!where.Found	branch	Without mise there is no node version to look through.
+leftovers.go	doctor.npmRogue	npmrogue.Places(nodes)	pingpong	The core reads where the node versions are, and names the places to look at once they are listed.
+leftovers.go	doctor.pythonRetired	pythonretired.Executables()	pingpong	The core names the commands to look for, and judges once everything was looked at.
+leftovers.go	doctor.pythonRetired	pythonretired.Find(facts)	pingpong	The core names the commands to look for, and judges once everything was looked at.
+leftovers.go	pruner.carryOut	code != 0	branch	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	err == nil && code != 0	branch	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	if err == nil && code != 0	nesting	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	len(removal.Command) > 0	branch	Carries out what the core decided: the command it named, or the paths.
+leftovers.go	pruner.npmGlobals	found.Problem != ""	branch	The core could not name the folder of the node versions, so nothing may be removed.
+leftovers.go	pruner.npmGlobals	len(found.Copies) > 0	branch	Shims change only when a copy was there.
+leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.
+leftovers.go	pruner.pythonTools	if removal.Remark != ""	nesting	The core said why this one is not removed; the person reads it.
+leftovers.go	pruner.pythonTools	removal.Remark != ""	branch	The core said why this one is not removed; the person reads it.
+leftovers.go	pruner.removeCopy	range p.names(scope)	nesting	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+leftovers.go	pruner.removeCopy	rogue.Starters()	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+main.go	run	diagnosis.Findings(d.facts())	pingpong	The core parses the arguments before the machine is read, and judges the machine afterwards.
+windows.go	doctor.powershell	d.has("powershell.exe")	branch	PATH is asked first; a broken one still leaves the place that Windows keeps.
+windows.go	doctor.windows	winhost.Entries(facts.MachinePath)	pingpong	The core splits the PATH that PowerShell printed; only the disk knows where each entry leads.
+windows.go	doctor.wslProbe	machine.RootOf(distro, d.ask("wsl.exe", "-d", distro, "-e", "findmnt", "-no", "FSTYPE,OPTIONS", "/"))	pingpong	The core reads which distros run, and only those are asked about their root.

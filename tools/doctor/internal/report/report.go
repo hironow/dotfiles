@@ -26,11 +26,27 @@ const (
 	Info
 )
 
-var levelWords = map[Level]string{OK: "OK", Warn: "WARN", Err: "ERR", Info: "INFO"}
+func (l Level) String() string {
+	switch l {
+	case OK:
+		return "OK"
+	case Warn:
+		return "WARN"
+	case Err:
+		return "ERR"
+	default:
+		return "INFO"
+	}
+}
 
-var levelOf = map[string]Level{"OK": OK, "WARN": Warn, "ERR": Err, "INFO": Info}
-
-func (l Level) String() string { return levelWords[l] }
+func levelOf(word string) (Level, bool) {
+	for _, level := range []Level{OK, Warn, Err, Info} {
+		if level.String() == word {
+			return level, true
+		}
+	}
+	return OK, false
+}
 
 // Line is one finding.
 type Line struct {
@@ -50,7 +66,7 @@ func (l Line) String() string {
 // rejected rather than guessed at: the callers count what they could not read.
 func ParseLine(raw string) (Line, bool) {
 	word, rest, _ := strings.Cut(raw, " ")
-	level, known := levelOf[word]
+	level, known := levelOf(word)
 	if !known {
 		return Line{}, false
 	}

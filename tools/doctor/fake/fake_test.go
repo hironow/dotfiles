@@ -121,3 +121,15 @@ func TestPersistedEnvKeepsTheTwoScopesApart(t *testing.T) {
 		t.Errorf("Get() of an unset variable = %v, %v; want not set and no error", ok, err)
 	}
 }
+
+func TestFilesAreFoundByAPatternBelowAFolder(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{"/a/x/1/f.json": "", "/a/w/1/f.json": "", "/a/x/f.json": "", "/b/x/1/f.json": ""})
+	got, err := files.Glob("/a", "*/*/f.json")
+	if err != nil || len(got) != 2 || got[0] != "w/1/f.json" || got[1] != "x/1/f.json" {
+		t.Errorf("Glob() = %q, %v; want the two files, sorted, from the folder on", got, err)
+	}
+	if got, err := files.Glob("/gone", "*"); err != nil || got != nil {
+		t.Errorf("Glob() of no folder = %q, %v; want none", got, err)
+	}
+}

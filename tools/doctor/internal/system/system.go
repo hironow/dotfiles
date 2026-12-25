@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 
@@ -61,6 +63,12 @@ func (Files) Stat(path string) (port.FileInfo, error) {
 		Executable: !info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0),
 		Size:       info.Size(),
 	}, nil
+}
+
+func (Files) Target(path string) (string, error) { return filepath.EvalSymlinks(path) }
+
+func (Files) Glob(folder, pattern string) ([]string, error) {
+	return fs.Glob(os.DirFS(folder), pattern)
 }
 
 func (Files) ListDir(path string) ([]string, error) {

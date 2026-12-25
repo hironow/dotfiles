@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -34,11 +35,13 @@ type Call struct {
 type Commands struct {
 	mu        sync.Mutex
 	installed map[string]Reply
-	calls     []Call
+	// answers are the replies to one set of arguments.
+	answers map[string]Reply
+	calls   []Call
 }
 
 func NewCommands() *Commands {
-	return &Commands{installed: map[string]Reply{}}
+	return &Commands{installed: map[string]Reply{}, answers: map[string]Reply{}}
 }
 
 // Install puts a tool on this machine's PATH with the answer it gives.
@@ -46,6 +49,13 @@ func (c *Commands) Install(name string, reply Reply) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.installed[name] = reply
+}
+
+// Answer gives an installed tool another answer to these arguments.
+func (c *Commands) Answer(name string, args []string, reply Reply) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.answers[strings.Join(append([]string{name}, args...), " ")] = reply
 }
 
 func (c *Commands) Look(name string) (string, error) {
@@ -65,6 +75,9 @@ func (c *Commands) Run(_ context.Context, name string, args ...string) (port.Out
 	if !ok {
 		return port.Output{}, fmt.Errorf("%s: not found on PATH", name)
 	}
+	if special, ok := c.answers[strings.Join(append([]string{name}, args...), " ")]; ok {
+		reply = special
+	}
 	if reply.StartErr != nil {
 		return port.Output{}, fmt.Errorf("%s: %w", name, reply.StartErr)
 	}
@@ -81,18 +94,64 @@ func (c *Commands) Calls() []Call {
 // Files is an in-memory tree. A directory exists when a file under it does.
 type Files struct {
 	contents map[string]string
+	links    map[string]string
+	inUse    []string
 }
 
 func NewFiles(contents map[string]string) *Files {
 	tree := make(map[string]string, len(contents))
 	for name, body := range contents {
-		tree[path.Clean(name)] = body
+		tree[clean(name)] = body
 	}
-	return &Files{contents: tree}
+	return &Files{contents: tree, links: map[string]string{}}
+}
+
+// Link puts a link at a path. It is there as long as its target is.
+func (f *Files) Link(name, target string) { f.links[clean(name)] = clean(target) }
+
+// Use keeps a file open, as a running program does on Windows: it cannot be
+// removed.
+func (f *Files) Use(name string) { f.inUse = append(f.inUse, clean(name)) }
+
+func (f *Files) Target(name string) (string, error) {
+	target, ok := f.links[clean(name)]
+	if !ok {
+		target = clean(name)
+	}
+	return filepath.FromSlash(target), nil
+}
+
+func (f *Files) Remove(name string) error {
+	folder := clean(name)
+	delete(f.links, folder)
+	var err error
+	for other := range f.contents {
+		switch {
+		case other != folder && !strings.HasPrefix(other, folder+"/"):
+		case slices.Contains(f.inUse, other):
+			err = fmt.Errorf("%s: in use", other)
+		default:
+			delete(f.contents, other)
+		}
+	}
+	return err
+}
+
+func (f *Files) RemoveEmpty(name string) error {
+	if names, err := f.ListDir(name); err == nil {
+		return fmt.Errorf("%s: holds %d name(s)", name, len(names))
+	}
+	return nil
+}
+
+// clean makes one name of the ways to write a path: Windows takes both
+// slashes.
+func clean(name string) string {
+	return path.Clean(filepath.ToSlash(name))
 }
 
 func (f *Files) ReadFile(name string) ([]byte, error) {
-	body, ok := f.contents[path.Clean(name)]
+	body, ok := f.contents[clean(name)]
 	if !ok {
 		return nil, fmt.Errorf("%s: no such file", name)
 	}
@@ -100,11 +159,14 @@ func (f *Files) ReadFile(name string) ([]byte, error) {
 }
 
 func (f *Files) Stat(name string) (port.FileInfo, error) {
-	clean := path.Clean(name)
-	if body, ok := f.contents[clean]; ok {
+	tidy := clean(name)
+	if target, ok := f.links[tidy]; ok {
+		return f.Stat(target)
+	}
+	if body, ok := f.contents[tidy]; ok {
 		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
 	}
-	prefix := clean + "/"
+	prefix := tidy + "/"
 	for other := range f.contents {
 		if strings.HasPrefix(other, prefix) {
 			return port.FileInfo{Exists: true, IsDir: true}, nil
@@ -114,8 +176,7 @@ func (f *Files) Stat(name string) (port.FileInfo, error) {
 }
 
 func (f *Files) ListDir(name string) ([]string, error) {
-	clean := path.Clean(name)
-	prefix := clean + "/"
+	prefix := clean(name) + "/"
 	var names []string
 	for other := range f.contents {
 		rest, found := strings.CutPrefix(other, prefix)
@@ -129,6 +190,23 @@ func (f *Files) ListDir(name string) ([]string, error) {
 	}
 	if names == nil {
 		return nil, fmt.Errorf("%s: no such directory", name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func (f *Files) Glob(folder, pattern string) ([]string, error) {
+	prefix := clean(folder) + "/"
+	var names []string
+	for other := range f.contents {
+		name, below := strings.CutPrefix(other, prefix)
+		matches, err := path.Match(pattern, name)
+		if err != nil {
+			return nil, err
+		}
+		if below && matches {
+			names = append(names, name)
+		}
 	}
 	slices.Sort(names)
 	return names, nil

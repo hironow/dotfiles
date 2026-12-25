@@ -154,7 +154,7 @@ clean:
     @bash scripts/clean.sh
 
 prune-rogue-npm-globals:
-    @bash scripts/rogue_npm_globals.sh prune
+    @output/doctor/doctor npm-rogue --prune
 
 [script]
 go-lint:
@@ -184,8 +184,8 @@ func TestJustfileShellSafety(t *testing.T) {
 		{"doctor becomes a shebang recipe", edit(j, "doctor:\n    @bash scripts/doctor.sh", "doctor:\n    #!/usr/bin/env bash\n    bash scripts/doctor.sh"), "doctor"},
 		{"deploy runs something else", edit(j, "@bash scripts/deploy.sh", "@bash scripts/install.sh"), "bash scripts/deploy.sh"},
 		{"clean runs something else", edit(j, "@bash scripts/clean.sh", "@sh scripts/clean.sh"), "bash scripts/clean.sh"},
-		{"the prune recipe is gone", edit(j, "prune-rogue-npm-globals:\n    @bash scripts/rogue_npm_globals.sh prune\n", ""), "prune-rogue-npm-globals"},
-		{"the prune recipe stops pruning", edit(j, "rogue_npm_globals.sh prune", "rogue_npm_globals.sh list"), "bash scripts/rogue_npm_globals.sh prune"},
+		{"the prune recipe is gone", edit(j, "prune-rogue-npm-globals:\n    @output/doctor/doctor npm-rogue --prune\n", ""), "prune-rogue-npm-globals"},
+		{"the prune recipe stops pruning", edit(j, "npm-rogue --prune", "--only npm-rogue"), "output/doctor/doctor npm-rogue --prune"},
 		{"a recipe runs through a shebang", edit(j, "go-lint:\n    set -euo pipefail", "go-lint:\n    #!/usr/bin/env bash"), "go-lint"},
 		{"a template recipe runs through a shebang", edit(tpl, "check:\n    set -euo pipefail", "check:\n    #!/usr/bin/env bash"), "check"},
 		{"the template's unix interpreter differs", edit(tpl, "set script-interpreter := [\"bash\"]", "set script-interpreter := [\"bash\", \"-eu\"]"), "[unix]"},

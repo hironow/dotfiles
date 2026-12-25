@@ -4,21 +4,9 @@ import (
 	"bytes"
 	"embed"
 	"io/fs"
+	"maps"
 	"os"
-	"path/filepath"
 )
-
-// sourcePatterns are the files this binary is built from, tests included, so
-// a build older than the checkout cannot run an old rule unnoticed.
-var sourcePatterns = []string{
-	"*.go",
-	"go.mod",
-	"go.sum",
-	"cmd/*/*.go",
-	"fake/*.go",
-	"port/*.go",
-	"internal/*/*.go",
-}
 
 //go:embed *.go go.mod go.sum cmd/*/*.go fake/*.go port/*.go internal/*/*.go
 var buildSource embed.FS
@@ -26,41 +14,28 @@ var buildSource embed.FS
 // SourceMatches says whether dir holds exactly the files this binary was
 // built from, byte for byte. It finds a stale build; it is not authentication.
 func SourceMatches(dir string) bool {
-	var embedded []string
-	names := map[string]bool{}
-	for _, pattern := range sourcePatterns {
-		matches, err := fs.Glob(buildSource, pattern)
+	return maps.EqualFunc(sources(buildSource), sources(os.DirFS(dir)), bytes.Equal)
+}
+
+// sources are the files a binary is built from, tests included, so a build
+// older than the checkout cannot run an old rule unnoticed. A tree that
+// cannot be read has none.
+func sources(tree fs.FS) map[string][]byte {
+	files := map[string][]byte{}
+	for _, pattern := range []string{
+		"*.go", "go.mod", "go.sum", "cmd/*/*.go", "fake/*.go", "port/*.go", "internal/*/*.go",
+	} {
+		names, err := fs.Glob(tree, pattern)
 		if err != nil {
-			return false
+			return nil
 		}
-		embedded = append(embedded, matches...)
-		current, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
-		if err != nil {
-			return false
-		}
-		for _, name := range current {
-			relative, err := filepath.Rel(dir, name)
+		for _, name := range names {
+			text, err := fs.ReadFile(tree, name)
 			if err != nil {
-				return false
+				return nil
 			}
-			names[filepath.ToSlash(relative)] = true
+			files[name] = text
 		}
 	}
-	if len(names) != len(embedded) {
-		return false
-	}
-	for _, name := range embedded {
-		if !names[name] {
-			return false
-		}
-		expected, err := buildSource.ReadFile(name)
-		if err != nil {
-			return false
-		}
-		actual, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) //nolint:gosec // G304: a source file under the directory the operator passed.
-		if err != nil || !bytes.Equal(actual, expected) {
-			return false
-		}
-	}
-	return true
+	return files
 }

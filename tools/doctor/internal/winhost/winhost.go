@@ -11,6 +11,7 @@ package winhost
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,11 +26,11 @@ func one(level report.Level, name, detail string, notes ...string) []machine.Fin
 	}}
 }
 
-var machinePathRepair = []string{
-	"    Fix (dry-run first; -Apply self-elevates via UAC = ELEVATED write,",
-	"    Registry.SetValue + ExpandString so %SystemRoot% stays expandable):",
-	"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1",
-	"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1 -Apply",
+func machinePathRepair() []string {
+	return []string{
+		"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1",
+		"    powershell -ExecutionPolicy Bypass -File scripts/restore_machine_path.ps1 -Apply",
+	}
 }
 
 // MachinePath reports the system-wide PATH. Without System32 in it, every
@@ -42,7 +43,10 @@ func MachinePath(path string) []machine.Finding {
 	}
 	return one(report.Warn, "win-machine-path",
 		fmt.Sprintf("Machine PATH is empty or missing System32 (len=%d) -- fresh shells have no System32 tools", len(path)),
-		machinePathRepair...)
+		append([]string{
+			"    Fix (dry-run first; -Apply self-elevates via UAC = ELEVATED write,",
+			"    Registry.SetValue + ExpandString so %SystemRoot% stays expandable):",
+		}, machinePathRepair()...)...)
 }
 
 // Cygpath reports whether the persisted PATH reaches Git's usr\bin, which is
@@ -111,7 +115,7 @@ func BashShadow(entries []PathEntry, gitBin string) []machine.Finding {
 	}
 	return one(report.Warn, "win-bash-shadow",
 		"bare bash resolves to System32 (WSL launcher) -- CI shell:bash steps on this box land inside a WSL distro",
-		append([]string{`    Fix (dry-run first; -Apply prepends Git\bin ahead of System32):`}, machinePathRepair[2:]...)...)
+		append([]string{`    Fix (dry-run first; -Apply prepends Git\bin ahead of System32):`}, machinePathRepair()...)...)
 }
 
 // UvHardening reports the uv configuration native Windows uv actually reads,
@@ -133,6 +137,24 @@ func UnixClis(jq, shellcheck bool) []machine.Finding {
 		return one(report.OK, "win-clis", "jq + shellcheck present")
 	}
 	return one(report.Warn, "win-clis", "missing jq and/or shellcheck -- run: scoop install jq shellcheck")
+}
+
+// ManagedCLIs are the CLIs mise owns and a WinGet install would shadow.
+func ManagedCLIs() []string {
+	return []string{"codex", "claude", "copilot", "pi", "rtk", "headroom"}
+}
+
+// linked are those of them that WinGet put on PATH. Windows runs claude.exe,
+// and that is the name WinGet writes.
+func linked(shims []string) []string {
+	return slices.DeleteFunc(ManagedCLIs(), func(name string) bool {
+		return !slices.Contains(shims, name) && !slices.Contains(shims, name+".exe")
+	})
+}
+
+// managed are those that mise really holds: `mise which` found them.
+func managed(which map[string]machine.Answer) []string {
+	return slices.DeleteFunc(ManagedCLIs(), func(name string) bool { return !which[name].Worked() })
 }
 
 // WinGetShadow reports WinGet copies of the CLIs mise manages. A WinGet shim
@@ -188,10 +210,38 @@ type ProfileAnswer struct {
 
 // profileKeys are the facts a complete answer carries. A missing one means
 // the reader stopped early, not that the block is gone.
-var profileKeys = []string{
-	"profile", "legacy",
-	"block-init", "block-activate", "block-corepack",
-	"starship-before-mise", "mise-block", "jev-block", "legacy-blocks",
+func profileKeys() []string {
+	return []string{
+		"profile", "legacy",
+		"block-init", "block-activate", "block-corepack",
+		"starship-before-mise", "mise-block", "jev-block", "legacy-blocks",
+	}
+}
+
+func keysAndValues(text string) map[string]string {
+	facts := map[string]string{}
+	for _, line := range machine.Lines(text) {
+		if key, value, found := strings.Cut(line, "="); found {
+			facts[key] = value
+		}
+	}
+	return facts
+}
+
+// Profile reports the state of the PowerShell profile deploy manages.
+// scripts/ps_profile_facts.sh does the reading, because the text of the
+// managed blocks belongs to the side that writes them, and doctor must not
+// keep a second copy of it.
+func Profile(script machine.Answer, miseConfigInSync bool) []machine.Finding {
+	answer, unreadable := ProfileFacts(script.ExitCode, keysAndValues(script.Stdout), miseConfigInSync)
+	if len(unreadable) > 0 {
+		return unreadable
+	}
+	return slices.Concat(
+		Deployed(answer.State),
+		ProfileUnclosed(answer),
+		ProfileLegacy(answer.Profile, answer.Legacy, answer.LegacyHasBlocks),
+	)
 }
 
 // ProfileFacts turns what scripts/ps_profile_facts.sh said into the answer the
@@ -205,7 +255,7 @@ func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) 
 				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
 	}
 	var missing []string
-	for _, key := range profileKeys {
+	for _, key := range profileKeys() {
 		if _, found := facts[key]; !found {
 			missing = append(missing, key)
 		}
@@ -308,10 +358,14 @@ func ProfileLegacy(loaded, legacy string, legacyHasBlocks bool) []machine.Findin
 // in. A shim elsewhere (scoop's shims, for one) tells nothing about the
 // install, so it yields no root.
 // The deeper ones come first: `mingw64\bin` also ends in `bin`.
-var gitSubdirectories = []string{`mingw64\bin`, `mingw32\bin`, `usr\bin`, `cmd`, `bin`}
+func gitSubdirectories() []string {
+	return []string{`mingw64\bin`, `mingw32\bin`, `usr\bin`, `cmd`, `bin`}
+}
 
 // gitExecDirectories are the directories it keeps its internal programs in.
-var gitExecDirectories = []string{`mingw64\libexec\git-core`, `mingw32\libexec\git-core`}
+func gitExecDirectories() []string {
+	return []string{`mingw64\libexec\git-core`, `mingw32\libexec\git-core`}
+}
 
 // GitRootFrom returns the root of the Git for Windows install that owns the
 // given git.exe, or an empty string when the path says nothing about one.
@@ -319,7 +373,7 @@ var gitExecDirectories = []string{`mingw64\libexec\git-core`, `mingw32\libexec\g
 // itself, bin for the bash a bare command resolves to -- hangs off that root.
 func GitRootFrom(exe string) string {
 	parts := strings.Split(strings.TrimSpace(exe), `\`)
-	return rootAbove(parts[:len(parts)-1], gitSubdirectories)
+	return rootAbove(parts[:len(parts)-1], gitSubdirectories())
 }
 
 // GitRootFromExecPath returns the same root from what `git --exec-path` says.
@@ -327,7 +381,7 @@ func GitRootFrom(exe string) string {
 // install that the path of the shim does not name.
 func GitRootFromExecPath(execPath string) string {
 	dir := strings.ReplaceAll(strings.TrimSpace(execPath), "/", `\`)
-	return rootAbove(strings.Split(dir, `\`), gitExecDirectories)
+	return rootAbove(strings.Split(dir, `\`), gitExecDirectories())
 }
 
 // rootAbove takes the first of the known subdirectories off the end of a
@@ -343,18 +397,6 @@ func rootAbove(dir, subdirectories []string) string {
 		}
 	}
 	return ""
-}
-
-// RunningDistros reads the names `wsl.exe -l --running -q` prints. One line is
-// one name, and a name may hold spaces.
-func RunningDistros(list string) []string {
-	var names []string
-	for _, line := range strings.Split(list, "\n") {
-		if name := strings.TrimSpace(line); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
 }
 
 // SplitPath reads a persisted PATH into its entries, dropping the empty ones

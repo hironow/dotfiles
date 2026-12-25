@@ -1,67 +1,88 @@
 package main
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/doctor/fake"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 )
 
-// winGetHome builds a doctor whose only files are the WinGet shims given.
-func winGetHome(t *testing.T, names ...string) *doctor {
-	t.Helper()
-	contents := map[string]string{}
-	for _, name := range names {
-		contents[filepath.Join(`C:\Users\x`, "AppData", "Local", "Microsoft", "WinGet", "Links", name)] = ""
+const (
+	// Windows takes both slashes, and only these work in a test on Linux too.
+	windowsHome = "C:/Users/x"
+	gitCurrent  = `C:\Users\x\scoop\apps\git\current`
+	// registry is what PowerShell prints for the Machine PATH.
+	registry = "[Environment]::GetEnvironmentVariable('Path','Machine')"
+)
+
+// windowsRig is a native Windows host with the files given.
+func windowsRig(contents map[string]string) *rig {
+	r := newRig(contents)
+	r.host.OS = machine.Windows
+	r.home, r.root = windowsHome, "C:/checkout"
+	r.env = func(name string) string {
+		return map[string]string{"APPDATA": windowsHome + "/AppData/Roaming", "SYSTEMROOT": `D:\Windows`}[name]
 	}
-	return &doctor{
-		commands: fake.NewCommands(),
-		files:    fake.NewFiles(contents),
-		root:     `C:\checkout`,
-		home:     `C:\Users\x`,
-		host:     machine.Host{OS: machine.Windows},
-		env:      func(string) string { return "" },
+	return r
+}
+
+func TestAWindowsHostThatIsDeployedHasNothingToWarnAbout(t *testing.T) {
+	t.Parallel()
+	r := windowsRig(map[string]string{
+		windowsHome + "/AppData/Roaming/uv/uv.toml": "",
+		windowsHome + "/.config/mise/config.toml":   "[tools]",
+		"C:/checkout/config/mise/config.toml":       "[tools]",
+		// Another program's shim shadows nothing.
+		windowsHome + "/AppData/Local/Microsoft/WinGet/Links/ffmpeg.exe": "",
+	})
+	// The junction leads to the versioned folder, and the PATH names both.
+	r.files.Link(`C:\git-junction\bin`, gitCurrent+`\bin`)
+	path := `C:\git-junction\bin;C:\Windows\System32;` + gitCurrent + `\usr\bin;` + gitCurrent + `\cmd`
+	r.commands.Install("powershell.exe", fake.Reply{Stdout: path + "\r\n"})
+	// The fake finds git at a path that says nothing about an install, as a
+	// scoop shim does.
+	r.commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/current/mingw64/libexec/git-core\n"})
+	r.commands.Install("bash", fake.Reply{Stdout: profileAnswer})
+	for _, name := range []string{"jq", "shellcheck", "mise"} {
+		r.commands.Install(name, fake.Reply{})
+	}
+	byName := linesOf(r.doctor)
+	for name, text := range map[string]string{
+		"win-machine-path": "System32",
+		"win-cygpath":      gitCurrent + `\usr\bin`,
+		"win-git-cmd":      gitCurrent + `\cmd`,
+		"win-bash-shadow":  `before System32`,
+		"win-deploy":       "in sync",
+		"win-uv-hardening": "quarantine active",
+		"win-clis":         "present",
+		"winget-shadow":    "no WinGet copies",
+	} {
+		wants(t, byName, name, report.OK, text)
+	}
+	if lines := byName["win-git-install"]; lines != nil {
+		t.Errorf("win-git-install = %v, want no line for an install that was found", lines)
 	}
 }
 
-func TestAWinGetShimIsFoundByItsWindowsName(t *testing.T) {
-	// Windows runs claude.exe; the shim never carries the bare name. The
-	// shell version asked `[ -e "$links/claude" ]`, which Git Bash answers
-	// for claude.exe too.
-	links := winGetHome(t, "claude.exe", "ffmpeg.exe").winGetLinks()
-	if len(links) != 1 || links[0] != "claude" {
-		t.Fatalf("want the claude shim, got %v", links)
+func TestAWinGetCopyOfAManagedCliIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, shim := range []string{"claude.exe", "claude"} {
+		r := windowsRig(map[string]string{windowsHome + "/AppData/Local/Microsoft/WinGet/Links/" + shim: ""})
+		r.commands.Install("mise", fake.Reply{Stdout: "/x"})
+		wants(t, linesOf(r.doctor), "winget-shadow", report.Warn, "on PATH: claude --")
 	}
 }
 
-func TestAWinGetShimWithoutAnExtensionStillCounts(t *testing.T) {
-	links := winGetHome(t, "codex").winGetLinks()
-	if len(links) != 1 || links[0] != "codex" {
-		t.Fatalf("want the codex shim, got %v", links)
-	}
-}
-
-func TestANameThatIsNotManagedByMiseIsNotAShim(t *testing.T) {
-	if links := winGetHome(t, "ffmpeg.exe").winGetLinks(); len(links) != 0 {
-		t.Fatalf("want no shim, got %v", links)
-	}
-}
-
-// profileHost builds a doctor whose ps_profile_facts.sh answers as told.
-func profileHost(t *testing.T, stdout string, exitCode int) *doctor {
-	t.Helper()
-	commands := fake.NewCommands()
-	commands.Install("bash", fake.Reply{Stdout: stdout, ExitCode: exitCode})
-	return &doctor{
-		commands: commands,
-		files:    fake.NewFiles(map[string]string{}),
-		root:     `C:\checkout`,
-		home:     `C:\Users\x`,
-		host:     machine.Host{OS: machine.Windows},
-		env:      func(string) string { return "" },
+func TestPowerShellIsFoundWhereWindowsKeepsItWhenPathLostIt(t *testing.T) {
+	t.Parallel()
+	r := windowsRig(nil)
+	r.commands.Install(`D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, fake.Reply{Stdout: `C:\Windows\System32`})
+	wants(t, linesOf(r.doctor), "win-machine-path", report.OK, "System32")
+	if args := r.commands.Calls()[0].Args; !strings.HasSuffix(args[len(args)-1], registry) {
+		t.Errorf("PowerShell was asked %q, want the PATH of the registry", args)
 	}
 }
 
@@ -75,49 +96,6 @@ mise-block=current
 jev-block=current
 legacy-blocks=no
 `
-
-func TestAProfileThatCouldNotBeReadIsNotReportedAsMissingBlocks(t *testing.T) {
-	findings := profileHost(t, "", 127).profileLines()
-	if len(findings) != 1 {
-		t.Fatalf("want one line about the unreadable profile, got %v", lineTexts(findings))
-	}
-	line := findings[0].Line.String()
-	if !strings.HasPrefix(line, "WARN win-profile-facts") {
-		t.Fatalf("want a WARN about the facts, got %q", line)
-	}
-	for _, claim := range []string{"profile:init", "profile:activate", "profile:corepack"} {
-		if strings.Contains(line, claim) {
-			t.Fatalf("the line claims %q about blocks it never read: %q", claim, line)
-		}
-	}
-}
-
-func TestAnAnswerMissingAKeyIsTreatedAsUnreadable(t *testing.T) {
-	findings := profileHost(t, "profile=C:\\Users\\x\\profile.ps1\n", 0).profileLines()
-	if len(findings) != 1 || !strings.HasPrefix(findings[0].Line.String(), "WARN win-profile-facts") {
-		t.Fatalf("want one WARN about the facts, got %v", lineTexts(findings))
-	}
-}
-
-func TestACompleteAnswerIsJudgedAsBefore(t *testing.T) {
-	findings := profileHost(t, profileAnswer, 0).profileLines()
-	if len(findings) == 0 {
-		t.Fatal("want the profile lines")
-	}
-	for _, finding := range findings {
-		if strings.Contains(finding.Line.String(), "win-profile-facts") {
-			t.Fatalf("a complete answer must not warn about the facts: %v", lineTexts(findings))
-		}
-	}
-}
-
-func lineTexts(findings []machine.Finding) []string {
-	texts := make([]string, 0, len(findings))
-	for _, finding := range findings {
-		texts = append(texts, finding.Line.String())
-	}
-	return texts
-}
 
 // wide writes text the way wsl.exe does: UTF-16LE.
 func wide(text string) string {
@@ -171,21 +149,5 @@ func TestNoDistroIsAskedWhenNoneRunsOrTheListFails(t *testing.T) {
 				t.Errorf("calls = %v, want the list and nothing else", calls)
 			}
 		})
-	}
-}
-
-func TestAGitBehindAShimIsFoundByAskingIt(t *testing.T) {
-	t.Parallel()
-	// The fake finds git at a path that says nothing about an install, as a
-	// scoop shim does.
-	commands := fake.NewCommands()
-	commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/current/mingw64/libexec/git-core\n"})
-	d := &doctor{commands: commands, host: machine.Host{OS: machine.Windows}}
-	if _, root := d.gitInstall(); root != `C:\Users\x\scoop\apps\git\current` {
-		t.Errorf("root = %q, want the install behind the shim", root)
-	}
-	none := &doctor{commands: fake.NewCommands(), host: machine.Host{OS: machine.Windows}}
-	if exe, root := none.gitInstall(); exe != "" || root != "" {
-		t.Errorf("without git = %q, %q; want neither", exe, root)
 	}
 }

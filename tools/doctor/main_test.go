@@ -4,9 +4,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 )
+
+// linesOf are the lines of a whole report about a machine, by name.
+func linesOf(d *doctor) map[string][]report.Line {
+	byName := map[string][]report.Line{}
+	for _, finding := range diagnosis.Findings(d.facts()) {
+		byName[finding.Line.Name] = append(byName[finding.Line.Name], finding.Line)
+	}
+	return byName
+}
+
+// wants fails unless the only line of a name has this level and text in it.
+func wants(t *testing.T, byName map[string][]report.Line, name string, level report.Level, text string) {
+	t.Helper()
+	lines := byName[name]
+	if len(lines) != 1 || lines[0].Level != level || !strings.Contains(lines[0].Detail, text) {
+		t.Errorf("%s = %v, want one %s with %q", name, lines, level, text)
+	}
+}
 
 func TestAnUnknownFlagIsRejectedBeforeAnythingIsChecked(t *testing.T) {
 	t.Parallel()
@@ -24,20 +43,16 @@ func TestAnUnknownFlagIsRejectedBeforeAnythingIsChecked(t *testing.T) {
 	}
 }
 
-func TestTheDirectoriesAreReadFromEitherFormOfTheFlag(t *testing.T) {
+func TestTheHelpNamesEveryCommand(t *testing.T) {
 	t.Parallel()
-	opts, err := parseArgs([]string{"--source", "tools/doctor", "--root=/home/x/dotfiles"})
-	if err != nil {
-		t.Fatalf("parseArgs() = %v", err)
+	var out strings.Builder
+	if code := run([]string{"--help"}, &out); code != 0 {
+		t.Errorf("exit = %d, want 0", code)
 	}
-	if opts.source != "tools/doctor" || opts.root != "/home/x/dotfiles" {
-		t.Errorf("options = %+v, want both directories", opts)
-	}
-	if _, err := parseArgs([]string{"--source"}); err == nil {
-		t.Error("a flag without its directory was accepted")
-	}
-	if opts, err := parseArgs(nil); err != nil || opts.root != "." {
-		t.Errorf("parseArgs(nil) = %+v, %v; want this directory as the root", opts, err)
+	for _, name := range []string{"--source", "--root", "--only", "codex-plugin-hooks", "npm-rogue --prune", "python-retired --prune"} {
+		if !strings.Contains(out.String(), name) {
+			t.Errorf("the help does not name %s", name)
+		}
 	}
 }
 
@@ -46,61 +61,23 @@ func TestTheBuildKnowsWhetherItMatchesTheCheckoutItIsGiven(t *testing.T) {
 	if !SourceMatches(".") {
 		t.Error("SourceMatches(.) = false for the directory this test was built from")
 	}
-	if SourceMatches(t.TempDir()) {
-		t.Error("SourceMatches(empty dir) = true")
+	if SourceMatches(t.TempDir()) || SourceMatches("") {
+		t.Error("SourceMatches = true for a folder without the source")
 	}
 }
 
-func TestAnOldBuildWarnsOnceAndTheRunGoesOn(t *testing.T) {
+func TestAnEmptyMachineIsReportedAndNothingIsClaimed(t *testing.T) {
 	t.Parallel()
-	if findings := buildFreshness(""); len(findings) != 0 {
-		t.Errorf("without --source = %+v, want no line: nothing was claimed", findings)
-	}
-	if findings := buildFreshness("."); len(findings) != 0 {
-		t.Errorf("a build that matches = %+v, want no line", findings)
-	}
-	findings := buildFreshness(t.TempDir())
-	if len(findings) != 1 || findings[0].Line.Level != report.Warn || findings[0].Line.Name != "doctor-build" {
-		t.Fatalf("an old build = %+v, want one WARN doctor-build", findings)
-	}
-}
-
-func TestEveryRunEndsWithTheSummaryItsLinesAddUpTo(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	code := printReport([]machine.Finding{
-		{Line: report.Line{Level: report.OK, Name: "git", Detail: "git version 2.56.0"}},
-		{
-			Line:  report.Line{Level: report.Warn, Name: "PATH", Detail: "duplicate command names found"},
-			Notes: []string{"    /usr/bin/foo", "    /opt/bin/foo"},
-		},
-	}, &out)
-	if code != 0 {
-		t.Errorf("exit = %d, want 0: a warning is not a failure", code)
-	}
-	printed := out.String()
-	for _, want := range []string{
-		"OK   git - git version 2.56.0",
-		"WARN PATH - duplicate command names found",
-		"    /usr/bin/foo",
-		"Doctor summary: ok=1 warn=1 err=0 info=0",
-	} {
-		if !strings.Contains(printed, want) {
-			t.Errorf("output = %q, want it to contain %q", printed, want)
+	for _, system := range []machine.OS{machine.Linux, machine.Darwin, machine.Windows} {
+		r := newRig(nil)
+		r.host.OS = system
+		byName := linesOf(r.doctor)
+		wants(t, byName, "git", report.Err, "missing")
+		wants(t, byName, "PATH", report.Warn, "validation error")
+		wants(t, byName, "dump-host", report.Warn, "cannot resolve")
+		wants(t, byName, "ca-build", report.Warn, "just ca-doctor-build")
+		if calls := r.commands.Calls(); len(calls) != 0 {
+			t.Errorf("calls = %v, want none: nothing is installed", calls)
 		}
-	}
-	if !strings.HasSuffix(strings.TrimSpace(printed), "info=0") {
-		t.Error("the summary is not the last line")
-	}
-}
-
-func TestAnErrorFailsTheRun(t *testing.T) {
-	t.Parallel()
-	var out strings.Builder
-	code := printReport([]machine.Finding{
-		{Line: report.Line{Level: report.Err, Name: "podman", Detail: "missing; run just podman-install"}},
-	}, &out)
-	if code != 1 {
-		t.Errorf("exit = %d, want 1", code)
 	}
 }

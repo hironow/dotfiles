@@ -36,14 +36,14 @@ func brewfileDockerFree() Rule {
 	)
 }
 
-var dockerPackagesLiteral = regexp.MustCompile(`(?s)var dockerPackages = \[\]string\{(.*?)\}`)
+var dockerPackagesLiteral = regexp.MustCompile(`(?s)func dockerPackages\(\) \[\]string \{\s*return \[\]string\{(.*?)\}`)
 
 var goStringLiteral = regexp.MustCompile(`"([^"]+)"`)
 
 func doctorNamesTheDockerProviders(files map[string]string) []string {
 	m := dockerPackagesLiteral.FindStringSubmatch(files[doctorDockerList])
 	if m == nil {
-		return []string{doctorDockerList + " lost its Docker package list (var dockerPackages = []string{...})"}
+		return []string{doctorDockerList + " lost its Docker package list (func dockerPackages() []string { return []string{...} })"}
 	}
 	var got []string
 	for _, name := range goStringLiteral.FindAllStringSubmatch(m[1], -1) {

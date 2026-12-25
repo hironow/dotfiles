@@ -178,4 +178,6 @@ func (Folders) Rename(from, to string) error {
 
 func (Folders) Remove(path string) error { return os.RemoveAll(path) }
 
+func (Folders) RemoveEmpty(path string) error { return os.Remove(path) }
+
 func (Folders) Lock(path string) (release func(), err error) { return lockFile(path) }

@@ -2170,12 +2170,12 @@ kernel-doctor-build-all:
 # most of all — drops the package into the active node's global each time,
 # shadowing the mise npm-backend version per node version (and EPERM on
 # Windows for a running exe). Removes them across every node version and
-# reshims. Linewise plain-bash wrapper (no shebang) so it runs from
-# PowerShell without cygpath, same as `doctor`. Idempotent.
+# reshims; exits 1 while a copy is still there. Linewise (no shebang) so it
+# runs from PowerShell without cygpath, same as `doctor`. Idempotent.
 [doc('Prune rogue global npm installs of the mise-managed AI CLIs')]
 [group('setup')]
-prune-rogue-npm-globals:
-    @bash scripts/rogue_npm_globals.sh prune
+prune-rogue-npm-globals: doctor-build
+    @output/doctor/doctor npm-rogue --prune
 
 # The retired Coder stack's wrappers were symlinked into ~/.local/bin by a
 # recipe that no longer exists, so nothing else will ever clean them up. Each
@@ -2207,11 +2207,11 @@ prune-retired-cdr-symlinks:
 # pyright executables (pyright as a rogue npm global), `uv tool` mypy / ruff,
 # Homebrew ruff / pyright, mise ruff / ty versions the config no longer pins.
 # `just doctor` lists them under `python-retired`; the mypy VS Code extension is
-# reported but left to the editor. Plain-bash wrapper like the recipe above.
+# reported but left to the editor. Linewise like the recipe above.
 [doc('Remove the Python tools the uv + ruff + ty trio retired')]
 [group('setup')]
-prune-retired-python-tools:
-    @bash scripts/retired_python_tools.sh prune
+prune-retired-python-tools: doctor-build
+    @output/doctor/doctor python-retired --prune
 
 # ADR 0044: move the ruff or ty pin in root/emulator/RTTM/mise at once (justfile uvx
 # gates use lint-group pins + locks), re-lock all three uv projects,
