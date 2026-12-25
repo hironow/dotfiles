@@ -28,7 +28,7 @@ func (p placer) place(records []skills.Record, rules skills.Rules) *skills.Repor
 	report := &skills.Report{}
 	var held []string
 	for _, record := range records {
-		if kind, err := p.disk.KindOf(p.store(record.InstalledDir)); err != nil || !kind.HoldsSkill(record.InstalledDir) {
+		if kind, err := p.disk.LeadsTo(p.store(record.InstalledDir)); err != nil || !kind.HoldsSkill(record.InstalledDir) {
 			report.Missing(record.InstalledDir)
 			continue
 		}
@@ -36,7 +36,7 @@ func (p placer) place(records []skills.Record, rules skills.Rules) *skills.Repor
 	}
 	for _, folder := range p.homes {
 		home := filepath.Join(p.user, folder)
-		if kind, err := p.disk.KindOf(home); err == nil && !kind.MayHoldSkills() {
+		if kind, err := p.disk.LeadsTo(home); err == nil && !kind.MayHoldSkills() {
 			continue
 		}
 		if p.disk.SameFolder(filepath.Join(home, "skills"), p.store("")) {
@@ -77,6 +77,7 @@ func (p placer) placeIn(folder string, held []string, rules skills.Rules, report
 	report.Unlisted(folder, record.Unlisted(present))
 
 	h := &home{placer: p, folder: folder, dir: dir, record: record, report: report}
+	h.dropScraps(present)
 	stuck := h.repairAll()
 	h.rules = skills.Rules{Links: rules.Links && h.takesLinks(), Force: rules.Force}
 	if rules.Links && !h.rules.Links {
@@ -101,6 +102,8 @@ type home struct {
 	record skills.PlacementRecord
 	rules  skills.Rules
 	report *skills.Report
+	// way is how a link here leads to the store.
+	way string
 }
 
 func (h *home) at(name string) string { return filepath.Join(h.dir, name) }
@@ -125,6 +128,18 @@ func (h *home) write(skill string, entry skills.Entry) error {
 	}
 	h.record = changed
 	return nil
+}
+
+// dropScraps removes what a killed run left and no record names.
+func (h *home) dropScraps(present []string) {
+	for _, name := range present {
+		if kind, err := h.disk.KindOf(h.at(name)); err != nil || !skills.Scrap(name, kind) {
+			continue
+		}
+		if err := h.disk.Remove(h.at(name)); err != nil {
+			h.report.Failed(h.folder+"/"+name, err)
+		}
+	}
 }
 
 // repairAll finishes or undoes every swap that an earlier run left half
@@ -189,13 +204,32 @@ func (h *home) find(skill string) (skills.Found, error) {
 	return found, err
 }
 
-// takesLinks tries once per home whether this process may make links there.
+// takesLinks tries once per home whether this process may make links there,
+// and finds the way to the store: a home that is itself a link stands in
+// another folder, and from there only the full path leads to the store. Where
+// neither leads to it, there is no store and so no skill to link.
 func (h *home) takesLinks() bool {
-	probe := h.at(skills.ProbeName(h.token()))
-	if err := h.disk.Link(".", probe); err != nil {
-		return false
+	store := h.store("")
+	for _, way := range []string{skills.WayToStore, store} {
+		h.way = way
+		probe := h.at(skills.ProbeName(h.token()))
+		if err := h.disk.Link(way, probe); err != nil {
+			return false
+		}
+		leads := h.disk.SameFolder(probe, store)
+		if err := h.disk.Remove(probe); err != nil {
+			return false
+		}
+		if leads {
+			return true
+		}
 	}
-	return h.disk.Remove(probe) == nil
+	return true
+}
+
+// link makes a link to a skill of the store.
+func (h *home) link(skill, name string) error {
+	return h.disk.Link(filepath.Join(h.way, skill), h.at(name))
 }
 
 // place makes one skill's name in this home what the core decides.
@@ -221,13 +255,25 @@ func (h *home) place(skill string) error {
 		return h.write(skill, skills.Ours(store))
 	case skills.Replace:
 	}
-	if err := h.swap(skill, found.Kind.Stands()); err != nil {
+	if err := h.put(skill, found.Kind); err != nil {
 		// Put the old one back now; if that fails too, the next run does it.
 		_, again := h.repair(skill)
 		return errors.Join(err, again)
 	}
 	h.report.Placed(decision.Verb, h.folder+"/"+skill)
 	return nil
+}
+
+// put gives a skill's name what the store holds. A link where nothing stands
+// needs no record while it is made: it shows by itself whose it is.
+func (h *home) put(skill string, there skills.Kind) error {
+	if !h.rules.InOneStep(there) {
+		return h.swap(skill, there.Stands())
+	}
+	if err := h.link(skill, skill); err != nil {
+		return err
+	}
+	return h.write(skill, skills.Entry{})
 }
 
 // swap makes the new one under a temporary name, moves the old one aside,
@@ -241,7 +287,7 @@ func (h *home) swap(skill string, occupied bool) error {
 		return err
 	}
 	if h.rules.Links {
-		if err := h.disk.Link(skills.LinkTarget(skill), h.at(tmp)); err != nil {
+		if err := h.link(skill, tmp); err != nil {
 			return err
 		}
 	} else {

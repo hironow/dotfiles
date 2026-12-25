@@ -6,6 +6,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,8 @@ type Reply struct {
 	// StartErr makes the tool fail to start, as a missing permission or a
 	// broken binary would.
 	StartErr error
+	// Hangs makes the tool never answer: only the end of its time stops it.
+	Hangs bool
 }
 
 // Call is one run that happened.
@@ -67,21 +70,31 @@ func (c *Commands) Look(name string) (string, error) {
 	return "/fake/bin/" + name, nil
 }
 
-func (c *Commands) Run(_ context.Context, name string, args ...string) (port.Output, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls = append(c.calls, Call{Name: name, Args: slices.Clone(args)})
-	reply, ok := c.installed[name]
+func (c *Commands) Run(ctx context.Context, name string, args ...string) (port.Output, error) {
+	reply, ok := c.reply(name, args)
 	if !ok {
 		return port.Output{}, fmt.Errorf("%s: not found on PATH", name)
 	}
-	if special, ok := c.answers[strings.Join(append([]string{name}, args...), " ")]; ok {
-		reply = special
+	if reply.Hangs {
+		<-ctx.Done()
+		return port.Output{}, fmt.Errorf("%s: %w", name, ctx.Err())
 	}
 	if reply.StartErr != nil {
 		return port.Output{}, fmt.Errorf("%s: %w", name, reply.StartErr)
 	}
 	return port.Output{Stdout: reply.Stdout, Stderr: reply.Stderr, ExitCode: reply.ExitCode}, nil
+}
+
+// reply notes a run and finds what the tool says to it.
+func (c *Commands) reply(name string, args []string) (Reply, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, Call{Name: name, Args: slices.Clone(args)})
+	reply, ok := c.installed[name]
+	if special, given := c.answers[strings.Join(append([]string{name}, args...), " ")]; ok && given {
+		reply = special
+	}
+	return reply, ok
 }
 
 // Calls returns every run that happened, in order.
@@ -91,12 +104,16 @@ func (c *Commands) Calls() []Call {
 	return slices.Clone(c.calls)
 }
 
-// Files is an in-memory tree. A directory exists when a file under it does.
+// Files is an in-memory tree. A directory exists when a file or a link under
+// it does.
 type Files struct {
 	contents map[string]string
 	links    map[string]string
 	inUse    []string
 }
+
+// Put writes one file.
+func (f *Files) Put(name, body string) { f.contents[clean(name)] = body }
 
 func NewFiles(contents map[string]string) *Files {
 	tree := make(map[string]string, len(contents))
@@ -178,7 +195,7 @@ func (f *Files) Stat(name string) (port.FileInfo, error) {
 func (f *Files) ListDir(name string) ([]string, error) {
 	prefix := clean(name) + "/"
 	var names []string
-	for other := range f.contents {
+	for _, other := range slices.Concat(slices.Collect(maps.Keys(f.contents)), slices.Collect(maps.Keys(f.links))) {
 		rest, found := strings.CutPrefix(other, prefix)
 		if !found {
 			continue
@@ -215,13 +232,14 @@ func (f *Files) Glob(folder, pattern string) ([]string, error) {
 // PersistedEnv is the Windows registry's environment, in memory.
 type PersistedEnv struct {
 	values map[port.Scope]map[string]string
+	closed map[port.Scope]error
 }
 
 func NewPersistedEnv() *PersistedEnv {
-	return &PersistedEnv{values: map[port.Scope]map[string]string{
-		port.User:    {},
-		port.Machine: {},
-	}}
+	return &PersistedEnv{
+		values: map[port.Scope]map[string]string{port.User: {}, port.Machine: {}},
+		closed: map[port.Scope]error{},
+	}
 }
 
 // Set writes a variable of one scope, as the operator or an installer would.
@@ -229,9 +247,12 @@ func (e *PersistedEnv) Set(scope port.Scope, name, value string) {
 	e.values[scope][name] = value
 }
 
+// Fail makes a scope unreadable.
+func (e *PersistedEnv) Fail(scope port.Scope, err error) { e.closed[scope] = err }
+
 func (e *PersistedEnv) Get(scope port.Scope, name string) (string, bool, error) {
 	value, ok := e.values[scope][name]
-	return value, ok, nil
+	return value, ok, e.closed[scope]
 }
 
 // Terminal is the person's terminal in memory: it runs nothing.

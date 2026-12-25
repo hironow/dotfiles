@@ -27,8 +27,8 @@ Missing tools or digest mismatches fail the check.
 
 ## Python scope
 
-The Python check pairs three cores (`doctor_lines`,
-`agent_hook_policy`, `agent_hook_codex_policy`) with their direct adapters
+The Python check reads three cores (`doctor_lines`, `agent_hook_policy`,
+`agent_hook_codex_policy`) and the direct adapters of the two hook policies,
 listed in `PYTHON_ADAPTERS`. It checks the same private snapshot for import
 usage and boundaries. The exceptions permit `Iterable`, `Mapping` and
 `Sequence` in parameter annotations and direct `re.compile` calls on string
@@ -44,9 +44,8 @@ the outer command checks the real checkout before and after the sweep.
 
 This gate checks named units, not every file in their modules.
 
-- The registration plans and doctor output adapters do not cover the entire
-  sync transaction in `agent_hook_sync.py` or the individual diagnostics in
-  `ai_tools_check.py`.
+- The registration plans do not cover the entire sync transaction in
+  `agent_hook_sync.py`.
 - In `tools/agent-hooks/internal`, `process.Search` accepts an executable
   probe, `definition` loads files and caches schemas, `registration` combines
   rendering and CLI I/O, `logline` uses package state and codecs, and

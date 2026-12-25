@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/homes"
@@ -111,6 +112,9 @@ func thisMachine(root string, out io.Writer) (*tool, error) {
 	}, nil
 }
 
+// variables is the environment to look a variable up in.
+func (t *tool) variables() []string { return homes.Readable(runtime.GOOS, t.env) }
+
 func (t *tool) do(command plugins.Command) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	if command.Check {
@@ -149,12 +153,12 @@ func (t *tool) claudeFolders() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	declared, err := homes.Parse(raw)
+	declared, err := homes.Declared(raw, homes.Claude)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", homes.Declaration, err)
+		return nil, err
 	}
 	var folders []string
-	for _, folder := range homes.Of(declared, homes.Claude) {
+	for _, folder := range declared {
 		if info, err := t.files.Stat(filepath.Join(t.user, folder)); err == nil && info.IsDir {
 			folders = append(folders, folder)
 		}

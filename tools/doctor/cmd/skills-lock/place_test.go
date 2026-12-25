@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -111,7 +112,7 @@ func (u *user) leftovers() []string {
 	entries, _ := os.ReadDir(u.path(".claude/skills"))
 	var names []string
 	for _, entry := range entries {
-		if strings.Contains(entry.Name(), ".skills-lock-0") || strings.Contains(entry.Name(), ".new") {
+		if strings.Contains(entry.Name(), ".skills-lock-0") || strings.Contains(entry.Name(), ".new") || strings.Contains(entry.Name(), ".skills-lock-probe-") {
 			names = append(names, entry.Name())
 		}
 	}
@@ -197,6 +198,146 @@ func TestPlaceReportsWhatTheStoreLacks(t *testing.T) {
 	u.wantReport(u.place(system.Folders{}, copies, "ghost", "review"), 1, "not in the store (run restore): ghost", "copied 1", "missing 1")
 }
 
+// A link in the store counts by what it leads to.
+func TestPlaceTakesAStoreLinkForWhatItLeadsTo(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	u.skill("elsewhere/review", "v1")
+	u.put("elsewhere/file", "x")
+	u.must(os.MkdirAll(u.path(".agents/skills"), 0o755))
+	u.must(os.Symlink(u.path("elsewhere/review"), u.path(".agents/skills/review")))
+	u.must(os.Symlink(u.path("gone"), u.path(".agents/skills/ghost")))
+	u.must(os.Symlink(u.path("elsewhere/file"), u.path(".agents/skills/file")))
+	for _, rules := range []skills.Rules{{Links: true}, copies} {
+		u.wantReport(u.place(system.Folders{}, rules, "ghost", "file", "review"), 1,
+			"not in the store (run restore): ghost", "not in the store (run restore): file", "missing 2", "failed 0")
+		if got := u.shows(".claude/skills/review"); got != "v1" {
+			t.Errorf("the home shows %s", got)
+		}
+	}
+	for _, name := range []string{"ghost", "file"} {
+		if _, err := os.Lstat(u.path(".claude/skills/" + name)); err == nil {
+			t.Errorf("it placed %s", name)
+		}
+	}
+}
+
+func TestPlacePassesByAHomeThatLeadsNowhere(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	u.store("v1")
+	u.must(os.Symlink(u.path("gone"), u.path(".codex")))
+	u.wantReport(u.place(system.Folders{}, copies, "review"), 0, "copied    .claude/review", "copied 1", "failed 0")
+}
+
+// An agent home, or its skills folder, can be a link to a folder elsewhere.
+// What stands there then has another way to the store.
+func TestPlaceLinksAHomeThatStandsElsewhere(t *testing.T) {
+	needsLinks(t)
+	links := skills.Rules{Links: true}
+	for _, linked := range []string{".codex", ".codex/skills"} {
+		u := newUser(t)
+		u.store("v1")
+		u.must(os.MkdirAll(u.path("data/far/codex"), 0o755))
+		u.must(os.MkdirAll(filepath.Dir(u.path(linked)), 0o755))
+		u.must(os.Symlink(u.path("data/far/codex"), u.path(linked)))
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "linked 2, copied 0")
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "linked 0, copied 0, refreshed 0, replaced 0")
+		// An earlier run left links here that lead nowhere.
+		u.must(os.Remove(u.path(".codex/skills/review")))
+		u.must(os.Symlink("../../.agents/skills/review", u.path(".codex/skills/review")))
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "replaced 1")
+		for _, home := range []string{".claude", ".codex"} {
+			if got := u.shows(home + "/skills/review"); got != "v1" {
+				t.Errorf("with %s elsewhere %s shows %s", linked, home, got)
+			}
+		}
+	}
+}
+
+func TestPlaceWithoutAStoreSaysOnlyThat(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	report := u.place(system.Folders{}, skills.Rules{Links: true}, "review")
+	u.wantReport(report, 1, "not in the store (run restore): review", "linked 0, copied 0")
+	if got := text(report); strings.Contains(got, "symlinks") {
+		t.Errorf("it speaks of links:\n%s", got)
+	}
+}
+
+// unwritable is a disk that takes no file.
+type unwritable struct{ port.Folders }
+
+func (unwritable) WriteFile(string, []byte) error { return errors.New("it takes no file") }
+
+func TestALinkOnAFreeNameNeedsNoRecord(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	u.store("v1")
+	u.wantReport(u.place(unwritable{system.Folders{}}, skills.Rules{Links: true}, "review"), 0, "linked    .claude/review")
+	if got := u.shows(".claude/skills/review"); got != "v1" {
+		t.Errorf("the home shows %s", got)
+	}
+}
+
+func TestALinkOnAFreeNameForgetsTheCopyThatWasThere(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	u.store("v1")
+	u.place(system.Folders{}, copies, "review")
+	u.must(os.RemoveAll(u.path(".claude/skills/review")))
+	u.wantReport(u.place(system.Folders{}, skills.Rules{Links: true}, "review"), 0, "linked    .claude/review")
+	if record := u.get(".claude/skills/" + skills.RecordFile); record != "" {
+		t.Errorf("the record still says %s", record)
+	}
+}
+
+// A run that is killed cannot clean up. The next one takes away the names
+// that only this tool makes, and nothing that looks like them.
+func TestPlaceTakesAwayWhatAKilledRunLeft(t *testing.T) {
+	u := newUser(t)
+	u.store("v1")
+	drafts := []string{skills.RecordFile + ".12345.new", skills.RecordFile + ".0.new"}
+	strangers := []string{skills.RecordFile + ".mine.new", "notes.12345.new", skills.ProbeName("mine")}
+	for _, name := range slices.Concat(drafts, strangers) {
+		u.put(".claude/skills/"+name, "x")
+	}
+	probe := u.path(".claude/skills/" + skills.ProbeName("00000000000000ff"))
+	linked := os.Symlink(".", probe) == nil
+	u.wantReport(u.place(system.Folders{}, copies, "review"), 0, "copied 1", "failed 0")
+	for _, name := range drafts {
+		if u.get(".claude/skills/"+name) != "" {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	if _, err := os.Lstat(probe); linked && err == nil {
+		t.Error("the probe is still there")
+	}
+	for _, name := range strangers {
+		if u.get(".claude/skills/"+name) != "x" {
+			t.Errorf("it touched %s", name)
+		}
+	}
+}
+
+func TestPlaceSaysWhatItCouldNotTakeAway(t *testing.T) {
+	u := newUser(t)
+	u.store("v1")
+	draft := skills.RecordFile + ".12345.new"
+	u.put(".claude/skills/"+draft, "x")
+	u.wantReport(u.place(keeping{system.Folders{}}, copies, "review"), 1, "copied 1", "not placed: .claude/"+draft+" (in use)")
+}
+
+// keeping refuses to remove a draft.
+type keeping struct{ port.Folders }
+
+func (k keeping) Remove(path string) error {
+	if strings.HasSuffix(path, ".new") {
+		return errors.New("in use")
+	}
+	return k.Folders.Remove(path)
+}
+
 func TestPlaceWritesNothingWhereItCannotTellWhatIsItsOwn(t *testing.T) {
 	broken := map[string]string{
 		"not JSON":               "{",
@@ -271,7 +412,8 @@ func (i *interrupted) write(half, whole func() error) error {
 func none() error { return nil }
 
 func (i *interrupted) WriteFile(path string, text []byte) error {
-	return i.write(none, func() error { return i.Folders.WriteFile(path, text) })
+	draft := func() error { return os.WriteFile(path+".12345.new", text[:len(text)/2], 0o600) }
+	return i.write(draft, func() error { return i.Folders.WriteFile(path, text) })
 }
 
 func (i *interrupted) Rename(from, to string) error {
@@ -310,6 +452,9 @@ func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(t *testing.T) {
 		first    skills.Rules
 		declared bool
 		want     want
+		// writes are what the whole run takes at least; next is the next run.
+		writes int
+		next   skills.Rules
 	}{
 		"nothing there": {
 			start: func(*user) {}, declared: true, want: want{after: []string{"v3"}},
@@ -334,9 +479,26 @@ func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(t *testing.T) {
 			start: func(u *user) { u.skill(".claude/skills/review", "mine") },
 			first: skills.Rules{Force: true}, declared: true, want: want{after: []string{"mine", "v3"}, kept: true},
 		},
+		"a link where nothing is": {
+			start: func(*user) {}, declared: true, want: want{after: []string{"v3"}}, writes: 3,
+			first: skills.Rules{Links: true}, next: skills.Rules{Links: true},
+		},
+		"a link instead of its own copy": {
+			start:    func(u *user) { u.store("v1"); u.place(system.Folders{}, copies, "review") },
+			declared: true, want: want{after: []string{"v3"}},
+			first: skills.Rules{Links: true}, next: skills.Rules{Links: true},
+		},
+		"a link instead of a person's edit, by force": {
+			start: func(u *user) { u.skill(".claude/skills/review", "mine") },
+			first: skills.Rules{Links: true, Force: true}, next: skills.Rules{Links: true},
+			declared: true, want: want{after: []string{"mine", "v3"}, kept: true},
+		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			if c.first.Links {
+				needsLinks(t)
+			}
 			for stop := 1; ; stop++ {
 				u := newUser(t)
 				c.start(u)
@@ -351,7 +513,7 @@ func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(t *testing.T) {
 				if c.declared {
 					names = []string{"review"}
 				}
-				report := u.place(system.Folders{}, copies, names...)
+				report := u.place(system.Folders{}, c.next, names...)
 
 				at := fmt.Sprintf("stopped at write %d", stop)
 				shown := u.shows(".claude/skills/review")
@@ -368,7 +530,7 @@ func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(t *testing.T) {
 					t.Errorf("%s: a person's file: %s", at, got)
 				}
 				if ended {
-					if stop < 6 {
+					if stop <= cmp.Or(c.writes, 5) {
 						t.Fatalf("the run ended after only %d writes: the disk is not what stops it", stop-1)
 					}
 					return

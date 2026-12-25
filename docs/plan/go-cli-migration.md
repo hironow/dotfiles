@@ -61,7 +61,7 @@
 | `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 新しい CLI `tools/dns-records` |
 | `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
 | `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
-| `scripts/skills_lock.py` | 899 | `tools/doctor/cmd/skills-lock` に移した。doctor の検査が読む所だけが、まだ Python に残っている |
+| `scripts/skills_lock.py` | 899 | `tools/doctor/cmd/skills-lock` に移した |
 | `scripts/ollama_host.py` | 1,669 | 新しい CLI `tools/ollama-host`。段階 3 の後、いちばん最後に移す(下の「段階 2 で決めたこと」) |
 
 上から順に進める。ほかから import されず、状態を持たないものを先にした。
@@ -836,7 +836,7 @@ JSON は `github.com/goccy/go-json`。TOML は `~/.codex/config.toml` の `[mcp_
 | `just dump-skills-lock` ほか 5 本 | `skills-lock dump` ほか |
 | `just skills-lock-check` | `skills-lock check` |
 | `scripts/deploy.sh` の `AGENT_STEPS` | `agent-plugins` の 4 つの subcommand |
-| `scripts/harden_env.sh` の `claude_git_bash.py --to-set` | `doctor git-bash --to-set`(binary が無ければ、いまと同じく黙って飛ばす) |
+| `scripts/harden_env.sh` の `claude_git_bash.py --to-set` | `doctor git-bash --to-set`(binary が無ければ、確かめていないと言って先へ進む) |
 | `.cursor/install.sh` の `sed` で `SKILLS_CLI_VERSION` を取る | 同じ値を `dump/harness/skills-cli-version.txt` に置き、両方がそれを読む |
 | `repo-lint` の規則 `doctor-facts` と `justfile-facts` の doctor の行 | 消す。同じ内容は Go のテストになる(ADR-0093: テストはファイルの文言を読まない) |
 
@@ -888,7 +888,7 @@ skill の仕組みは 3 つの場所からなる。
 
 `place` の決まりは次のとおりで、これは変えない。
 
-- symlink が作れる machine では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。
+- symlink が作れる machine では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。home 自体が別の場所への link で、相対では store に届かないときは、絶対パスの symlink にする。
 - 作れない machine では複製を置き、`<home>/skills/.skills-lock-state.json` に `{"<name>": {"mode":"copy","fingerprint":"<sha256>"}}` を記録する。記録と中身が一致する間は、次の回が複製を更新する。
 - 実体が同じ(store そのものを link 越しに見ている)ときは、何もしない。
 - 人が直した複製は残し、`kept` として報告する。`--force` のときだけ置き換える。
@@ -1092,6 +1092,12 @@ commit でいうと、1 から 5 と 7、8、10 は Jev を待たない。6 は 
 | 鍵があると、上の全部が成り立つ | 全状態の検査(209,952 状態) |
 | `next` を store から計算するか、復旧で `next` を `fingerprint` にしないと、自分の複製を人のものと取り違える | 反例(2026-12-25、commit 5 のモデルで見つけ、設計に足した) |
 
+**実装の後に足したこと**(2026-12-25、#841 のレビュー)。
+
+- **何も無い consumer に link を置くときは、置き換えをしない。** 1 回の操作で済み、link は先を見れば自分のものと分かるので、記録も要らない。初回の配置が速くなる(前は skill ごとに記録を書いて、disk に届くのを待っていた)。
+- **書きかけを消す。** 落ちた回は、記録の下書き(`.skills-lock-state.json.<数字>.new`)と、link を試した名前(`.skills-lock-probe-<16 桁>`)を残す。鍵を取って記録を読んだ後に、名前の形と種類(下書きはファイル、試した名前は link)の両方が合うものだけを消す。
+- **store と home は、link の先で見る。** 先が無い link や、ファイルへの link は、skill でも home でもない。`restore` が入れ直せる。
+
 #### 本 2: plugin の移行の記録
 
 `visit_home`(`scripts/claude_plugins.py:468`)は、「移行の plugin を全部止めた」と確かめた後に、`claude-plugins.sync-state.json` を `write_text` で直接書く。
@@ -1153,10 +1159,12 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 6(済) | 移植+切り替え | `internal/homes`、`internal/reconcile`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
 | 7(済) | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8(済) | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ(`internal/codexhooks`、`doctor --only codex-plugin-hooks`)、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
-| 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
+| 9(済) | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
 | 10(済) | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |
 
 10 の結果: 検査に載せると、doctor の shell に業務の判断が 160 か所残っていた。読んだ答え(`machine.Answer`)をそのまま core に渡す形に直し、残った 25 か所には理由を書いた。引数、検査の順番、子の checker の起動のしかた、報告の文は `internal/diagnosis` が決める。
+
+9 の結果: 道具についての判定は `internal/aitools`、agent ごとの checker の選び方は `internal/diagnosis` にある。registry は PowerShell を起こさずに直接読む。`doctor --only codex-plugin-hooks` は `doctor --only ai-tools` に含めた。`win-deploy` が見ていた mise の config は `mise-config` だけが見る。
 
 9 を 2 つに割らないのは、割っても得が無いからである。`internal/aitools` は `jev facts --json` を要るので、どちらの半分も Jev を待つ。`RTK_FILTER_SUBCOMMANDS` の削除も、同じ 9 に入れる。`ai_tools_check.py:717` が毎回この定数を読むので、先に消すと doctor の `rtk-guard` が落ちる。9 の中では、定数が Go と Python に 1 commit だけ並ぶ。`rtk-run-verbs` の規則は RUN の 3 か所だけを見るので、FILTER のこの重なりには触れない。
 
@@ -1216,6 +1224,17 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | `output/doctor` の `agent-plugins` を退かした | 5 本のうち 3 本 → **不合格** |
 
 書き込む側は、本物の `claude` を捨ててよい home に向けて動かした。`agent-plugins headroom-mcp` と `agent-plugins mcp` は足りないものを足し、すぐ後の `--check` は 0 で終わり、2 回目は何もしなかった。人が前から持っていた登録は残った。
+
+9 では、Go の `doctor --only ai-tools` を同じ形で動かした(2026-12-25、Windows、捨ててよい home)。
+
+| 試したこと | 結果 |
+| --- | --- |
+| そのまま | 5 本のうち 5 本が答えた → 合格 |
+| `claude` の subcommand を 1 文字変えた | 5 本のうち 4 本。`WARN agent-plugins - check did not run (exit 2): ERR  agent-plugins-arguments - unknown argument "claudf"` → **不合格** |
+| `codex_hooks_trust.py` の名前を 1 文字変えた | 5 本のうち 4 本 → **不合格** |
+| `output/doctor` の `agent-plugins` を退かした | 5 本のうち 3 本。`WARN agent-plugins - not built, so claude is unchecked -- run: just doctor-build` など → **不合格** |
+
+この PC の本物の home でも、消す前の `ai_tools_check.py` と Go の両方を動かした(読むだけ)。どちらも 27 行で、判定はどの行も同じだった。違いは文面と行の順だけである。合格の条件のうち「終了コードが 0」は、9 からは当てはまらない。`doctor --only` は、WARN か ERR があれば 1 で終わる。
 
 同じ 1 回の実行で分かったこと: Claude home が 1 つも無い一時 home では、`claude-plugins` が `OK - 40 plugin(s) in 0 Claude home(s)`、`claude-rtk-hook` が `OK - in 0 Claude home(s)` を出す。数えるものが無いのに合格に見えるので、Go では「この machine に Claude home が無い」と INFO で出す(下の「元の誤り」に足した)。
 

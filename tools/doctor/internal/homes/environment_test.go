@@ -27,19 +27,32 @@ func TestTheEnvironmentOfAClaudeNamesItsHomeOrNone(t *testing.T) {
 		[]string{"PATH=/bin", "TERM=dumb", "CLAUDE_CONFIG_DIR=/home/me/.claude-work"})
 }
 
-func TestPiKeepsItsPackagesInTheHomeUnlessTold(t *testing.T) {
-	for set, want := range map[string]string{"PATH=/bin": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=/pi": "/pi"} {
-		if got := homes.PiAgent([]string{set}, "/home/me"); got != want {
-			t.Errorf("with %s: %s, want %s", set, got, want)
-		}
+func TestAnAgentKeepsItsThingsInTheHomeUnlessTold(t *testing.T) {
+	for set, want := range map[string][]string{
+		"PATH=/bin":               {"/home/me/.pi/agent", "/home/me/.codex"},
+		"PI_CODING_AGENT_DIR=":    {"/home/me/.pi/agent", "/home/me/.codex"},
+		"PI_CODING_AGENT_DIR=/pi": {"/pi", "/home/me/.codex"},
+		"CODEX_HOME=":             {"/home/me/.pi/agent", "/home/me/.codex"},
+		"CODEX_HOME=/codex":       {"/home/me/.pi/agent", "/codex"},
+	} {
+		wantList(t, "with "+set, []string{homes.PiAgent([]string{set}, "/home/me"), homes.CodexHome([]string{set}, "/home/me")}, want)
 	}
 }
 
 func TestAnEmptyVariableIsAnUnsetOne(t *testing.T) {
-	environment := []string{"PATH=/bin", "Codex_Home=/elsewhere=x", "PI_CODING_AGENT_DIR="}
+	environment := []string{"PATH=/bin", "CODEX_HOME=/elsewhere=x", "PI_CODING_AGENT_DIR="}
 	for name, want := range map[string]string{"CODEX_HOME": "/elsewhere=x", "PI_CODING_AGENT_DIR": "", "HOME": "", "PAT": ""} {
 		if got := homes.Value(environment, name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
+}
+
+func TestOnlyWindowsReadsANameInAnyCase(t *testing.T) {
+	environment := []string{"Path=/bin", "do_not_track=1", "=C:=C:/x"}
+	for system, want := range map[string][]string{"windows": {"/bin", "1"}, "linux": {"", ""}, "darwin": {"", ""}} {
+		readable := homes.Readable(system, environment)
+		wantList(t, "on "+system, []string{homes.Value(readable, "PATH"), homes.Value(readable, "DO_NOT_TRACK")}, want)
+	}
+	wantList(t, "the environment itself", environment, []string{"Path=/bin", "do_not_track=1", "=C:=C:/x"})
 }

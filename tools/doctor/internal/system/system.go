@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/doctor/port"
 )
@@ -24,22 +26,32 @@ func (Commands) Look(name string) (string, error) {
 }
 
 func (Commands) Run(ctx context.Context, name string, args ...string) (port.Output, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	return finish(ctx, exec.CommandContext(ctx, name, args...))
+}
+
+// hangUp is how long a program that ended may keep its output open: a
+// launcher can be gone while the program it started is not.
+const hangUp = 5 * time.Second
+
+// finish runs a program to its end and returns what it printed.
+func finish(ctx context.Context, cmd *exec.Cmd) (port.Output, error) {
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &stdout, &stderr, hangUp
 	err := cmd.Run()
 	out := port.Output{Stdout: stdout.String(), Stderr: stderr.String()}
-	var exitErr *exec.ExitError
+	var exit *exec.ExitError
 	switch {
-	case err == nil:
-	case errors.As(err, &exitErr):
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		// The program itself ended well. What it left running has its output.
+		return out, nil
+	case ctx.Err() != nil:
+		return port.Output{}, fmt.Errorf("no answer in time: %w", ctx.Err())
+	case errors.As(err, &exit):
 		// The tool ran and failed: that is an answer, not an error.
-		out.ExitCode = exitErr.ExitCode()
-	default:
-		return port.Output{}, err
+		out.ExitCode = exit.ExitCode()
+		return out, nil
 	}
-	return out, nil
+	return port.Output{}, err
 }
 
 // Files reads this machine's files. doctor never writes through it.

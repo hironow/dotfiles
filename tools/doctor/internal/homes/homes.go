@@ -72,6 +72,15 @@ func Of(declared []Home, kind string) []string {
 	return folders
 }
 
+// Declared lists the folders of one kind of home that a declaration names.
+func Declared(raw []byte, kind string) ([]string, error) {
+	declared, err := Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", Declaration, err)
+	}
+	return Of(declared, kind), nil
+}
+
 // WithSkills lists the folders that carry skills.
 func WithSkills(declared []Home) []string {
 	var folders []string

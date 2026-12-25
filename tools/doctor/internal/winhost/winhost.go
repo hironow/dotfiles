@@ -145,10 +145,12 @@ func ManagedCLIs() []string {
 }
 
 // linked are those of them that WinGet put on PATH. Windows runs claude.exe,
-// and that is the name WinGet writes.
+// and that is the name WinGet writes, in capitals or not.
 func linked(shims []string) []string {
 	return slices.DeleteFunc(ManagedCLIs(), func(name string) bool {
-		return !slices.Contains(shims, name) && !slices.Contains(shims, name+".exe")
+		return !slices.ContainsFunc(shims, func(shim string) bool {
+			return strings.EqualFold(shim, name) || strings.EqualFold(shim, name+".exe")
+		})
 	})
 }
 
@@ -195,7 +197,6 @@ type ProfileState struct {
 	// JevBlockOutdated is true for a block that calls a launcher this checkout
 	// no longer has: j-cc and j-pi fail in every new PowerShell.
 	JevBlockOutdated bool
-	MiseConfigInSync bool
 }
 
 // ProfileAnswer is what the facts of the PowerShell profile add up to.
@@ -232,8 +233,8 @@ func keysAndValues(text string) map[string]string {
 // scripts/ps_profile_facts.sh does the reading, because the text of the
 // managed blocks belongs to the side that writes them, and doctor must not
 // keep a second copy of it.
-func Profile(script machine.Answer, miseConfigInSync bool) []machine.Finding {
-	answer, unreadable := ProfileFacts(script.ExitCode, keysAndValues(script.Stdout), miseConfigInSync)
+func Profile(script machine.Answer) []machine.Finding {
+	answer, unreadable := ProfileFacts(script.ExitCode, keysAndValues(script.Stdout))
 	if len(unreadable) > 0 {
 		return unreadable
 	}
@@ -248,7 +249,7 @@ func Profile(script machine.Answer, miseConfigInSync bool) []machine.Finding {
 // profile lines are decided from. An answer that did not arrive, or arrived
 // without one of its facts, yields a WARN of its own and no answer: doctor
 // never reports a block as missing when it could not look (ADR-0066).
-func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) (ProfileAnswer, []machine.Finding) {
+func ProfileFacts(exitCode int, facts map[string]string) (ProfileAnswer, []machine.Finding) {
 	if exitCode != 0 {
 		return ProfileAnswer{}, one(report.Warn, "win-profile-facts",
 			"scripts/ps_profile_facts.sh exited "+strconv.Itoa(exitCode)+
@@ -277,7 +278,6 @@ func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) 
 			MiseBlockOutdated:  miseState == "stale",
 			HasJevBlock:        jevState != "absent",
 			JevBlockOutdated:   jevState == "stale",
-			MiseConfigInSync:   miseConfigInSync,
 		},
 		MiseUnclosed:    miseState == "unclosed",
 		JevUnclosed:     jevState == "unclosed",
@@ -285,9 +285,8 @@ func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) 
 	}, nil
 }
 
-// Deployed reports the deployed state as one line. A stale global mise config
-// is the nastiest drift of the three: an ungated sheldon aborts every `mise
-// exec` recipe.
+// Deployed reports the state of the managed blocks as one line. What `just
+// deploy` places besides them, the mise config, is the check mise-config.
 func Deployed(state ProfileState) []machine.Finding {
 	var stale []string
 	for _, block := range []struct {
@@ -312,11 +311,8 @@ func Deployed(state ProfileState) []machine.Finding {
 	if state.JevBlockOutdated {
 		stale = append(stale, "profile:jev-outdated")
 	}
-	if !state.MiseConfigInSync {
-		stale = append(stale, "mise-config")
-	}
 	if len(stale) == 0 {
-		return one(report.OK, "win-deploy", "PowerShell profile blocks + mise config in sync")
+		return one(report.OK, "win-deploy", "PowerShell profile blocks in sync")
 	}
 	return one(report.Warn, "win-deploy", "stale/missing: "+strings.Join(stale, ", ")+" -- run: just deploy")
 }

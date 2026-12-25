@@ -1,3 +1,25 @@
+aitools.go	doctor.aiTooling	d.has(cli)	branch	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTooling	if d.has(cli)	nesting	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTools	aitools.CodexFiles()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.ConfiguredGitBash(d.environ, facts.ClaudeHomes)	pingpong	The setting may stand in the settings of a home, which are read first.
+aitools.go	doctor.aiTools	aitools.Jev(d.host)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.TelemetryVariables()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.copies	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	copies.First()	pingpong	The copy that a shell would run is asked for its version once the copies are known.
+aitools.go	doctor.copies	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.copies	if err == nil && info.Executable	nesting	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.copies	range aitools.FileNames(tool)	nesting	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.filesOf	if info.Exists && !info.IsDir	nesting	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.filesOf	info.Exists && !info.IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.foldersOf	d.look(filepath.Join(place, name)).IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.foldersOf	if d.look(filepath.Join(place, name)).IsDir	nesting	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.text	!info.Exists	branch	That a file is not there is an answer of its own, and no problem with reading it.
 cmd/agent-plugins/claude.go	claudeHome.remember	err != nil || text == nil	branch	The core renders a record that did not change as no text, and that is no write.
 cmd/agent-plugins/claude.go	claudeHome.remember	text == nil	branch	The core renders a record that did not change as no text, and that is no write.
 cmd/agent-plugins/claude.go	claudeHome.visit	check	branch	A check writes nothing, not even the record.
@@ -20,7 +42,7 @@ cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadCodexPlugins(listing, 
 cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadHead(checkout, s.ask(ctx, callLimit, plugins.HeadQuery(checkout)))	pingpong	Reads one listing after the other; the core says what each answer holds, and one that cannot be read stops the agent.
 cmd/agent-plugins/codexagy.go	seat.first	if s.programs[name] != ""	nesting	Takes the first name, in the core's order, that is on this machine.
 cmd/agent-plugins/codexagy.go	seat.first	s.programs[name] != ""	branch	Takes the first name, in the core's order, that is on this machine.
-cmd/agent-plugins/codexagy.go	tool.codexAgy	homes.PiAgent(t.env, t.user)	pingpong	The core names Pi's folder; the bundle for Antigravity lies below it.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	homes.PiAgent(t.variables(), t.user)	pingpong	The core names Pi's folder; the bundle for Antigravity lies below it.
 cmd/agent-plugins/codexagy.go	tool.codexAgy	name == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
 cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Closing(t.said, visited, fmt.Sprintf("EGM %s in %d agent(s)", release.Tag, visited), "neither Codex nor Antigravity is here")	pingpong	Prints the last line, which the core picks from what this run said.
 cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Line(report.Info, "codex not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
@@ -56,6 +78,7 @@ cmd/skills-lock/main.go	tool.attach	err == nil && code == 0	branch	A child worke
 cmd/skills-lock/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
 cmd/skills-lock/main.go	tool.place	report.ExitCode()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
 cmd/skills-lock/main.go	tool.place	report.Messages()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/place.go	home.dropScraps	h.report.Failed(h.folder+"/"+name, err)	pingpong	The core knew the leftover of a killed run by its name and kind; one that cannot be removed is reported.
 cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
 cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder || found.ShowsStore	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
 cmd/skills-lock/place.go	home.find	kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
@@ -70,6 +93,9 @@ cmd/skills-lock/place.go	home.swap	entry.Swapped()	pingpong	The last entry follo
 cmd/skills-lock/place.go	home.swap	h.rules.Links	branch	Makes the new one as the rules say: a link, or a copy whose mark is written before the first rename.
 cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
 cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.takesLinks	if leads	nesting	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	leads	branch	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	skills.ProbeName(h.token())	pingpong	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
 cmd/skills-lock/place.go	home.write	text == nil	branch	The core renders an empty record as no text, and that is no file.
 cmd/skills-lock/place.go	placer.place	if p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	nesting	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
 cmd/skills-lock/place.go	placer.place	p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	branch	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
@@ -120,16 +146,18 @@ gather.go	doctor.codexHooks	codexhooks.FileAt(name, text, problem)	pingpong	The 
 gather.go	doctor.codexHooks	d.host.OS != machine.Windows	branch	These hooks open a window on Windows only, so Codex is not asked elsewhere: its answer takes seconds.
 gather.go	doctor.facts	d.host.OS == machine.Windows	branch	Only a Windows host has a registry, a PowerShell profile and WinGet to read.
 gather.go	doctor.facts	d.host.WSL	branch	The recipe looks for Windows folders in PATH, and only a WSL host can have them.
+gather.go	doctor.facts	diagnosis.Checkers(d.host, filepath.ToSlash(d.root), d.env("CA_DOCTOR_OFFLINE"))	pingpong	The core says which checkers to start; what they say goes back to it with everything else.
 gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; what they say goes back to it with everything else.
+gather.go	newDoctor	homes.Readable(runtime.GOOS, os.Environ())	pingpong	The core makes the names of this run's environment comparable before anything is looked up in it.
 integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
 internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
 internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.
-internal/system/folders.go	Folders.KindOf	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/system/folders.go	Folders.KindOf	info.Mode()&fs.ModeSymlink != 0	branch	Translates what the file system says into the core's words.
 internal/system/folders.go	Folders.SameFolder	errA == nil && errB == nil && os.SameFile(one, other)	branch	Only the file system knows whether two paths lead to one folder.
 internal/system/folders.go	filesUnder	!info.IsDir()	branch	Walks into folders and lists files; the core picks among them and sorts them.
 internal/system/folders.go	filesUnder	if !info.IsDir()	nesting	Walks into folders and lists files; the core picks among them and sorts them.
 internal/system/folders.go	filesUnder	range below	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	folderOrFile	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0)	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.

@@ -22,11 +22,10 @@ func deployed() winhost.Facts {
 		PathEntries: []winhost.PathEntry{
 			{Raw: git + `\bin`, Resolved: git + `\bin`}, {Raw: `C:\Windows\System32`, Resolved: `C:\Windows\System32`},
 		},
-		Git:              git + `\cmd\git.exe`,
-		Wsl:              machine.WslProbe{Listed: true, Roots: []machine.DistroRoot{{Distro: "Ubuntu", Mount: "ext4 rw"}}},
-		Profile:          said(profileText),
-		MiseConfigInSync: true,
-		AppData:          `C:\a`, UvToml: true, Jq: true, Shellcheck: true,
+		Git:     git + `\cmd\git.exe`,
+		Wsl:     machine.WslProbe{Listed: true, Roots: []machine.DistroRoot{{Distro: "Ubuntu", Mount: "ext4 rw"}}},
+		Profile: said(profileText),
+		AppData: `C:\a`, UvToml: true, Jq: true, Shellcheck: true,
 		WinGetShims: []string{"claude.exe", "ffmpeg.exe"},
 		MiseWhich:   map[string]machine.Answer{"codex": said("/x"), "claude": {Found: true, ExitCode: 1}},
 	}
@@ -65,7 +64,7 @@ func TestOneBrokenFactChangesOneLine(t *testing.T) {
 		"no APPDATA":          {func(f *winhost.Facts) { f.AppData = "" }, "win-uv-hardening WARN"},
 		"a shadow":            {func(f *winhost.Facts) { f.MiseWhich["claude"] = said("/x") }, "winget-shadow WARN"},
 		"a shadow, no suffix": {func(f *winhost.Facts) { f.WinGetShims = []string{"codex"} }, "winget-shadow WARN"},
-		"another mise config": {func(f *winhost.Facts) { f.MiseConfigInSync = false }, "win-deploy WARN"},
+		"a shadow, capitals":  {func(f *winhost.Facts) { f.WinGetShims = []string{"Codex.EXE"} }, "winget-shadow WARN"},
 		"no profile answer":   {func(f *winhost.Facts) { f.Profile.ExitCode = 3 }, "win-profile-facts WARN"},
 	}
 	healthy := levels(winhost.Report(deployed()))
@@ -89,7 +88,7 @@ func TestAProfileMayHaveMoreThanOneProblem(t *testing.T) {
 	script := said("profile=p\r\nlegacy=l\r\nblock-init=yes\r\nblock-activate=yes\r\nblock-corepack=yes\r\n" +
 		"starship-before-mise=no\r\nmise-block=unclosed\r\njev-block=unclosed\r\nlegacy-blocks=yes\r\n")
 	want := []string{"win-deploy OK", "win-profile-mise-unclosed WARN", "win-profile-jev-unclosed WARN", "win-profile-legacy WARN"}
-	if got := levels(winhost.Profile(script, true)); !slices.Equal(got, want) {
+	if got := levels(winhost.Profile(script)); !slices.Equal(got, want) {
 		t.Errorf("profile = %q, want %q", got, want)
 	}
 }

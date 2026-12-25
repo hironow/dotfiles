@@ -35,14 +35,37 @@ func leadsHome(name string) bool {
 }
 
 // Value reads one variable. An empty one counts as unset, as the agents have
-// it. Windows does not tell the case of a name apart.
+// it.
 func Value(environment []string, name string) string {
 	for _, pair := range environment {
-		if found, value, _ := strings.Cut(pair, "="); strings.EqualFold(found, name) {
+		if found, value, _ := strings.Cut(pair, "="); found == name {
 			return value
 		}
 	}
 	return ""
+}
+
+// Readable is the environment of a run in which Value finds a name as the
+// system does. Windows does not tell the case of a name apart, so there every
+// name gets capitals. A child gets the environment as it was.
+func Readable(system string, environment []string) []string {
+	if system != "windows" {
+		return environment
+	}
+	readable := make([]string, 0, len(environment))
+	for _, pair := range environment {
+		name, value, _ := strings.Cut(pair, "=")
+		readable = append(readable, strings.ToUpper(name)+"="+value)
+	}
+	return readable
+}
+
+// CodexHome is the home of Codex.
+func CodexHome(environment []string, user string) string {
+	if set := Value(environment, "CODEX_HOME"); set != "" {
+		return set
+	}
+	return path.Join(user, ".codex")
 }
 
 // PiAgent is the folder where Pi keeps what belongs to one user.

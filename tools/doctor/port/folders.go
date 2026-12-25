@@ -16,13 +16,18 @@ var ErrLocked = errors.New("another run holds the lock")
 type Folders interface {
 	// ReadFile returns nothing for a file that is not there.
 	ReadFile(path string) ([]byte, error)
-	// WriteFile replaces a file: a reader sees the old text or the new one.
+	// WriteFile replaces a file and keeps its mode; a new one is for this
+	// user only. A reader sees the old text or the new one. A run that is
+	// killed can leave a draft next to it: <name>.<digits>.new.
 	WriteFile(path string, text []byte) error
 	// List returns the names directly under a folder, sorted; none when the
 	// folder is not there.
 	List(path string) ([]string, error)
 	// KindOf says what stands at a path, without following a link there.
 	KindOf(path string) (skills.Kind, error)
+	// LeadsTo says what stands at a path after every link there is followed;
+	// nothing, when one leads nowhere.
+	LeadsTo(path string) (skills.Kind, error)
 	// SameFolder says whether both paths lead to one folder.
 	SameFolder(a, b string) bool
 	// Fingerprint is the mark of a folder's files.

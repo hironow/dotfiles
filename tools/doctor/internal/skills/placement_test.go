@@ -162,8 +162,9 @@ func TestTheEntryOfASwap(t *testing.T) {
 	}
 }
 
-func TestKindSaysWhatMayHoldSkills(t *testing.T) {
-	for kind, wanted := range map[skills.Kind]bool{skills.Nothing: false, skills.File: false, skills.Folder: true, skills.Link: true} {
+// A link counts by what it leads to. One that leads nowhere holds nothing.
+func TestOnlyAFolderHoldsSkills(t *testing.T) {
+	for kind, wanted := range map[skills.Kind]bool{skills.Nothing: false, skills.File: false, skills.Folder: true, skills.Link: false} {
 		if kind.MayHoldSkills() != wanted || kind.HoldsSkill("review") != wanted {
 			t.Errorf("kind %d: a home %v, a skill %v", kind, kind.MayHoldSkills(), kind.HoldsSkill("review"))
 		}
@@ -172,6 +173,43 @@ func TestKindSaysWhatMayHoldSkills(t *testing.T) {
 		}
 		if kind.HoldsSkill(".trash") {
 			t.Errorf("kind %d: the CLI's trash is no skill", kind)
+		}
+	}
+}
+
+// Only a link on a free name gets there in one step.
+func TestInOneStep(t *testing.T) {
+	links, copies := skills.Rules{Links: true}, skills.Rules{}
+	for _, kind := range []skills.Kind{skills.Nothing, skills.Link, skills.Folder, skills.File} {
+		if got := links.InOneStep(kind); got != (kind == skills.Nothing) {
+			t.Errorf("a link at a name of kind %d: %v", kind, got)
+		}
+		if copies.InOneStep(kind) {
+			t.Errorf("a copy at a name of kind %d is one step", kind)
+		}
+	}
+}
+
+func TestScrapIsOnlyWhatAKilledRunLeaves(t *testing.T) {
+	probe, draft := skills.ProbeName(token), skills.RecordFile+".2718281828.new"
+	if !skills.Scrap(probe, skills.Link) || !skills.Scrap(draft, skills.File) {
+		t.Error("its own probe and its own draft are scrap")
+	}
+	for name, kinds := range map[string][]skills.Kind{
+		probe: {skills.Nothing, skills.Folder, skills.File}, draft: {skills.Nothing, skills.Folder, skills.Link},
+	} {
+		for _, kind := range kinds {
+			if skills.Scrap(name, kind) {
+				t.Errorf("%s of kind %d is not what a run leaves", name, kind)
+			}
+		}
+	}
+	for _, name := range []string{
+		"review", skills.RecordFile, skills.LockFile, tmp, backup, "x" + probe, probe + "0", skills.ProbeName("mine"), skills.ProbeName(""),
+		"x" + draft, draft + "x", skills.RecordFile + ".new", skills.RecordFile + "..new", skills.RecordFile + ".old.new", skills.RecordFile + ".12",
+	} {
+		if skills.Scrap(name, skills.File) || skills.Scrap(name, skills.Link) {
+			t.Errorf("%s is not scrap", name)
 		}
 	}
 }
@@ -218,12 +256,6 @@ func TestDecide(t *testing.T) {
 	}
 	if got := (skills.Entry{}).Decide(skills.Found{Kind: skills.File}, "", copies); got != keep {
 		t.Errorf("a file where the entry has no mark: %+v", got)
-	}
-}
-
-func TestLinkTargetStaysInsideTheUsersHome(t *testing.T) {
-	if got := skills.LinkTarget("review"); got != "../../.agents/skills/review" {
-		t.Errorf("the link says %s", got)
 	}
 }
 

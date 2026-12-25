@@ -16,7 +16,7 @@ const warpEnabled = `{"installed":[{"pluginId":"warp@mk","enabled":true}]}`
 
 // codexHost is a Windows host whose Codex answers as told and whose files are
 // named below the home of Codex.
-func codexHost(t *testing.T, variables map[string]string, codex fake.Reply, codexHome string, files map[string]string) (*doctor, *fake.Commands) {
+func codexHost(t *testing.T, environ []string, codex fake.Reply, codexHome string, files map[string]string) (*doctor, *fake.Commands) {
 	t.Helper()
 	commands := fake.NewCommands()
 	commands.Install("codex", codex)
@@ -25,11 +25,12 @@ func codexHost(t *testing.T, variables map[string]string, codex fake.Reply, code
 		contents[filepath.Join(codexHome, filepath.FromSlash(name))] = text
 	}
 	return &doctor{
-		commands: commands,
-		files:    fake.NewFiles(contents),
-		home:     "/home/x",
-		host:     machine.Host{OS: machine.Windows},
-		env:      func(name string) string { return variables[name] },
+		commands:  commands,
+		files:     fake.NewFiles(contents),
+		persisted: fake.NewPersistedEnv(),
+		home:      "/home/x",
+		host:      machine.Host{OS: machine.Windows},
+		environ:   environ,
 	}, commands
 }
 
@@ -59,7 +60,7 @@ func TestTheHooksOfEveryCachedVersionAreFoundInBothPlaces(t *testing.T) {
 
 func TestTheHomeOfCodexIsTheOneCodexItselfUses(t *testing.T) {
 	t.Parallel()
-	d, _ := codexHost(t, map[string]string{"CODEX_HOME": "/elsewhere"}, fake.Reply{Stdout: warpEnabled}, "/elsewhere",
+	d, _ := codexHost(t, []string{"CODEX_HOME=/elsewhere"}, fake.Reply{Stdout: warpEnabled}, "/elsewhere",
 		map[string]string{"plugins/cache/mk/warp/1.0.0/hooks.json": "{"})
 	findings := codexhooks.Report(d.host, d.codexHooks())
 	if len(findings) != 1 || !strings.Contains(findings[0].Line.Detail, "in mk/warp/1.0.0/hooks.json") {

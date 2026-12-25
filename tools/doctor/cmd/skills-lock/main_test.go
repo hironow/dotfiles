@@ -141,6 +141,42 @@ func TestEveryCommandNeedsTheDeclaration(t *testing.T) {
 	}
 }
 
+func TestOnlyDumpDoesWithoutTheDeclaration(t *testing.T) {
+	b := dumping(t)
+	b.must(os.Remove(filepath.Join(b.checkout, filepath.FromSlash(skills.Declaration))))
+	for _, line := range []string{"check", "restore", "update", "update --only a", "place"} {
+		b.wantRun(line, 1, nil, []string{"❌ cannot read dump/harness/skill-lock.json: there is no such file, or nothing in it"})
+	}
+	b.wantRan()
+	b.commands.Install("gh", fake.Reply{Stdout: "false\n"})
+	b.wantRun("dump", 0, []string{"✅ dumped 2 skills"}, nil)
+	if text := b.declaration(); !strings.Contains(text, public) {
+		t.Errorf("it declared %s", text)
+	}
+}
+
+// A link in the store that leads to no folder is no skill: restore brings it,
+// and dump does not declare it.
+func TestABrokenLinkInTheStoreIsNoSkill(t *testing.T) {
+	needsLinks(t)
+	b := dumping(t, declare("a", public))
+	b.must(os.RemoveAll(b.path(".agents/skills/a")))
+	b.must(os.Symlink("gone", b.path(".agents/skills/a")))
+	b.commands.Install("gh", fake.Reply{Stdout: "false\n"})
+	b.run("dump")
+	if strings.Contains(b.declaration(), public) {
+		t.Errorf("it declared a skill the store does not hold:\n%s", b.declaration())
+	}
+	b = dumping(t, declare("a", public))
+	b.must(os.RemoveAll(b.path(".agents/skills/a")))
+	b.must(os.Symlink("gone", b.path(".agents/skills/a")))
+	b.terminal.Do = func([]string) int { return 1 }
+	b.run("restore")
+	if ran := b.ran(); len(ran) == 0 || !strings.Contains(ran[0], " add ") {
+		t.Errorf("restore ran %q, want the skill added", ran)
+	}
+}
+
 // dumping is a machine whose store holds one skill from a public source and
 // one from a private one.
 func dumping(t *testing.T, committed ...skills.Record) *bench {

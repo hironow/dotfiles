@@ -30,7 +30,6 @@ func TestACheckerIsStartedFromTheCheckout(t *testing.T) {
 		{machine.Linux, "ca", "/c/output/ca-doctor/ca-doctor", []string{"--source", "/c/tools/ca-doctor", "--summary"}},
 		{machine.Windows, "crypto", "/c/output/crypto-doctor/crypto-doctor.exe", []string{"--source", "/c/tools/crypto-doctor", "--summary"}},
 		{machine.Darwin, "kernel", "/c/output/kernel-doctor/kernel-doctor", []string{"--source", "/c/tools/kernel-doctor"}},
-		{machine.Linux, "ai-tools", "uv", []string{"run", "--frozen", "/c/scripts/ai_tools_check.py"}},
 		{machine.Windows, "agent-hook", "uv", []string{"run", "--frozen", "/c/scripts/agent_hook_doctor.py"}},
 		{machine.Linux, "ollama-inspection", "uv", []string{"run", "--frozen", "/c/scripts/ollama_host.py", "--check"}},
 	}
@@ -40,8 +39,8 @@ func TestACheckerIsStartedFromTheCheckout(t *testing.T) {
 			t.Errorf("%s = %q %q, want %q %q", c.name, checker.Program, checker.Args, c.program, c.args)
 		}
 	}
-	if all := Checkers(machine.Host{}, "/c", ""); len(all) != 6 {
-		t.Errorf("checkers = %d, want 6", len(all))
+	if all := Checkers(machine.Host{}, "/c", ""); len(all) != 5 {
+		t.Errorf("checkers = %d, want 5", len(all))
 	}
 }
 
@@ -79,15 +78,14 @@ func TestACheckersAnswerIsBelievedOnlyWhenItFits(t *testing.T) {
 		{"an exit code that does not fit", "crypto", answer(1, "OK   a - b", ""), []string{"WARN crypto-check - checker did not finish"}},
 		{"advice is no error", "kernel", answer(2, "ERR  a - b", ""), []string{"WARN kernel-check - checker did not finish"}},
 		{"advice may warn", "kernel", answer(1, "WARN a - b", ""), []string{"WARN a - b"}},
-		{"no uv", "ai-tools", missing, []string{"WARN ai-tools - uv missing: cannot check rtk / headroom"}},
-		{"no uv for the hook", "agent-hook", missing, []string{"WARN agent-hook - uv missing: cannot check agent-hook"}},
+		{"no uv", "agent-hook", missing, []string{"WARN agent-hook - uv missing: cannot check agent-hook"}},
 		{"no uv for ollama", "ollama-inspection", missing, []string{"WARN ollama-inspection - uv missing: Ollama ownership unverified"}},
-		{"what uv says is no finding", "ai-tools", answer(0, "OK   a - b", "Installed 3 packages"), []string{"OK   a - b"}},
+		{"what uv says is no finding", "agent-hook", answer(0, "OK   a - b", "Installed 3 packages"), []string{"OK   a - b"}},
 		{"a script that crashed", "agent-hook", answer(1, "", "Traceback\nboom"), []string{"WARN agent-hook - check did not run (exit 1): boom"}},
 		{"a host outside its policy", "ollama-inspection", answer(3, "", ""), nil},
-		{"only ollama knows that answer", "ai-tools", answer(3, "", ""), []string{"WARN ai-tools - check did not run (exit 3)"}},
+		{"only ollama knows that answer", "agent-hook", answer(3, "", ""), []string{"WARN agent-hook - check did not run (exit 3)"}},
 		{"a violation is an answer", "ollama-inspection", answer(1, "ERR  a - b", ""), []string{"ERR  a - b"}},
-		{"a line and a doubt", "ai-tools", answer(1, "ERR  a - b", ""), []string{"ERR  a - b", "WARN ai-tools - check did not run (exit 1)"}},
+		{"a line and a doubt", "agent-hook", answer(1, "ERR  a - b", ""), []string{"ERR  a - b", "WARN agent-hook - check did not run (exit 1)"}},
 	}
 	for _, c := range cases {
 		t.Run(c.about, func(t *testing.T) {

@@ -31,7 +31,7 @@ func TestABuiltCheckerRunsFromTheCheckoutWithItsOwnSource(t *testing.T) {
 	for system, suffix := range map[machine.OS]string{machine.Linux: "", machine.Windows: ".exe"} {
 		r := newRig(nil)
 		r.root, r.host.OS = "/checkout", system
-		r.env = func(name string) string { return map[string]string{"CA_DOCTOR_OFFLINE": "1"}[name] }
+		r.environ = []string{"CA_DOCTOR_OFFLINE=1"}
 		r.commands.Install(filepath.FromSlash("/checkout/output/ca-doctor/ca-doctor"+suffix), fake.Reply{Stdout: "OK   ca-roots - fine"})
 		wants(t, linesOf(r.doctor), "ca-roots", report.OK, "fine")
 		want := []string{"--source", "/checkout/tools/ca-doctor", "--summary", "--offline"}
@@ -49,8 +49,6 @@ func TestAnOllamaViolationIsReportedOnceAndNotAsACheckThatDidNotRun(t *testing.T
 	if extra := byName["ollama-inspection"]; len(extra) != 0 {
 		t.Errorf("ollama-inspection = %v, want no line: the check ran and found the violation", extra)
 	}
-	// The other checkers always exit 0, so their exit 1 stays a crash.
-	for _, name := range []string{"ai-tools", "agent-hook"} {
-		wants(t, byName, name, report.Warn, "exit 1")
-	}
+	// The checker of agent-hook always exits 0, so its exit 1 stays a crash.
+	wants(t, byName, "agent-hook", report.Warn, "exit 1")
 }

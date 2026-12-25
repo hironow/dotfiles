@@ -84,7 +84,7 @@ func (t *tool) registries() (mcp.Declared, []mcp.Place, error) {
 	if err != nil {
 		return mcp.Declared{}, nil, fmt.Errorf("cannot read %s: %w", mcp.Declaration, err)
 	}
-	return servers, mcp.Places(filepath.ToSlash(t.user), folders, t.env), nil
+	return servers, mcp.Places(filepath.ToSlash(t.user), folders, t.variables()), nil
 }
 
 // unused says that nobody keeps a registry at a place that need not be there.

@@ -14,7 +14,7 @@ namespace Glossary.AgentHomeWrites
 inductive Term where
   | declaration | store | agentHome | consumer | personsEdit
   | mark | placementRecord | ownCopy | force
-  | swap | swapNames | leftover | nextMark | recovery | placeLock | placeInterruption
+  | swap | swapNames | leftover | nextMark | recovery | placeLock | placeInterruption | scrap
   | migration | confirmation | migrationRecord | personsChoice | migrationInterruption
   deriving DecidableEq, Repr
 
@@ -64,7 +64,7 @@ def terms : List (Entry Term Ctx) := [
 
   -- 置き換え
   { id := swap, label := "置き換え", context := .skill,
-    gloss := "consumer の中身を新しいものにする 4 つの段。一時名で作る、いまのものを退避名へ rename する、一時名を本名へ rename する、退避を消す。2 つの rename の間は、本名が空になる",
+    gloss := "consumer の中身を新しいものにする 4 つの段。一時名で作る、いまのものを退避名へ rename する、一時名を本名へ rename する、退避を消す。2 つの rename の間は、本名が空になる。何も無い consumer に link を置くだけなら、1 回の操作で済むので、使わない",
     defDeps := [consumer],
     anchors := ["tools/doctor/cmd/skills-lock/place.go#) swap(skill string, occupied bool) error"] },
   { id := swapNames, label := "置き換えの名前", context := .skill,
@@ -91,6 +91,10 @@ def terms : List (Entry Term Ctx) := [
     gloss := "置く仕事が、置き換えのどこかで止まること。process が落ちる、machine が落ちる、人が止める、rename が失敗する、のどれでも起きる",
     defDeps := [swap],
     anchors := ["tools/doctor/cmd/skills-lock/place_test.go#func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun("] },
+  { id := scrap, label := "書きかけ", context := .skill,
+    gloss := "落ちた回が home に残す、配置の記録の下書きと、link を置けるか試した名前。配置の記録には載らない。この道具だけが作る名前なので、次の回が配置の鍵を取った後に消す",
+    defDeps := [placementRecord, placeLock, placeInterruption],
+    anchors := ["tools/doctor/internal/skills/placement.go#func Scrap("] },
 
   -- plugin の移行
   { id := migration, label := "移行", context := .plugin,

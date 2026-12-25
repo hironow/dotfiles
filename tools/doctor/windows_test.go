@@ -23,9 +23,7 @@ func windowsRig(contents map[string]string) *rig {
 	r := newRig(contents)
 	r.host.OS = machine.Windows
 	r.home, r.root = windowsHome, "C:/checkout"
-	r.env = func(name string) string {
-		return map[string]string{"APPDATA": windowsHome + "/AppData/Roaming", "SYSTEMROOT": `D:\Windows`}[name]
-	}
+	r.environ = []string{"APPDATA=" + windowsHome + "/AppData/Roaming", `SYSTEMROOT=D:\Windows`}
 	return r
 }
 

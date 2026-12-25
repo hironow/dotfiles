@@ -17,8 +17,22 @@ const (
 	LockFile   = ".skills-lock.lock"
 )
 
+const probeMark = ".skills-lock-probe-"
+
 // ProbeName is the name a run tries a link under, new every time.
-func ProbeName(token string) string { return ".skills-lock-probe-" + token }
+func ProbeName(token string) string { return probeMark + token }
+
+// Scrap says whether what stands at a name in a home is what a killed run
+// leaves there and no record names: the link it tried, or a draft of the
+// record. It knows them by the exact shape of the name and by their kind.
+func Scrap(name string, kind Kind) bool {
+	if token, probe := strings.CutPrefix(name, probeMark); probe {
+		return kind == Link && swapToken{digits: token}.random()
+	}
+	digits, ofRecord := strings.CutPrefix(name, RecordFile+".")
+	digits, draft := strings.CutSuffix(digits, ".new")
+	return kind == File && ofRecord && draft && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
 
 const modeCopy = "copy"
 
@@ -230,13 +244,13 @@ const (
 // Stands says whether anything is there.
 func (k Kind) Stands() bool { return k != Nothing }
 
-// MayHoldSkills says whether an agent home of this kind is one to place
-// skills in. A home that is not there is left alone.
-func (k Kind) MayHoldSkills() bool { return k == Folder || k == Link }
+// MayHoldSkills says whether an agent home that leads to this kind is one to
+// place skills in. A home that is not there is left alone.
+func (k Kind) MayHoldSkills() bool { return k == Folder }
 
-// HoldsSkill says whether what stands at a name in the store is a skill. The
-// CLI keeps its trash there under a hidden name.
-func (k Kind) HoldsSkill(name string) bool { return (k == Folder || k == Link) && folderName(name) }
+// HoldsSkill says whether a name in the store that leads to this kind is a
+// skill. The CLI keeps its trash there under a hidden name.
+func (k Kind) HoldsSkill(name string) bool { return k == Folder && folderName(name) }
 
 // Found is what stands at a skill's name in a home.
 type Found struct {
@@ -254,6 +268,10 @@ type Rules struct {
 	// Force replaces what a person put there.
 	Force bool
 }
+
+// InOneStep says whether the new one gets to a name without a swap: a link
+// where nothing stands. A run that stops leaves all of it or nothing.
+func (r Rules) InOneStep(there Kind) bool { return r.Links && !there.Stands() }
 
 // Action is what to do with a skill's name in a home.
 type Action int
@@ -282,7 +300,8 @@ type Decision struct {
 }
 
 // Decide says what one skill's name in a home becomes. store is the mark of
-// the skill in the store.
+// the skill in the store. The entry is one that is Settled: Decide does not
+// look at Next.
 func (e Entry) Decide(found Found, store string, rules Rules) Decision {
 	if found.ShowsStore {
 		return Decision{Action: LeaveIt}
@@ -314,10 +333,9 @@ func (e Entry) Decide(found Found, store string, rules Rules) Decision {
 // Ours is the entry of a copy that is there and equals the store.
 func Ours(store string) Entry { return Entry{Mode: modeCopy, Fingerprint: store} }
 
-// LinkTarget is what a home's link to a skill in the store says: a path from
-// the home's skills folder, so that the link holds when the user's home
-// moves.
-func LinkTarget(skill string) string { return path.Join("../..", Store, skill) }
+// WayToStore is how the links of a home lead to the store: a path from the
+// home's skills folder, so that they hold when the user's home moves.
+const WayToStore = "../../" + Store
 
 // FingerprintOrder sorts the files of a skill, given as slash paths, in the
 // order their mark is taken: folder by folder, and without case where the

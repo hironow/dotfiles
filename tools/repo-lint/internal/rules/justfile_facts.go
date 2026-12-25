@@ -508,20 +508,20 @@ func serverFacts(r *report, f factFiles) {
 }
 
 func newStatusWired() *regexp.Regexp {
-	return pyRegexp(`(?m)^status: _disk-gc-build\n\s+@output/disk-gc/disk-gc status`)
+	return pyRegexp(`(?m)^status: _disk-gc-build doctor-build\n\s+@output/disk-gc/disk-gc status`)
 }
 
 func newRunHiddenBuild() *regexp.Regexp { return pyRegexp(`(?ms)^run-hidden-build:\n(.*?)(?:^\S|\z)`) }
 
-// runnerFacts: `just status` reads the machine through the built program,
-// and run-hidden is a GUI-subsystem binary that opens no window.
+// runnerFacts: `just status` reads the machine through two programs, both
+// built from this checkout first, and run-hidden is a GUI-subsystem binary that opens no window.
 func runnerFacts(r *report, f factFiles) {
 	runHiddenBuild := newRunHiddenBuild()
 
 	statusWired := newStatusWired()
 
 	if !statusWired.MatchString(f.just) {
-		r.add("`just status` must run the built disk-gc, which reads the machine")
+		r.add("`just status` must build disk-gc and doctor, and run the built disk-gc, which reads the machine")
 	}
 	m := runHiddenBuild.FindStringSubmatch(f.just)
 	for _, s := range []string{"tools/run-hidden", "-H=windowsgui", "output/run-hidden/run-hidden.exe"} {

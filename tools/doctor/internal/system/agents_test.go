@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,6 +31,16 @@ func program(name string) {
 		os.Exit(3)
 	case "hang":
 		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "leave":
+		// What stays behind holds the output longer than anyone waits.
+		self, _ := os.Executable()
+		left := exec.Command(self) //nolint:gosec,noctx // G204: this test binary, which ends by itself.
+		left.Env, left.Stdout = append(os.Environ(), asProgram+"=hang"), os.Stdout
+		if left.Start() != nil {
+			os.Exit(98)
+		}
+		fmt.Print(left.Process.Pid)
 		os.Exit(0)
 	}
 	os.Exit(99)
@@ -71,4 +83,38 @@ func TestAnAgentsToolThatIsNotThereIsNoAnswer(t *testing.T) {
 	if out, err := (system.AgentCli{}).RunIn(t.Context(), t.TempDir(), nil, filepath.Join(t.TempDir(), "gone")); err == nil {
 		t.Errorf("RunIn() = %+v", out)
 	}
+}
+
+func TestAToolThatHangsIsNoAnswer(t *testing.T) {
+	t.Setenv(asProgram, "hang")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if out, err := (system.Commands{}).Run(ctx, self); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Run() = %+v, %v; want no answer in time", out, err)
+	}
+}
+
+func TestAToolThatLeavesAProgramRunningHasAnswered(t *testing.T) {
+	t.Parallel()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := system.AgentCli{}.RunIn(t.Context(), "", append(os.Environ(), asProgram+"=leave"), self)
+	left, errPid := strconv.Atoi(out.Stdout)
+	if err != nil || errPid != nil || out.ExitCode != 0 || out.Stderr != "" {
+		t.Fatalf("RunIn() = %+v, %v; want the answer and no error", out, err)
+	}
+	program, err := os.FindProcess(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := program.Kill(); err != nil {
+		t.Error(err)
+	}
+	_, _ = program.Wait() // Unix knows only its own children
 }

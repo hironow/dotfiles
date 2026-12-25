@@ -204,10 +204,8 @@ func TestAFileIsNamedAfterItsPlaceInTheCache(t *testing.T) {
 		string(file.Text) != "x" || file.Problem != "p" {
 		t.Errorf("FileAt() = %+v", file)
 	}
-	for configured, want := range map[string]string{"": "/home/x/.codex/plugins/cache", "/elsewhere": "/elsewhere/plugins/cache"} {
-		if got := Cache(configured, "/home/x"); got != want {
-			t.Errorf("Cache(%q) = %q, want %q", configured, got, want)
-		}
+	if got := Cache("/home/x/.codex"); got != "/home/x/.codex/plugins/cache" {
+		t.Errorf("the cache is at %q", got)
 	}
 }
 

@@ -161,6 +161,7 @@ func All(goos string, now time.Time) []Rule {
 		piExtensionsTypeOnlyImports(),
 		piRtkExtensionScoped(),
 		codexAgyNamesFollowMise(),
+		rtkRunVerbs(),
 		justFmtPinned(),
 		repoClaudeMdImportsAgents(),
 		wslConfHardens(),

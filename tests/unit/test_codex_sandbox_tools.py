@@ -14,7 +14,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import ai_tools_check
 import codex_sandbox_tools as sandbox
 import sync_agents
 
@@ -60,9 +59,8 @@ def test_other_states_are_ok(state: str) -> None:
     assert sandbox.message(state, "d")[0] == "OK"
 
 
-def test_syncing_codex_fixes_it_and_doctor_checks_it() -> None:
+def test_syncing_codex_fixes_it() -> None:
     assert "codex_sandbox_tools.py" in [step[0] for step in sync_agents.CODEX_STEPS]
-    assert "codex_sandbox_tools.py" in ai_tools_check.CHECKERS["codex"][1]
 
 
 ENV_READABLE = r"""C:\Users\u\.env nn\CodexSandboxUsers:(RX)

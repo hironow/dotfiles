@@ -2,8 +2,11 @@ package main
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/doctor/fake"
+	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 )
@@ -11,7 +14,7 @@ import (
 func TestEveryVersionOfALinuxMachineIsReported(t *testing.T) {
 	t.Parallel()
 	r := newRig(map[string]string{"/mnt/c/Users/x/AppData/Local/Google/Cloud SDK/google-cloud-sdk/bin/gcloud.cmd": ""})
-	r.env = func(name string) string { return map[string]string{"SHELL": "/usr/bin/zsh"}[name] }
+	r.environ = []string{"SHELL=/usr/bin/zsh"}
 	for _, name := range []string{"git", "just", "uv", "mise", "pnpm", "npm", "rustc", "podman", "podman-compose", "zsh"} {
 		r.commands.Install(name, fake.Reply{Stdout: name + " version 7.1\nmore\n"})
 	}
@@ -42,9 +45,7 @@ func TestTheClipboardOfAWslSessionIsLookedForWhereItsVariablesSay(t *testing.T) 
 	r := newRig(map[string]string{"/run/user/1000/wayland-0": ""})
 	r.host.WSL = true
 	r.commands.Install("wl-copy", fake.Reply{})
-	r.env = func(name string) string {
-		return map[string]string{"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/user/1000"}[name]
-	}
+	r.environ = []string{"WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000"}
 	wants(t, linesOf(r.doctor), "wsl-clipboard", report.Warn, "missing")
 	r.commands.Install("wl-paste", fake.Reply{})
 	wants(t, linesOf(r.doctor), "wsl-clipboard", report.OK, "socket present")
@@ -63,4 +64,37 @@ func TestAMacIsAskedForItsHomebrewPackages(t *testing.T) {
 	wants(t, linesOf(r.doctor), "brew-docker", report.Warn, "unchecked")
 	r.commands.Install("brew", fake.Reply{Stdout: "docker\n"})
 	wants(t, linesOf(r.doctor), "brew-docker", report.Warn, "brew uninstall --cask docker")
+}
+
+func TestAToolThatHangsIsGivenUpInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(nil)
+		r.commands.Install("slow", fake.Reply{Hangs: true})
+		started := time.Now()
+		if answer := r.ask("slow", "--version"); answer.ExitCode != 127 || answer.Stderr == "" {
+			t.Errorf("a question that hangs gives %+v", answer)
+		}
+		if took := time.Since(started); took != time.Minute {
+			t.Errorf("a question takes %s, want a minute", took)
+		}
+		started = time.Now()
+		checked := r.checked([]diagnosis.Checker{{Program: "slow"}})
+		if answer := checked[0].Answer; answer.ExitCode != 127 || answer.Stderr == "" {
+			t.Errorf("a checker that hangs gives %+v", answer)
+		}
+		// It asks many tools itself, and agent-plugins stops after 240 s.
+		if took := time.Since(started); took != 5*time.Minute {
+			t.Errorf("a checker takes %s, want five minutes", took)
+		}
+		r.host.OS = machine.Windows
+		r.commands.Install("codex", fake.Reply{Hangs: true})
+		started = time.Now()
+		if listing := r.codexHooks().Listing; listing.ExitCode != 127 {
+			t.Errorf("a Codex that hangs gives %+v", listing)
+		}
+		if took := time.Since(started); took != 5*time.Minute {
+			t.Errorf("the plugins of Codex take %s, want five minutes", took)
+		}
+	})
 }
