@@ -11,7 +11,7 @@ import (
 func said(text string) machine.Answer { return machine.Answer{Found: true, Stdout: text} }
 
 const profileText = "profile=p\nlegacy=l\nblock-init=yes\nblock-activate=yes\nblock-corepack=yes\n" +
-	"starship-before-mise=no\nmise-block=current\nlegacy-blocks=no\n"
+	"starship-before-mise=no\nmise-block=current\njev-block=current\nlegacy-blocks=no\n"
 
 // deployed is a Windows host with nothing to warn about.
 func deployed() winhost.Facts {
@@ -87,8 +87,8 @@ func TestOneBrokenFactChangesOneLine(t *testing.T) {
 func TestAProfileMayHaveMoreThanOneProblem(t *testing.T) {
 	t.Parallel()
 	script := said("profile=p\r\nlegacy=l\r\nblock-init=yes\r\nblock-activate=yes\r\nblock-corepack=yes\r\n" +
-		"starship-before-mise=no\r\nmise-block=unclosed\r\nlegacy-blocks=yes\r\n")
-	want := []string{"win-deploy OK", "win-profile-mise-unclosed WARN", "win-profile-legacy WARN"}
+		"starship-before-mise=no\r\nmise-block=unclosed\r\njev-block=unclosed\r\nlegacy-blocks=yes\r\n")
+	want := []string{"win-deploy OK", "win-profile-mise-unclosed WARN", "win-profile-jev-unclosed WARN", "win-profile-legacy WARN"}
 	if got := levels(winhost.Profile(script, true)); !slices.Equal(got, want) {
 		t.Errorf("profile = %q, want %q", got, want)
 	}

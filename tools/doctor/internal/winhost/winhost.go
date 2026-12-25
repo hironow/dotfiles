@@ -178,7 +178,7 @@ func WinGetShadow(links, miseManaged []string) []machine.Finding {
 		"WinGet copies shadow mise on PATH: "+strings.Join(shadows, " ")+" -- run: winget uninstall --id <package>")
 }
 
-// ProfileState is what was read about this host's deployed state: the three
+// ProfileState is what was read about this host's deployed state: the four
 // managed blocks of the PowerShell profile pwsh really loads, their order,
 // and the global mise config.
 type ProfileState struct {
@@ -191,7 +191,11 @@ type ProfileState struct {
 	// MiseBlockOutdated is true for a block written before ADR-0086, which
 	// activates mise inside GitHub Actions jobs too.
 	MiseBlockOutdated bool
-	MiseConfigInSync  bool
+	HasJevBlock       bool
+	// JevBlockOutdated is true for a block that calls a launcher this checkout
+	// no longer has: j-cc and j-pi fail in every new PowerShell.
+	JevBlockOutdated bool
+	MiseConfigInSync bool
 }
 
 // ProfileAnswer is what the facts of the PowerShell profile add up to.
@@ -200,6 +204,7 @@ type ProfileAnswer struct {
 	Legacy          string
 	State           ProfileState
 	MiseUnclosed    bool
+	JevUnclosed     bool
 	LegacyHasBlocks bool
 }
 
@@ -209,7 +214,7 @@ func profileKeys() []string {
 	return []string{
 		"profile", "legacy",
 		"block-init", "block-activate", "block-corepack",
-		"starship-before-mise", "mise-block", "legacy-blocks",
+		"starship-before-mise", "mise-block", "jev-block", "legacy-blocks",
 	}
 }
 
@@ -234,7 +239,7 @@ func Profile(script machine.Answer, miseConfigInSync bool) []machine.Finding {
 	}
 	return slices.Concat(
 		Deployed(answer.State),
-		ProfileMiseUnclosed(answer.MiseUnclosed, answer.Profile),
+		ProfileUnclosed(answer),
 		ProfileLegacy(answer.Profile, answer.Legacy, answer.LegacyHasBlocks),
 	)
 }
@@ -260,7 +265,7 @@ func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) 
 			"scripts/ps_profile_facts.sh answered without "+strings.Join(missing, " ")+
 				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
 	}
-	miseState := facts["mise-block"]
+	miseState, jevState := facts["mise-block"], facts["jev-block"]
 	return ProfileAnswer{
 		Profile: facts["profile"],
 		Legacy:  facts["legacy"],
@@ -270,9 +275,12 @@ func ProfileFacts(exitCode int, facts map[string]string, miseConfigInSync bool) 
 			HasCorepackBlock:   facts["block-corepack"] == "yes",
 			StarshipBeforeMise: facts["starship-before-mise"] == "yes",
 			MiseBlockOutdated:  miseState == "stale",
+			HasJevBlock:        jevState != "absent",
+			JevBlockOutdated:   jevState == "stale",
 			MiseConfigInSync:   miseConfigInSync,
 		},
 		MiseUnclosed:    miseState == "unclosed",
+		JevUnclosed:     jevState == "unclosed",
 		LegacyHasBlocks: facts["legacy-blocks"] == "yes",
 	}, nil
 }
@@ -289,6 +297,7 @@ func Deployed(state ProfileState) []machine.Finding {
 		{state.HasStarshipBlock, "profile:init"},
 		{state.HasMiseBlock, "profile:activate"},
 		{state.HasCorepackBlock, "profile:corepack"},
+		{state.HasJevBlock, "profile:jev"},
 	} {
 		if !block.present {
 			stale = append(stale, block.name)
@@ -300,6 +309,9 @@ func Deployed(state ProfileState) []machine.Finding {
 	if state.MiseBlockOutdated {
 		stale = append(stale, "profile:mise-activate-outdated")
 	}
+	if state.JevBlockOutdated {
+		stale = append(stale, "profile:jev-outdated")
+	}
 	if !state.MiseConfigInSync {
 		stale = append(stale, "mise-config")
 	}
@@ -309,15 +321,25 @@ func Deployed(state ProfileState) []machine.Finding {
 	return one(report.Warn, "win-deploy", "stale/missing: "+strings.Join(stale, ", ")+" -- run: just deploy")
 }
 
-// ProfileMiseUnclosed reports a mise block with no end marker. deploy never
+// ProfileUnclosed reports the managed blocks with no end marker. deploy never
 // rewrites one, because it may hold the operator's own settings, so doctor
 // asks for a hand. A healthy profile gets no line.
-func ProfileMiseUnclosed(unclosed bool, profile string) []machine.Finding {
-	if !unclosed {
-		return nil
+func ProfileUnclosed(answer ProfileAnswer) []machine.Finding {
+	var findings []machine.Finding
+	for _, block := range []struct {
+		unclosed   bool
+		line, name string
+	}{
+		{answer.MiseUnclosed, "win-profile-mise-unclosed", "mise activate"},
+		{answer.JevUnclosed, "win-profile-jev-unclosed", "Jev launchers"},
+	} {
+		if block.unclosed {
+			findings = append(findings, one(report.Warn, block.line,
+				"the "+block.name+" block in "+answer.Profile+
+					" has no end marker -- close or remove it, then run: just deploy")...)
+		}
 	}
-	return one(report.Warn, "win-profile-mise-unclosed",
-		"the mise activate block in "+profile+" has no end marker -- close or remove it, then run: just deploy")
+	return findings
 }
 
 // ProfileLegacy reports managed blocks left in the profile pwsh does not

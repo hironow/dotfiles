@@ -89,3 +89,33 @@
 | 確認 | `confirmation` | `scripts/claude_plugins.py` | `def converged_migrations(` |
 | 移行の記録 | `migrationRecord` | `scripts/claude_plugins.py` | `def read_state(` |
 
+## Jev の起動と deploy
+
+| 用語 | ID | ファイル | そこにあるべき文字列 |
+|---|---|---|---|
+| 起動 | `launch` | `tools/jev/launch.go` | `func (w World) runLaunch(` |
+| 起動 | `launch` | `.zshrc` | `j-cc() {` |
+| deploy | `deployment` | `tools/jev/pi.go` | `func (w World) installPi(` |
+| proxy 無しの起動 | `directLaunch` | `tools/jev/headroom.go` | `launching without it` |
+| proxy | `proxy` | `tools/jev/headroom.go` | `func (w World) proxyPort(` |
+| 起動の鍵 | `launchLock` | `tools/jev/proxylock_unix.go` | `func (proxyHost) Lock(` |
+| 起動の鍵 | `launchLock` | `tools/jev/proxylock_windows.go` | `func (proxyHost) Lock(` |
+| 起動の鍵 | `launchLock` | `tools/jev/headroom.go` | `release, taken := w.Proxy.Lock(` |
+| 記録 | `proxyRecord` | `tools/jev/internal/proxy/proxy.go` | `func WriteRecord(` |
+| `/health` の答え | `healthAnswer` | `tools/jev/internal/proxy/proxy.go` | `func (h Health) IsHeadroom(` |
+| 待ちの上限 | `readyDeadline` | `tools/jev/headroom.go` | `const readyWait = 60 * time.Second` |
+| 見つけられない proxy | `lostProxy` | `tools/jev/internal/proxy/proxy.go` | `func (r Record) Fresh(` |
+| 置き場所 | `destination` | `tools/jev/pi.go` | `destination := filepath.Join(agentDir, "extensions", name)` |
+| 我々が置いたファイル | `placedByUs` | `tools/jev/internal/piagent/egm.go` | `ExtensionMarker = ` |
+| いまの source と同じファイル | `currentFile` | `tools/jev/internal/piagent/piagent.go` | `func Current(` |
+| 古い我々のコピー | `staleFile` | `tools/jev/internal/piagent/piagent.go` | `ExtensionStale ExtensionState = ` |
+| 人のファイル | `userFile` | `tools/jev/pi.go` | `refusing to replace ` |
+| 引き取り | `takeOver` | `tools/jev/internal/piagent/piagent.go` | `TakeOver Action = "take-over"` |
+| 退役 | `retirement` | `tools/jev/pi.go` | `func (w World) retireExtensions(` |
+| 鍵ファイル | `keyFile` | `tools/jev/internal/keyfile/source.go` | `func Files(` |
+| 権限の判定 | `aclVerdict` | `tools/jev/internal/keyfile/keyfile.go` | `func WindowsPrivate(` |
+| 鍵の受け渡し | `keyHandoff` | `tools/jev/internal/launch/launch.go` | `JEV_KEY_HANDOFF` |
+| 鍵の受け渡し | `keyHandoff` | `config/pi/extensions/jev-sonnet-fallback.ts` | `JEV_KEY_HANDOFF` |
+| 鍵の受け渡し | `keyHandoff` | `tools/jev/launch.go` | `func (w World) extensionReady() bool {` |
+| effort の決め方 | `effortChoice` | `tools/jev/internal/effort/effort.go` | `func FromAnswers(` |
+

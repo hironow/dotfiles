@@ -2,7 +2,6 @@
 
 import os
 import re
-import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,12 +11,13 @@ from _bash_hook import bash_path, resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
-JUSTFILE = (ROOT / "justfile").read_text(encoding="utf-8")
 STEPS_BLOCK = DEPLOY[
     DEPLOY.index("AGENT_STEPS='") : DEPLOY.index('case "$(uname -s)" in')
 ]
+# The first step is the Jev launcher, which runs through its own recipe so the
+# binary is built first; the rest are scripts deploy runs directly.
 AGENT_SCRIPTS = (
-    "install_pi_extensions.py",
+    "jev",
     "codex_agy_plugins.py",
     "claude_plugins.py",
     "headroom_mcp.py",
@@ -37,21 +37,40 @@ needs_posix = pytest.mark.skipif(
 )
 
 
-def _steps() -> list[tuple[str, str]]:
-    # read the assignment as the shell does: a step's text may hold '"'"'
-    assignment = STEPS_BLOCK[: STEPS_BLOCK.index("\nrun_agent_steps()")]
-    (token,) = shlex.split(assignment)
-    body = token.removeprefix("AGENT_STEPS=")
-    return [
-        (script, recipe)
-        for script, recipe, *_what in (line.split() for line in body.splitlines())
-    ]
+JUST = shutil.which("just")
+needs_just = pytest.mark.skipif(JUST is None, reason="needs just")
 
 
-def test_the_agent_step_references_exist() -> None:
-    for script, recipe in _steps():
-        assert (ROOT / "scripts" / script).is_file()
-        assert re.search(rf"^{re.escape(recipe)}\b.*:", JUSTFILE, re.MULTILINE), recipe
+def _just(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(JUST), "--justfile", str(ROOT / "justfile"), *args],
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+@needs_just
+def test_every_recovery_recipe_a_failed_step_names_can_be_run() -> None:
+    # just itself resolves the name, so this asks the task runner, not the file.
+    for recipe in RECOVERY_RECIPES:
+        done = _just("--show", recipe)
+        assert done.returncode == 0, f"{recipe}: {done.stderr}"
+
+
+@needs_just
+def test_the_jev_recipes_build_the_binary_before_they_run_it() -> None:
+    # `just agent-bump egm` rewrites the EGM pin in Go and then runs these two.
+    # Without the build first they would install the binary from before the
+    # bump and report success, which is the one failure nobody would notice.
+    for recipe in ("pi-extensions-install", "jev"):
+        done = _just("--dry-run", recipe)
+        assert done.returncode == 0, f"{recipe}: {done.stderr}"
+        printed = done.stderr + done.stdout
+        build = printed.index("go build -trimpath -o ../../output/jev/")
+        assert build < printed.index("output/jev/jev"), printed
 
 
 def _isolated_deploy(
@@ -107,8 +126,14 @@ def _isolated_deploy(
     if mise:
         stub(
             "just",
-            'test "$3 $4" = "agent-bump --resolve-egm" || exit 1\n'
-            + ('echo "v0.2.0 ' + "a" * 40 + '"' if release else "exit 1"),
+            f'{{ {receipt}; }} >> "$CALLS"\n'
+            'case "$3" in\n'
+            "  agent-bump) "
+            + ('echo "v0.2.0 ' + "a" * 40 + '" ;;' if release else "exit 1 ;;")
+            + "\n"
+            "  pi-extensions-install|doctor-build) ;;\n"
+            "  *) exit 1 ;;\n"
+            "esac",
         )
         log_mise = f'{{ printf "%s\\t" "${{MISE_NODE_COREPACK:-unset}}"; {receipt}; }} >> "$CALLS"'
         stub(
@@ -155,13 +180,17 @@ def test_deploy_runs_the_agent_steps_after_mise_installs(
     tmp_path: Path, uname: str, corepack: str
 ) -> None:
     output, calls, scripts = _isolated_deploy(tmp_path, uname=uname, mise=True)
-    assert output.count("release=v0.2.0 " + "a" * 40) == 3
+    assert output.count("release=v0.2.0 " + "a" * 40) == 2
+    justfile = str(scripts.parent / "justfile")
     assert calls == [
         [corepack, "mise", "-C", "/", "install"],
+        ["just", "--justfile", justfile, "agent-bump", "--resolve-egm"],
+        ["just", "--justfile", justfile, "pi-extensions-install"],
         *(
             [corepack, "mise", "-C", "/", "exec", "--", "python", str(scripts / script)]
-            for script in AGENT_SCRIPTS
+            for script in AGENT_SCRIPTS[1:]
         ),
+        ["just", "--justfile", justfile, "doctor-build"],
     ]
 
 
@@ -171,7 +200,8 @@ def test_release_failure_keeps_plugins_and_runs_mcp(tmp_path: Path) -> None:
         tmp_path, uname="Linux", mise=True, release=False
     )
     assert "EGM" in output
-    assert [call[-1] for call in calls[1:]] == [
+    ran = [call for call in calls if call[0] != "just"]
+    assert [call[-1] for call in ran[1:]] == [
         str(scripts / script) for script in AGENT_SCRIPTS[3:]
     ]
 
@@ -208,8 +238,8 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
     )
     assert done.returncode == 0, done.stderr
     calls = log.read_text(encoding="utf-8").splitlines()
-    assert [call.split()[0] for call in calls] == ["0", "0", "0", "0", "0"]
-    assert tuple(call.rsplit("/", 1)[-1] for call in calls) == AGENT_SCRIPTS
+    assert [call.split()[0] for call in calls] == ["0", "0", "0", "0"]
+    assert tuple(call.rsplit("/", 1)[-1] for call in calls) == AGENT_SCRIPTS[1:]
     assert "WARN: claude_plugins.py failed; run 'just claude-plugins-install'" in (
         done.stdout
     )
@@ -217,21 +247,8 @@ def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) ->
 
 
 @needs_posix
-@pytest.mark.parametrize(
-    ("pi", "python3"),
-    [(True, True), (False, True), (True, False)],
-    ids=["both", "no-pi", "no-python"],
-)
-def test_without_mise_installs_pi_if_possible_and_names_each_skipped_step(
-    tmp_path: Path, pi: bool, python3: bool
-) -> None:
-    stdout, calls, scripts = _isolated_deploy(
-        tmp_path, uname="Linux", mise=False, pi=pi, python3=python3
-    )
-    recipes = re.findall(r"'just ([a-z-]+)'", stdout)
-    if pi and python3:
-        assert calls == [["python3", str(scripts / AGENT_SCRIPTS[0])]]
-        assert sorted(recipes) == sorted(RECOVERY_RECIPES[1:])
-    else:
-        assert calls == []
-        assert sorted(recipes) == sorted(RECOVERY_RECIPES)
+def test_without_mise_names_each_skipped_step(tmp_path: Path) -> None:
+    stdout, calls, _scripts = _isolated_deploy(tmp_path, uname="Linux", mise=False)
+    # Nothing is installed without mise: the Jev binary needs it to be built.
+    assert calls == []
+    assert sorted(re.findall(r"'just ([a-z-]+)'", stdout)) == sorted(RECOVERY_RECIPES)

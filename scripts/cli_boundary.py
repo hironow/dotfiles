@@ -123,6 +123,13 @@ TARGETS = (
     ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/gcloud-auth-check", ("authcheck",)),
+    Target(
+        "tools/jev",
+        ("effort", "keyfile", "launch", "piagent", "proxy", "verdict"),
+        # Turns bytes into values and back; it reads nothing itself.
+        pure_imports=("github.com/goccy/go-json",),
+        every_platform=True,
+    ),
     Target("tools/gcp-cost-audit", ("costaudit",)),
     Target(
         "tools/headroom-compress-measure",
@@ -310,15 +317,11 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
 
 PYTHON_TESTS = {
     "doctor_lines": "doctor_lines",
-    "jev_core": "jev_core",
     "agent_hook_policy": "agent_hook_plan",
     "agent_hook_codex_policy": "agent_hook_codex_plan",
 }
 PYTHON_ADAPTERS = (
     "doctor_output",
-    "jev_launch",
-    "jev_claude_hook",
-    "jev_codex_exec",
     "agent_hook_plan",
     "agent_hook_codex_plan",
 )
@@ -508,12 +511,6 @@ def stage_python(destination: Path) -> None:
         "conftest.py",
         "_checkout_guard.py",
         "_pwsh.py",
-        "jev_effort_cases.json",
-        "jev_codex_cases.json",
-        "jev_questions.json",
-        "test_jev_launch.py",
-        "test_jev_claude_hook.py",
-        "test_jev_codex_exec.py",
         *(f"test_{target}.py" for target in PYTHON_TESTS.values()),
     ):
         _snapshot(ROOT / "tests/unit" / name, tests / name)

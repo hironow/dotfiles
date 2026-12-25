@@ -26,3 +26,10 @@
 | 1 | off にしてから記録を書くまでの間に止まり、その後で人が on に戻すと、次の回はまた off にする。道具には、止める前に落ちたのか、人が戻したのかが見分けられない。それを受け入れるか、on になっている理由を人に聞くか? | 移行, 人の選択, 移行の停止 | 業務側への質問。空白を示す反例: `Spec/agent_home_writes.qnt` `migration_fixed.choiceKept`, `Spec/agent_home_writes.qnt` `migration_record_first.doneMeansTurnedOff` | 未分類 |
 | 2 | 配置の記録に名前の無い残りものは、消さずに、毎回 1 行で知らせるだけにする。だれが、いつ片付けるか? | 残りもの, 置き換えの名前 | 業務側への質問。モデルで示せない理由: 人のファイルかどうかは中身を見た人にしか分からず、道具の状態には現れない | 未分類 |
 
+## Jev の起動と deploy
+
+<!-- questions: 0; with-counterexample: 0; outside-model: 0 -->
+<!-- industry: classified: 0; researched: 0 -->
+
+未決定の主張はない。
+

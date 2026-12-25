@@ -180,9 +180,21 @@ alias cc-c='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-c claude
 alias cc-d='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-d claude'
 
 # Opt-in Jev routing (j-cc = Claude Code, j-pi = Pi). Pass the task before starting;
-# ordinary claude/pi stay unchanged.
-j-cc() { python3 "$HOME/dotfiles/scripts/jev_launch.py" claude "$@"; }
-j-pi() { python3 "$HOME/dotfiles/scripts/jev_launch.py" pi "$@"; }
+# ordinary claude/pi stay unchanged. Without the binary (not built yet, or a
+# checkout that predates it) the host still starts, without routing and without
+# the Jev key in its environment: `just jev-build` restores the routing.
+_jev_launch() {
+  local host="$1"; shift
+  local jev="$HOME/dotfiles/output/jev/jev"
+  if [ -x "$jev" ]; then
+    "$jev" launch "$host" "$@"
+  else
+    echo "Jev: $jev is missing (run just jev-build); starting $host unrouted" >&2
+    env -u TYPESAFE_API_KEY -u TYPESAFE_AI_API_KEY "$host" "$@"
+  fi
+}
+j-cc() { _jev_launch claude "$@"; }
+j-pi() { _jev_launch pi "$@"; }
 
 # eza-backed `ls`/`ll` aliases are defined at EOF (after `mise activate`),
 # because eza is provisioned by mise and only lands on PATH once activate

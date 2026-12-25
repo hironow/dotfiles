@@ -1,0 +1,4 @@
+effort.go	FromAnswers	!hasScore || !hasConfidence	|| -> &&	An unusable answer reads as 0, so a missing confidence is already below the floor and a missing score is already below the hard score; the shortened guard answers medium for the same inputs.
+effort.go	clip	len(runes) <= TaskLimit	<= -> <	A task of exactly TaskLimit runes, sliced to TaskLimit runes, is the same string.
+effort.go	stepUp	model == Astra && level == Low	&& -> ||	CodexFromAnswers reaches stepUp only with Sol at medium, Sol at high, Luna at high or Astra at low, and for each of those four pairs both forms return the same level.
+effort.go	stepUp	model == Sol && level == Medium	&& -> ||	CodexFromAnswers reaches stepUp only with Sol at medium, Sol at high, Luna at high or Astra at low, and for each of those four pairs both forms return the same level.

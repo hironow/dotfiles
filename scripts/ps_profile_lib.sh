@@ -123,15 +123,47 @@ ps_profile_mise_block() {
     '# <<< end dotfiles managed block <<<'
 }
 
-# The mise block's state in $1: absent, unclosed, current or stale
-# (mise_block.awk). A missing file is absent.
-ps_profile_mise_state() {
+# The `Jev launchers` block deploy writes: j-cc and j-pi start the built
+# launcher, or the plain host, without the key, when it is not built.
+ps_profile_jev_block() {
+  cat <<'POWERSHELL'
+# >>> dotfiles managed block: Jev launchers >>>
+function Invoke-Jev {
+  param([string]$JevHost, [string[]]$Rest)
+  $jev = Join-Path $HOME 'dotfiles/output/jev/jev.exe'
+  if (Test-Path -LiteralPath $jev) { & $jev launch $JevHost @Rest; return }
+  Write-Warning "Jev: $jev is missing (run just jev-build); starting $JevHost unrouted"
+  $saved = $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY
+  $env:TYPESAFE_API_KEY = $null; $env:TYPESAFE_AI_API_KEY = $null
+  try { & $JevHost @Rest } finally { $env:TYPESAFE_API_KEY, $env:TYPESAFE_AI_API_KEY = $saved }
+}
+function j-cc { Invoke-Jev claude $args }
+function j-pi { Invoke-Jev pi $args }
+# <<< end dotfiles managed block <<<
+POWERSHELL
+}
+
+# The state in $1 of the block named $2, whose current text is $3: absent,
+# unclosed, current or stale (managed_block.awk). A missing file is absent.
+_ps_profile_block_state() {
   if [ ! -f "$1" ]; then
     printf 'absent\n'
     return 0
   fi
-  PS_MISE_BLOCK="$(ps_profile_mise_block)" \
-    awk -v mode=state -f "$_PS_PROFILE_LIB_DIR/mise_block.awk" "$1"
+  PS_BLOCK="$3" awk -v name="$2" -v mode=state -f "$_PS_PROFILE_LIB_DIR/managed_block.awk" "$1"
+}
+
+ps_profile_mise_state() {
+  _ps_profile_block_state "$1" 'mise activate' "$(ps_profile_mise_block)"
+}
+
+ps_profile_jev_state() {
+  _ps_profile_block_state "$1" 'Jev launchers' "$(ps_profile_jev_block)"
+}
+
+# Succeeds when $1's Jev block has no end marker, like ps_profile_mise_unclosed.
+ps_profile_jev_unclosed() {
+  [ "$(ps_profile_jev_state "$1")" = unclosed ]
 }
 
 # Succeeds when $1 holds a closed mise block that differs from the current one.
@@ -151,8 +183,8 @@ ps_profile_mise_unclosed() {
 ps_profile_mise_upgrade() {
   local tmp rc=0
   tmp="$(mktemp)" || return 1
-  PS_MISE_BLOCK="$(ps_profile_mise_block)" \
-    awk -v mode=upgrade -f "$_PS_PROFILE_LIB_DIR/mise_block.awk" "$1" >"$tmp" \
+  PS_BLOCK="$(ps_profile_mise_block)" \
+    awk -v name='mise activate' -v mode=upgrade -f "$_PS_PROFILE_LIB_DIR/managed_block.awk" "$1" >"$tmp" \
     && cat "$tmp" >"$1" || rc=$?
   rm -f "$tmp"
   return "$rc"

@@ -3,8 +3,8 @@ name: codex-jev
 description: Read-only one-shot analysis through the Codex CLI; Jev picks the gpt-6 model and reasoning effort for each run
 runner:
   type: external-cli
-  command: "@PYTHON@"
-  args: ["@SCRIPT@", "--sandbox", "read-only"]
+  command: "@JEV@"
+  args: ["@COMMAND@", "--sandbox", "read-only"]
   promptDelivery: stdin
 async: true
 systemPromptMode: replace

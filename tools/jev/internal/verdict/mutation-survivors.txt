@@ -1,0 +1,1 @@
+companion.go	split	end < 0	< -> <=	indexFrom searches from index+1, which is at least 1, so it answers -1 or an index of at least 1; it never answers 0, and both forms refuse the same unclosed quotes.
