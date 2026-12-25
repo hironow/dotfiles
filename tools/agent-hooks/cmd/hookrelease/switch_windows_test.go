@@ -84,7 +84,12 @@ func fakeRelease(t *testing.T, root, id string) string {
 	if err := os.WriteFile(path, source, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	// The temporary directory can come under its short name (RUNNER~1).
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }
 
 // TestHelperSleeps is what the copied test binary runs when the switch test

@@ -31,18 +31,8 @@ func TestBinaryNameMatchesWhatTheRendererRequires(t *testing.T) {
 // agent-hook, so native Windows refused the release it had just built.
 func TestIsReleaseAcceptsTheNameTheBuildProduces(t *testing.T) {
 	root := t.TempDir()
-	id := "0123456789abcdef"
-	dir := filepath.Join(root, "releases", id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	name := binaryName(hostTarget())
-	target := filepath.Join(dir, name)
-	if err := os.WriteFile(target, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := isRelease(root, target); err != nil {
-		t.Fatalf("isRelease refuses the built name %q: %v", name, err)
+	if err := isRelease(root, release(t, root, "0123456789abcdef")); err != nil {
+		t.Fatalf("isRelease refuses the built name %q: %v", binaryName(hostTarget()), err)
 	}
 }
 
