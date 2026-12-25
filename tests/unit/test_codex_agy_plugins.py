@@ -15,11 +15,29 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import codex_agy_plugins as plugins
-import install_pi_extensions as installer
 
-TAG = installer.EGM_SOURCE.rpartition("@")[2]
+# The pin itself lives in Go (tools/jev/internal/piagent) and is checked there.
+# Here it is a fixture, so this test says nothing about which tag is current.
+TAG = "v0.2.0"
 VERSION = TAG.removeprefix("v")
-COMMIT = installer.EGM_COMMIT
+COMMIT = "c" * 40
+EGM_RELATIVE = Path("git/github.com/google/elephant-goldfish-model")
+
+
+@pytest.fixture(autouse=True)
+def _release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer as the Jev binary would, without building it."""
+    monkeypatch.setattr(
+        plugins,
+        "egm_release",
+        lambda: {
+            "tag": TAG,
+            "commit": COMMIT,
+            "from": "pinned",
+            "relative": EGM_RELATIVE.as_posix(),
+        },
+    )
+    monkeypatch.setattr(plugins, "egm_relative", lambda: EGM_RELATIVE)
 
 
 def _installed(version: str = VERSION, enabled: bool = True) -> dict:
@@ -130,7 +148,7 @@ def test_antigravity_gets_the_verified_pi_bundle_only_when_it_lacks_it(
     cli = FakeAntigravity(egm)
     # mise names the executable `antigravity` (config/mise/config.toml).
     plugins.install(tmp_path, which=_which({"antigravity"}), run=cli.run)
-    bundle = tmp_path / installer.EGM_RELATIVE
+    bundle = tmp_path / EGM_RELATIVE
     want = [["/bin/antigravity", "plugin", "install", str(bundle)]] if installs else []
     assert cli.ran == want
     assert verified == ([bundle] if installs else [])
@@ -143,15 +161,13 @@ def test_the_agy_name_still_works(
     monkeypatch.setattr(plugins, "verify_egm", lambda _bundle: None)
     cli = FakeAntigravity(None)
     plugins.install(tmp_path, which=_which({"agy"}), run=cli.run)
-    assert cli.ran == [
-        ["/bin/agy", "plugin", "install", str(tmp_path / installer.EGM_RELATIVE)]
-    ]
+    assert cli.ran == [["/bin/agy", "plugin", "install", str(tmp_path / EGM_RELATIVE)]]
 
 
 def test_check_reports_what_antigravity_lacks(tmp_path: Path) -> None:
     cli = FakeAntigravity({"version": "0.1.0", "enabled": True})
     needed = plugins.missing(tmp_path, which=_which({"antigravity"}), run=cli.run)
-    assert needed == [f"antigravity plugin install {tmp_path / installer.EGM_RELATIVE}"]
+    assert needed == [f"antigravity plugin install {tmp_path / EGM_RELATIVE}"]
     assert cli.ran == []  # --check changes nothing
 
 
@@ -183,7 +199,7 @@ def test_an_unreadable_antigravity_list_reinstalls_and_warns(
             "/bin/antigravity",
             "plugin",
             "install",
-            str(tmp_path / installer.EGM_RELATIVE),
+            str(tmp_path / EGM_RELATIVE),
         ]
     ]
     needed = plugins.missing(tmp_path, which=_which({"antigravity"}), run=broken)
@@ -247,16 +263,22 @@ def test_install_removes_the_banned_plugins_from_codex_and_then_has_nothing_to_d
     assert plugins.missing(tmp_path, which=which, run=cli.run) == []
 
 
-def test_deploy_release_drives_both_plugin_installers(
+def test_the_resolved_release_drives_both_plugin_installers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "a" * 40)
+    # What `jev pi egm-release` answers is what both installers follow.
+    monkeypatch.setattr(
+        plugins,
+        "egm_release",
+        lambda: {
+            "tag": "v8.9.7",
+            "commit": "a" * 40,
+            "from": "deploy",
+            "relative": EGM_RELATIVE.as_posix(),
+        },
+    )
     codex = FakeCli(COMMIT, _installed())
     which = _which({"codex", "git"})
-    with pytest.raises(ValueError, match="DOTFILES_EGM"):
-        plugins.install(tmp_path, which=which, run=codex.run)
-    assert not codex.ran
-    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
     assert any(
         "--ref v8.9.7" in step
         for step in plugins.missing(tmp_path, which=which, run=codex.run)
@@ -278,5 +300,5 @@ def test_deploy_release_drives_both_plugin_installers(
     verified: list[Path] = []
     monkeypatch.setattr(plugins, "verify_egm", verified.append)
     plugins.install(tmp_path, which=_which({"antigravity"}), run=agy.run)
-    assert verified == [tmp_path / installer.EGM_RELATIVE]
+    assert verified == [tmp_path / EGM_RELATIVE]
     assert agy.ran == [["/bin/antigravity", "plugin", "install", str(verified[0])]]

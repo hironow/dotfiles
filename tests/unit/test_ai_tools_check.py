@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import ai_tools_check as check
+import jev_cli
 
 MISE_RTK = "/home/u/.local/share/mise/installs/rtk/0.50.0/rtk"
 MISE_HEADROOM = (
@@ -42,7 +43,6 @@ RTK_TELEMETRY = """Telemetry status:
   enabled:       no
   env override:  RTK_TELEMETRY_DISABLED=1 (blocked)
 """
-HEALTH = {"service": "headroom-proxy", "ready": True}
 PROXY_HELP = """Usage: headroom proxy [OPTIONS]
 
   Start the optimization proxy server.
@@ -86,6 +86,7 @@ def _facts(**changes: object) -> check.Facts:
         headroom_proxy_flags=("--host", "--port"),
         codex_files={"hooks.json": "{}", "config.toml": 'model = "gpt"'},
         claude_bash=None,
+        jev_build=check.JevBuild(problem=None, current=True),
         jev_key=check.JevKey(source=".config/jev/env", private=True, has_key=True),
         mise_config=check.MiseConfig(
             live=MISE_CONFIG_TEXT,
@@ -346,10 +347,11 @@ def test_a_codex_check_that_cannot_run_warns() -> None:
 
 
 def test_the_proxy_state_is_shown_but_never_a_problem() -> None:
-    running = _facts(headroom_proxy=(4321, HEALTH))
+    running = _facts(headroom_proxy=(4321, True, True, ("ready", "service")))
     assert _levels(running)["headroom-proxy"] == "OK"
     assert "4321" in _detail(running, "headroom-proxy")
-    assert _levels(_facts(headroom_proxy=(4321, None)))["headroom-proxy"] == "OK"
+    silent = _facts(headroom_proxy=(4321, False, False, ()))
+    assert _levels(silent)["headroom-proxy"] == "OK"
     assert _levels(_facts(headroom_proxy=None))["headroom-proxy"] == "OK"
 
 
@@ -423,7 +425,7 @@ def test_a_headroom_proxy_without_host_and_port_flags_warns() -> None:
         headroom_proxy_help=PROXY_HELP.replace("--port INTEGER", "--listen ADDR")
     )
     assert _levels(facts)["headroom-cli"] == "WARN"
-    assert "proxy_command" in _detail(facts, "headroom-cli")
+    assert "tools/jev" in _detail(facts, "headroom-cli")
 
 
 def test_upstream_checks_wait_for_the_tool_itself() -> None:
@@ -465,9 +467,9 @@ def test_rtk_1_4_nix_is_recorded_as_a_fixed_tool_proxy() -> None:
 
 def test_a_proxy_answering_health_in_a_new_shape_warns() -> None:
     # j-cc would never recognise it: each launch waits, then goes direct
-    facts = _facts(headroom_proxy=(4321, {"status": "ok"}))
+    facts = _facts(headroom_proxy=(4321, False, True, ("status",)))
     assert _levels(facts)["headroom-proxy"] == "WARN"
-    assert "jev_headroom.is_headroom" in _detail(facts, "headroom-proxy")
+    assert "status" in _detail(facts, "headroom-proxy")
 
 
 def test_only_jcc_routes_through_headroom_by_default() -> None:
@@ -617,6 +619,75 @@ def test_the_jev_key_is_checked_without_showing_it(
     facts = _facts(jev_key=key)
     assert _levels(facts)["jev-key"] == level
     assert hint in _detail(facts, "jev-key")
+
+
+def test_without_an_answer_from_jev_nothing_is_said_about_the_key() -> None:
+    # "none" would be wrong: the key may well be there
+    facts = _facts(
+        jev_build=check.JevBuild(problem="output/jev/ holds no jev", current=False),
+        jev_key=check.JevKey(source=None, private=False, has_key=False),
+        headroom_proxy_flags=(),
+    )
+    levels = _levels(facts)
+    assert levels["jev-build"] == "WARN"
+    assert "just jev-build" in _detail(facts, "jev-build")
+    assert not {"jev-key", "headroom-proxy", "headroom-cli"} & set(levels)
+
+
+def test_an_old_jev_still_answers_and_asks_for_a_build() -> None:
+    facts = _facts(jev_build=check.JevBuild(problem=None, current=False))
+    assert _levels(facts)["jev-build"] == "WARN"
+    assert "just jev-build" in _detail(facts, "jev-build")
+    assert _levels(facts)["jev-key"] == "OK"
+
+
+@pytest.mark.parametrize(
+    ("answer", "build", "source"),
+    [
+        (
+            jev_cli.JevMissing("missing"),
+            check.JevBuild(problem="output/jev/ holds no jev", current=False),
+            None,
+        ),
+        # a build from before `--source`
+        (
+            ValueError("usage: jev facts --json\nmore"),
+            check.JevBuild(
+                problem=(
+                    "output/jev/ holds a jev that gives no answer "
+                    "(usage: jev facts --json)"
+                ),
+                current=False,
+            ),
+            None,
+        ),
+        (
+            '{"build_current": false, "key_source": ".config/jev/env"}',
+            check.JevBuild(problem=None, current=False),
+            ".config/jev/env",
+        ),
+        (
+            '{"build_current": true, "key_source": "environment"}',
+            check.JevBuild(problem=None, current=True),
+            "environment",
+        ),
+    ],
+)
+def test_what_jev_answers_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str | Exception,
+    build: object,
+    source: str | None,
+) -> None:
+    def run(*_args: str) -> str:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(jev_cli, "run", run)
+    said, facts = check._jev_facts()
+    assert said == build
+    assert facts.get("key_source") == source
 
 
 def test_a_missing_tool_skips_its_checkers() -> None:

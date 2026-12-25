@@ -50,6 +50,21 @@
 7. 置く仕事は、同じ home に対して同時に 1 つに限る。2 つ重なると、強制を付けていない回が、人の直しを置き換えうる。
 8. plugin の移行は、off にしてから記録を書くまでの間に止まると、人が on に戻した plugin を、次の回がまた off にする。順番を入れ替えても、この隙間は消えない。どうするかは未決。
 
+## 2 つ目の用語集: Jev の起動と deploy
+
+`Glossary/JevLaunch.lean` は、`j-cc` と `j-pi` が Claude Code と Pi を起こすときの言葉を集めたもの。
+`Spec/proxy_handover.qnt` が headroom の proxy の受け渡しを、`Spec/extension_placement.qnt` が
+Pi の home への拡張の置き方をモデルにする。分かったことは
+[docs/findings-jev.md](docs/findings-jev.md) にある。
+
+- 始点は、こちらも「コードはあるが、用語集が無い」(B)。`scripts/jev_*.py` と
+  `scripts/install_pi_extensions.py` を `main` の `eb723173` で読んだ。用語集を書いたときは、
+  既存のコードを変えていない。その後、同じ振る舞いを `tools/jev`(Go)に移し、直した設計の
+  うち鍵・起こす前の記録・中身で見る置き換え・rename による書き込みを入れた。語の anchor は
+  Go の側を指す。
+- 到達したのは段階 1。段階 2 と段階 3 は、していない。
+- **停止**(中断)は、この用語集の中でモデルにしている。
+
 ## 使い方
 
 repo の root で動かす。Lean 4(version は `lean-toolchain`)、Java、Quint(version は `quint-version`)、Apalache、ripgrep が要る。
@@ -66,8 +81,8 @@ just glossary anchor-check  # 用語が指すコードが、まだ在るかだ�
 
 | 種類 | 場所 | 書く人 |
 | --- | --- | --- |
-| 用語、主張、証明 | `Glossary/DiskCleanup.lean`、`Glossary/AgentHomeWrites.lean` | 人か agent |
-| モデル | `Spec/folder_removal.qnt`、`Spec/agent_home_writes.qnt`、`Spec/tests.txt` | 人か agent |
+| 用語、主張、証明 | `Glossary/DiskCleanup.lean`、`Glossary/AgentHomeWrites.lean`、`Glossary/JevLaunch.lean` | 人か agent |
+| モデル | `Spec/*.qnt`、`Spec/tests.txt` | 人か agent |
 | この文書と `docs/findings*.md` | `README.md`、`docs/` | 人か agent |
 | 一覧の文書 | `docs/generated/` | `just glossary generate` だけ |
 | 共通の仕組み | 残りの `Glossary/*.lean`、`Main.lean`、`mod.just` | 変えない(skill の雛形と同じ) |

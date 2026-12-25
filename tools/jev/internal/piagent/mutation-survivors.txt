@@ -1,0 +1,2 @@
+egm.go	DeployRelease	!hasTag || !hasCommit	|| -> &&	The line above returned when both variables are unset, and an unset variable reads as the empty string, which is neither a stable tag nor a full commit. Every input where only one is set is refused by the checks that follow, under both operators.
+egm.go	EGMContext	end < start	< -> <=	The two markers differ and neither is a prefix of the other, so one can never begin where the other does. The lines above accepted exactly one of each, so both indexes are found and end == start is unreachable.

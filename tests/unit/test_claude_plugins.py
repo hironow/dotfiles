@@ -28,6 +28,14 @@ DECLARED = plugins.Declaration(
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_deploy_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer as the Jev binary would with no release from deploy, without
+    building it. Which pair of environment variables deploy accepts is decided
+    and tested in Go (tools/jev/internal/piagent)."""
+    monkeypatch.setattr(plugins, "deploy_egm_release", lambda: None)
+
+
 def test_egm_only_never_reconciles_other_plugins_or_probes_lsp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -706,11 +714,9 @@ def test_the_lsp_check_shares_doctors_time_budget(
 def test_deploy_release_changes_only_the_egm_marketplace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # What `jev pi egm-release` answers is what the declaration follows.
     pinned = plugins.load(plugins.DECLARATION)
-    monkeypatch.setenv("DOTFILES_EGM_TAG", "v8.9.7")
-    with pytest.raises(ValueError, match="DOTFILES_EGM"):
-        plugins.load(plugins.DECLARATION)
-    monkeypatch.setenv("DOTFILES_EGM_COMMIT", "a" * 40)
+    monkeypatch.setattr(plugins, "deploy_egm_release", lambda: ("v8.9.7", "a" * 40))
     selected = plugins.load(plugins.DECLARATION)
     assert selected.marketplaces == {
         **pinned.marketplaces,

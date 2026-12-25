@@ -63,7 +63,7 @@ func pluginInputs() Inputs {
 		instructionHub:    "Use the `provable-glossary` skill.\n",
 		instructionSpokes: map[string]any{"ROOT_AGENTS.md": "Score with the `grilling:grit-grill`\nskill.\n", "ROOT_AGENTS_docs_agents_web-ui.md": "Read the `ui-sdk` skill.\n"},
 		piPackages:        []any{"npm:pi-goal-x", "git:github.com/google/elephant-goldfish-model@v0.1.1"},
-		piInstaller:       "EGM_PACKAGE = \"git:github.com/google/elephant-goldfish-model\"\nEGM_SOURCE = \"git:github.com/google/elephant-goldfish-model@v0.1.1\"\n",
+		jevEGMPins:        "const EGMPackage = \"git:github.com/google/elephant-goldfish-model\"\nconst EGMSource = \"git:github.com/google/elephant-goldfish-model@v0.1.1\"\n",
 		egmReviewer:       egmReviewerText,
 	}
 }
@@ -193,34 +193,34 @@ func TestEGMIsOnePinnedBundleForEveryAgent(t *testing.T) {
 			in[piPackages] = []any{"git:github.com/google/elephant-goldfish-model@v0.1.0"}
 		}, "pi-packages"},
 		{"codex moved back by a later assignment", func(in Inputs) {
-			in[piInstaller] = in[piInstaller].(string) + "EGM_SOURCE = \"git:github.com/google/elephant-goldfish-model@v0.1.0\"\n"
-		}, "EGM_SOURCE"},
+			in[jevEGMPins] = in[jevEGMPins].(string) + "const EGMSource = \"git:github.com/google/elephant-goldfish-model@v0.1.0\"\n"
+		}, "EGMSource"},
 		{"codex moved back by a later commented assignment", func(in Inputs) {
-			in[piInstaller] = in[piInstaller].(string) + "EGM_SOURCE = \"git:github.com/google/elephant-goldfish-model@v0.1.0\"  # stale\n"
-		}, "EGM_SOURCE"},
+			in[jevEGMPins] = in[jevEGMPins].(string) + "const EGMSource = \"git:github.com/google/elephant-goldfish-model@v0.1.0\" // stale\n"
+		}, "EGMSource"},
 		{"codex moved back inside a block", func(in Inputs) {
-			in[piInstaller] = in[piInstaller].(string) + "if True:\n    EGM_SOURCE = \"git:github.com/google/elephant-goldfish-model@v0.1.0\"\n"
-		}, "EGM_SOURCE"},
+			in[jevEGMPins] = in[jevEGMPins].(string) + "func init() {\n\tEGMSource = \"git:github.com/google/elephant-goldfish-model@v0.1.0\"\n}\n"
+		}, "EGMSource"},
 		{"the package moved by an augmented assignment", func(in Inputs) {
-			in[piInstaller] = in[piInstaller].(string) + "EGM_PACKAGE += \"-fork\"\n"
-		}, "EGM_PACKAGE"},
+			in[jevEGMPins] = in[jevEGMPins].(string) + "EGMPackage += \"-fork\"\n"
+		}, "EGMPackage"},
 		{"codex taken from an expression", func(in Inputs) {
-			in[piInstaller] = in[piInstaller].(string) + "EGM_SOURCE = EGM_PACKAGE + \"@v0.1.0\"\n"
-		}, "EGM_SOURCE"},
+			in[jevEGMPins] = "const EGMPackage = \"git:github.com/google/elephant-goldfish-model\"\nconst EGMSource = EGMPackage + \"@v0.1.0\"\n"
+		}, "EGMSource"},
 		{"codex left on the old tag", func(in Inputs) {
-			in[piInstaller] = strings.Replace(in[piInstaller].(string), "@v0.1.1", "@v0.1.0", 1)
-		}, "EGM_SOURCE"},
+			in[jevEGMPins] = strings.Replace(in[jevEGMPins].(string), "@v0.1.1", "@v0.1.0", 1)
+		}, "EGMSource"},
 		{"detached skills", func(in Inputs) {
 			in[skillLock] = map[string]any{"skills": []any{map[string]any{"installed_dir": "egm", "source": "google/elephant-goldfish-model"}}}
 		}, "skill-lock"},
 	})
 }
 
-func TestEGMReadsAnAnnotatedCommentedConstant(t *testing.T) {
+func TestEGMReadsACommentedConstantAndIgnoresAComparison(t *testing.T) {
 	in := pluginInputs()
-	in[piInstaller] = "EGM_PACKAGE: str = \"git:github.com/google/elephant-goldfish-model\"  # the repo\n" +
-		"EGM_SOURCE = \"git:github.com/google/elephant-goldfish-model@v0.1.1\"\n" +
-		"if source == EGM_SOURCE:\n    pass\n"
+	in[jevEGMPins] = "const EGMPackage = \"git:github.com/google/elephant-goldfish-model\" // the repo\n" +
+		"const EGMSource = \"git:github.com/google/elephant-goldfish-model@v0.1.1\"\n" +
+		"EGMSource == other\n"
 	if got := findingsOf(t, egmPinnedBundle(), in); len(got) != 0 {
 		t.Fatalf("findings %v", got)
 	}

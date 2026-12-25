@@ -10,5 +10,17 @@ Spec/agent_home_writes.qnt placement_force_fingerprint
 Spec/agent_home_writes.qnt placement_without_lock
 Spec/agent_home_writes.qnt migration_fixed
 Spec/agent_home_writes.qnt migration_today
+Spec/proxy_handover.qnt now
+Spec/proxy_handover.qnt locked
+Spec/proxy_handover.qnt recorded_first
+Spec/proxy_handover.qnt recorded_with_identity
+Spec/proxy_handover.qnt waits_for_record
+Spec/proxy_handover.qnt shares_ready
+Spec/proxy_handover.qnt waits_without_the_assumption
+Spec/proxy_handover.qnt trusts_the_record
+Spec/extension_placement.qnt exists_only
+Spec/extension_placement.qnt marked_only
+Spec/extension_placement.qnt replaces_anything
+Spec/extension_placement.qnt owned
 Spec/podman_image.qnt one_image
 Spec/podman_image.qnt one_image_untag_fails

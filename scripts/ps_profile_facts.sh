@@ -33,6 +33,7 @@ fi
 
 # absent, unclosed, current or stale.
 printf 'mise-block=%s\n' "$(ps_profile_mise_state "$profile")"
+printf 'jev-block=%s\n' "$(ps_profile_jev_state "$profile")"
 
 if [ "$legacy" != "$profile" ] && grep -qF 'dotfiles managed block:' "$legacy" 2>/dev/null; then
   printf 'legacy-blocks=yes\n'

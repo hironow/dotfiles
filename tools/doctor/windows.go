@@ -142,7 +142,7 @@ func (d *doctor) profileLines() []machine.Finding {
 		return unreadable
 	}
 	findings := winhost.Deployed(answer.State)
-	findings = append(findings, winhost.ProfileMiseUnclosed(answer.MiseUnclosed, answer.Profile)...)
+	findings = append(findings, winhost.ProfileUnclosed(answer)...)
 	return append(findings, winhost.ProfileLegacy(answer.Profile, answer.Legacy, answer.LegacyHasBlocks)...)
 }
 

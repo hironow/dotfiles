@@ -52,7 +52,7 @@ func jsInputs() Inputs {
 			"config/pi/extensions/jev.ts": "import type { ExtensionAPI } from \"@earendil-works/pi-coding-agent\";\nimport { x } from \"./y\";\n",
 		},
 		piRtkExtension: rtkExtensionText,
-		piInstaller:    "VENDORED_SENTINEL = \"// --- upstream rtk.ts follows, unmodified ---\\n\"\n",
+		jevEGMPins:     "const VendoredSentinel = \"// --- upstream rtk.ts follows, unmodified ---\\n\"\n",
 	}
 }
 
@@ -215,7 +215,7 @@ func TestTheVendoredRTKExtensionOnlyRewritesBashAndFailsOpen(t *testing.T) {
 		{"every tool rewritten", edit(`return event.toolName === "bash"`, "return true"), "toolName"},
 		{"no kill switch", edit(`if (process.env.RTK_DISABLED === "1") return`, ""), "RTK_DISABLED"},
 		{"fails closed", edit("// Fail open: never block execution on an unexpected error.", "throw new Error()"), "Fail open"},
-		{"no sentinel constant", func(in Inputs) { in[piInstaller] = "x = 1\n" }, "VENDORED_SENTINEL"},
+		{"no sentinel constant", func(in Inputs) { in[jevEGMPins] = "x := 1\n" }, "VendoredSentinel"},
 	})
 }
 

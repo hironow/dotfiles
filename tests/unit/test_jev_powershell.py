@@ -9,18 +9,26 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from _ps_profile import needs_bash, run_lib
 from _pwsh import resolve_pwsh
 from _zsh_startup import run_zsh
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 
 
+def _jev_block() -> str:
+    """The block deploy writes into the PowerShell profile."""
+    result = run_lib("ps_profile_jev_block")
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+@needs_bash
 def test_powershell_function_syntax() -> None:
     pwsh = resolve_pwsh(os.environ)
     if not pwsh:
         pytest.skip("PowerShell unavailable; Windows CI runs this")
-    functions = DEPLOY.split("cat <<'POWERSHELL'\n", 1)[1].split("\nPOWERSHELL", 1)[0]
+    functions = _jev_block()
     parser = (
         "$tokens=$null; $errors=$null; "
         "[System.Management.Automation.Language.Parser]::ParseInput($env:JEV_FUNCTIONS, "
@@ -39,11 +47,13 @@ def test_powershell_function_syntax() -> None:
         errors="replace",
     )
     assert result.returncode == 0, result.stderr
+    # Without the binary the host still starts, with the task forwarded.
     invoke = (
-        "function mise { $global:seen = @($args) }; "
+        "function Test-Path { $false }; "  # no binary: take the fallback
+        "function pi { $global:seen = @($args) }; "
         "Invoke-Expression $env:JEV_FUNCTIONS; "
         "j-pi 'hello world'; "
-        "if ($global:seen[-1] -ne 'hello world' -or $global:seen[0] -ne 'exec') { exit 1 }"
+        "if ($global:seen[-1] -ne 'hello world') { exit 1 }"
     )
     called = subprocess.run(
         [pwsh, "-NoProfile", "-Command", invoke],
@@ -57,26 +67,28 @@ def test_powershell_function_syntax() -> None:
     assert called.returncode == 0, called.stderr
 
 
+@needs_bash
 @pytest.mark.parametrize(
     ("call", "forwarded"),
     [
-        ("j-cc -r abc 'next step'", ["claude", "-r", "abc", "next step"]),
-        ("j-pi --continue", ["pi", "--continue"]),
-        ("j-cc --resume=abc", ["claude", "--resume=abc"]),
+        ("j-cc -r abc 'next step'", ["-r", "abc", "next step"]),
+        ("j-pi --continue", ["--continue"]),
+        ("j-cc --resume=abc", ["--resume=abc"]),
     ],
 )
 def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -> None:
     # A function without a param block leaves -r / --continue in $args, so
-    # they reach jev_launch.py as the hosts would read them
+    # they reach the host as it would read them
     pwsh = resolve_pwsh(os.environ)
     if not pwsh:
         pytest.skip("PowerShell unavailable; Windows CI runs this")
     env = os.environ.copy()
-    env["JEV_FUNCTIONS"] = DEPLOY.split("cat <<'POWERSHELL'\n", 1)[1].split(
-        "\nPOWERSHELL", 1
-    )[0]
+    env["JEV_FUNCTIONS"] = _jev_block()
     invoke = (
-        "function mise { $global:seen = @($args) }; "
+        "$WarningPreference = 'SilentlyContinue'; "
+        "function Test-Path { $false }; "  # no binary: take the fallback
+        "function claude { $global:seen = @($args) }; "
+        "function pi { $global:seen = @($args) }; "
         "Invoke-Expression $env:JEV_FUNCTIONS; "
         f"{call}; "
         f"($global:seen | Select-Object -Last {len(forwarded)}) -join '|'"
@@ -95,10 +107,18 @@ def test_powershell_forwards_the_resume_flags(call: str, forwarded: list[str]) -
 
 
 def test_the_zsh_launchers_are_short_names(tmp_path: Path) -> None:
+    # run_zsh leaves only fakes on PATH, so the launcher is made here.
+    launcher = tmp_path / "home/dotfiles/output/jev/jev"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        '#!/bin/sh\nprintf "%s\\0" "$0" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    launcher.chmod(0o755)
     output = run_zsh(
         tmp_path,
         r"""
-python3() { printf '%s\0' "$@"; }
 source "$1"
 (( $+functions[j-cc] && $+functions[j-pi] )) || exit 41
 (( ! $+functions[jev-claude] && ! $+functions[jev-pi] )) || exit 42
@@ -106,14 +126,15 @@ j-cc 'two words' '' '日本語 ✅'
 j-pi 'two words' '' '日本語 ✅'
 """,
     )
-    launcher = str(tmp_path / "home/dotfiles/scripts/jev_launch.py")
     assert output.split("\0") == [
-        launcher,
+        str(launcher),
+        "launch",
         "claude",
         "two words",
         "",
         "日本語 ✅",
-        launcher,
+        str(launcher),
+        "launch",
         "pi",
         "two words",
         "",
@@ -126,6 +147,23 @@ BEGIN = "# >>> dotfiles managed block: Jev launchers >>>"
 END = "# <<< end dotfiles managed block <<<"
 OTHER = "# >>> dotfiles managed block: mise activate >>>\nactivate\n" + END
 STALE = f"{BEGIN}\nfunction jev-claude {{ }}\n{END}"
+
+
+@needs_bash
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_the_state_of_the_block_is_known(tmp_path: Path, eol: str) -> None:
+    current = _jev_block()
+    for state, text in {
+        "current": f"$x = 1\n\n{current}{OTHER}\n",
+        "stale": f"$x = 1\n\n{STALE}\n{OTHER}\n",
+        "absent": f"$x = 1\n{OTHER}\n",
+        "unclosed": f"{BEGIN}\nfunction j-cc {{ }}\n$x = 1\n{OTHER}\n",
+    }.items():
+        profile = tmp_path / f"{state}.ps1"
+        profile.write_bytes(text.replace("\n", eol).encode("utf-8"))
+        result = run_lib(f'ps_profile_jev_state "{profile.as_posix()}"')
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == state
 
 
 def _refresh(profile: str) -> str:
