@@ -8,7 +8,7 @@ type Hooks = dict[str, list[dict]]
 
 # after the name comes ` ||` in the sh form, and `;` in the PowerShell form
 _GUARD = re.compile(r"--hook (files-guard|secrets-guard|command-guard)([\s;]|$)")
-# G is whole when it runs each of these once (PR 5 removes the scripts on it)
+# G is whole when it runs each of these once
 GUARDS = ("files-guard", "secrets-guard", "command-guard")
 SCRIPT, BINARY = "script", "binary"
 
@@ -52,26 +52,46 @@ def _emptied(group: dict) -> dict:
 
 def codex_guards(rendered: Mapping[str, Sequence[dict]]) -> Hooks:
     """G: the render's groups whose every handler runs one of agent-hook's
-    three guards, in the render's order (rtk and the formatter wait for PR 5)."""
+    three guards, in the render's order. A home that keeps its scripts gets no
+    other group (rtk, the formatter) of the render."""
     guards: Hooks = {}
     for event, groups in rendered.items():
         for group in groups:
             handlers = _handlers(group)
-            if handlers and all(
-                _GUARD.search(str(h.get("command", ""))) for h in handlers
-            ):
+            if handlers and len(_guards_of(group)) == len(handlers):
                 guards.setdefault(event, []).append(group)
     return guards
 
 
-def _guard_ids(guards: Mapping[str, Sequence[dict]]) -> list[str]:
+def _guards_of(group: dict) -> list[str]:
     return [
         found[1]
-        for groups in guards.values()
-        for group in groups
         for handler in _handlers(group)
         if (found := _GUARD.search(str(handler.get("command", ""))))
     ]
+
+
+def _guard_ids(guards: Mapping[str, Sequence[dict]]) -> list[str]:
+    return [
+        name
+        for groups in guards.values()
+        for group in groups
+        for name in _guards_of(group)
+    ]
+
+
+def with_older_guards(wanted: Hooks, registered: Hooks) -> Hooks:
+    """The wanted groups, and the registered ones that run a guard with
+    another declaration: a session that started before this release trusts
+    only those."""
+    beside = {event: list(groups) for event, groups in wanted.items()}
+    for event, groups in registered.items():
+        beside.setdefault(event, []).extend(
+            group
+            for group in groups
+            if _guards_of(group) and group not in wanted.get(event, [])
+        )
+    return beside
 
 
 def family_groups(
@@ -171,6 +191,7 @@ def check(
     new: Mapping[str, Sequence[dict]],
     owners: Owners,
     changed: frozenset[str],
+    *wanted: Mapping[str, Sequence[dict]],
 ) -> None:
     """Raise PlacementInvalid unless the merge kept what it must keep."""
     for event, groups in old.items():
@@ -191,6 +212,15 @@ def check(
                 raise PlacementInvalid(
                     f"{family} group {event}[{index}] changed, but its family did not"
                 )
+        for hooks in wanted:
+            declared = hooks.get(event, [])
+            for group in declared:
+                pairs = zip(groups, after, strict=False)
+                stayed = sum(was == group == now for was, now in pairs)
+                if stayed < min(groups.count(group), declared.count(group)):
+                    raise PlacementInvalid(
+                        f"a group of {event} that is still wanted moved"
+                    )
     # A handler written where a kept one was is caught above: a group that had
     # handlers is a user's, a retired one, or a family's, and the first two
     # rules keep every user group and every unchanged family as it was.
@@ -206,6 +236,8 @@ class Registration:
     scripts: Hooks | None
     shells_ok: bool
     shells_reason: str
+    older_guards: bool
+    everything: bool
 
 
 @dataclass(frozen=True)
@@ -252,6 +284,12 @@ class Update:
     reason: str
 
 
+def _wanted(facts: Registration, guards: Hooks, existing: Hooks) -> Hooks:
+    """What agent-hook gets registered: the guards, and what the home asks for."""
+    wanted = facts.rendered if facts.everything and facts.rendered else guards
+    return with_older_guards(wanted, existing) if facts.older_guards else wanted
+
+
 def choose(
     operation: str, facts: Registration, ready: Availability, existing: Hooks
 ) -> Update:
@@ -260,7 +298,8 @@ def choose(
     elif not ready.missing and facts.shells_ok:
         assert facts.release is not None
         action = "install" if operation == "install" else "register"
-        binary, mark = ready.guards, False if operation == "install" else facts.marked
+        binary = _wanted(facts, ready.guards, existing)
+        mark = False if operation == "install" else facts.marked
         target = facts.release
     elif existing:
         action, binary, mark, target = (

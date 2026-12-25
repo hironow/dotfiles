@@ -9,6 +9,7 @@ agent-hook's guards (G) beside the scripts, in empty groups or past the end
 import json
 import random
 import sys
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -121,6 +122,38 @@ def test_codex_guards_keeps_the_guard_groups_of_the_render_in_order() -> None:
 def test_codex_guards_wants_every_handler_of_a_group_to_be_a_guard() -> None:
     mixed = {"PreToolUse": [binary("command-guard", "rtk")]}
     assert codex.codex_guards(mixed) == {}
+
+
+RTK, GUARD = binary("rtk"), binary("command-guard")
+OLDER = {**GUARD, "matcher": "Bash|Shell"}
+SHARED = binary("command-guard", "rtk")
+
+
+@pytest.mark.parametrize(
+    ("wanted", "registered", "beside"),
+    [
+        ({"Pre": [GUARD]}, {"Pre": [OLDER]}, {"Pre": [GUARD, OLDER]}),
+        ({"Pre": [OLDER]}, {"Pre": [OLDER, OLDER]}, {"Pre": [OLDER]}),
+        ({"Pre": [RTK]}, {"Pre": [SHARED]}, {"Pre": [RTK, SHARED]}),
+        ({"Pre": [GUARD]}, {"Stop": [OLDER]}, {"Pre": [GUARD], "Stop": [OLDER]}),
+        ({"Pre": [GUARD]}, {"Post": [RTK]}, {"Pre": [GUARD], "Post": []}),
+        ({"Pre": [GUARD]}, {}, {"Pre": [GUARD]}),
+    ],
+    ids=[
+        "another form",
+        "the same form",
+        "one that shares its group",
+        "one in an event of its own",
+        "no guard",
+        "nothing registered",
+    ],
+)
+def test_older_guards_are_the_registered_ones_with_another_declaration(
+    wanted: dict, registered: dict, beside: dict
+) -> None:
+    given = deepcopy(wanted)
+    assert codex.policy.with_older_guards(given, registered) == beside
+    assert given == wanted
 
 
 # ---- merge and check ----
@@ -340,6 +373,53 @@ def test_check_refuses_a_removed_group_or_event() -> None:
         codex.check(old, {"PreToolUse": [empty(), empty()]}, CLASSES, frozenset())
 
 
+SCRIPT = script("guard-codex.sh block-prohibited-commands.sh")
+
+
+@pytest.mark.parametrize("family", ["script", "binary"])
+@pytest.mark.parametrize(
+    ("before", "after", "wanted", "moves"),
+    [
+        ([SCRIPT, GUARD], [RTK, GUARD], [RTK, GUARD], False),
+        ([SCRIPT, GUARD], [GUARD, RTK], [RTK, GUARD], True),
+        ([SCRIPT, GUARD], [empty(), RTK], [RTK, GUARD], True),
+        ([SCRIPT], [empty(), GUARD], [GUARD], False),
+        ([SCRIPT, GUARD], [empty(), empty()], [], False),
+        ([GUARD, GUARD], [empty(), GUARD], [GUARD], False),
+        ([GUARD, GUARD], [GUARD, empty(), GUARD], [GUARD, GUARD], True),
+        ([GUARD], [GUARD, GUARD], [GUARD, GUARD], False),
+    ],
+    ids=[
+        "in its place",
+        "moved",
+        "gone",
+        "new",
+        "no longer wanted",
+        "registered twice, wanted once",
+        "registered twice, one of two moved",
+        "registered once, wanted twice",
+    ],
+)
+def test_check_refuses_to_move_what_is_still_wanted(
+    before: list, after: list, wanted: list, moves: bool, family: str
+) -> None:
+    """The write that takes the scripts away and registers rtk changes both
+    families, and Codex trusts a guard only where it stands."""
+    both = frozenset({"script", "binary"})
+    old, new = {"PreToolUse": before}, {"PreToolUse": after}
+    asked = {"PreToolUse": wanted}
+    expected = (
+        pytest.raises(codex.PlacementInvalid, match="still wanted moved")
+        if moves
+        else nullcontext()
+    )
+    with expected:
+        if family == "script":
+            codex.check(old, new, CLASSES, both, asked, {})
+        else:
+            codex.check(old, new, CLASSES, both, {}, asked)
+
+
 def _random_hooks(rng: random.Random) -> dict:
     makers = [
         lambda i: user(f"u{i}", matcher=rng.choice(["Bash", FILES, None])),
@@ -362,7 +442,7 @@ def test_merge_always_passes_check_on_random_layouts(seed: int) -> None:
     hooks = _random_hooks(rng)
     for desired_binary in (G, {}):
         merged = codex.merge(hooks, F, desired_binary, CLASSES)
-        codex.check(hooks, merged.hooks, CLASSES, merged.changed)
+        codex.check(hooks, merged.hooks, CLASSES, merged.changed, F, desired_binary)
         assert (
             codex.merge(merged.hooks, F, desired_binary, CLASSES).changed == frozenset()
         )

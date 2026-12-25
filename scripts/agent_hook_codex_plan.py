@@ -5,7 +5,8 @@ keys that trust by the hook's position in ~/.codex/hooks.json and a hash of
 its declaration. So a group whose declaration is still wanted never moves,
 and agent-hook's guards (G) go beside the scripts: in an empty group with the
 same matcher, or past the end of the list. A thread that does not trust G yet
-still runs the scripts. PR 5 removes the scripts later.
+still runs the scripts. docs/plan/agent-hooks-script-retirement.md says when
+the scripts and the older guards may go.
 
 Every `hooks` value here is the `hooks` member of hooks.json: event name to
 a list of groups, each `{"matcher": ..., "hooks": [handlers]}`.
@@ -81,8 +82,9 @@ def check(
     new: Mapping[str, Sequence[dict]],
     classes: Classes,
     changed: frozenset[str],
+    *wanted: Mapping[str, Sequence[dict]],
 ) -> None:
-    policy.check(old, new, classes.owners(old), changed)
+    policy.check(old, new, classes.owners(old), changed, *wanted)
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,10 @@ class CodexFacts:
     shells_ok: bool
     shells_reason: str
     classes: Classes
+    # keep the registered guards with another declaration beside this
+    # release's, and register all of R, not its guards alone
+    older_guards: bool = False
+    everything: bool = False
 
 
 def _stop(facts: CodexFacts, reason: str) -> HomePlan:
@@ -134,6 +140,8 @@ def plan_codex(operation: str, facts: CodexFacts) -> HomePlan:
         facts.scripts,
         facts.shells_ok,
         facts.shells_reason,
+        facts.older_guards,
+        facts.everything,
     )
     ready = policy.availability(operation, registration)
     if ready.stop is not None:
@@ -145,7 +153,14 @@ def plan_codex(operation: str, facts: CodexFacts) -> HomePlan:
     update = policy.choose(operation, registration, ready, existing)
     merged = merge(hooks, facts.scripts, update.binary, facts.classes)
     try:
-        check(hooks, merged.hooks, facts.classes, merged.changed)
+        check(
+            hooks,
+            merged.hooks,
+            facts.classes,
+            merged.changed,
+            facts.scripts,
+            update.binary,
+        )
     except PlacementInvalid as exc:
         return _stop(facts, f"placement: {exc}")
     settings = _settings_bytes(

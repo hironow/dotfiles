@@ -123,6 +123,8 @@ def plan_of(table: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
                 scripts=scripts,
                 shells_ok=not case["shell_reason"],
                 shells_reason=case["shell_reason"],
+                older_guards=case.get("older_guards", False),
+                everything=case.get("everything", False),
                 classes=sync_agents.codex_classes(agent, frozenset()),
             ),
         )
