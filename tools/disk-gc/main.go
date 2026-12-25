@@ -5,8 +5,12 @@
 //	disk-gc caches clean    delete them
 //	disk-gc runner          delete what the runners of this machine left
 //	disk-gc runner --job-end   the same, from the hook at the end of a job
+//	disk-gc status          say whether the sweep of this machine happens
 //
-// On Windows it does the same in the WSL distro as well. Exit 0 also stands for
+// On Windows a sweep of the whole machine does the same in the WSL distro
+// first; the hook at the end of a job and a sweep held to one install stay on
+// this side, because the distro sweeps itself on its own timer. Exit 0 also
+// stands for
 // "a job, or another sweep, is running, so nothing more was deleted"; 2 for a
 // wrong call, or when a clean cannot tell whether a job is running. The knobs
 // of the runner sweep are the RUNNER_GC_* variables of internal/runner.
@@ -28,13 +32,16 @@ import (
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/folders"
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/runner"
 )
 
 // programs runs what is installed on this machine. The exit code is -1 when a
 // program did not run, or did not end in time.
 type programs interface {
 	Has(name string) bool
-	Output(limit time.Duration, name string, args ...string) (out string, code int)
+	// Output returns what the program printed, and what it complained about
+	// when it failed.
+	Output(limit time.Duration, name string, args ...string) (out, problem string, code int)
 	// Show lets the program print to w while it runs.
 	Show(w io.Writer, name string, args ...string) (code int)
 }
@@ -46,20 +53,20 @@ func (installed) Has(name string) bool {
 	return err == nil
 }
 
-func (installed) Output(limit time.Duration, name string, args ...string) (out string, code int) {
+func (installed) Output(limit time.Duration, name string, args ...string) (out, problem string, code int) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	var text strings.Builder
+	var text, complaint strings.Builder
 	// Audited: this program writes every name and argument itself; no shell.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: audited above
-	cmd.Stdout = &text
+	cmd.Stdout, cmd.Stderr = &text, &complaint
 	cmd.WaitDelay = time.Second
 	code = exitCode(cmd.Run())
 	if ctx.Err() != nil {
 		code = -1 // stopped at the limit; Windows would report the exit code 1
 	}
-	return text.String(), code
+	return text.String(), complaint.String(), code
 }
 
 func (installed) Show(w io.Writer, name string, args ...string) (code int) {
@@ -91,6 +98,10 @@ type machine struct {
 	env   func(name string) string
 	free  func(path string) (free, total uint64, err error)
 
+	// processes lists the processes of this machine, each system in its own
+	// way.
+	processes func(programs) runner.Snapshot
+
 	// self is this program, and pid its process.
 	self string
 	pid  int
@@ -100,8 +111,6 @@ type machine struct {
 	lookUp func(id int) (name, home string, err error)
 	// installsAt are the patterns of the folders that hold a runner.
 	installsAt []string
-	// windowsRunner is the script that sweeps the runner of Windows.
-	windowsRunner string
 }
 
 // lock is the file that one clean of this user holds at a time.
@@ -116,10 +125,9 @@ func main() {
 	built := filepath.Dir(self) // output/disk-gc of the checkout, on Windows
 	os.Exit(run(os.Args[1:], machine{
 		programs: installed{}, goos: runtime.GOOS, home: home, localAppData: os.Getenv("LOCALAPPDATA"),
-		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree,
+		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree, processes: systemProcesses,
 		self: self, pid: os.Getpid(), user: os.Getuid(), lookUp: lookUp,
-		installsAt:    []string{"/home/*/actions-runner*", "/root/actions-runner*", "/opt/actions-runner*"},
-		windowsRunner: filepath.Join(built, "..", "..", "scripts", "runner_gc_win.ps1"),
+		installsAt: runner.InstallsAt(runtime.GOOS, filepath.ToSlash(home)),
 	}, os.Stdout, os.Stderr))
 }
 
@@ -148,9 +156,12 @@ func run(args []string, m machine, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "runner" {
 		return runRunner(args[1:], m, stdout)
 	}
+	if len(args) > 0 && args[0] == "status" {
+		return runStatus(args[1:], m, stdout)
+	}
 	mode, ok := cleanup.ReadMode(args)
 	if !ok {
-		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean, or disk-gc runner [--job-end]")
+		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean, disk-gc runner [--job-end], or disk-gc status")
 		return 2
 	}
 	if m.home == "" {
@@ -263,7 +274,7 @@ func list(dir string) (names []string, err error) {
 
 func (s *sweep) jobCheck() cleanup.JobCheck {
 	question := s.host.JobQuestion()
-	out, code := s.Output(30*time.Second, question[0], question[1:]...)
+	out, _, code := s.Output(30*time.Second, question[0], question[1:]...)
 	return s.host.ReadJobCheck(out, code)
 }
 
@@ -287,7 +298,7 @@ func (s *sweep) clean() bool {
 			return false
 		}
 		// mise deletes by itself, so nothing can look a second time.
-		if _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
+		if _, _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
 			s.say("  mise: pruned unreferenced versions")
 		} else {
 			s.say("  mise: prune failed (non-fatal)")
@@ -312,7 +323,7 @@ func (s *sweep) goCaches() (modules, build string) {
 	if !s.Has("go") {
 		return "", ""
 	}
-	out, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
+	out, _, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
 	modules, build = cleanup.GoCaches(filepath.ToSlash(out))
 	if !filepath.IsAbs(modules) {
 		return "", ""

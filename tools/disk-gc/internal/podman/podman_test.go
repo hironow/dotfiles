@@ -1,6 +1,7 @@
 package podman
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,23 +174,89 @@ func TestAnImageGoesOnlyWhenEverythingAboutItIsKnown(t *testing.T) {
 		"two images":              {strings.TrimSuffix(image(id, created, tags), "]") + "," + strings.TrimPrefix(image(id, created, tags), "["), false},
 		"with junk behind it":     {image(id, created, tags) + "x", false},
 	} {
-		if got, _ := rules.MayRemoveImage(hexA, c.text); got != c.want {
+		if got, _, _ := rules.MayRemoveImage(hexA, c.text); got != c.want {
 			t.Errorf("%s: may be removed: %v", name, got)
 		}
 	}
-	if _, kept := rules.MayRemoveImage(hexA, image(id, created, `["a:b","localhost/keep/model:latest"]`)); kept != "localhost/keep/model:latest" {
+	if _, kept, _ := rules.MayRemoveImage(hexA, image(id, created, `["a:b","localhost/keep/model:latest"]`)); kept != "localhost/keep/model:latest" {
 		t.Errorf("the tag that keeps it: %q", kept)
 	}
 	for prefix, tag := range map[string]string{"localhost/keep/": "keep/m:1", "registry.example/archive/": "registry.example/archive/m:1"} {
 		r := Rules{Cutoff: rules.Cutoff, KeepTagPrefix: prefix}
-		if got, _ := r.MayRemoveImage(hexA, image(id, created, `["`+tag+`"]`)); got {
+		if got, _, _ := r.MayRemoveImage(hexA, image(id, created, `["`+tag+`"]`)); got {
 			t.Errorf("the prefix %q does not keep %q", prefix, tag)
 		}
 	}
 	for _, prefix := range []string{"", "localhost/"} {
 		r := Rules{Cutoff: rules.Cutoff, KeepTagPrefix: prefix}
-		if got, _ := r.MayRemoveImage(hexA, image(id, created, tags)); got {
+		if got, _, _ := r.MayRemoveImage(hexA, image(id, created, tags)); got {
 			t.Errorf("the prefix %q starts every tag, so it keeps every image", prefix)
 		}
+	}
+}
+
+// Podman removes an image with more than one name only after the names are
+// gone, so the sweep must know which names it saw.
+func TestTheNamesOfAnImageComeWithTheAnswer(t *testing.T) {
+	id, created := `"sha256:`+hexA+`"`, `"`+old+`"`
+	ok, _, names := rules.MayRemoveImage(hexA, image(id, created, `["one:1","two:2"]`))
+	if !ok || !slices.Equal(names, []string{"one:1", "two:2"}) {
+		t.Errorf("may be removed %v, names %q", ok, names)
+	}
+	if _, _, names := rules.MayRemoveImage(hexA, image(id, created, `[]`)); len(names) != 0 {
+		t.Errorf("an image without a name: %q", names)
+	}
+	if _, _, names := rules.MayRemoveImage(hexA, image(id, created, `["a:1","keep/m:1"]`)); len(names) != 0 {
+		t.Errorf("an image that stays: %q", names)
+	}
+}
+
+func TestANameThatWasNotSeenBelongsToSomebodyElse(t *testing.T) {
+	for name, c := range map[string]struct {
+		seen, carried []string
+		want          string
+	}{
+		"the same names":     {[]string{"a:1", "b:2"}, []string{"a:1", "b:2"}, ""},
+		"one name went":      {[]string{"a:1", "b:2"}, []string{"a:1"}, ""},
+		"no name is left":    {[]string{"a:1"}, nil, ""},
+		"a keep name came":   {[]string{"a:1"}, []string{"a:1", "keep/m:1"}, "keep/m:1"},
+		"nothing was seen":   {nil, []string{"a:1"}, "a:1"},
+		"the first one came": {[]string{"b:2"}, []string{"a:1", "b:2"}, "a:1"},
+	} {
+		if got := AddedName(c.seen, c.carried); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestTheLastNameOfAnImageIsPartedFromTheOthers(t *testing.T) {
+	for name, c := range map[string]struct{ names, others, last []string }{
+		"no name":     {nil, nil, nil},
+		"one name":    {[]string{"a:1"}, nil, []string{"a:1"}},
+		"two names":   {[]string{"a:1", "b:2"}, []string{"a:1"}, []string{"b:2"}},
+		"three names": {[]string{"a:1", "b:2", "c:3"}, []string{"a:1", "b:2"}, []string{"c:3"}},
+	} {
+		if others, last := LastNameApart(c.names); !slices.Equal(others, c.others) || !slices.Equal(last, c.last) {
+			t.Errorf("%s: %q and %q", name, others, last)
+		}
+	}
+}
+
+func TestTheReasonOfPodmanIsOneBoundedLine(t *testing.T) {
+	for name, c := range map[string]struct{ complaint, want string }{
+		"one line":     {"Error: it is in use\n", "Error: it is in use"},
+		"two lines":    {"Error: it is in use\ntime=\"...\" level=error\n", "Error: it is in use"},
+		"empty":        {"", ""},
+		"only spaces":  {"  \n ", ""},
+		"a long line":  {strings.Repeat("x", 300), strings.Repeat("x", 200) + "..."},
+		"at the bound": {strings.Repeat("x", 200), strings.Repeat("x", 200)},
+	} {
+		if got := Reason(c.complaint); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// Letters, not bytes: a cut in the middle of one would print as a question mark.
+	if got := Reason(strings.Repeat("あ", 300)); got != strings.Repeat("あ", 200)+"..." {
+		t.Errorf("a long line of letters: %q", got)
 	}
 }

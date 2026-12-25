@@ -7,15 +7,11 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	templateGate   = "templates/agent-baseline/.github/workflows/quality-gate.yaml"
-	doctorScript   = "scripts/doctor.sh"
-	gcStatusScript = "scripts/gc_status.sh"
-)
+const templateGate = "templates/agent-baseline/.github/workflows/quality-gate.yaml"
 
 // factFiles are the texts the recipe facts read.
 type factFiles struct {
-	just, template, gate, gcStatus string
+	just, template, gate string
 }
 
 // A recipe fact is a test that read the justfile, ported with the part of the
@@ -171,7 +167,6 @@ func justfileRecipeFacts() Rule {
 			{Path: justfilePath, Format: Text},
 			{Path: templateJustfile, Format: Text},
 			{Path: templateGate, Format: Text},
-			{Path: gcStatusScript, Format: Text},
 		},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: justfilePath}
@@ -179,7 +174,6 @@ func justfileRecipeFacts() Rule {
 			f.just, _ = in[justfilePath].(string)
 			f.template, _ = in[templateJustfile].(string)
 			f.gate, _ = in[templateGate].(string)
-			f.gcStatus, _ = in[gcStatusScript].(string)
 			for _, fact := range recipeFacts {
 				fact(r, f)
 			}
@@ -255,7 +249,7 @@ func gateFacts(r *report, f factFiles) {
 	}
 }
 
-const powershellRun = "export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1"
+const powershellRun = "export DOTFILES_TEST_PWSH=powershell.exe"
 
 // powershellLegFacts: the Windows PowerShell 5.1 leg checks the runtime, then
 // runs the scripts' tests under it.
@@ -263,8 +257,7 @@ func powershellLegFacts(r *report, f factFiles) {
 	powershellAttrs := regexp.MustCompile(`(?m)((?:^\[[^\]]*\]\n)+)test-windows-powershell:\n`)
 
 	powershellTests := []string{
-		"test_podman_gc_simulation.py -k powershell", "test_runner_gc.py",
-		"test_bootstrap_ps1.py", "test_podman_provisioning_ps1.py",
+		"test_runner_gc.py", "test_bootstrap_ps1.py", "test_podman_provisioning_ps1.py",
 	}
 
 	attrs := powershellAttrs.FindStringSubmatch(f.just)
@@ -514,24 +507,21 @@ func serverFacts(r *report, f factFiles) {
 	}
 }
 
-func newStatusWired() *regexp.Regexp { return pyRegexp(`(?m)^status:\n\s+bash scripts/gc_status\.sh`) }
+func newStatusWired() *regexp.Regexp {
+	return pyRegexp(`(?m)^status: _disk-gc-build\n\s+@output/disk-gc/disk-gc status`)
+}
 
 func newRunHiddenBuild() *regexp.Regexp { return pyRegexp(`(?ms)^run-hidden-build:\n(.*?)(?:^\S|\z)`) }
 
-// runnerFacts: status validates the runner hook rather than its presence,
+// runnerFacts: `just status` reads the machine through the built program,
 // and run-hidden is a GUI-subsystem binary that opens no window.
 func runnerFacts(r *report, f factFiles) {
 	runHiddenBuild := newRunHiddenBuild()
 
 	statusWired := newStatusWired()
 
-	for _, s := range []string{"is not a valid path to a script", ".ps1", ".sh"} {
-		if !strings.Contains(f.gcStatus, s) {
-			r.addAt(gcStatusScript, "status must check the runner hook (%s): the job log holds the only record of a rejection", s)
-		}
-	}
 	if !statusWired.MatchString(f.just) {
-		r.add("`just status` must run bash scripts/gc_status.sh")
+		r.add("`just status` must run the built disk-gc, which reads the machine")
 	}
 	m := runHiddenBuild.FindStringSubmatch(f.just)
 	for _, s := range []string{"tools/run-hidden", "-H=windowsgui", "output/run-hidden/run-hidden.exe"} {

@@ -5,7 +5,6 @@ justfile.go	justfileRecipeDoc	j >= 0	>= -> >	Whether the scan stops at line zero
 justfile.go	justfileShellSafety	len(shell) < 2	< -> <=	At len 2 the later conjuncts always report the same finding, because shell[0] cannot be both sh and -c.
 rules.go	Paths	a.Path < b.Path	< -> <=	The slice comes from a map keyed by path, so the comparator never sees two equal paths.
 rules.go	Paths	a.Path > b.Path	> -> >=	The slice comes from a map keyed by path, so the comparator never sees two equal paths.
-scriptfacts_wsl_autostart.go	refusedStartExempted	start < end	< -> <=	At equality the slice is empty, which leaves seg at the same "" as skipping the slice.
 scriptfacts_pages.go	htmlReferences.pageStartTag	k < end	< -> <=	The scan stops at the tag's closing '>' (src[end-1], a stop character) before it can reach end, and the later loop breaks on that same character at k == end.
 scriptfacts_pages.go	htmlReferences.pageStartTag	k < end	< -> <=	The scan stops at the tag's closing '>' (src[end-1], a stop character) before it can reach end, and the later loop breaks on that same character at k == end.
 scriptfacts_pages.go	htmlReferences.pageStartTag	k < len(src)	< -> <=	The attribute-name scan starts below end and stops at the closing '>', which startTag proved sits inside the input.

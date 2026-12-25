@@ -41,7 +41,8 @@ tail.
 - `block-prohibited-files.sh` (Write|Edit): `.yml` filenames and deprecated
   Compose v1 names (`docker-compose.y{a,}ml`).
 - `block-secrets.sh` (Write|Edit): obvious secrets in file writes
-  (OpenAI/GitHub/AWS/Slack/GitLab/Google-API-key shapes + PEM headers).
+  (OpenAI/Anthropic/GitHub/AWS/Slack/GitLab/Google-API-key/Tailscale shapes,
+  made-up ones included, + PEM headers).
 - `block-prohibited-commands.sh` (Bash): wraps `block-prohibited-commands.py`
   (same directory; parser pipeline documented in its module docstring). Blocks:
   `pip`/`poetry`/`pipenv`; `npm`/`yarn`/`pnpm` and `corepack <pm>` (provisioning

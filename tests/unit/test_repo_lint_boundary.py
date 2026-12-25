@@ -89,7 +89,7 @@ def test_cli_inventory_covers_every_decision_and_survivor_list(monkeypatch):
         for name in t.sweeps
     }
     assert len(decisions) == len(targets) == 20
-    assert len(survivors) == 38
+    assert len(survivors) == 39
     assert {
         t.module
         for t in targets

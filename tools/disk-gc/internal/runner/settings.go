@@ -59,6 +59,15 @@ type Settings struct {
 	Live []string
 }
 
+// SweepsTheDistro says whether this sweep takes in the runner that a machine
+// of this system keeps in a WSL distro. Only a sweep that a person starts
+// does: the hook at the end of a job would wake and sweep the distro at every
+// job, beside the hourly timer the distro has of its own, and a sweep held to
+// one install must not reach the runner of another machine.
+func (s Settings) SweepsTheDistro(goos string) bool {
+	return HasDistro(goos) && !s.JobEnd && s.Install == ""
+}
+
 // ExitCodeOfAMistake is the exit code for settings that cannot be read. That of
 // a hook decides whether the job failed, so there it is no error.
 func (s Settings) ExitCodeOfAMistake() int {

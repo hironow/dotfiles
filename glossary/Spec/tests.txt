@@ -10,3 +10,5 @@ Spec/agent_home_writes.qnt placement_force_fingerprint
 Spec/agent_home_writes.qnt placement_without_lock
 Spec/agent_home_writes.qnt migration_fixed
 Spec/agent_home_writes.qnt migration_today
+Spec/podman_image.qnt one_image
+Spec/podman_image.qnt one_image_untag_fails
