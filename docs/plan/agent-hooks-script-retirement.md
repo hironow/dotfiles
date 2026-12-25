@@ -61,7 +61,8 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 - home ごとに 1 つ、`<state>/retirement-<home>.json`。次の段の名前(守りを外す、または一式を消す)、G の
   宣言の hash、process ごとの印を持つ。command line、path、環境変数は書かない。
 - 印は、OS が出す値をそのまま使い、等しいかだけを見る。Windows は `(pid, 作成の FILETIME)`、Linux は
-  `(boot_id, pid, 始まりの tick)`、macOS は `(pid, 始まりの時刻)`。時刻の前後は比べない。
+  `(boot_id, pid, 始まりの tick)`、macOS は `(pid, 始まりの時刻)`。時刻の前後は比べない。macOS の時刻は
+  `ps` を起こす側の言語とタイムゾーンで文字が変わるので、`ps` はいつも同じ設定(`LC_ALL=C`、`TZ=UTC0`)で起こす。
 - G の hash か段の名前が合わない一覧と、読めない一覧は、無いものとする。待つのを、始めからやり直す。
 - 数えられない process、答えない `codex app-server`、壊れた `config.toml` では、home を**いまの段に置く**。一覧も
   そのまま残す。どれも、G が動くかと、だれを待つかを決める入力である。

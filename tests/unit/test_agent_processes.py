@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -117,9 +118,9 @@ def test_running_keeps_the_processes_of_one_harness():
 
 
 @pytest.mark.parametrize(
-    "found_by", ["its name", *(["its folder"] if sys.platform == "win32" else [])]
+    "found_by", ["its name", "its folder" if sys.platform == "win32" else "ps"]
 )
-def test_a_real_process_keeps_its_mark_until_it_ends(tmp_path, found_by):
+def test_a_real_process_keeps_its_mark_until_it_ends(tmp_path, monkeypatch, found_by):
     # given: a process of this test's own, under a name or in a folder nothing
     # else has, so that Windows is asked for no other
     name = f"claude-probe-{os.getpid()}"
@@ -135,17 +136,32 @@ def test_a_real_process_keeps_its_mark_until_it_ends(tmp_path, found_by):
             lambda: agent_processes.read_windows((f"{name}.exe",), folder),
         )
     else:
+        # ps names the program, sh, so found() reads the command line too
         program = Path("/bin/sh")
-        argv, read = [name, "-c", "read line"], agent_processes.list_processes
+        argv, read = (
+            [name, "-c", "read line"],
+            agent_processes.read_ps
+            if found_by == "ps"
+            else agent_processes.list_processes,
+        )
 
     def found() -> list[Listed]:
-        return [seen for seen in read() if name in " ".join(seen.programs)]
+        return [
+            seen
+            for seen in read()
+            if name in " ".join([*seen.programs, seen.command or ""])
+        ]
 
-    # when: it runs, and when it has ended
+    # when: it runs, seen by two syncs whose terminals differ, and when it has ended
     with subprocess.Popen(
         argv, executable=program, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
     ) as child:
-        first, again = found(), found()
+        monkeypatch.setenv("LC_ALL", "C")
+        monkeypatch.setenv("TZ", "UTC0")
+        first = found()
+        monkeypatch.setenv("LC_ALL", "ja_JP.UTF-8")
+        monkeypatch.setenv("TZ", "JST-9")
+        again = found()
         child.communicate()
     after = found()
 
@@ -154,3 +170,7 @@ def test_a_real_process_keeps_its_mark_until_it_ends(tmp_path, found_by):
     assert first[0].process.started
     assert again == first
     assert after == []
+    if found_by == "ps":
+        began = datetime.strptime(first[0].process.started, "%a %b %d %H:%M:%S %Y")
+        age = datetime.now(UTC) - began.replace(tzinfo=UTC)
+        assert abs(age) < timedelta(minutes=1)
