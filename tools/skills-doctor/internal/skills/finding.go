@@ -13,7 +13,7 @@ import (
 )
 
 // Finding is one line of the doctor protocol: `LEVEL name - detail`, LEVEL
-// padded to four (scripts/doctor_lines.py is the reader).
+// padded to four (tools/doctor/internal/report is the reader).
 type Finding struct {
 	Level  string
 	Name   string

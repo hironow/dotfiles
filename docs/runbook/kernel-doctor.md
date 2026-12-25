@@ -48,7 +48,7 @@ There are 6 version comparison outcomes. `patch_status` is **always `unverified`
 | `unverified-branch` | Clean form, but that branch has not been reviewed |
 | `unverified-version` | Not a clean upstream `x.y.z` string. Not compared |
 
-Line prefixes match doctor's `LEVEL name - detail` format (`scripts/doctor_lines.py`).
+Line prefixes match doctor's `LEVEL name - detail` format (`tools/doctor/internal/report`).
 
 ## Why vendor kernels are not judged
 
