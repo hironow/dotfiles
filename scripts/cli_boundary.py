@@ -26,6 +26,9 @@ class Target:
     extra_sweeps: tuple[str, ...] = ()
     boundary_only: tuple[str, ...] = ()
     pure_imports: tuple[str, ...] = ()
+    # every_platform: the module has code for each system, so the gate runs
+    # once per platform and reads the decisions of that family as well.
+    every_platform: bool = False
 
     @property
     def sweeps(self) -> tuple[str, ...]:
@@ -54,8 +57,9 @@ HOOKS = Target(
     ("./internal/launch", "./internal/rtkjson", "./internal/manifestjson"),
     # Output only strips NULs and trailing newlines; no supported mutation sites.
     boundary_only=("bashsubst",),
+    every_platform=True,
 )
-HOOK_PLATFORMS = (
+EVERY_PLATFORM = (
     ("linux", "amd64"),
     ("linux", "arm64"),
     ("darwin", "amd64"),
@@ -84,15 +88,52 @@ TARGETS = (
         ("./cmd/hooklatency",),
         "cmd/hooklatency/shell-decisions.txt",
     ),
-    Target("tools/disk-gc", ("cleanup",), (".", "./internal/folders")),
+    Target(
+        "tools/disk-gc",
+        ("cleanup", "runner", "podman", "status"),
+        (".", "./internal/folders"),
+        # Each turns bytes into values and back; none of them reads
+        # anything itself.
+        pure_imports=("github.com/goccy/go-json", "encoding/csv", "encoding/xml"),
+        every_platform=True,
+    ),
     Target(
         "tools/dns-records",
         ("dnsreport", "wire"),
         # Packs and parses bytes; it opens no connection.
         pure_imports=("golang.org/x/net/dns/dnsmessage",),
     ),
+    Target(
+        "tools/doctor",
+        (
+            "aitools",
+            "codexhooks",
+            "diagnosis",
+            "homes",
+            "machine",
+            "mcp",
+            "npmrogue",
+            "plugins",
+            "pythonretired",
+            "reconcile",
+            "report",
+            "skills",
+            "winhost",
+        ),
+        (".", "./cmd/agent-plugins", "./cmd/skills-lock", "./internal/system"),
+        # Turn bytes into values and back; they read nothing themselves.
+        pure_imports=("github.com/BurntSushi/toml", "github.com/goccy/go-json"),
+        every_platform=True,
+    ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/gcloud-auth-check", ("authcheck",)),
+    Target(
+        "tools/jev",
+        ("effort", "keyfile", "launch", "piagent", "proxy", "verdict"),
+        # Turns bytes into values and back; it reads nothing itself.
+        pure_imports=("github.com/goccy/go-json",),
+        every_platform=True,
+    ),
     Target("tools/gcp-cost-audit", ("costaudit",)),
     Target(
         "tools/headroom-compress-measure",
@@ -243,7 +284,7 @@ def check_repo_lint(
 def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
     module = ROOT / target.module
     packages = [*target.shells, *("./internal/" + core for core in target.cores)]
-    platforms = HOOK_PLATFORMS if target == HOOKS else (("linux", "amd64"),)
+    platforms = EVERY_PLATFORM if target.every_platform else (("linux", "amd64"),)
     with tempfile.TemporaryDirectory(prefix="cli-decisions-") as tmp:
         for system, arch in platforms:
             print(f"{target.module} {system}/{arch}", flush=True)
@@ -256,7 +297,7 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
                 check=True,
             )
             decisions = module / target.decisions
-            if target == HOOKS:
+            if target.every_platform:
                 family = "windows" if system == "windows" else "unix"
                 extra = module / f"shell-decisions-{family}.txt"
                 combined = Path(tmp) / "shell-decisions.txt"
@@ -280,15 +321,10 @@ def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
 
 PYTHON_TESTS = {
     "doctor_lines": "doctor_lines",
-    "jev_core": "jev_core",
     "agent_hook_policy": "agent_hook_plan",
     "agent_hook_codex_policy": "agent_hook_codex_plan",
 }
 PYTHON_ADAPTERS = (
-    "doctor_output",
-    "jev_launch",
-    "jev_claude_hook",
-    "jev_codex_exec",
     "agent_hook_plan",
     "agent_hook_codex_plan",
 )
@@ -464,8 +500,12 @@ def sweep_python(binary: Path, digest: str, module: Path, workers: int) -> None:
 def stage_python(destination: Path) -> None:
     scripts = destination / "scripts"
     tests = destination / "tests/unit"
+    harness = destination / "dump/harness"
     scripts.mkdir(parents=True)
     tests.mkdir(parents=True)
+    harness.mkdir(parents=True)
+    # The adapters read the declared agent homes when they are imported.
+    _snapshot(ROOT / "dump/harness/agent-homes.json", harness / "agent-homes.json")
     # Include the adapters and their sibling imports, never cached bytecode.
     for source in (ROOT / "scripts").iterdir():
         if source.suffix == ".py":
@@ -474,12 +514,6 @@ def stage_python(destination: Path) -> None:
         "conftest.py",
         "_checkout_guard.py",
         "_pwsh.py",
-        "jev_effort_cases.json",
-        "jev_codex_cases.json",
-        "jev_questions.json",
-        "test_jev_launch.py",
-        "test_jev_claude_hook.py",
-        "test_jev_codex_exec.py",
         *(f"test_{target}.py" for target in PYTHON_TESTS.values()),
     ):
         _snapshot(ROOT / "tests/unit" / name, tests / name)

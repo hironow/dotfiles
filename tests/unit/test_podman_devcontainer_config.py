@@ -33,6 +33,10 @@ def test_on_create_verifies_cached_tools_in_workspace(tmp_path, install_status):
         "    *) exit 94 ;;\n"
         "  esac\n"
         "}\n"
+        "just() {\n"
+        '  [[ "$PWD" == */workspace ]] || exit 95\n'
+        '  printf "%s|%s\\n" "$*" "${MISE_DATA_DIR:-}" >> just.calls\n'
+        "}\n"
         "source ./post-create.sh\n",
         encoding="utf-8",
         newline="\n",
@@ -59,6 +63,14 @@ def test_on_create_verifies_cached_tools_in_workspace(tmp_path, install_status):
         "install|/opt/mise|1",
     ]
     assert (workspace / "mise.lock").is_file()
+    built = workspace / "just.calls"
+    if install_status == 0:
+        # The container carries the doctor's build, after the toolset is ready.
+        assert built.read_text(encoding="utf-8").splitlines() == [
+            "doctor-build|/opt/mise"
+        ]
+    else:
+        assert not built.exists()
 
 
 def test_missing_engine_is_required_failure_not_skip(monkeypatch):
@@ -317,7 +329,7 @@ def run_cursor_install(
     tmp_path: Path, script: Path, *, fingerprint: str
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run a copy of .cursor/install.sh in a temp repo: a stub install.sh,
-    the real mise config and skills_lock.py, and fakes for every command
+    the real mise config and skills CLI version, and fakes for every command
     that reaches past the temp folder."""
     bash = _bash()
     if not Path("/dev/fuse").is_char_device():
@@ -327,7 +339,7 @@ def run_cursor_install(
     repo = tmp_path / "repo"
     (repo / ".cursor").mkdir(parents=True)
     shutil.copy(script, repo / ".cursor" / "install.sh")
-    for rel in ("config/mise/config.toml", "scripts/skills_lock.py"):
+    for rel in ("config/mise/config.toml", "dump/harness/skills-cli-version.txt"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, repo / rel)
     (repo / "emulator").mkdir()

@@ -7,7 +7,6 @@ They run on Podman 5+ with podman-compose as the Compose provider.
 | --- | --- | --- |
 | [`unit/`](./unit/) | Container-free function, file, and process boundary tests | `just test-unit` (included in `just ci`) |
 | `test_just_sandbox.py`, etc. | Build a dedicated image per run and test real Dev Container up -> exec and saved images | `just test` |
-| [`powershell/`](./powershell/) | Tests running on Windows PowerShell 5.1 (how Podman GC parses JSON) | CI `test-podman-gc-compat.yaml` only (5.1 exists only on Windows) |
 | `test_install.py` / [`docker/`](./docker/) | Test normal setup twice using a tracked-files-only context and `InstallTest.Dockerfile` | `just test-install` |
 
 Place container-free static tests in `unit/`.

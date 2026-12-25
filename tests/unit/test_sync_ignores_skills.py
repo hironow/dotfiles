@@ -1,7 +1,7 @@
 """The dotfiles sync is out of the skills business (ADR 0043).
 
 Skills — self-authored ones included — reach the agent homes through the
-bunx skills CLI and `scripts/skills_lock.py`; `just sync-agents` distributes
+bunx skills CLI and `just skills-place`; `just sync-agents` distributes
 instructions, hooks, settings, commands and agents only. These tests pin the
 contract: no target syncs a `skills` directory, and a stale manifest that
 still lists `skills` items (every machine that synced before the retirement

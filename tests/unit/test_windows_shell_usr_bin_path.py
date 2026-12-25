@@ -67,19 +67,21 @@ def _host_bash() -> str:
     return shutil.which("bash") or "/usr/bin/bash"
 
 
-def _run_mechanism(recipe: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_mechanism(recipe: str, *positional: str) -> subprocess.CompletedProcess[str]:
     """Run the Windows shell argv against a recipe body, portably.
 
     On non-Windows hosts /usr/bin/sh is dash (no pipefail) and there is no
     msys sh, so the interpreter is substituted with bash; the *mechanism*
-    (prelude + inner -c "$0" contract) is what is under test.
+    (prelude + inner -c "$0" contract) is what is under test. `positional`
+    is what just adds after the line for a `[positional-arguments]` recipe:
+    the recipe name, then its arguments.
     """
     bash = _host_bash()
     argv = _windows_shell_argv()
     argv[-1] = argv[-1].replace("exec /usr/bin/sh", f'exec "{bash}"')
     argv[0] = bash
     return subprocess.run(
-        [*argv, recipe, *args],
+        [*argv, recipe, *positional],
         capture_output=True,
         text=True,
         check=False,
@@ -103,21 +105,12 @@ def test_mechanism_keeps_dash_c_contract() -> None:
 
 
 def test_mechanism_passes_positional_arguments() -> None:
-    """`[positional-arguments]` must reach the recipe on Windows too.
-
-    just appends the recipe's name and then its arguments after the recipe
-    body, exactly as it does for the POSIX shell. Without them a recipe has
-    to paste its arguments into the line, where a space or a quote splits
-    them (docs/plan/agent-hooks-windows.md, B5).
-    """
+    # As `bash -c` on Unix: $0 is the recipe name, then each argument whole.
     res = _run_mechanism(
-        'printf "%s|%s|%s" "$0" "$#" "$1"', "a-recipe", "/a b/o'brien $x", "second"
+        'printf "%s|%s" "$0" "$#"; printf "|%s" "$@"', "demo", "a b", "--flag=x"
     )
     assert res.returncode == 0, res.stderr
-    zero, argc, first = res.stdout.split("|")
-    assert zero == "a-recipe"
-    assert argc == "2"
-    assert first == "/a b/o'brien $x"
+    assert res.stdout == "demo|2|a b|--flag=x"
 
 
 def test_mechanism_keeps_errexit_and_pipefail() -> None:

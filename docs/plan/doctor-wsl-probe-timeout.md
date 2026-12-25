@@ -1,7 +1,7 @@
 # 計画: doctor の WSL 確認が、wsl.exe の失敗で doctor 全体を止めないようにする
 
 **Date:** 2026-12-23
-**Status:** 実装済み（オーナーのレビュー 1 回目を反映）
+**Status:** 実装済み（#822 で merge。PR のレビュー 2 回分を反映）
 **Branch:** `fix/doctor-wsl-probe-timeout`
 **Related:** [ADR-0066](../adr/0066-doctor-warns-only-what-needs-action.md)（WARN は手を動かすべきことだけ。検査の範囲の注意書きは INFO で出す）
 
@@ -88,10 +88,13 @@ doctor は `set -euo pipefail` で動く。`wsl.exe` が失敗すると、pipefa
 ## 分かっていないこと
 
 - 動いている distro が 1 つも無いときの `wsl.exe -l --running -q` の終了コード。
-  オーナーの読んだ WSL のソース（`WslClient.cpp` の `ListDistributionsHelper`）では、`-q` 付きの空の一覧はエラーにならない。
-  一方、`scripts/wsl_autostart.ps1` のコメント（2026-08-20）は「`wsl --list --running` は何も動いていないと
-  non-zero で終わる」と書いている。distro が動いている状態では、`-q` の有無によらず exit 0 だった。
-  動いている distro が無い状態は、WSL を止めないと試せないので試していない。
+  PR のレビューが読んだ WSL のソース（`WslClient.cpp` の `ListDistributionsHelper`）では、`-q` 付きの空の一覧はエラーにならない。
+  `scripts/wsl_autostart.ps1` のコメント（2026-08-20）は「`wsl --list --running` は何も動いていないと
+  non-zero で終わる」と書いている。PR のレビューは、これを `-q` の無い呼び方の話と読んだ
+  （そのコメントが守っている同じファイルの呼び出しは `--quiet` 付き）。
+  distro が動いている状態では、`-q` の有無によらず exit 0 だった。
+  動いている distro が無い状態は、WSL を止めないと試せない。中の runner を止めてまで確かめることではないので、
+  試さない（PR のレビューの判断）。
   もし non-zero なら、何も動いていないときに `INFO wsl-ext4 - not checked: …` が 1 行出る。INFO なので数には影響しない。
 
 ## 確認
@@ -102,8 +105,9 @@ doctor は `set -euo pipefail` で動く。`wsl.exe` が失敗すると、pipefa
 ## commit と PR
 
 - 1 本目 `fix(doctor): WSL の確認が失敗しても、doctor 全体を止めない`（テスト、修正、この計画）。
-- 2 本目 `fix(doctor): WSL を確認できなかったことを INFO で出す`（オーナーのレビューの反映）。
-  どちらも単体で gate を通る。
+- 2 本目 `fix(doctor): WSL を確認できなかったことを INFO で出す`（PR のレビューの反映）。
+  どちらも単体で gate を通る。PR #822 として merge された。
+- PR のレビュー 2 回目の文章の直しは merge に間に合わなかったので、この計画の分は別の PR にした。
 - PR の本文には一般的な言い方だけを書く（「WSL のセッションがタイムアウトすると」）。機体固有の情報は書かない。
 
 ## レビューの記録
@@ -112,7 +116,12 @@ doctor は `set -euo pipefail` で動く。`wsl.exe` が失敗すると、pipefa
   `bash -c 'set -euo pipefail; _wroot=; set -- $_wroot ""; _wfs="$1" _wopt="${2%%,*}"'` が exit 1 になることを確かめ、採った。
   そのときは `|| continue` にした。
 - Codex 2 回目: 指摘なし。
-- オーナー 1 回目（PR）: 2 点とも採った。
+- PR のレビュー 1 回目: 2 点とも採った。
     - 確認できなかったら INFO を出す: 計画が ADR-0066 を何も出さない理由に挙げていたのは逆の読み方だった（上の「出す行の種類」）。
     - 確認が成功して出力が空だと、まだ止まる: 偽の `wsl.exe` で `scripts/doctor.sh: line 401: 2: unbound variable` を再現した。
     `|| _wroot=''` と `-z` の分岐で直した（1 回目の指摘の止まり方は、`-z` の分岐が先に抜けるので起きない）。
+- PR のレビュー 2 回目: 文章の直しだけを求められ、採った（PR の本文を今のコードに合わせる、
+  「オーナー」の表記を「PR のレビュー」にする、`-q` の説明）。レビューは所有者本人ではなく、
+  所有者のアカウントで投稿するレビュー担当のエージェントが書いている。
+  確認が空白だけを返すと `-z` を通り抜け、`${2%%,*}` で止まる、という点は採らなかった。
+  `findmnt` が空白だけを出す場合が見つかっておらず、レビュー自身が「コードの変更は要りません」とした。

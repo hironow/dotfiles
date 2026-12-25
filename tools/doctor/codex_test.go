@@ -1,0 +1,90 @@
+package main
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hironow/dotfiles/tools/doctor/fake"
+	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
+	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/report"
+)
+
+const warpEnabled = `{"installed":[{"pluginId":"warp@mk","enabled":true}]}`
+
+// codexHost is a Windows host whose Codex answers as told and whose files are
+// named below the home of Codex.
+func codexHost(t *testing.T, environ []string, codex fake.Reply, codexHome string, files map[string]string) (*doctor, *fake.Commands) {
+	t.Helper()
+	commands := fake.NewCommands()
+	commands.Install("codex", codex)
+	contents := map[string]string{}
+	for name, text := range files {
+		contents[filepath.Join(codexHome, filepath.FromSlash(name))] = text
+	}
+	return &doctor{
+		commands:  commands,
+		files:     fake.NewFiles(contents),
+		persisted: fake.NewPersistedEnv(),
+		home:      "/home/x",
+		host:      machine.Host{OS: machine.Windows},
+		environ:   environ,
+	}, commands
+}
+
+const scriptHook = `{"hooks":{"Stop":[{"hooks":[{"command":"./x.sh"}]}]}}`
+
+func TestTheHooksOfEveryCachedVersionAreFoundInBothPlaces(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"plugins/cache/mk/warp/1.0.0/hooks/hooks.json",
+		"plugins/cache/mk/warp/1.0.0/hooks.json",
+	} {
+		d, commands := codexHost(t, nil, fake.Reply{Stdout: warpEnabled}, "/home/x/.codex", map[string]string{
+			name:                       scriptHook,
+			"plugins/cache/README.md":  "not a marketplace",
+			"plugins/cache/mk/note":    "not a plugin",
+			"plugins/cache/mk/warp/.x": "not a version",
+		})
+		findings := codexhooks.Report(d.host, d.codexHooks())
+		if len(findings) != 1 || findings[0].Line.Level != report.Warn || !strings.Contains(findings[0].Line.Detail, "warp@mk") {
+			t.Errorf("%s: findings = %v, want one WARN about warp@mk", name, findings)
+		}
+		if got := argsOf(t, commands, "codex"); !slices.Equal(got, []string{"plugin", "list", "--json"}) {
+			t.Errorf("codex arguments = %q", got)
+		}
+	}
+}
+
+func TestTheHomeOfCodexIsTheOneCodexItselfUses(t *testing.T) {
+	t.Parallel()
+	d, _ := codexHost(t, []string{"CODEX_HOME=/elsewhere"}, fake.Reply{Stdout: warpEnabled}, "/elsewhere",
+		map[string]string{"plugins/cache/mk/warp/1.0.0/hooks.json": "{"})
+	findings := codexhooks.Report(d.host, d.codexHooks())
+	if len(findings) != 1 || !strings.Contains(findings[0].Line.Detail, "in mk/warp/1.0.0/hooks.json") {
+		t.Errorf("findings = %v, want the unreadable file by its place in the cache", findings)
+	}
+}
+
+func TestACodexThatCannotListItsPluginsIsReported(t *testing.T) {
+	t.Parallel()
+	d, _ := codexHost(t, nil, fake.Reply{Stderr: "no config\nmore", ExitCode: 3}, "/home/x/.codex", nil)
+	findings := codexhooks.Report(d.host, d.codexHooks())
+	if len(findings) != 1 || findings[0].Line.Level != report.Warn || !strings.Contains(findings[0].Line.Detail, "exit 3: no config") {
+		t.Errorf("findings = %v, want one WARN with what codex said", findings)
+	}
+}
+
+func TestCodexIsNotAskedWhereItsHooksOpenNoWindow(t *testing.T) {
+	t.Parallel()
+	d, commands := codexHost(t, nil, fake.Reply{Stdout: warpEnabled}, "/home/x/.codex", nil)
+	d.host.OS = machine.Linux
+	if findings := codexhooks.Report(d.host, d.codexHooks()); len(findings) != 1 || findings[0].Line.Level != report.Info {
+		t.Errorf("findings = %v, want one INFO", findings)
+	}
+	if calls := commands.Calls(); len(calls) != 0 {
+		t.Errorf("calls = %v, want none", calls)
+	}
+}

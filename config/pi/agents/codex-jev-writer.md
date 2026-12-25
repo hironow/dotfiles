@@ -4,8 +4,8 @@ description: Explicit workspace-writing one-shot execution through the Codex CLI
 acceptanceRole: writer
 runner:
   type: external-cli
-  command: "@PYTHON@"
-  args: ["@SCRIPT@", "--sandbox", "workspace-write"]
+  command: "@JEV@"
+  args: ["@COMMAND@", "--sandbox", "workspace-write"]
   promptDelivery: stdin
 async: true
 systemPromptMode: replace

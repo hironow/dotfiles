@@ -5,14 +5,14 @@ It never replaces implementation edits, tests, or human approval.
 
 ## Pinned versions and placement
 
-The installed version is pinned to a `google/elephant-goldfish-model` release tag. The tag is sourced from `egm` in `dump/harness/claude-plugins.json`, the commit from `EGM_COMMIT` in `scripts/install_pi_extensions.py`, and other pins match those.
+The installed version is pinned to a `google/elephant-goldfish-model` release tag. The tag is sourced from `egm` in `dump/harness/claude-plugins.json`, the commit from `EGMCommit` in `tools/jev/internal/piagent/egm.go`, and other pins match those.
 Because copying skills alone omits personas and standards read at runtime, the full bundle is installed.
 
 | Environment | Placement owner | Declaration |
 | --- | --- | --- |
 | Claude Code | Native plugin CLI; targets each existing Claude home | `dump/harness/claude-plugins.json` |
-| Codex | Native marketplace and plugin CLI; pinned with the same `--ref <tag>` as Pi's pin | `scripts/codex_agy_plugins.py` (`just deploy`) |
-| Antigravity | `antigravity plugin install` (formerly `agy`); receives the verified Pi bundle | `scripts/codex_agy_plugins.py` (`just deploy`) |
+| Codex | Native marketplace and plugin CLI; pinned with the same `--ref <tag>` as Pi's pin | `agent-plugins codex-agy` (`just deploy`) |
+| Antigravity | `antigravity plugin install` (formerly `agy`); receives the verified Pi bundle | `agent-plugins codex-agy` (`just deploy`) |
 | Pi | Native git package; discovers the 7 skills inside the bundle | `dump/harness/pi-packages.json` |
 
 The Pi bundle lives at `<PI_CODING_AGENT_DIR>/git/github.com/google/elephant-goldfish-model`.
@@ -25,7 +25,7 @@ On mismatch, it stops rather than wiping user edits with reset or delete.
 ## Installation
 
 There is no standalone EGM install command.
-`just deploy` installs it alongside other plugins in order: Pi (`install_pi_extensions.py`), Codex and Antigravity (`codex_agy_plugins.py`), and Claude Code (`claude_plugins.py`).
+`just deploy` installs it alongside other plugins in order: Pi (`jev pi install`), Codex and Antigravity (`agent-plugins codex-agy`), and Claude Code (`agent-plugins claude`).
 Codex and Antigravity follow Pi's pin and are skipped on machines without their CLIs.
 Codex is a no-op if its commit and version already match Pi's pin; when the tag moves, it removes and re-adds the marketplace (because Codex retains the initial marketplace ref).
 Antigravity checks the egm version via `antigravity plugin list --json` and installs the verified bundle only on mismatch (replacing the installed one). If the version matches but is disabled, it enables it; if the list cannot be read, it reinstalls.
@@ -35,8 +35,8 @@ Restart each CLI before using it.
 To change versions, run `just agent-bump egm [tag]` (ADR 0074).
 If required files are missing in the new tag (an upstream layout change), it stops without writing anything.
 That version cannot be bumped with `just agent-bump`.
-Updating only the required-files list in `scripts/install_pi_extensions.py` first would cause the currently installed bundle to fail pre-checks.
-Instead, update the required-files list and the four pins (`dump/harness/claude-plugins.json`, `dump/harness/pi-packages.json`, `EGM_SOURCE`, `EGM_COMMIT`) together in one PR.
+Updating only the required-files list in `tools/jev/internal/piagent` first would cause the currently installed bundle to fail pre-checks.
+Instead, update the required-files list and the four pins (`dump/harness/claude-plugins.json`, `dump/harness/pi-packages.json`, `EGMSource`, `EGMCommit`) together in one PR.
 After merging, run the installers from the `main` checkout in the same order as `just deploy` (Pi, Codex and Antigravity, Claude Code).
 To roll back, `git revert` that PR and run the same installers.
 

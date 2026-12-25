@@ -52,8 +52,8 @@ func newWorld() world {
 `,
 		bump.SkillLock: `{"version": 1, "skills": [{"installed_dir": "security-audit", "source": "cloudflare/security-audit-skill", "skill_path": "skills/security-audit/SKILL.md", "skill_folder_hash": "ccbc33ed119b28c3ef7b44a7e2081ab191ad63af"}]}
 `,
-		bump.PiInstaller: `EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.1.0"
-EGM_COMMIT = "` + egmOld + `"
+		bump.JevEGMPins: `EGMSource = "git:github.com/google/elephant-goldfish-model@v0.1.0"
+EGMCommit = "` + egmOld + `"
 `,
 	}}
 	rel := &releases.Fake{Repos: map[string]releases.Repo{
@@ -98,13 +98,13 @@ EGM_COMMIT = "` + egmOld + `"
 func TestPreviewNeedsOnlyDeclarations(t *testing.T) {
 	w := newWorld()
 	app := update.App{Repo: w.repo}
-	for _, tc := range []struct{ name, version, path string }{{"egm", "v0.1.2", bump.PiInstaller}, {"security-audit", "", bump.SkillLock}, {"pi-goal-x", "2.0.0", bump.PiPackages}} {
+	for _, tc := range []struct{ name, version, path string }{{"egm", "v0.1.2", bump.JevEGMPins}, {"security-audit", "", bump.SkillLock}, {"pi-goal-x", "2.0.0", bump.PiPackages}} {
 		var out strings.Builder
 		if err := app.Preview(&out, tc.name, tc.version); err != nil || !strings.Contains(out.String(), tc.path) {
 			t.Fatalf("%s: %v: %s", tc.name, err, &out)
 		}
 	}
-	if !strings.Contains(w.repo.Files[bump.PiInstaller], egmOld) {
+	if !strings.Contains(w.repo.Files[bump.JevEGMPins], egmOld) {
 		t.Fatal("preview rewrote EGM declaration")
 	}
 }
@@ -209,7 +209,7 @@ func TestDeployResolvesOneCompatibleEGMWithoutInstallingOrWriting(t *testing.T) 
 	if err != nil || got.Version != r.Latest || got.Commit != r.Tags[r.Latest].Commit {
 		t.Fatalf("resolved %+v: %v", got, err)
 	}
-	if w.machine.Installed["egm"] != "v0.1.0" || !strings.Contains(w.repo.Files[bump.PiInstaller], egmOld) {
+	if w.machine.Installed["egm"] != "v0.1.0" || !strings.Contains(w.repo.Files[bump.JevEGMPins], egmOld) {
 		t.Fatal("resolution changed local state")
 	}
 }
@@ -219,21 +219,21 @@ func TestEGMMovesEveryPinOnlyWhenTheNewTreeHasTheRequiredFiles(t *testing.T) {
 	if _, err := w.app.Bump(context.Background(), "egm", ""); err == nil || !strings.Contains(err.Error(), "layout") {
 		t.Fatalf("v0.1.1 renamed its skills; got %v", err)
 	}
-	if w.repo.Files[bump.PiInstaller] != `EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.1.0"
-EGM_COMMIT = "`+egmOld+`"
+	if w.repo.Files[bump.JevEGMPins] != `EGMSource = "git:github.com/google/elephant-goldfish-model@v0.1.0"
+EGMCommit = "`+egmOld+`"
 ` {
 		t.Fatal("a refused EGM bump wrote a pin")
 	}
 	if _, err := w.app.Bump(context.Background(), "egm", "v0.1.2"); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{bump.ClaudePlugins, bump.PiPackages, bump.PiInstaller} {
+	for _, path := range []string{bump.ClaudePlugins, bump.PiPackages, bump.JevEGMPins} {
 		if strings.Contains(w.repo.Files[path], "v0.1.0") {
 			t.Errorf("%s still pins v0.1.0:\n%s", path, w.repo.Files[path])
 		}
 	}
-	if !strings.Contains(w.repo.Files[bump.PiInstaller], egmNew) || w.machine.Installed["egm"] != "v0.1.2" {
-		t.Fatalf("EGM commit or install not moved:\n%s", w.repo.Files[bump.PiInstaller])
+	if !strings.Contains(w.repo.Files[bump.JevEGMPins], egmNew) || w.machine.Installed["egm"] != "v0.1.2" {
+		t.Fatalf("EGM commit or install not moved:\n%s", w.repo.Files[bump.JevEGMPins])
 	}
 }
 
@@ -303,7 +303,7 @@ func TestASkillAlreadyAtHeadReportsNoChange(t *testing.T) {
 func TestAMovedSkillReportsItsNewHash(t *testing.T) {
 	w := newWorld()
 	const next = "dddddddddddddddddddddddddddddddddddddddd"
-	// skills_lock.py writes the new hash into the declaration.
+	// skills-lock writes the new hash into the declaration.
 	w.machine.AfterInstall = func(bump.Item) {
 		w.repo.Files[bump.SkillLock] = strings.Replace(
 			w.repo.Files[bump.SkillLock], "ccbc33ed119b28c3ef7b44a7e2081ab191ad63af", next, 1)
@@ -406,7 +406,7 @@ func TestAFailedBumpKeepsAnEditSavedWhileItRan(t *testing.T) {
 // A write that fails part way restores only the files already written.
 func TestAFailedWriteRestoresOnlyWhatWasWritten(t *testing.T) {
 	w := newWorld()
-	w.repo.FailWrite = map[string]bool{bump.PiInstaller: true}
+	w.repo.FailWrite = map[string]bool{bump.JevEGMPins: true}
 	before := map[string]string{}
 	for k, v := range w.repo.Files {
 		before[k] = v

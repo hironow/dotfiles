@@ -20,5 +20,5 @@ func decodeDeclarations(files map[string]string) (bump.Declarations, error) {
 	if err := json.Unmarshal([]byte(files[bump.SkillLock]), &skills); err != nil {
 		return bump.Declarations{}, fmt.Errorf("%s: %w", bump.SkillLock, err)
 	}
-	return bump.DeclaredItems(claude, pi, skills, files[bump.PiInstaller])
+	return bump.DeclaredItems(claude, pi, skills, files[bump.JevEGMPins])
 }

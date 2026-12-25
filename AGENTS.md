@@ -61,7 +61,9 @@ file, or `.claude/settings.*.json`.
 - **After you add or rename a recipe, or change the dev container**, also run
   `just test`. It needs Podman (the operator starts the machine) and builds from
   the files Git tracks, so `git add` new files first. Its container holds the
-  engine socket, so it is not a sandbox that protects the host.
+  engine socket, so it is not a sandbox that protects the host. No pull request
+  runs it; without Podman, push the branch and run
+  `gh workflow run test-just.yaml --ref <branch>`.
 - **After you change `glossary/`, or code that a term anchors** (`glossary/docs/generated/anchors.md`),
   also run `just glossary-check`. It needs Lean and Java, so no other gate runs it, but CI always does.
 - Put a new Python test in `tests/unit/`. The files directly in `tests/` are
@@ -114,8 +116,8 @@ file, or `.claude/settings.*.json`.
   (ADR 0040). With `auto`, claude-code "installs" as a 500-byte stub.
 - Read `docs/runbook/windows-host.md` before you touch the justfile's shell
   settings, `scripts/*.sh`, the mise config, or Python that runs on Windows.
-- Read `docs/runbook/runner-disk-gc.md` before you touch `scripts/runner_gc*` or
-  the recipes `runner-gc*`, `disk-gc`, and `wsl-compact`.
+- Read `docs/runbook/runner-disk-gc.md` before you touch `tools/disk-gc`,
+  `scripts/runner_gc*`, or the recipes `runner-gc*`, `disk-gc`, and `wsl-compact`.
 - Use only Microsoft's official dev container features.
 - When you change an HTTP port of the local stack, or the service order of
   `just emu-api`, update `docs/portless-urls.md`.

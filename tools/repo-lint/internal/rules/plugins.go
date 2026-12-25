@@ -17,7 +17,7 @@ const (
 	pluginManifests   = "**/.claude-plugin/plugin.json"
 	instructionHub    = "ROOT_CLAUDE.md"
 	instructionSpokes = "ROOT_AGENTS*.md"
-	piInstaller       = "scripts/install_pi_extensions.py"
+	jevEGMPins        = "tools/jev/internal/piagent/egm.go"
 	egmReviewer       = "config/pi/agents/egm-reviewer.md"
 	egmRepo           = "google/elephant-goldfish-model"
 )
@@ -31,7 +31,7 @@ func newNamedSkill() pyPattern { return pyCompile("\\bthe `([a-z0-9][a-z0-9:-]*)
 // stale exception would let a later marketplace of that name go unpinned.
 func claudePluginsPinned() Rule {
 	// releaseTag is the ref of a pinned marketplace: a release tag
-	// (v1.0.6), as claude_plugins.py reads it.
+	// (v1.0.6), as agent-plugins reads it.
 	releaseTag := regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
 	// unpinnedMarketplaces publish no tags, so they are declared without a ref
 	// (ADR 0056): the CLI clones `--branch <ref>` and cannot take a commit SHA. A
@@ -239,12 +239,12 @@ func namedSkillsDeclared() Rule {
 
 // egmPinnedBundle: EGM reaches Claude, Pi and Codex as one bundle at one tag.
 // `just agent-bump egm` moves the pins together, and Codex takes its ref from
-// EGM_SOURCE; a pin left behind would split the agents.
+// EGMSource; a pin left behind would split the agents.
 func egmPinnedBundle() Rule {
 	// egmPackageAssign and egmSourceAssign are a line, at any indentation,
 	// that assigns the name: plain, annotated or augmented, never `==`.
-	egmPackageAssign := regexp.MustCompile(`(?m)^[ \t]*EGM_PACKAGE\b[^=\n]*=(?:[^=\n].*)?$`)
-	egmSourceAssign := regexp.MustCompile(`(?m)^[ \t]*EGM_SOURCE\b[^=\n]*=(?:[^=\n].*)?$`)
+	egmPackageAssign := regexp.MustCompile(`(?m)^[ \t]*(?:const[ \t]+)?EGMPackage\b[^=\n]*=(?:[^=\n].*)?$`)
+	egmSourceAssign := regexp.MustCompile(`(?m)^[ \t]*(?:const[ \t]+)?EGMSource\b[^=\n]*=(?:[^=\n].*)?$`)
 	const id = "egm-one-pinned-bundle"
 	return Rule{
 		ID:  id,
@@ -253,7 +253,7 @@ func egmPinnedBundle() Rule {
 			{Path: pluginsDecl, Format: JSON},
 			{Path: piPackages, Format: JSON},
 			{Path: skillLock, Format: JSON},
-			{Path: piInstaller, Format: Text},
+			{Path: jevEGMPins, Format: Text},
 		},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: pluginsDecl}
@@ -278,14 +278,14 @@ func egmPinnedBundle() Rule {
 			if want := "git:github.com/" + egmRepo + "@" + tag; !slices.Contains(strs(in[piPackages]), want) {
 				r.addAt(piPackages, "pi-packages.json must pin %s, the tag of the Claude marketplace", want)
 			}
-			text, _ := in[piInstaller].(string)
+			text, _ := in[jevEGMPins].(string)
 			pkg, pkgOK := onlyConstant(egmPackageAssign, text)
 			src, srcOK := onlyConstant(egmSourceAssign, text)
 			switch {
 			case !pkgOK || !srcOK:
-				r.addAt(piInstaller, "EGM_PACKAGE and EGM_SOURCE must each be assigned once, at module level, to a string constant")
+				r.addAt(jevEGMPins, "EGMPackage and EGMSource must each be assigned once, at the top level, to a string constant")
 			case src != pkg+"@"+tag:
-				r.addAt(piInstaller, "EGM_SOURCE %q must be %s@%s, the tag of the Claude marketplace", src, pkg, tag)
+				r.addAt(jevEGMPins, "EGMSource %q must be %s@%s, the tag of the Claude marketplace", src, pkg, tag)
 			}
 			return r.out
 		},
@@ -300,7 +300,7 @@ func egmPinnedBundle() Rule {
 func onlyConstant(assign *regexp.Regexp, text string) (string, bool) {
 	// stringConstant is a module-level assignment of a string literal, with
 	// an optional type annotation and trailing comment.
-	stringConstant := regexp.MustCompile(`^\w+\s*(?::\s*\w+\s*)?=\s*"([^"\\]*)"\s*(?:#.*)?$`)
+	stringConstant := regexp.MustCompile(`^(?:const\s+)?\w+\s*(?::\s*\w+\s*)?=\s*"([^"\\]*)"\s*(?://.*|#.*)?$`)
 
 	all := assign.FindAllString(text, -1)
 	if len(all) != 1 || all[0][0] == ' ' || all[0][0] == '\t' {

@@ -103,19 +103,6 @@ cat <<EOF
 EOF
 `
 
-const doctorFixture = `win_git_root="$(dirname "$(cygpath -w /cmd)")"
-realpath -m "$entry"
-log_warn win-bash-shadow "run restore_machine_path.ps1"
-log_warn win-machine-path "run restore_machine_path.ps1 -Apply; see restore_machine_path.ps1"
-MSYS_NO_PATHCONV=1 wsl.exe -l --running
-log_warn wsl-ro "run just wsl-fsck"
-`
-
-const statusWinFixture = `Get-Task 'dotfiles-runner-interactive'
-$svc = Get-Service actions.runner.*
-if ($svc.StartType -eq 'Disabled' -and -not (Get-Process Runner.Listener)) { 'FAIL run just runner-svc-install' }
-`
-
 func windowsHostBase() Inputs {
 	return Inputs{
 		runnerModeWin:     modeWinFixture,
@@ -124,8 +111,6 @@ func windowsHostBase() Inputs {
 		restartSvcWin:     restartWinFixture,
 		machinePathPs1:    machinePathFixture,
 		fsckSh:            fsckFixture,
-		gcStatusScript:    statusWinFixture,
-		doctorScript:      doctorFixture,
 	}
 }
 
@@ -138,7 +123,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"the task has a time limit", edit(m, "-ExecutionTimeLimit ([TimeSpan]::Zero)", "-ExecutionTimeLimit (New-TimeSpan -Days 3)"), "test_interactive_mode_shape"},
 		{"the service stays delayed-auto", edit(m, "start= disabled", "start= demand"), "test_interactive_mode_shape"},
 		{"service mode stays manual", edit(m, "start= delayed-auto", "start= demand"), "test_service_mode_is_the_inverse"},
-		{"status calls interactive mode a warning", edit(gcStatusScript, "Get-Task 'dotfiles-runner-interactive'\n", ""), "test_status_recognises_deliberate_interactive_mode"},
 		{"takeown gives Administrators", edit(m, "takeown /F $dir /R /D Y", "takeown /F $dir /A /R /D Y"), "test_interactive_mode_reowns_foreign_work_checkouts"},
 		{"the watchdog kills", edit(wd, "    Start-ScheduledTask -TaskName $interactiveTask\n", "    Stop-Process -Name Runner.Worker\n    Start-ScheduledTask -TaskName $interactiveTask\n"), "test_watchdog_exists_and_is_generic"},
 		{"the watchdog restarts silently", edit(wd, "'runner-watchdog-win.log'", "'x.log'"), "test_watchdog_writes_a_log_line_on_every_restart"},
@@ -160,8 +144,6 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"Git\\bin is appended", edit(mp, "# prepend Git\\bin ahead of System32", "# append Git\\bin after System32"), "test_git_bin_is_prepended_ahead_of_system32"},
 		{"complete ignores the order", edit(mp, "if (-not $missing -and $orderOk) {", "if (-not $missing) {"), "test_nothing_to_do_honours_ordering"},
 		{"no scoop Git", edit(mp, `, "$env:USERPROFILE\scoop\apps\git\current\bin"`, ""), "test_git_bin_detection_handles_a_scoop_install"},
-		{"doctor compares unresolved paths", edit(doctorScript, "realpath -m \"$entry\"\n", ""), "test_doctor_bash_shadow_resolves_git_bin_via_cygpath"},
-		{"doctor's bash shadow names no repair", edit(doctorScript, "log_warn win-bash-shadow \"run restore_machine_path.ps1\"", "log_warn win-bash-shadow \"fix the PATH\""), "test_doctor_detects_the_bash_shadow"},
 		{"the installer names a host", edit(sv, "$name = $json.agentName", "$name = 'absin-runner'"), "test_installer_is_generic_not_this_host"},
 		{"the installer creates a service for air", edit(sv, "if (-not (Test-Path $config)) { throw 'the runner is not configured on this box' }\n", ""), "test_installer_refuses_an_unconfigured_runner"},
 		{"restart loses its transcript", edit(rs, "Start-Transcript -Path x\n", ""), "test_installer_self_elevates_and_propagates_the_exit_code"},
@@ -170,18 +152,17 @@ func TestWindowsHostFacts(t *testing.T) {
 		{"no failure flag", edit(sv, "sc.exe failureflag $svc 1\n", ""), "test_installer_service_shape"},
 		{"no work ownership warning", edit(sv, "Write-Output '_work owned by the user: run takeown or git safe.directory'\n", ""), "test_installer_warns_about_localsystem_work_ownership"},
 		{"no PATH onion check", edit(sv, "; SYSTEM sees no per-user state", ""), "test_installer_verifies_the_machine_path_onion"},
-		{"status ignores a disabled service", edit(gcStatusScript, "'FAIL run just runner-svc-install'", "'WARN'"), "test_status_surfaces_a_stopped_or_disabled_service"},
 		{"fsck repairs itself", edit(fk, "root=\"$(", "MSYS_NO_PATHCONV=1 wsl.exe -d \"$helper\" -e e2fsck -fy /dev/sdc\nroot=\"$("), "test_fsck_stays_advisory"},
 		{"fsck walks for the vhdx", edit(fk, "vhdx=\"$(wsl_vhdx_path \"$distro\")\"", "vhdx=\"$(find /mnt/c -name ext4.vhdx | head -1)\""), "test_fsck_uses_the_shared_vhdx_resolver"},
 		{"fsck reads dmesg", func(in Inputs) {
 			edit(fk, "-e findmnt -no FSTYPE,OPTIONS /", "-e dmesg")(in)
 			edit(fk, "findmnt /dev/sdX must print nothing", "grep /dev/sdX /proc/mounts must print nothing")(in)
 		}, "test_detection_is_mount_state_not_dmesg"},
+		{"a wsl.exe call keeps no path-conversion guard", edit(fk, "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -d", "root=\"$(wsl.exe -d"), "test_wsl_invocations_disable_msys_conversion_and_pin_the_distro"},
 		{"a bare wsl.exe boots the default distro", edit(fk, "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -d \"$distro\" -e", "root=\"$(MSYS_NO_PATHCONV=1 wsl.exe -e"), "test_wsl_invocations_disable_msys_conversion_and_pin_the_distro"},
 		{"the list keeps its NULs", edit(fk, " | tr -d '\\0'", ""), "test_wsl_list_output_is_denulled"},
 		{"helpers include docker", edit(fk, " | grep -v docker-desktop", ""), "test_helper_selection_excludes_docker_and_wsl1"},
 		{"the runbook skips the dry run", edit(fk, "e2fsck -fn /dev/sdX, then ", ""), "test_runbook_covers_the_dangerous_steps"},
-		{"doctor boots WSL", edit(doctorScript, "wsl.exe -l --running", "wsl.exe -l -v"), "test_doctor_advises_wsl_fsck_without_booting_wsl"},
 		{"a remount-ro root reads corrupted", edit(fk, "case \"$root\" in overlay*) echo corrupted ;; esac", "case \"$root\" in overlay*|ext4*ro*) echo corrupted ;; esac"), "test_ro_detection_ignores_errors_remount_ro"},
 	})
 }

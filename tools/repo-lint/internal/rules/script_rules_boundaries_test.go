@@ -75,19 +75,12 @@ func TestFeatureGitFetchesIgnoreUnrelatedContinuation(t *testing.T) {
 	}
 }
 
-func TestRogueScanWarningAtStart(t *testing.T) {
-	text := "npm-rogue\nif test \"$rc\" -ne 0; then\n  log_warn scan\nfi"
-	if got := rogueScanErrorWarns(map[string]string{doctorScript: text}); len(got) != 0 {
-		t.Errorf("detector followed by warning: %v", got)
-	}
-}
-
 func TestMsysPathConversionNeedsBothSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, command string
 		check               factCheck
 	}{
-		{"dispatcher", gcSh, "wsl.exe", dispatchersDisableMsys},
+		{"dispatcher", gcInstallSh, "wsl.exe", dispatchersDisableMsys},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.check(map[string]string{tc.path: "MSYS_NO_PATHCONV=1 " + tc.command})
@@ -121,14 +114,5 @@ func TestWatchdogInstallBranchAtStart(t *testing.T) {
 	}
 	if got := watchdogCopiesBeforeRemoving(map[string]string{runnerWatchdogWin: branch + body}); len(got) != 0 {
 		t.Errorf("install branch at start: %v", got)
-	}
-}
-
-func TestRefusedStartWindowIncludesFirstCharacter(t *testing.T) {
-	for _, pad := range []int{0, 900} {
-		text := strings.Repeat("x", pad) + "autostart last run: Running (0x800710E0)"
-		if got := refusedStartExempted(map[string]string{gcStatusScript: text}); len(got) != 0 {
-			t.Errorf("label at %d: %v", pad, got)
-		}
 	}
 }

@@ -270,19 +270,19 @@ func justfileShellSafety() Rule {
 
 	interpreterRunner := regexp.MustCompile(`exec /usr/bin/bash "\$0" "\$@"$`)
 
-	// bashWrappers are the recipes PowerShell runs: a shebang recipe resolves
-	// `env bash` to WSL's bash from PowerShell, so each stays a linewise call of
-	// plain bash on its script.
+	// linewiseRecipes are the recipes PowerShell runs: a shebang recipe
+	// resolves `env bash` to WSL's bash from PowerShell, so each stays one
+	// linewise call.
 	// Each header pattern is the one its test found the recipe by: doctor may
 	// take parameters, the others may not.
-	bashWrappers := []struct {
+	linewiseRecipes := []struct {
 		recipe, command string
 		header          *regexp.Regexp
 	}{
 		{"deploy", "bash scripts/deploy.sh", regexp.MustCompile(`(?m)^deploy\s*:.*$`)},
 		{"clean", "bash scripts/clean.sh", regexp.MustCompile(`(?m)^clean\s*:.*$`)},
 		{"doctor", "bash scripts/doctor.sh", regexp.MustCompile(`(?m)^doctor[^:\n]*:.*$`)},
-		{"prune-rogue-npm-globals", "bash scripts/rogue_npm_globals.sh prune", regexp.MustCompile(`(?m)^prune-rogue-npm-globals:.*$`)},
+		{"prune-rogue-npm-globals", "output/doctor/doctor npm-rogue --prune", regexp.MustCompile(`(?m)^prune-rogue-npm-globals:.*$`)},
 	}
 	const id = "justfile-shell-safety"
 	return Rule{
@@ -293,7 +293,7 @@ func justfileShellSafety() Rule {
 			r := &report{rule: id, path: justfilePath}
 			text, _ := in[justfilePath].(string)
 			tpl, _ := in[templateJustfile].(string)
-			for _, w := range bashWrappers {
+			for _, w := range linewiseRecipes {
 				body, ok := bodyAfter(text, w.header)
 				if !ok {
 					r.add("recipe %s must exist and run `%s`", w.recipe, w.command)

@@ -1,13 +1,19 @@
-// Command disk-gc reports the dev caches of this machine, which tools fill
-// again on demand, and deletes them while no runner job is running: a job on
-// the same machine builds from them (docs/runbook/runner-disk-gc.md).
+// Command disk-gc frees disk space on a machine with a GitHub Actions runner,
+// and only while no job is running (docs/runbook/runner-disk-gc.md).
 //
-//	disk-gc caches report   measure only
+//	disk-gc caches report   measure the dev caches, which tools fill again
 //	disk-gc caches clean    delete them
+//	disk-gc runner          delete what the runners of this machine left
+//	disk-gc runner --job-end   the same, from the hook at the end of a job
+//	disk-gc status          say whether the sweep of this machine happens
 //
-// On Windows it first does the same in the WSL distro. Exit 0 also stands for
-// "a job, or another clean, is running, so nothing more was deleted"; 2 for a
-// wrong call, or when nobody can tell whether one is running.
+// On Windows a sweep of the whole machine does the same in the WSL distro
+// first; the hook at the end of a job and a sweep held to one install stay on
+// this side, because the distro sweeps itself on its own timer. Exit 0 also
+// stands for
+// "a job, or another sweep, is running, so nothing more was deleted"; 2 for a
+// wrong call, or when a clean cannot tell whether a job is running. The knobs
+// of the runner sweep are the RUNNER_GC_* variables of internal/runner.
 package main
 
 import (
@@ -17,20 +23,25 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/folders"
+	"github.com/hironow/dotfiles/tools/disk-gc/internal/runner"
 )
 
 // programs runs what is installed on this machine. The exit code is -1 when a
 // program did not run, or did not end in time.
 type programs interface {
 	Has(name string) bool
-	Output(limit time.Duration, name string, args ...string) (out string, code int)
+	// Output returns what the program printed, and what it complained about
+	// when it failed.
+	Output(limit time.Duration, name string, args ...string) (out, problem string, code int)
 	// Show lets the program print to w while it runs.
 	Show(w io.Writer, name string, args ...string) (code int)
 }
@@ -42,20 +53,20 @@ func (installed) Has(name string) bool {
 	return err == nil
 }
 
-func (installed) Output(limit time.Duration, name string, args ...string) (out string, code int) {
+func (installed) Output(limit time.Duration, name string, args ...string) (out, problem string, code int) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	var text strings.Builder
+	var text, complaint strings.Builder
 	// Audited: this program writes every name and argument itself; no shell.
 	// nosemgrep: dangerous-exec-command, go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: audited above
-	cmd.Stdout = &text
+	cmd.Stdout, cmd.Stderr = &text, &complaint
 	cmd.WaitDelay = time.Second
 	code = exitCode(cmd.Run())
 	if ctx.Err() != nil {
 		code = -1 // stopped at the limit; Windows would report the exit code 1
 	}
-	return text.String(), code
+	return text.String(), complaint.String(), code
 }
 
 func (installed) Show(w io.Writer, name string, args ...string) (code int) {
@@ -86,6 +97,20 @@ type machine struct {
 	linux string
 	env   func(name string) string
 	free  func(path string) (free, total uint64, err error)
+
+	// processes lists the processes of this machine, each system in its own
+	// way.
+	processes func(programs) runner.Snapshot
+
+	// self is this program, and pid its process.
+	self string
+	pid  int
+	// user is the ID of the user who runs it, -1 on Windows. lookUp finds
+	// another one.
+	user   int
+	lookUp func(id int) (name, home string, err error)
+	// installsAt are the patterns of the folders that hold a runner.
+	installsAt []string
 }
 
 // lock is the file that one clean of this user holds at a time.
@@ -97,15 +122,29 @@ func main() {
 	home, _ := os.UserHomeDir() // run refuses to work without it
 	self, _ := os.Executable()  // then the WSL side fails, and says so
 	_ = os.Setenv("PATH", searchPath(home, os.Getenv("PATH")))
+	built := filepath.Dir(self) // output/disk-gc of the checkout, on Windows
 	os.Exit(run(os.Args[1:], machine{
 		programs: installed{}, goos: runtime.GOOS, home: home, localAppData: os.Getenv("LOCALAPPDATA"),
-		linux: filepath.Join(filepath.Dir(self), "disk-gc-linux"), env: os.Getenv, free: diskFree,
+		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree, processes: systemProcesses,
+		self: self, pid: os.Getpid(), user: os.Getuid(), lookUp: lookUp,
+		installsAt: runner.InstallsAt(runtime.GOOS, filepath.ToSlash(home)),
 	}, os.Stdout, os.Stderr))
+}
+
+func lookUp(id int) (name, home string, err error) {
+	found, err := user.LookupId(strconv.Itoa(id))
+	if err != nil {
+		return "", "", err
+	}
+	return found.Username, found.HomeDir, nil
 }
 
 // searchPath puts mise's tools first. The shell that wsl.exe starts does not
 // have them, and a clean without go would leave its two large caches.
 func searchPath(home, path string) string {
+	if home == "" {
+		return path
+	}
 	shims := filepath.Join(home, ".local", "share", "mise", "shims")
 	if _, err := os.Stat(shims); err != nil {
 		return path
@@ -114,9 +153,15 @@ func searchPath(home, path string) string {
 }
 
 func run(args []string, m machine, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "runner" {
+		return runRunner(args[1:], m, stdout)
+	}
+	if len(args) > 0 && args[0] == "status" {
+		return runStatus(args[1:], m, stdout)
+	}
 	mode, ok := cleanup.ReadMode(args)
 	if !ok {
-		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean")
+		fmt.Fprintln(stderr, "usage: disk-gc caches report|clean, disk-gc runner [--job-end], or disk-gc status")
 		return 2
 	}
 	if m.home == "" {
@@ -187,6 +232,13 @@ func (s *sweep) report() {
 		}
 	}
 	s.reportModels(filepath.FromSlash(s.host.Models()))
+	modules, build := s.goCaches()
+	for _, parent := range s.host.Parents(modules, build) {
+		trash := filepath.Join(filepath.FromSlash(parent), cleanup.Trash)
+		for _, line := range cleanup.TrashLine(trash, folders.Measure(trash)) {
+			s.say("%s", line)
+		}
+	}
 	if free, total, err := s.free(s.home); err == nil {
 		s.say("  disk: %s free of %s", cleanup.Size(int64(free)), cleanup.Size(int64(total))) //nolint:gosec // G115: no disk holds 8 EiB
 	}
@@ -222,7 +274,7 @@ func list(dir string) (names []string, err error) {
 
 func (s *sweep) jobCheck() cleanup.JobCheck {
 	question := s.host.JobQuestion()
-	out, code := s.Output(30*time.Second, question[0], question[1:]...)
+	out, _, code := s.Output(30*time.Second, question[0], question[1:]...)
 	return s.host.ReadJobCheck(out, code)
 }
 
@@ -246,7 +298,7 @@ func (s *sweep) clean() bool {
 			return false
 		}
 		// mise deletes by itself, so nothing can look a second time.
-		if _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
+		if _, _, code := s.Output(time.Hour, "mise", "prune", "--yes"); code == 0 {
 			s.say("  mise: pruned unreferenced versions")
 		} else {
 			s.say("  mise: prune failed (non-fatal)")
@@ -261,62 +313,65 @@ func (s *sweep) clean() bool {
 			return false
 		}
 	}
-	return true
+	// A clean that was asked to delete the models may have been interrupted.
+	return s.collect("models", filepath.Dir(filepath.FromSlash(s.host.Models())))
+}
+
+// goCaches says where the caches of Go are, with "/", or "" for one that is not
+// in use.
+func (s *sweep) goCaches() (modules, build string) {
+	if !s.Has("go") {
+		return "", ""
+	}
+	out, _, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
+	modules, build = cleanup.GoCaches(filepath.ToSlash(out))
+	if !filepath.IsAbs(modules) {
+		return "", ""
+	}
+	if !filepath.IsAbs(build) {
+		build = ""
+	}
+	return modules, build
 }
 
 // cleanGo deletes what `go clean -modcache -cache` does. That command cannot
 // look for a job between moving a folder and deleting it.
 func (s *sweep) cleanGo() bool {
-	out, _ := s.Output(time.Minute, "go", "env", "GOMODCACHE", "GOCACHE")
-	modules, build := cleanup.GoCaches(out)
-	if !filepath.IsAbs(modules) {
+	modules, build := s.goCaches()
+	if modules == "" {
 		s.say("  go: does not say where its caches are (non-fatal)")
 		return true
 	}
 	if !s.collect("go module cache", filepath.Dir(modules), filepath.Base(modules)) {
 		return false
 	}
-	if !filepath.IsAbs(build) {
+	if build == "" {
 		return true
 	}
+	build = filepath.FromSlash(build)
 	names, _ := list(build) // a folder that is not there holds no cache
 	return s.collect("go build cache", build, cleanup.GoBuildFolders(names)...)
 }
 
-// collect retires the folders of one parent and deletes them when a second
-// check finds no job either. A job that started in between gets them back.
+// collect deletes folders of one parent. It returns false when a job, or a
+// doubt, stopped it.
 func (s *sweep) collect(label, parent string, names ...string) bool {
-	if folders.HasTrash(parent) {
-		if !s.mayGoOn(filepath.Join(parent, folders.Trash)) {
-			return false
-		}
-		if err := folders.ClearTrash(parent); err != nil {
-			s.say("  not cleared: %v", err)
-		}
-	}
-	if !folders.Any(parent, names) {
+	tree, err := folders.Open(parent)
+	if errors.Is(err, os.ErrNotExist) {
 		return true
 	}
-	if !s.mayGoOn(label) {
-		return false
-	}
-	retired, err := folders.Retire(parent, names)
 	if err != nil {
-		s.say("  skipped (in use, or a link): %s: %v", label, err)
-	}
-	if len(retired.Moved()) == 0 {
+		s.say("  skipped: %s: %v", label, err)
 		return true
 	}
-	if !s.mayGoOn(label) {
-		for _, name := range retired.PutBack() {
-			s.say("  %s was made again; the old one waits in %s for the next clean", filepath.Join(parent, name), folders.Trash)
-		}
+	defer tree.Close()
+	guarded := steps{say: func(format string, args ...any) { s.say("  "+format, args...) }, mayGoOn: s.mayGoOn}
+	if !guarded.clearTrash(tree) {
 		return false
 	}
-	if err := retired.Delete(); err != nil {
-		s.say("  not all deleted, the next clean goes on: %s: %v", label, err)
-		return true
+	gone, goOn := guarded.remove(tree, label, names)
+	if len(gone) > 0 {
+		s.say("  removed: %s", label)
 	}
-	s.say("  removed: %s", label)
-	return true
+	return goOn
 }

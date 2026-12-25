@@ -1,0 +1,1 @@
+report.go	Worst	line.Level > worst	> -> >=	The loudest level is the same either way: a level equal to the one already kept writes the same value back.

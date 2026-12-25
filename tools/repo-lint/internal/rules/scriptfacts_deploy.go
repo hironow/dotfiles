@@ -5,13 +5,16 @@ import "strings"
 // deployUnixStart opens deploy.sh's Unix part; the tests split there.
 const deployUnixStart = `echo "==> Start to deploy dotfiles to home directory."`
 
+// psProfileLibPath holds the text of the PowerShell blocks deploy writes.
+const psProfileLibPath = "scripts/ps_profile_lib.sh"
+
 // deployWiringFacts: deploy wires the login PATH and the agent steps on
 // Unix, and the Jev launchers on native Windows.
 func deployWiringFacts() Rule {
 	return factRule(
 		"deploy-wiring-facts",
 		"deploy runs its steps where and when they need to run: the login PATH and agent steps on Unix, the Jev launchers on native Windows",
-		[]string{deployScriptPath},
+		[]string{deployScriptPath, psProfileLibPath},
 		[]scriptFact{
 			// tests/unit/test_deploy_zprofile.py
 			fact("test_unix_deploy_adds_the_block", onDeployUnix(has(deployScriptPath, "ensure_zprofile_login_path"))),
@@ -23,9 +26,11 @@ func deployWiringFacts() Rule {
 				onDeployWindows(
 					has(deployScriptPath,
 						`ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"`,
-						"(export MISE_NODE_COREPACK=0 && run_agent_steps)",
-						"function j-cc", "function j-pi"),
-					lacks(deployScriptPath, "function jev-claude", "function jev-pi"))),
+						"ps_profile_jev_block",
+						"(export MISE_NODE_COREPACK=0 && run_agent_steps)"))),
+			fact("test_powershell_launchers_are_in_native_deploy",
+				has(psProfileLibPath, "function j-cc", "function j-pi"),
+				lacks(psProfileLibPath, "function jev-claude", "function jev-pi")),
 			fact("test_the_native_deploy_refreshes_the_block_instead_of_skipping_it",
 				onDeployWindows(has(deployScriptPath, `ps_profile_drop_block "$ps_profile" 'Jev launchers'`))),
 		},

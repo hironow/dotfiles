@@ -21,7 +21,6 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		text   string
 		want   string
 	}{
-		{"gciAssignment", reOf(newGciAssignment()), "group1", "$x\u00e9 = Get-ChildItem x", "x\u00e9"},
 		{"watchdogPair", reOf(newWatchdogPair()), "group1", "Unregister-ScheduledTask -TaskName $watchTask\u00a0Register-ScheduledTask -TaskName $watchTask", ""},
 		{"nothingToDo", reOf(newNothingToDo()), "group1", "if (a) {\u00a0\n Write-Host 'Machine PATH already complete", "a"},
 		{"fsckContinuation", reOf(newFsckContinuation()), "sub= ", "a \\\n\u00a0b", "a  b"},
@@ -32,8 +31,6 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"baseToolsDecl", reOf(newBaseToolsDecl()), "group1", "$baseTools\u00a0= @('git')", "'git'"},
 		{"invokeWingetBody (rewritten)", reOf(newInvokeWingetBody()), "match", "function Invoke-Winget\u00e9 {\n}", "<none>"},
 		{"wingetCall", pyOf(newWingetCall()), "count", "winget a\nwinget\u00e9", "1"},
-		{"doctorWindowsBranch", reOf(newDoctorWindowsBranch()), "group1", "case \"$(uname -s)\" in\n\u00a0MINGW*|MSYS*|CYGWIN*) x ;;", " x "},
-		{"rogueWarnAfterRc", reOf(newRogueWarnAfterRc()), "found", "rc -ne\u00a00\nlog_warn", "true"},
 		{"runsHiddenBuild", pyOf(newRunsHiddenBuild()), "found", "x: run-hidden-build\u00e9", "false"},
 		{"checkRunsGoLint (rewritten)", reOf(newCheckRunsGoLint()), "found", "just go-lint\u00e9", "false"},
 		{"goTools go-lint", reOf(newGoTools()[0].pattern), "found", "golangci-lint\u00a0run", "true"},
@@ -59,7 +56,7 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"serverHost", reOf(newServerHost()), "group1", "-host 0.0.0.0\u00a0x", "0.0.0.0"},
 		{"serverDir", reOf(newServerDir()), "group1", "-dir a\u00a0b", "a"},
 		{"whitespace", reOf(newWhitespace()), "sub=", "a\u00a0b", "ab"},
-		{"statusWired", reOf(newStatusWired()), "found", "status:\n\u00a0bash scripts/gc_status.sh", "true"},
+		{"statusWired", reOf(newStatusWired()), "found", "status: _disk-gc-build doctor-build\n\u00a0@output/disk-gc/disk-gc status", "true"},
 		{"runHiddenBuild", reOf(newRunHiddenBuild()), "group1", "run-hidden-build:\n a\n\u00a0b\nx", " a\n\u00a0b\n"},
 		{"submoduleGuard", reOf(newSubmoduleGuard()), "found", "git -c submodule.recurse=false\u00a0submodule update --remote", "true"},
 		{"validateDuplicates", reOf(newValidateDuplicates()), "group1", "validate-path-duplicates:\n a\n\u00a0b\nx", " a\n\u00a0b\n"},

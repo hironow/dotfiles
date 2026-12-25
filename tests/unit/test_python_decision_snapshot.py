@@ -52,24 +52,14 @@ def test_python_decisions_run_without_checkout_imports(tmp_path, monkeypatch):
     gate.stage_python(snapshot)
     assert gate.PYTHON_TESTS == {
         "doctor_lines": "doctor_lines",
-        "jev_core": "jev_core",
         "agent_hook_policy": "agent_hook_plan",
         "agent_hook_codex_policy": "agent_hook_codex_plan",
     }
     assert set(gate.PYTHON_ADAPTERS) == {
-        "doctor_output",
-        "jev_launch",
-        "jev_claude_hook",
-        "jev_codex_exec",
         "agent_hook_plan",
         "agent_hook_codex_plan",
     }
-    expected = {
-        *gate.PYTHON_TESTS.values(),
-        "jev_launch",
-        "jev_claude_hook",
-        "jev_codex_exec",
-    }
+    expected = set(gate.PYTHON_TESTS.values())
     assert {file.stem for file in (snapshot / "tests/unit").glob("test_*.py")} == {
         f"test_{name}" for name in expected
     }

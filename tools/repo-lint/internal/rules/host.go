@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	codexAgyScript    = "scripts/codex_agy_plugins.py"
+	egmPluginsSource  = "tools/doctor/internal/plugins/egm.go"
 	repoClaudeMd      = "CLAUDE.md"
 	repoAgentsMd      = "AGENTS.md"
 	wslConf           = "config/wsl/wsl.conf"
@@ -20,18 +20,18 @@ const (
 // executable `antigravity`, so deploy skipped Antigravity on every machine
 // without saying so.
 func codexAgyNamesFollowMise() Rule {
-	antigravityNames := regexp.MustCompile(`(?m)^ANTIGRAVITY_NAMES = \(\s*"([^"]+)"`)
+	antigravityNames := regexp.MustCompile(`(?m)^func AntigravityNames\(\) \[\]string \{ return \[\]string\{"([^"]+)"`)
 	const id = "codex-agy-names-follow-mise"
 	return Rule{
 		ID:     id,
 		Why:    "deploy searches first for the executable name mise gives the Antigravity CLI (#604)",
-		Inputs: []Input{{Path: codexAgyScript, Format: Text}, {Path: hostConfig, Format: TOML}},
+		Inputs: []Input{{Path: egmPluginsSource, Format: Text}, {Path: hostConfig, Format: TOML}},
 		check: func(in Inputs) []Finding {
-			r := &report{rule: id, path: codexAgyScript}
-			text, _ := in[codexAgyScript].(string)
+			r := &report{rule: id, path: egmPluginsSource}
+			text, _ := in[egmPluginsSource].(string)
 			m := antigravityNames.FindStringSubmatch(text)
 			if m == nil {
-				r.add("ANTIGRAVITY_NAMES must be a tuple of strings")
+				r.add("AntigravityNames must return a list of strings on one line")
 				return r.out
 			}
 			exe, ok := str(in[hostConfig], "tools", antigravityTool, "rename_exe")
@@ -40,7 +40,7 @@ func codexAgyNamesFollowMise() Rule {
 				return r.out
 			}
 			if m[1] != exe {
-				r.add("ANTIGRAVITY_NAMES starts with %q, but mise installs the CLI as %q", m[1], exe)
+				r.add("AntigravityNames starts with %q, but mise installs the CLI as %q", m[1], exe)
 			}
 			return r.out
 		},

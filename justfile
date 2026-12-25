@@ -18,10 +18,9 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 # `find` / `sort` / `env` still resolved to the System32/WSL ones. The outer
 # sh therefore prepends /usr/bin (msys-self-relative — no hardcoded Git
 # install path) and execs an inner /usr/bin/sh that runs the recipe with the
-# normal -c contract. `"$@"` hands on what just appends after the recipe
-# text, so `[positional-arguments]` works here as it does on POSIX: with
-# arguments $0 is the recipe's name and $1.. are the arguments, and without
-# them $0 is the shell. This is a scoped
+# normal -c contract ($0 = shell, not the recipe text). It hands on "$@" too,
+# so a `[positional-arguments]` recipe gets $0 = recipe name and its arguments
+# as on Unix (without it, Windows dropped them). This is a scoped
 # prepend inside the recipe shell only, not the discouraged blanket
 # PowerShell PATH prepend. Ignored on non-Windows. Requires Git usr\bin on
 # PATH so `sh` itself is found (see `just doctor`). Guard:
@@ -329,8 +328,22 @@ deploy:
 
 # Restore declared Pi packages, install the dotfiles Pi extensions (Jev, rtk), remove retired ones.
 [group('agents')]
-pi-extensions-install:
-    @python3 scripts/install_pi_extensions.py
+pi-extensions-install: jev-build
+    @output/jev/jev pi install
+
+# Build the Jev launcher. `j-cc`, `j-pi`, the Claude worker hook and the Pi
+# Codex agents all run this binary, so it is built before anything installs it
+# into an agent home.
+[doc('Build the Jev launcher into output/jev/')]
+[group('agents')]
+jev-build:
+    @cd tools/jev && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/jev/ .
+
+# One Jev command, with the binary built first (`just jev pi egm-required-paths`).
+[doc('Run one command of the Jev launcher')]
+[group('agents')]
+jev *args: jev-build
+    @output/jev/jev {{ args }}
 
 # CI audit (docs/agents/ci-speed.md): where each CI job's time goes, as p50/p95
 # seconds over the last completed runs (every attempt) of the named workflow
@@ -367,7 +380,7 @@ ci-audit *args:
       )
     fi
     if [ "$named" -eq 0 ]; then
-      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-podman-gc-compat.yaml test-just.yaml)
+      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-just.yaml)
     fi
     if [ "$explicit_repo" -eq 0 ]; then
       repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
@@ -412,8 +425,8 @@ agent-bump *args:
 # `just deploy` already runs this. --check: report only.
 [doc('Install the Claude Code plugins every Claude home shares')]
 [group('agents')]
-claude-plugins-install *args:
-    @{{ UV_RUN }} scripts/claude_plugins.py {{ args }}
+claude-plugins-install *args: doctor-build
+    @output/doctor/agent-plugins claude {{ args }}
 
 # Codex and Antigravity have no declaration of their own: this follows the Pi
 # pin of EGM (Codex's marketplace at the same tag, Antigravity from the verified
@@ -422,8 +435,8 @@ claude-plugins-install *args:
 # Install the plugins dotfiles gives Codex and Antigravity (EGM)
 [doc('Install the plugins dotfiles gives Codex and Antigravity (EGM)')]
 [group('agents')]
-codex-agy-plugins-install *args:
-    @{{ UV_RUN }} scripts/codex_agy_plugins.py {{ args }}
+codex-agy-plugins-install *args: doctor-build
+    @output/doctor/agent-plugins codex-agy {{ args }}
 
 # Register headroom's MCP server (headroom_compress / _retrieve / _stats) in
 # every Claude home, with its egress switches pinned on the server itself.
@@ -431,8 +444,8 @@ codex-agy-plugins-install *args:
 # .claude.json. `just deploy` already runs this. --check: report only.
 [doc('Register the headroom MCP server in every Claude home')]
 [group('agents')]
-headroom-mcp-register *args:
-    @{{ UV_RUN }} scripts/headroom_mcp.py {{ args }}
+headroom-mcp-register *args: doctor-build
+    @output/doctor/agent-plugins headroom-mcp {{ args }}
 
 # dump/harness/mcp-servers.json, through each agent's own `mcp add` (ADR 0087).
 # Prints how to set up what a run cannot: a server that needs an API key, and
@@ -441,16 +454,16 @@ headroom-mcp-register *args:
 # Register the declared MCP servers with Claude, Codex, Pi and Antigravity
 [doc('Register the declared MCP servers with Claude, Codex, Pi and Antigravity')]
 [group('agents')]
-agent-mcp-install *args:
-    @{{ UV_RUN }} scripts/agent_mcp.py {{ args }}
+agent-mcp-install *args: doctor-build
+    @output/doctor/agent-plugins mcp {{ args }}
 
 # After an rtk upgrade (doctor's rtk-pi-extension WARN): re-vendor rtk's own
 # Pi extension into config/pi/extensions/rtk.ts, header kept, body verbatim.
 # Re-vendor config/pi/extensions/rtk.ts from the installed rtk
 [doc('Re-vendor the rtk Pi extension from the installed rtk')]
 [group('agents')]
-rtk-pi-refresh:
-    @{{ UV_RUN }} scripts/rtk_pi_refresh.py
+rtk-pi-refresh: jev-build
+    @output/jev/jev pi refresh-rtk
 
 # CI has no mise and sets DOTFILES_BUN=bun (ADR-0079).
 BUN := env("DOTFILES_BUN", "mise x -- bun")
@@ -501,16 +514,16 @@ pi-jev-test: js-build js-test
 # 3 partial (works, but the effort could not be confirmed).
 [doc('Live check of the Claude worker hook; run after the usage limit resets')]
 [group('agents')]
-jev-claude-verify:
-    {{ UV_RUN }} scripts/jev_claude_verify.py
+jev-claude-verify: jev-build
+    output/jev/jev verify claude
 
 # Live check of Jev's per-worker effort in Pi (j-pi): one print-mode session
 # launches a worker; the verdict comes from pi-subagents' worker meta.
 # Exit 0 pass, 1 fail, 2 blocked (no key / extension / usage limit), 3 partial.
 [doc('Live check of the Jev per-worker effort in Pi')]
 [group('agents')]
-jev-pi-verify:
-    {{ UV_RUN }} scripts/jev_pi_verify.py
+jev-pi-verify: jev-build
+    output/jev/jev verify pi
 
 # Live check that j-cc's session and its workers go through headroom: a
 # dedicated proxy logs the requests; one print-mode session launches a worker
@@ -519,8 +532,8 @@ jev-pi-verify:
 # Exit 0 pass, 1 fail, 2 blocked (no key / headroom / usage limit / no worker).
 [doc('Live check that j-cc sessions and workers go through headroom')]
 [group('agents')]
-jev-headroom-verify *target:
-    {{ UV_RUN }} scripts/jev_headroom_verify.py {{ target }}
+jev-headroom-verify *target: jev-build
+    output/jev/jev verify headroom {{ target }}
 
 # Measure what headroom's compressor does to four byte-identical payloads, via
 # a real `headroom mcp serve` + headroom_compress call. Reproduces the table in
@@ -536,8 +549,8 @@ headroom-compress-measure *executable:
 # `headroom dashboard` opens port 8787, where j-cc never runs it).
 [doc('Open the savings dashboard of the headroom proxy j-cc started')]
 [group('agents')]
-headroom-dashboard:
-    {{ UV_RUN }} scripts/jev_headroom.py dashboard
+headroom-dashboard: jev-build
+    output/jev/jev headroom dashboard
 
 # Sync: distribute the hub-and-spoke agent instructions to agent home dirs.
 #   ROOT_AGENTS.md (base) -> codex/AGENTS.md, gemini/GEMINI.md, claude/AGENTS.md
@@ -661,10 +674,10 @@ clean-all: clean clean-cache
 [group('runner')]
 [linux]
 [windows]
-status:
-    bash scripts/gc_status.sh
+status: _disk-gc-build doctor-build
+    @output/disk-gc/disk-gc status
     @echo '--- AI tooling (rtk / headroom / hooks) ---'
-    @{{ UV_RUN }} scripts/ai_tools_check.py
+    -@output/doctor/doctor --only ai-tools
 
 # Disk: report host cache sizes + free space. Measures only, never deletes.
 [doc('Report host cache sizes + free space (measures only, never deletes)')]
@@ -690,26 +703,26 @@ _disk-gc-build:
 
 # Disk: collect individually eligible Podman images/containers older than 2h,
 # plus apt/journal data. Build/mount-cache reclamation is intentionally omitted.
-# Skips itself while a job is executing.
-# On Windows this dispatches into the WSL distro; needs `runner-gc-install`.
+# Skips itself while a job is executing. On Windows it sweeps the runner in
+# the WSL distro as well, with the build of this checkout.
 [doc('Collect the self-hosted runner disks now (2h retention, job-safe)')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc:
-    bash scripts/runner_gc.sh
+runner-gc: _disk-gc-build
+    @output/disk-gc/disk-gc runner
 
 # Disk: install the runner GC mechanism inside WSL (hourly timer +
 # job-completed hook + journald cap) and, on Windows, the
 # 'dotfiles-wsl-autostart' logon task that restarts the distro's systemd
-# (runner + GC timer) after a reboot. Idempotent; re-run after editing
-# scripts/runner_gc.sh to re-copy the payload. Root-owned, so it runs via
+# (runner + GC timer) after a reboot. Idempotent; re-run after a change of
+# tools/disk-gc to copy the new build. Root-owned, so it runs via
 # `wsl -u root` on Windows.
 [doc('Install runner GC (timer + job hook) and the WSL logon autostart')]
 [group('runner')]
 [linux]
 [windows]
-runner-gc-install: run-hidden-build
+runner-gc-install: run-hidden-build _disk-gc-build
     bash scripts/install_runner_gc.sh
 
 # Runner: build run-hidden, the launcher dotfiles' Windows scheduled tasks
@@ -939,9 +952,10 @@ test-unit *args:
     uvx --with pytest-xdist==3.8.0 --with pytest-split==0.11.0 pytest -q -ra -n auto --dist loadgroup -p no:cacheprovider {{ args }} tests/unit/
     @echo '✅ Unit tests finished.'
 
-# Test (Windows PowerShell 5.1): the GC (runner_gc.sh calls powershell.exe)
-# and bootstrap.ps1 on a new machine run on 5.1, which reads some input
-# differently from the pwsh 7 that test-unit uses. Run their tests on 5.1.
+# Test (Windows PowerShell 5.1): the launcher of the runner GC (the hourly
+# task starts it through powershell.exe) and bootstrap.ps1 on a new machine
+# run on 5.1, which reads some input differently from the pwsh 7 that
+# test-unit uses. Run their tests on 5.1.
 [doc('Test: the GC and bootstrap scripts on Windows PowerShell 5.1')]
 [group('test')]
 [script]
@@ -954,8 +968,7 @@ test-windows-powershell:
       "5.1."*" Desktop") echo "🧪 Windows PowerShell $identity" ;;
       *) echo "expected Windows PowerShell 5.1 Desktop, got '$identity'" >&2; exit 1 ;;
     esac
-    export DOTFILES_TEST_PWSH=powershell.exe PODMAN_GC_REQUIRE_PWSH=1
-    uvx pytest -q -ra tests/unit/test_podman_gc_simulation.py -k powershell
+    export DOTFILES_TEST_PWSH=powershell.exe
     uvx pytest -q -ra tests/unit/test_runner_gc.py tests/unit/test_bootstrap_ps1.py tests/unit/test_podman_provisioning_ps1.py
 
 # Test (install): mandatory owned-image build from a tracked-only context.
@@ -977,7 +990,9 @@ self-check with_tests="":
     # just is callable
     if just --version >/dev/null 2>&1; then step_ok 'just available'; else step_err 'just missing'; fi
 
-    # doctor (should return 0; prints its own summary)
+    # doctor (should return 0; prints its own summary). Build first: doctor
+    # itself never compiles, and without a build it reports nothing checked.
+    if just doctor-build >/dev/null 2>&1; then step_ok 'doctor build'; else step_err 'doctor build failed'; fi
     doc_out=$(just doctor 2>&1); rc=$?
     printf '%s\n' "$doc_out"
     if [ "$rc" -eq 0 ]; then step_ok 'doctor'; else step_err 'doctor failed'; fi
@@ -1079,20 +1094,6 @@ lint:
     @just repo-lint
     @echo '✅ lint done.'
 
-# Formal GC safety: bounded seeded model traces plus real-script fake-I/O replay.
-[group('lint')]
-[script]
-spec-check:
-    set -euo pipefail
-    for spec in scripts/spec/*.qnt; do
-      [ -f "$spec" ] || { echo 'No safety models found in scripts/spec' >&2; exit 1; }
-      {{ QUINT }} typecheck "$spec"
-      {{ QUINT }} test "$spec" --backend typescript --max-samples 100
-      {{ QUINT }} run "$spec" --backend typescript --invariant Safety --max-samples 1000 --max-steps 12 --seed 565 --verbosity 1
-    done
-    # One worker per core, as `just test-unit` runs the same file.
-    {{ UV_RUN }} --group dev --with pytest-xdist==3.8.0 pytest -n auto -q tests/unit/test_podman_gc_simulation.py
-
 # check: strict gate, never writes. `just ci`, `just check-all`, and CI's
 # check.yaml run it; CI runs its three parts (check-except-go, go-lint,
 # go-test) as parallel jobs (ADR-0089). The Go legs run last: golangci for three
@@ -1117,7 +1118,6 @@ check-except-go:
     @echo '🔎 Python (ty check per platform, ADR 0044)...'
     @just check-ty
     @just rttm-check
-    @just spec-check
     @echo '🔎 Shell (shellcheck)...'
     git ls-files -z '*.sh' ':!emulator' | xargs -0 -r mise x -- shellcheck
     @echo '🔎 Markdown (markdownlint-cli2)...'
@@ -2043,6 +2043,14 @@ validate-path-windows:
 doctor:
     @bash scripts/doctor.sh
 
+# The checks move from scripts/doctor.sh into tools/doctor one group at a
+# time. Every path that runs the doctor builds first, so no machine diagnoses
+# itself with a build older than its checkout.
+[doc('Build doctor, skills-lock and agent-plugins (doctor never installs a compiler)')]
+[group('doctor')]
+doctor-build:
+    @cd tools/doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/doctor/ ./...
+
 # Explicit builds only: doctor itself must not install or download a compiler.
 # Linewise recipes also start from PowerShell without shebang/cygpath setup.
 [doc('Build the CA doctor tool (doctor never installs a compiler)')]
@@ -2150,12 +2158,12 @@ kernel-doctor-build-all:
 # most of all — drops the package into the active node's global each time,
 # shadowing the mise npm-backend version per node version (and EPERM on
 # Windows for a running exe). Removes them across every node version and
-# reshims. Linewise plain-bash wrapper (no shebang) so it runs from
-# PowerShell without cygpath, same as `doctor`. Idempotent.
+# reshims; exits 1 while a copy is still there. Linewise (no shebang) so it
+# runs from PowerShell without cygpath, same as `doctor`. Idempotent.
 [doc('Prune rogue global npm installs of the mise-managed AI CLIs')]
 [group('setup')]
-prune-rogue-npm-globals:
-    @bash scripts/rogue_npm_globals.sh prune
+prune-rogue-npm-globals: doctor-build
+    @output/doctor/doctor npm-rogue --prune
 
 # The retired Coder stack's wrappers were symlinked into ~/.local/bin by a
 # recipe that no longer exists, so nothing else will ever clean them up. Each
@@ -2187,11 +2195,11 @@ prune-retired-cdr-symlinks:
 # pyright executables (pyright as a rogue npm global), `uv tool` mypy / ruff,
 # Homebrew ruff / pyright, mise ruff / ty versions the config no longer pins.
 # `just doctor` lists them under `python-retired`; the mypy VS Code extension is
-# reported but left to the editor. Plain-bash wrapper like the recipe above.
+# reported but left to the editor. Linewise like the recipe above.
 [doc('Remove the Python tools the uv + ruff + ty trio retired')]
 [group('setup')]
-prune-retired-python-tools:
-    @bash scripts/retired_python_tools.sh prune
+prune-retired-python-tools: doctor-build
+    @output/doctor/doctor python-retired --prune
 
 # ADR 0044: move the ruff or ty pin in root/emulator/RTTM/mise at once (justfile uvx
 # gates use lint-group pins + locks), re-lock all three uv projects,
@@ -2421,43 +2429,43 @@ skills *args:
 # Skills (ADR 0043): every skill, self-authored or third-party, is declared in
 # dump/harness/skill-lock.json, lives in the bunx skills CLI store
 # (~/.agents/skills) and reaches each agent home as a relative symlink placed
-# by scripts/skills_lock.py. Procedure: docs/agents/skills-maintenance.md.
+# by skills-lock (tools/doctor). Procedure: docs/agents/skills-maintenance.md.
 
 # Refuses to drop a hironow/skills record silently (--allow-self-drop).
 # Run after `bunx skills add/update/remove`.
 # Normalize ~/.agents/.skill-lock.json into dump/harness/skill-lock.json
 [doc('Normalize the CLI skill lock into dump/harness/skill-lock.json')]
 [group('agents')]
-dump-skills-lock *args:
-    @{{ UV_RUN }} scripts/skills_lock.py dump {{ args }}
+dump-skills-lock *args: doctor-build
+    @output/doctor/skills-lock dump {{ args }}
 
 # Best-effort (upstream HEAD); hironow/skills installed last so ours wins a
 # name collision; ends with skills-place.
 [doc('Restore declared skills and set up the Rex skill and hooks when Rex is installed')]
 [group('agents')]
-restore-skills-lock *args:
-    @{{ UV_RUN }} scripts/skills_lock.py restore {{ args }}
+restore-skills-lock *args: doctor-build
+    @output/doctor/skills-lock restore {{ args }}
 
 [doc('Manage the Rex skill and hooks (status, setup or remove; preview changes with --dry-run)')]
 [group('agents')]
-skills-rex action='status' *args:
-    @{{ UV_RUN }} scripts/skills_lock.py rex-{{ quote(action) }} {{ args }}
+skills-rex action='status' *args: doctor-build
+    @output/doctor/skills-lock rex-{{ quote(action) }} {{ args }}
 
 # Idempotent; copies where symlinks are unavailable; a differing real
 # directory is kept and reported (--force replaces it).
 # Link every declared skill from the store into each agent home
 [doc('Link every declared skill from the store into each agent home')]
 [group('agents')]
-skills-place *args:
-    @{{ UV_RUN }} scripts/skills_lock.py place {{ args }}
+skills-place *args: doctor-build
+    @output/doctor/skills-lock place {{ args }}
 
 # Run after a hironow/skills merge or any upstream change. `--only <name>` moves
 # one declared skill and records its new hash (`just agent-bump` uses it).
 # Refresh the CLI store (pinned `skills update -g -y`), then re-place the homes
 [doc('Refresh the skill store, then re-place the homes')]
 [group('agents')]
-skills-update *args:
-    @{{ UV_RUN }} scripts/skills_lock.py update {{ args }}
+skills-update *args: doctor-build
+    @output/doctor/skills-lock update {{ args }}
 
 # Codex runs a hook only once it is trusted. `just sync-agents x` already runs
 # this; it trusts exactly the hooks sync renders from .claude/settings.hooks.json,
@@ -2482,8 +2490,8 @@ codex-sandbox-tools *args:
 # CI barrier: no third-party skill in the declaration shadows a hironow/skills name
 [doc('CI barrier: no third-party skill shadows a hironow/skills name')]
 [group('lint')]
-skills-lock-check:
-    @{{ UV_RUN }} scripts/skills_lock.py check
+skills-lock-check: doctor-build
+    @output/doctor/skills-lock check
 
 # CDP
 
@@ -2874,7 +2882,32 @@ mod? glossary
 
 # The glossary's gate with the pinned Quint. `just check` leaves it out: it also
 # runs in the dev container, which has no Lean. CI runs it in glossary.yaml.
+# Every model check asks an Apalache server. Starting one takes longer than most
+# checks, so one server serves the whole gate; without its jar, Quint starts its own.
+# The help follows the language of the machine, and LC_ALL=C makes it English.
 [doc('Check the provable glossary: Lean proofs, TLC, code anchors, generated documents (needs Lean and Java)')]
 [group('gate')]
+[script]
 glossary-check:
-    QUINT={{ quote(QUINT) }} just glossary check
+    set -euo pipefail
+    export QUINT={{ quote(QUINT) }}
+    export APALACHE_PORT="${APALACHE_PORT:-8822}"
+    accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$APALACHE_PORT") 2>/dev/null; }
+    version="$(LC_ALL=C $QUINT verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /default: "[^"]+"/) {print substr($0, RSTART + 10, RLENGTH - 11); exit}')"
+    jar="${QUINT_HOME:-$HOME/.quint}/apalache-dist-$version/apalache/lib/apalache.jar"
+    if ! accepts && [ -f "$jar" ]; then
+      (cd glossary && exec java -Xmx4096m -jar "$jar" server --port="$APALACHE_PORT") >/dev/null 2>&1 &
+      server=$!
+      trap 'kill "$server" 2>/dev/null || true' EXIT
+      for _ in $(seq 60); do accepts && break; sleep 1; done
+    fi
+    if accepts; then
+      export QUINT_APALACHE_SERVER=manage
+    elif [ -z "$version" ]; then
+      echo "glossary-check: no Apalache version in 'quint verify --help', so every check starts a server of its own (slower)" >&2
+    elif [ ! -f "$jar" ]; then
+      echo "glossary-check: no $jar yet, so every check starts a server of its own (slower); Quint fetches it in the first one" >&2
+    else
+      echo "glossary-check: the shared Apalache server does not answer on port $APALACHE_PORT, so every check starts its own (slower)" >&2
+    fi
+    just glossary check

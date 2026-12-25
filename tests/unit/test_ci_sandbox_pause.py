@@ -2,11 +2,10 @@
 of their own.
 
 The sandbox job ("Required disposable Podman devcontainer build/up/exec")
-runs on main pushes, on demand, and on the ready pull requests that change
-anything outside `paths-ignore` (ADR-0089): the directories whose every reader
-is a leg of `just check`, which check.yaml runs on every pull request with the
-image's pinned tools. The Go tests also
-run in a job of their own, for fast, independent feedback, through the same
+runs on main pushes and on demand, never on a pull request (ADR-0105 D3; held
+by the Semgrep rule workflow-sandbox-stays-off-pull-requests). check.yaml runs
+`just check` on every pull request with the image's pinned tools. The Go tests
+also run in a job of their own, for fast, independent feedback, through the same
 recipe as a local run.
 """
 
@@ -17,9 +16,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-# The directories a pull request may change without running the sandbox.
 
 
 @pytest.mark.skipif(shutil.which("just") is None, reason="needs just")

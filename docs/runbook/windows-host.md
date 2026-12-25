@@ -124,7 +124,7 @@ Procedure to switch a running WSL autostart task (keepalive) to a new action (sa
 On Japanese-edition Windows, the locale encoding is cp932.
 Without `encoding=`, `Path.read_text()`, `write_text()`, `open()`, and `subprocess` with `text=True` read and write cp932.
 Python code in this repository must always pass `encoding="utf-8"` for text I/O and `encoding="utf-8", errors="replace"` for subprocess output (enforced by `tests/unit/test_text_io_encoding.py`).
-Scripts exchanging stdin/stdout with Claude Code or Pi call `jev_launch.use_utf8_stdio()` before reading.
+Python scripts exchanging stdin/stdout with Claude Code or Pi set UTF-8 stdio before reading; the Go `jev` command reads and writes UTF-8 by itself.
 
 Joining `C:\` paths with `:` in `PATH` passed to bash breaks on the drive colon.
 Tests convert them to `/c/...` using `bash_path()` in `tests/unit/_bash_hook.py`.

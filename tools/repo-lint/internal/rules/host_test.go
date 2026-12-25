@@ -18,7 +18,7 @@ check-except-go:
 
 func hostInputs() Inputs {
 	return Inputs{
-		codexAgyScript: "import x\n\nANTIGRAVITY_NAMES = (\"antigravity\", \"agy\")\nRun = int\n",
+		egmPluginsSource: "package plugins\n\nfunc AntigravityNames() []string { return []string{\"antigravity\", \"agy\"} }\n",
 		hostConfig: map[string]any{"tools": map[string]any{
 			"github:google-antigravity/antigravity-cli": map[string]any{"version": "latest", "rename_exe": "antigravity"},
 		}},
@@ -37,12 +37,12 @@ func hostInputs() Inputs {
 func TestDeployLooksForTheNameMiseInstallsAntigravityAs(t *testing.T) {
 	runCases(t, codexAgyNamesFollowMise(), hostInputs, []ruleCase{
 		{"the short name first", func(in Inputs) {
-			in[codexAgyScript] = "ANTIGRAVITY_NAMES = (\"agy\", \"antigravity\")\n"
+			in[egmPluginsSource] = "func AntigravityNames() []string { return []string{\"agy\", \"antigravity\"} }\n"
 		}, "agy"},
 		{"mise renames it", func(in Inputs) {
 			set(in[hostConfig], "agy2", "tools", "github:google-antigravity/antigravity-cli", "rename_exe")
 		}, "agy2"},
-		{"no names", func(in Inputs) { in[codexAgyScript] = "x = 1\n" }, "ANTIGRAVITY_NAMES"},
+		{"no names", func(in Inputs) { in[egmPluginsSource] = "package plugins\n" }, "AntigravityNames"},
 		{"no antigravity tool", func(in Inputs) {
 			set(in[hostConfig], nil, "tools", "github:google-antigravity/antigravity-cli")
 		}, "antigravity-cli"},

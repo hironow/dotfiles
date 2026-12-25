@@ -1,0 +1,184 @@
+aitools.go	doctor.aiTooling	d.has(cli)	branch	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTooling	if d.has(cli)	nesting	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTools	aitools.CodexFiles()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.ConfiguredGitBash(d.environ, facts.ClaudeHomes)	pingpong	The setting may stand in the settings of a home, which are read first.
+aitools.go	doctor.aiTools	aitools.Jev(d.host)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.TelemetryVariables()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.copies	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	copies.First()	pingpong	The copy that a shell would run is asked for its version once the copies are known.
+aitools.go	doctor.copies	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.copies	if err == nil && info.Executable	nesting	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.copies	range aitools.FileNames(tool)	nesting	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.filesOf	if info.Exists && !info.IsDir	nesting	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.filesOf	info.Exists && !info.IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.foldersOf	d.look(filepath.Join(place, name)).IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.foldersOf	if d.look(filepath.Join(place, name)).IsDir	nesting	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
+aitools.go	doctor.text	!info.Exists	branch	That a file is not there is an answer of its own, and no problem with reading it.
+cmd/agent-plugins/claude.go	claudeHome.remember	err != nil || text == nil	branch	The core renders a record that did not change as no text, and that is no write.
+cmd/agent-plugins/claude.go	claudeHome.remember	text == nil	branch	The core renders a record that did not change as no text, and that is no write.
+cmd/agent-plugins/claude.go	claudeHome.visit	check	branch	A check writes nothing, not even the record.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.declared.SettingsProblems(h.installed, record, answers)	pingpong	The core names the plugins whose settings must be read, the shell asks for them, and the core judges the answers.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.declared.ToAsk(h.installed, record)	pingpong	The core names the plugins whose settings must be read, the shell asks for them, and the core judges the answers.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.installed == nil	branch	Without a list of plugins there are no settings to ask about; the outcome already says that it could not be read.
+cmd/agent-plugins/claude.go	claudeHome.visit	outcome.Stopped()	pingpong	The plugins come from the marketplaces, so the core judges the two lists one after the other, and each is read again after a change.
+cmd/agent-plugins/claude.go	claudeHome.visit	outcome.Wrong("cannot write " + plugins.RecordFile + ": " + err.Error())	pingpong	Tells the outcome that the record was not written; that is known only after the write.
+cmd/agent-plugins/claude.go	tool.claude	declared.Manifests(home.marketplaces)	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	range declared.Manifests(home.marketplaces)	nesting	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	run.Closing(t.said, len(folders), fmt.Sprintf("%d plugin(s) in %d Claude home(s)", len(declared.Plugins), len(folders)), "this machine has no Claude home")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/claude.go	tool.claude	run.Lines("~/"+folder, home.visit(ctx, command.Check))	pingpong	Prints each home as soon as it is done; one that hangs must not swallow the others.
+cmd/agent-plugins/claude.go	tool.claude	servers.Add(declared, manifest, text)	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	servers.Problems(t.started(ctx, servers.Commands()))	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.release	plugins.ReadRelease(t.withJev().ask(ctx, callLimit, plugins.ReleaseQuery()))	pingpong	Jev knows the release in force; the core reads its answer.
+cmd/agent-plugins/claude.go	tool.shared	declared.Following(release)	pingpong	The declaration follows the release that Jev named; the two are read from different places.
+cmd/agent-plugins/claude.go	tool.withJev	found	branch	The built Jev is found by its path, and the core names it `jev` in its commands.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	checkout != ""	branch	The commit is asked only where the core found a checkout.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadCodexPlugins(listing, s.ask(ctx, callLimit, listing))	pingpong	Reads one listing after the other; the core says what each answer holds, and one that cannot be read stops the agent.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadHead(checkout, s.ask(ctx, callLimit, plugins.HeadQuery(checkout)))	pingpong	Reads one listing after the other; the core says what each answer holds, and one that cannot be read stops the agent.
+cmd/agent-plugins/codexagy.go	seat.first	if s.programs[name] != ""	nesting	Takes the first name, in the core's order, that is on this machine.
+cmd/agent-plugins/codexagy.go	seat.first	s.programs[name] != ""	branch	Takes the first name, in the core's order, that is on this machine.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	homes.PiAgent(t.variables(), t.user)	pingpong	The core names Pi's folder; the bundle for Antigravity lies below it.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	name == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Closing(t.said, visited, fmt.Sprintf("EGM %s in %d agent(s)", release.Tag, visited), "neither Codex nor Antigravity is here")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Line(report.Info, "codex not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Line(report.Info, strings.Join(names, " / ")+" not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	s.programs["codex"] == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/main.go	seat.ask	!found	branch	A tool that is not here gets the answer a shell gives for one; the core judges it like any other.
+cmd/agent-plugins/main.go	seat.settle	answer.Worked()	pingpong	The commands of one step depend on each other: after one that failed the next is not run, and the core is told which it was.
+cmd/agent-plugins/main.go	seat.settle	check || len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
+cmd/agent-plugins/main.go	seat.settle	len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
+cmd/agent-plugins/main.go	seat.settle	range step.Commands	nesting	The commands of one step depend on each other: after one that failed the next is not run, and the core is told which it was.
+cmd/agent-plugins/main.go	thisMachine	rehearsal != ""	branch	AGENT_PLUGINS_HOME names the home of a rehearsal, and a child needs its full path; without it, it is the person's own.
+cmd/agent-plugins/main.go	tool.claudeFolders	err == nil && info.IsDir	branch	Visits only the homes that exist; only the file system knows them.
+cmd/agent-plugins/main.go	tool.claudeFolders	if err == nil && info.IsDir	nesting	Visits only the homes that exist; only the file system knows them.
+cmd/agent-plugins/main.go	tool.do	command.Check	branch	Only a check has a time limit as a whole: the doctor waits for it. An install that is cut off would leave a home half done.
+cmd/agent-plugins/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	!here || t.unused(place)	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	if !here || t.unused(place)	nesting	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	if name == ""	nesting	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	mcp.Executables(kind)	pingpong	The core names the tools of each kind of agent; PATH says which one is here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	name == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Closing(t.said, len(seats), fmt.Sprintf("declared MCP servers registered in %d place(s)", len(held)), "this machine has no agent")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Line(report.Info, strings.Join(names, " / ")+" not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Lines(place.Label, outcome)	pingpong	Prints each registry as soon as it is done; an agent that hangs must not swallow the others.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	servers.Guidance(held)	pingpong	What is left to a person depends on every registry, so the core is asked after the last one.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	servers.SignIns(place.Kind, outcome.Fixed)	pingpong	Only a server that this run added asks for a sign-in; the outcome of the place names them.
+cmd/agent-plugins/mcp.go	tool.headroom	run.Closing(t.said, len(folders), fmt.Sprintf("headroom registered, egress off, in %d Claude home(s)", len(folders)), "this machine has no Claude home")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/mcp.go	tool.headroom	run.Lines("~/"+filepath.Base(place.Home), outcome)	pingpong	Prints each home as soon as it is done; one that hangs must not swallow the others.
+cmd/agent-plugins/mcp.go	tool.unused	!place.Optional	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.unused	err == nil && !info.Exists	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/skills-lock/main.go	thisMachine	user == ""	branch	SKILLS_LOCK_HOME names the home of a rehearsal; without it, it is the person's own.
+cmd/skills-lock/main.go	tool.attach	code == 0	branch	A child worked when it started and ended with 0.
+cmd/skills-lock/main.go	tool.attach	err == nil && code == 0	branch	A child worked when it started and ended with 0.
+cmd/skills-lock/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
+cmd/skills-lock/main.go	tool.place	report.ExitCode()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/main.go	tool.place	report.Messages()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/place.go	home.dropScraps	h.report.Failed(h.folder+"/"+name, err)	pingpong	The core knew the leftover of a killed run by its name and kind; one that cannot be removed is reported.
+cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder || found.ShowsStore	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.find	kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.place	found.Kind == skills.Folder	branch	The store's mark is compared only with that of a folder; taking it for every link would read every skill in every home.
+cmd/skills-lock/place.go	home.place	h.report.Placed(decision.Verb, h.folder+"/"+skill)	pingpong	Tells the report which decision was carried out, after it was.
+cmd/skills-lock/place.go	home.repair	entry.Settled(found.Fingerprint)	pingpong	The mark of what is at the name is taken after the renames, and the core settles the entry with it.
+cmd/skills-lock/place.go	home.repairAll	h.report.Failed(h.folder+"/"+skill, err)	pingpong	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	h.report.Recovered(h.folder + "/" + skill)	pingpong	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	if restored	nesting	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	restored	branch	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.swap	entry.Swapped()	pingpong	The last entry follows the renames; the core says what it holds.
+cmd/skills-lock/place.go	home.swap	h.rules.Links	branch	Makes the new one as the rules say: a link, or a copy whose mark is written before the first rename.
+cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.takesLinks	if leads	nesting	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	leads	branch	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	skills.ProbeName(h.token())	pingpong	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.write	text == nil	branch	The core renders an empty record as no text, and that is no file.
+cmd/skills-lock/place.go	placer.place	if p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	nesting	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
+cmd/skills-lock/place.go	placer.place	p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	branch	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
+cmd/skills-lock/place.go	placer.place	report.Missing(record.InstalledDir)	pingpong	The core said whether what stands in the store is a skill; the report names it once and not in every home.
+cmd/skills-lock/place.go	placer.place	report.Untouched(folder, err.Error())	pingpong	A home whose lock or record failed is reported, and the next home still gets its skills.
+cmd/skills-lock/place.go	placer.placeIn	if stuck[skill]	nesting	A skill whose repair failed keeps its two names in the record until a run can repair it.
+cmd/skills-lock/place.go	placer.placeIn	record.Unlisted(present)	pingpong	The core picks the names of no known swap from what the folder lists.
+cmd/skills-lock/place.go	placer.placeIn	report.Failed(folder+"/"+skill, err)	pingpong	One skill that failed is reported, and the next one is still placed.
+cmd/skills-lock/place.go	placer.placeIn	report.NoLinks()	pingpong	Says that a home took no link although the run asked for them.
+cmd/skills-lock/place.go	placer.placeIn	rules.Links && !h.rules.Links	branch	Says that a home took no link although the run asked for them.
+cmd/skills-lock/place.go	placer.placeIn	rules.Links && h.takesLinks()	branch	Tries a link only when the run asks for links.
+cmd/skills-lock/place.go	placer.placeIn	stuck[skill]	branch	A skill whose repair failed keeps its two names in the record until a run can repair it.
+cmd/skills-lock/store.go	tool.check	len(taken) > 0	branch	Prints what the core found; an empty list is a pass.
+cmd/skills-lock/store.go	tool.dump	err != nil || len(installed) == 0	branch	With no lock, or none that can be read, a dump would declare that there are no skills.
+cmd/skills-lock/store.go	tool.dump	len(dropped) > 0	branch	The core found the loss; only the person's flag accepts it.
+cmd/skills-lock/store.go	tool.dump	len(dropped) > 0 && !allowSelfDrop	branch	The core found the loss; only the person's flag accepts it.
+cmd/skills-lock/store.go	tool.dump	len(installed) == 0	branch	With no lock, or none that can be read, a dump would declare that there are no skills.
+cmd/skills-lock/store.go	tool.dump	len(private) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	len(taken) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	len(unconfirmed) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.Collisions(records)	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.CountOurs(records)	pingpong	Counts what was written, for the line that says so.
+cmd/skills-lock/store.go	tool.dump	skills.DroppedSelf(committed, records)	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.Withhold(records, t.visibility(skills.Sources(records)))	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.install	!done	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	!done && again != nil	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	again != nil	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	cli.Add(record)	pingpong	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	cli.AddFromFolder(record)	pingpong	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	failures > 0	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	failures > 0	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	if !done	nesting	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	if !done && again != nil	nesting	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.restore	failed || placed != 0	branch	Joins the results of the two parts into the exit code; Rex runs only after both worked.
+cmd/skills-lock/store.go	tool.restore	placed != 0	branch	Joins the results of the two parts into the exit code; Rex runs only after both worked.
+cmd/skills-lock/store.go	tool.rex	optional	branch	A restore goes on without Rex; the commands about Rex itself do not.
+cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is reported, and what the store holds is still placed.
+cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is reported, and what the store holds is still placed.
+cmd/skills-lock/store.go	tool.updateOne	err != nil || !folders[name]	branch	The CLI can update only what the store holds.
+cmd/skills-lock/store.go	tool.updateOne	record.MovementTo(hash)	pingpong	The core reads the hash after the update ran and says what it means.
+cmd/skills-lock/store.go	tool.updateOne	skills.InstalledHash(installed, record)	pingpong	The core reads the hash after the update ran and says what it means.
+cmd/skills-lock/store.go	tool.updateOne	t.attach(cli.UpdateOne(record))	branch	The CLI's lock says something new only after an update that worked.
+cmd/skills-lock/store.go	tool.visibility	answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	err == nil && answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	if err == nil && answer.ExitCode == 0	nesting	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	skills.VisibilityOf(answer.Stdout)	pingpong	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+gather.go	doctor.codexHooks	codexhooks.FileAt(name, text, problem)	pingpong	The core names the places to look at; the file at each one is read before the core sees it.
+gather.go	doctor.codexHooks	d.host.OS != machine.Windows	branch	These hooks open a window on Windows only, so Codex is not asked elsewhere: its answer takes seconds.
+gather.go	doctor.facts	d.host.OS == machine.Windows	branch	Only a Windows host has a registry, a PowerShell profile and WinGet to read.
+gather.go	doctor.facts	d.host.WSL	branch	The recipe looks for Windows folders in PATH, and only a WSL host can have them.
+gather.go	doctor.facts	diagnosis.Checkers(d.host, filepath.ToSlash(d.root), d.env("CA_DOCTOR_OFFLINE"))	pingpong	The core says which checkers to start; what they say goes back to it with everything else.
+gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; what they say goes back to it with everything else.
+gather.go	newDoctor	homes.Readable(runtime.GOOS, os.Environ())	pingpong	The core makes the names of this run's environment comparable before anything is looked up in it.
+integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
+internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
+internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.
+internal/system/folders.go	Folders.KindOf	info.Mode()&fs.ModeSymlink != 0	branch	Translates what the file system says into the core's words.
+internal/system/folders.go	Folders.SameFolder	errA == nil && errB == nil && os.SameFile(one, other)	branch	Only the file system knows whether two paths lead to one folder.
+internal/system/folders.go	filesUnder	!info.IsDir()	branch	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	filesUnder	if !info.IsDir()	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	filesUnder	range below	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	folderOrFile	info.IsDir()	branch	Translates what the file system says into the core's words.
+internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0)	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	runtime.GOOS == "windows" || info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+leftovers.go	doctor.npmRogue	!where.Found	branch	Without mise there is no node version to look through.
+leftovers.go	doctor.npmRogue	npmrogue.Places(nodes)	pingpong	The core reads where the node versions are, and names the places to look at once they are listed.
+leftovers.go	doctor.pythonRetired	pythonretired.Executables()	pingpong	The core names the commands to look for, and judges once everything was looked at.
+leftovers.go	doctor.pythonRetired	pythonretired.Find(facts)	pingpong	The core names the commands to look for, and judges once everything was looked at.
+leftovers.go	pruner.carryOut	code != 0	branch	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	err == nil && code != 0	branch	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	if err == nil && code != 0	nesting	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
+leftovers.go	pruner.carryOut	len(removal.Command) > 0	branch	Carries out what the core decided: the command it named, or the paths.
+leftovers.go	pruner.npmGlobals	found.Problem != ""	branch	The core could not name the folder of the node versions, so nothing may be removed.
+leftovers.go	pruner.npmGlobals	len(found.Copies) > 0	branch	Shims change only when a copy was there.
+leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.
+leftovers.go	pruner.pythonTools	if removal.Remark != ""	nesting	The core said why this one is not removed; the person reads it.
+leftovers.go	pruner.pythonTools	removal.Remark != ""	branch	The core said why this one is not removed; the person reads it.
+leftovers.go	pruner.removeCopy	range p.names(scope)	nesting	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+leftovers.go	pruner.removeCopy	rogue.Starters()	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+main.go	run	diagnosis.Findings(d.facts())	pingpong	The core parses the arguments before the machine is read, and judges the machine afterwards.
+windows.go	doctor.powershell	d.has("powershell.exe")	branch	PATH is asked first; a broken one still leaves the place that Windows keeps.
+windows.go	doctor.windows	winhost.Entries(facts.MachinePath)	pingpong	The core splits the PATH that PowerShell printed; only the disk knows where each entry leads.
+windows.go	doctor.wslProbe	machine.RootOf(distro, d.ask("wsl.exe", "-d", distro, "-e", "findmnt", "-no", "FSTYPE,OPTIONS", "/"))	pingpong	The core reads which distros run, and only those are asked about their root.

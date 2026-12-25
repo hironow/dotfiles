@@ -56,6 +56,9 @@ def _run_hook(content: str) -> int:
         "glpat-" + "x" * 20,
         # Google API keys
         "AIza" + "B" * 35,
+        # Tailscale keys, and the short made-up ones that GitHub reports as well
+        "tskey-auth-" + "k" + "a" * 16 + "-" + "b" * 32,
+        "tskey-api-" + "abcd-abcd",
         # Modern provider keys carry '-'/'_' in the body, so the legacy
         # alnum-only sk- class missed them (observed: all three slipped through).
         # Anthropic — our own ecosystem's key shape.
@@ -83,6 +86,7 @@ def test_credential_shapes_are_blocked(token: str) -> None:
         "set GITLAB_TOKEN to your glpat- token from the UI",
         "AIzaSyExample is far too short to be a real key",
         "doc: AWS access key ids start with AKIA",
+        "a Tailscale auth key starts with tskey-auth-, an API key with tskey-api-",
         # Hyphenated English prose must not trip the broadened sk- classes:
         # only the sk-ant-/sk-proj-/sk-svcacct-/sk-admin- prefixes are credentials.
         "the desk-assignment-rotation-schedule needs an owner",

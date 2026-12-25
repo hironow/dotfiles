@@ -1,7 +1,7 @@
 // 掃除がフォルダーを消す手順と、同じフォルダーを使う job との競合。
 //
-// 登場するもの: フォルダーの置き場所 1 つ(workspace でも toolcache の版でも cache でもよい)、
-// job 2 つ(同じ機体の別の runner が同時に受け持てる。終わると次の job が始まれる)、
+// 登場するもの: フォルダーの置き場所 1 つ(workspace でも toolcache の version でも cache でもよい)、
+// job 2 つ(同じ machine の別の runner が同時に受け持てる。終わると次の job が始まれる)、
 // 掃除 2 つ(毎時の掃除、job の終わりの掃除、人が起こす掃除は、重なりうる。終わると次の回が始まる)。
 // 中身の名前は 4 つで足りる。同時に在りうるのは、ごみ置き場に 1 つ、2 つの job が開いたまま
 // 持つものに 2 つ、新しく作るものに 1 つである。
@@ -11,13 +11,13 @@
 //
 // 前提: job の worker は、フォルダーに触る前から process として見え、触り終えるまで見える。
 module folder_removal {
-  // false: その場で消す(いまの runner の掃除)。true: ごみ置き場へ移し、調べ直してから消す(disk-gc caches)。
+  // false: その場で消す(いまの Windows の runner の掃除)。true: ごみ置き場へ移し、調べ直してから消す(disk-gc)。
   const RETIRE: bool
-  // true: 調べられないとき、job は無いとみなす(いまの runner_gc.sh と runner_gc_win.ps1)。
+  // true: 調べられないとき、job は無いとみなす(いまの runner_gc_win.ps1)。
   const UNKNOWN_IS_IDLE: bool
   // true: 同じごみ置き場を使う掃除は、同時に 1 つだけ動く。鍵は、掃除が終わるか止まると外れる。
   const LOCK: bool
-  // true: 掃除を起こした job 自身を数えない(runner_gc)。false: 数える(disk-gc caches)。
+  // true: 掃除を起こした job 自身を数えない(disk-gc runner --job-end、runner_gc_win.ps1)。false: 数える(残りの disk-gc)。
   const CALLER_IGNORED: bool
   // job が掃除を起こす時期。true: すべての step が終わった後の hook。false: 途中の step。
   const AT_JOB_END: bool
@@ -199,7 +199,7 @@ module folder_removal {
   val pathBackAfterSweep = allRest implies pathKept
 }
 
-// いまの runner の掃除: 一度調べてから、その場で消す。消す直前に調べても、調べた後に始まる job は見えない。
+// いまの Windows の runner の掃除: 一度調べてから、その場で消す。消す直前に調べても、調べた後に始まる job は見えない。
 module in_place {
   import folder_removal(RETIRE = false, UNKNOWN_IS_IDLE = false, LOCK = false, CALLER_IGNORED = false, AT_JOB_END = false).*
 
@@ -213,7 +213,7 @@ module in_place {
       .expect(allRest and uses.get("job1") == "torn")
 }
 
-// 直した設計で、掃除を起こした job も数える(cache の掃除)。
+// 直した設計で、掃除を起こした job も数える(cache の掃除、毎時の掃除、人が起こす掃除)。
 module retired {
   import folder_removal(RETIRE = true, UNKNOWN_IS_IDLE = false, LOCK = true, CALLER_IGNORED = false, AT_JOB_END = false).*
 
@@ -265,7 +265,7 @@ module retired {
       .expect(allRest and place == "A")
 }
 
-// 直した設計で、job の終わりの hook が起こした掃除は、その job を数えない(runner の掃除)。
+// 直した設計で、job の終わりの hook が起こした掃除は、その job を数えない(job の終わりの掃除)。
 module retired_at_job_end {
   import folder_removal(RETIRE = true, UNKNOWN_IS_IDLE = false, LOCK = true, CALLER_IGNORED = true, AT_JOB_END = true).*
 

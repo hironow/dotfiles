@@ -1456,7 +1456,7 @@ def test_spoke_and_hook_orphans_are_cleaned(docker_image):
 
 
 def test_sync_never_touches_skills_dirs(docker_image):
-    """Skills reach the homes through the bunx skills CLI and skills_lock.py;
+    """Skills reach the homes through the bunx skills CLI and skills-lock;
     the sync must neither copy a skills/ dir from dotfiles nor delete, import,
     or rewrite anything under a home's skills/ — in --yes and --override mode,
     and even when a stale manifest still lists skills items."""
