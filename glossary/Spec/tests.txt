@@ -28,3 +28,5 @@ Spec/hook_switch.qnt switch_journaled
 Spec/hook_switch.qnt switch_without_journal
 Spec/hook_switch.qnt switch_registers_first
 Spec/hook_switch.qnt switch_writes_blindly
+Spec/script_retirement.qnt retire_codex
+Spec/script_retirement.qnt retire_claude
