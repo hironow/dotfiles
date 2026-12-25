@@ -381,3 +381,120 @@ module retire_claude {
       .then(ends(2)).then(claudeSyncs)
       .expect(at == "idle" and not(files) and waiting == NO_LIST)
 }
+
+// 一覧を作らず、次の sync で進める設計。
+module retire_at_the_next_sync {
+  import script_retirement(TRUST = true, WAIT = "next-sync", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  run anOldProcessLosesItsGuardTest =
+    init.then(syncRuns).then(syncLists).then(syncStarts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}
+
+// 同じ設計。Claude。
+module retire_claude_at_the_next_sync {
+  import script_retirement(TRUST = false, WAIT = "next-sync", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  run anOldProcessNamesAGoneScriptTest =
+    init.then(syncStarts).then(decides).then(registers).then(asks).then(syncLists)
+      .then(syncStarts).then(decides)
+      .expect(not(files) and running == Set(1, 2) and processes.get(1).declared == Set(0))
+}
+
+// process が 1 つも走っていないことを待つ設計。
+module retire_when_nobody_runs {
+  import script_retirement(TRUST = true, WAIT = "nobody", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  // 前からの process は全部終わった。それでも、新しい process が在るので、進まない。
+  run aNewProcessHoldsTheHomeTest =
+    init.then(syncRuns).then(syncLists)
+      .then(ends(1)).then(starts(1)).then(ends(2)).then(syncRuns)
+      .expect(at == "idle" and waiting.marks == Set() and declared == Set(0, 1))
+}
+
+// 守りが動くかを確かめる前に、一覧を作る設計。
+module retire_lists_first {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = true, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  run aProcessStartsInBetweenTest =
+    init.then(ends(1)).then(syncStarts).then(starts(1))
+      .then(decides).then(registers).then(trusts).then(asks).then(records)
+      .expect(waiting.marks == Set(2))
+      .then(ends(2)).then(syncStarts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}
+
+// 一覧を作った後は、守りが動くかを確かめない設計。
+module retire_never_asks_again {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = false, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  run theGuardIsOffTest =
+    init.then(syncRuns).then(syncLists).then(ends(1)).then(ends(2))
+      .then(personDisables).then(starts(1)).then(syncStarts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}
+
+// 守りを足し、信頼した後に確かめる設計。計画の、もとの文である。
+module retire_decides_last {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = false, DECIDES_FIRST = false,
+    ASKS = true, DROPS_WHEN_ADDING = false, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  // 守りが無い間に、process が始まった。sync は守りを直してから確かめるので、気づかない。
+  run theLossIsNotSeenTest =
+    init.then(syncStarts).then(registers).then(trusts).then(decides).then(asks).then(syncLists)
+      .then(ends(1)).then(ends(2)).then(guardIsLost(false)).then(starts(1))
+      .then(syncStarts).then(registers).then(trusts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}
+
+// 始めに確かめるが、守りを足すときに一覧を捨てない設計。
+module retire_keeps_the_list_when_adding {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = false, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  // 確かめた後、足す前に、守りが無くなった。
+  run aLossInsideTheRunIsNotSeenTest =
+    init.then(ends(1)).then(syncRuns).then(syncLists)
+      .then(syncStarts).then(decides).then(guardIsLost(true)).then(starts(1))
+      .then(registers).then(trusts).then(asks)
+      .expect(at == "idle" and waiting.marks == Set(2))
+      .then(ends(2)).then(syncStarts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}
+
+// 守りの宣言が変わったとき、その場で置き換える設計。
+module retire_replaces_the_guard {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = false,
+    UNSEEN_TOGGLE = false, BUDGET = 3).*
+
+  run noScriptIsLeftToHelpTest =
+    init.then(ends(1)).then(ends(2)).then(syncRuns).then(syncLists)
+      .then(syncRuns).then(syncLists).then(syncRuns)
+      .then(starts(1)).then(guardChanges).then(syncStarts).then(decides).then(registers)
+      .expect(declared == Set(2) and not(works(1, declared)))
+}
+
+// 決めた設計の、知られた限界。
+module retire_with_an_unseen_toggle {
+  import script_retirement(TRUST = true, WAIT = "list", LISTS_FIRST = false, DECIDES_FIRST = true,
+    ASKS = true, DROPS_WHEN_ADDING = true, KEEPS_OLD_GUARD = true,
+    UNSEEN_TOGGLE = true, BUDGET = 3).*
+
+  run theToggleIsNotSeenTest =
+    init.then(syncRuns).then(syncLists).then(ends(1)).then(ends(2))
+      .then(personDisables).then(starts(1)).then(personEnables).then(syncStarts).then(decides)
+      .expect(declared == Set(1) and not(works(1, declared)))
+}

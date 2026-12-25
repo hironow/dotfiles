@@ -30,3 +30,12 @@ Spec/hook_switch.qnt switch_registers_first
 Spec/hook_switch.qnt switch_writes_blindly
 Spec/script_retirement.qnt retire_codex
 Spec/script_retirement.qnt retire_claude
+Spec/script_retirement.qnt retire_at_the_next_sync
+Spec/script_retirement.qnt retire_claude_at_the_next_sync
+Spec/script_retirement.qnt retire_when_nobody_runs
+Spec/script_retirement.qnt retire_lists_first
+Spec/script_retirement.qnt retire_never_asks_again
+Spec/script_retirement.qnt retire_decides_last
+Spec/script_retirement.qnt retire_keeps_the_list_when_adding
+Spec/script_retirement.qnt retire_replaces_the_guard
+Spec/script_retirement.qnt retire_with_an_unseen_toggle
