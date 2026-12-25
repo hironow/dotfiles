@@ -209,10 +209,10 @@ func checkDACL(descriptor unsafe.Pointer, owner Owner) error {
 		return fmt.Errorf("read the access list: %w", callErr)
 	}
 	if present == 0 {
-		return fmt.Errorf("the security descriptor carries no access list")
+		return errors.New("the security descriptor carries no access list")
 	}
 	if dacl == nil {
-		return fmt.Errorf("the access list is NULL, which grants everyone full access")
+		return errors.New("the access list is NULL, which grants everyone full access")
 	}
 	count, err := aceCount(dacl)
 	if err != nil {
@@ -262,7 +262,7 @@ func aceSID(dacl unsafe.Pointer, index uint32) (string, error) {
 
 func sidString(sid unsafe.Pointer) (string, error) {
 	if sid == nil {
-		return "", fmt.Errorf("the security descriptor names nobody")
+		return "", errors.New("the security descriptor names nobody")
 	}
 	text, err := (*syscall.SID)(sid).String()
 	if err != nil {
@@ -290,7 +290,7 @@ func restrictSecurity(path string, owner Owner) error {
 	}
 	// A null list here would mean "everyone, in full", not "nobody".
 	if acl == nil {
-		return fmt.Errorf("the new access list is empty")
+		return errors.New("the new access list is empty")
 	}
 	status, _, _ := procSetNamedSecurityInfo.Call(
 		uintptr(unsafe.Pointer(name)),

@@ -52,7 +52,7 @@ func lockReleases(releases string, stderr io.Writer) (releasesLock, error) {
 // lockReleasesOnce tries once and reports errLocked when another build has
 // it. The caller that waits is lockReleases.
 func lockReleasesOnce(releases string) (releasesLock, error) {
-	if err := os.MkdirAll(releases, 0o755); err != nil {
+	if err := os.MkdirAll(releases, 0o755); err != nil { //nolint:gosec // G703: the user's own releases directory, or the one --into names
 		return releasesLock{}, err
 	}
 	file, err := openExclusive(filepath.Join(releases, lockFileName))

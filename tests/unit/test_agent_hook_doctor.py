@@ -1557,6 +1557,7 @@ def test_the_powershell_found_is_reported_and_its_absence_warned() -> None:
     assert [line for line in _lines(missing, "windows") if line[0] == "WARN"]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows registry")
 @pytest.mark.parametrize(
     ("problem", "symlinks"), [(FileNotFoundError, False), (PermissionError, None)]
 )

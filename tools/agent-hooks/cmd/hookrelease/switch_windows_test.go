@@ -23,7 +23,7 @@ func TestSymlinkRefusalNamesDeveloperMode(t *testing.T) {
 		t.Error("the refusal hides the system error")
 	}
 	other := errors.New("some other failure")
-	if symlinkRefusal(other) != other {
+	if got := symlinkRefusal(other); !errors.Is(got, other) || got.Error() != other.Error() {
 		t.Error("symlinkRefusal rewrites a failure that is not about privilege")
 	}
 }

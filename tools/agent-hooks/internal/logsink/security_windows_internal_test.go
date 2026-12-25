@@ -48,14 +48,11 @@ func newDescriptor(t *testing.T) *testSecurityDescriptor {
 	return descriptor
 }
 
-func setDACL(t *testing.T, descriptor *testSecurityDescriptor, present bool, dacl uintptr) {
+func setDACL(t *testing.T, descriptor *testSecurityDescriptor, dacl uintptr) {
 	t.Helper()
-	flag := uintptr(0)
-	if present {
-		flag = 1
-	}
+	const present = 1
 	ok, _, err := procSetSecurityDescriptorDacl.Call(
-		uintptr(unsafe.Pointer(descriptor)), flag, dacl, 0)
+		uintptr(unsafe.Pointer(descriptor)), present, dacl, 0)
 	if ok == 0 {
 		t.Fatalf("SetSecurityDescriptorDacl: %v", err)
 	}
@@ -102,7 +99,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	})
 	t.Run("null", func(t *testing.T) {
 		descriptor := newDescriptor(t)
-		setDACL(t, descriptor, true, 0)
+		setDACL(t, descriptor, 0)
 		err := checkDACL(unsafe.Pointer(descriptor), owner)
 		if err == nil || !strings.Contains(err.Error(), "NULL") {
 			t.Fatalf("checkDACL = %v, want a refusal", err)
@@ -111,7 +108,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t)
-		setDACL(t, descriptor, true, uintptr(acl))
+		setDACL(t, descriptor, uintptr(acl))
 		if err := checkDACL(unsafe.Pointer(descriptor), owner); err != nil {
 			t.Fatalf("checkDACL = %v, want it accepted", err)
 		}
@@ -120,7 +117,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("this user and the allowed accounts", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t, owner, "S-1-5-18", "S-1-5-32-544")
-		setDACL(t, descriptor, true, uintptr(acl))
+		setDACL(t, descriptor, uintptr(acl))
 		if err := checkDACL(unsafe.Pointer(descriptor), owner); err != nil {
 			t.Fatalf("checkDACL = %v, want it accepted", err)
 		}
@@ -129,7 +126,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 	t.Run("someone else", func(t *testing.T) {
 		descriptor := newDescriptor(t)
 		acl, storage := newACL(t, owner, everyone)
-		setDACL(t, descriptor, true, uintptr(acl))
+		setDACL(t, descriptor, uintptr(acl))
 		err := checkDACL(unsafe.Pointer(descriptor), owner)
 		if err == nil || !strings.Contains(err.Error(), everyone) {
 			t.Fatalf("checkDACL = %v, want a refusal naming %s", err, everyone)

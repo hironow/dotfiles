@@ -26,10 +26,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from agent_hook_release import RELEASE_BINARY
-
 import codex_hooks_trust as trust
 from agent_hook_codex_plan import codex_guards
+from agent_hook_release import RELEASE_BINARY
 
 ROOT = Path(__file__).resolve().parents[2]
 

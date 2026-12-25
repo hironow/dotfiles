@@ -844,7 +844,9 @@ _COMMAND_PROCESSOR = r"SOFTWARE\Microsoft\Command Processor"
 
 def _gather_windows() -> Windows:
     """Read what this Windows machine says about itself. Nothing is written."""
-    import winreg  # Windows only
+    if sys.platform != "win32":  # for the type checker: winreg is Windows'
+        return Windows()
+    import winreg
 
     symlinks: bool | None
     path, name = _DEVELOPER_MODE
