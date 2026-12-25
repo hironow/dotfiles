@@ -180,7 +180,7 @@ def test_new_directories_fsync_each_parent(tmp_path: Path) -> None:
 LINK_CASES = json.loads(
     (
         Path(__file__).resolve().parents[2]
-        / "tools/agent-hooks/cmd/hookrelease/testdata/link-cases.json"
+        / "tools/agent-hooks/internal/releasestore/testdata/link-cases.json"
     ).read_text(encoding="utf-8")
 )["cases"]
 

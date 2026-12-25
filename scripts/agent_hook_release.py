@@ -25,7 +25,7 @@ CHECK_TIMEOUT = 300
 OUTPUT_LIMIT = 65536
 PIPE_GRACE = 1
 # The release binary's file name on this machine, and the stable link's.
-# Go's binaryName (cmd/hookrelease/build.go) spells it on that side, and
+# Go's binaryName (internal/releasestore/build.go) spells it on that side, and
 # everything here reads it from this one place, so the two cannot drift
 # apart. Windows keeps the .exe suffix, which the renderer, sync's
 # ownership rule (WINDOWS_STABLE) and the starter all require: Bun and

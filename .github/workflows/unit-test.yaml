@@ -273,7 +273,7 @@ jobs:
         working-directory: tools/agent-hooks
         run: |
           go vet ./...
-          go test -count=1 ./internal/logsink/ ./cmd/hookrelease/
+          go test -count=1 ./internal/logsink/ ./internal/releasestore/
   windows-jev:
     name: Jev launcher + just HOME on PowerShell
     # tools/jev has adapters only Windows compiles: the file ACL of the key
@@ -518,7 +518,7 @@ jobs:
           cache-dependency-path: tools/agent-hooks/go.sum
       - name: Build, switch and check releases
         working-directory: tools/agent-hooks
-        run: go test -count=1 ./cmd/hookrelease/
+        run: go test -count=1 ./internal/releasestore/
   windows-go:
     name: Go tests on Windows (tools/)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false

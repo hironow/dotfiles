@@ -14,6 +14,7 @@ import (
 	"github.com/goccy/go-json/jsontext"
 	json "github.com/goccy/go-json/v2"
 
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/binarypath"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/definition"
 )
 
@@ -59,7 +60,7 @@ func Render(def definition.Definition, hooks []Hook, os, shell, binary string) (
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := checkPath(binary, os, launcher.Shell, def.Registration.Layouts); err != nil {
+	if err := binarypath.Check(binary, os, launcher.Shell, def.Registration.Layouts); err != nil {
 		return nil, nil, &renderError{2, err.Error()}
 	}
 	fragment, err := renderFragment(def, hooks, launcher, binary)
