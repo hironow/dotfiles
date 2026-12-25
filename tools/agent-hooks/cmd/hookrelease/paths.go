@@ -1,20 +1,15 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
+// dataRoot holds the releases and each home's link: XDG_DATA_HOME, or
+// .local/share in the user's own directory. It is not LOCALAPPDATA on Windows,
+// for the reason logsink.Base gives: a release that a session in a packaged
+// app built there would be missing for every other program.
 func dataRoot() (string, error) {
-	if runtime.GOOS == "windows" {
-		root := os.Getenv("LOCALAPPDATA")
-		if !filepath.IsAbs(root) {
-			return "", errors.New("LOCALAPPDATA must be absolute")
-		}
-		return filepath.Join(root, "dotfiles", "agent-hooks"), nil
-	}
 	if root := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(root) {
 		return filepath.Join(root, "dotfiles", "agent-hooks"), nil
 	}

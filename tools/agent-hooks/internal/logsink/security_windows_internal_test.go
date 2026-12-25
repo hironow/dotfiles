@@ -139,7 +139,7 @@ func TestCheckDACLTellsTheFourCasesApart(t *testing.T) {
 
 // TestRestrictSecurityTakesTheAccessListBack is the Windows answer to the
 // POSIX restrict: a directory anyone else can reach is narrowed to this
-// user, not refused. LOCALAPPDATA on a machine with Codex's sandbox groups
+// user, not refused. A directory above on a machine with Codex's sandbox groups
 // hands down such a list to everything made under it.
 func TestRestrictSecurityTakesTheAccessListBack(t *testing.T) {
 	owner, err := CurrentOwner()
@@ -274,22 +274,25 @@ func TestAFileWithASecondNameKeepsItsAccessList(t *testing.T) {
 	}
 }
 
-// TestTheSinkLeavesTheReleasesAlone: on Windows the release directory is
-// LOCALAPPDATA/dotfiles/agent-hooks (hookrelease's dataRoot), so a sink
-// that narrowed that name would hand its access list down to every release
-// as well. The sink keeps a directory of its own.
+// TestTheSinkLeavesTheReleasesAlone: Windows hands an access list down to
+// everything below a directory. The releases live below .local/share and the
+// log below .local/state, so narrowing the log never reaches a release.
 func TestTheSinkLeavesTheReleasesAlone(t *testing.T) {
 	owner, err := CurrentOwner()
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := t.TempDir()
-	releases := filepath.Join(base, "dotfiles", "agent-hooks", "releases", "0123456789abcdef")
+	local := t.TempDir()
+	base := filepath.Join(local, "state")
+	if err := os.Mkdir(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	releases := filepath.Join(local, "share", "dotfiles", "agent-hooks", "releases", "0123456789abcdef")
 	if err := os.MkdirAll(releases, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Stands in for the entry LOCALAPPDATA hands down on this machine.
-	grant := exec.Command("icacls.exe", base, "/grant", "*"+everyone+":(OI)(CI)(R)") //nolint:gosec // a directory this test made
+	// Stands in for an entry the user's own directory hands down.
+	grant := exec.Command("icacls.exe", local, "/grant", "*"+everyone+":(OI)(CI)(R)") //nolint:gosec // a directory this test made
 	if out, err := grant.CombinedOutput(); err != nil {
 		t.Fatalf("icacls: %v: %s", err, out)
 	}
@@ -306,7 +309,7 @@ func TestTheSinkLeavesTheReleasesAlone(t *testing.T) {
 	if err := checkSecurity(release, owner); err == nil || !strings.Contains(err.Error(), everyone) {
 		t.Fatalf("the release's access list was rewritten: %v", err)
 	}
-	logs, err := os.Open(filepath.Join(base, "dotfiles", PrivateDir, "logs"))
+	logs, err := os.Open(LogsDir(base))
 	if err != nil {
 		t.Fatal(err)
 	}

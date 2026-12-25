@@ -17,7 +17,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	for name, dir := range map[string]string{"XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data", "LOCALAPPDATA": "local"} {
+	for name, dir := range map[string]string{"XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data"} {
 		if err := os.Setenv(name, filepath.Join(base, dir)); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

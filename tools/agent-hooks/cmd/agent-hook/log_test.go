@@ -36,10 +36,9 @@ func runBinaryIn(t *testing.T, bin, state string, stdin []byte, args ...string) 
 	command.Dir = t.TempDir()
 	command.Env = []string{"PATH=" + os.Getenv("PATH")}
 	if state != "" {
-		// LOCALAPPDATA is where logsink.Base looks on Windows, and
-		// XDG_STATE_HOME everywhere else.
+		home := t.TempDir()
 		command.Env = append(command.Env,
-			"XDG_STATE_HOME="+state, "LOCALAPPDATA="+state, "HOME="+t.TempDir())
+			"XDG_STATE_HOME="+state, "HOME="+home, "USERPROFILE="+home)
 		if root, ok := os.LookupEnv("SystemRoot"); ok {
 			command.Env = append(command.Env, "SystemRoot="+root)
 		}
@@ -72,10 +71,7 @@ func preparedState(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
 	base, ok := logsink.Base(func(key string) (string, bool) {
-		if key == "XDG_STATE_HOME" || key == "LOCALAPPDATA" {
-			return state, true
-		}
-		return "", false
+		return state, key == "XDG_STATE_HOME"
 	})
 	if !ok {
 		t.Fatal("no state directory")
