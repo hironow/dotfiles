@@ -230,7 +230,8 @@ Tests, with real processes, not with fakes (W1):
 
 Beyond that:
 
-- `lock_other.go`'s `errors.ErrUnsupported` goes away; `lock_windows.go` takes its place, and `hookrelease build`'s refusal is lifted.
+- `lock_other.go`'s `errors.ErrUnsupported` goes away; `lock_windows.go` takes its place, and `hookrelease build`'s refusal is lifted. `switchlock_other.go` goes too: no system other than Unix and Windows builds this module.
+- **The lock file stays** (measured 2026-12-25). A first version removed it after each build. While Windows deletes a file, it answers an open of the same name with "access denied", so a waiting build failed: four goroutines that take and remove it without a pause gave 13,332 such answers in 71,000 tries, and none when the file stays. So the first build that fails leaves the empty `releases` directory and the lock file, which harm nothing.
 - Copy the 25 lines rather than depend on `tools/disk-gc`: the two modules are separate, and a cross-module `require` would change `go.mod`, which changes **every release ID** (see B4).
 
 ### B2. The stable path: a file symlink, and nothing else
@@ -449,7 +450,7 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The release binary's name (B5b) | `be727094`, reversed by `2e9ff56b` | `.exe` stays on Windows; everything derives it |
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
-| The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
+| The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file. A deadline that passes during the start is answered as the deadline too, not as a failed assignment |
 | The file log, with the owner and the access list (B4) | `3174f7fd`, `675289ba` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. The second commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
 | The build recipe (B5) | `cb9779c6` | one `agent-hooks-build` serves both OSes; the shell line that passes the arguments on is main's |
 | The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
@@ -459,7 +460,7 @@ W1's parts are all in. The boundary gate now lists every decision of the module,
 
 **Doctor's Windows lines.** A `Windows` fact (`agent_hook_doctor.py`) holds three answers the machine gives about itself, read through `winreg` and `shutil.which`, with nothing written:
 
-- `AllowDevelopmentWithoutDevLicense` under `AppModelUnlock`: ERR with the Developer Mode fix when it is off, WARN when it cannot be read. The line never offers an elevated run (B2).
+- `AllowDevelopmentWithoutDevLicense` under `AppModelUnlock`: ERR with the Developer Mode fix when it is off, or not there (Windows writes it at the switch's first use), WARN when it cannot be read. The line never offers an elevated run (B2).
 - `AutoRun` under `Command Processor`, in HKCU and HKLM: a WARN naming the command, because the cmd launcher form runs through cmd and whatever it prints reaches a hook's output.
 - `pwsh` or `powershell` on PATH: INFO naming it, WARN when neither is there, because the registration renders for PowerShell.
 
