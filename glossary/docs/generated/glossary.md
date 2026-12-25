@@ -89,6 +89,67 @@
 | 未決定 | ある道具について、workflow が使う系列が 5 つを超えたら、消えた系列は job のたびに取り直しになる。残す数は、誰が、何を見て決めるか? | 系列, toolcache の version | 業務側への質問。モデルで示せない理由: どの系列を使うかは各 repo の workflow に書いてあり、runner の中からは見えない |
 | 未決定 | job の検査が失敗し続けると、掃除は何も消さず、いつか disk が埋まる。何回続いたら、誰に知らせるか? | 分からない, job の検査, 掃除 | 業務側への質問。モデルで示せない理由: 知らせる相手と、待ってよい回数は、運用の決めごとである |
 
+## agent home への書き込み
+
+### 用語
+
+| 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
+|---|---|---|---|---|---|
+| 宣言 | `declaration` | skill | この repo が各 machine に置くと決めた skill の一覧。`dump/harness/skill-lock.json` に commit する |  |  |
+| store | `store` | skill | skills CLI が skill の中身を入れる場所。`~/.agents/skills/<名前>`。書くのは CLI だけで、置く仕事は読むだけである |  |  |
+| agent home | `agentHome` | skill | agent 1 つの設定のフォルダー。`~/.claude`、`~/.codex` など。一覧は `dump/harness/agent-homes.json` にある |  |  |
+| consumer | `consumer` | skill | agent home の中の、skill 1 つの置き場所。`<home>/skills/<名前>`。在るのは、store への link、中身の複製、人のもの、のどれかで、無いこともある | store, agent home |  |
+| 人の直し | `personsEdit` | skill | 人が consumer に書いた中身。複製を直したものと、自分で置いたものの両方。どこにも控えが無いので、消すと戻らない | consumer |  |
+| 印 | `mark` | skill | 中身から計算した値(fingerprint)。中身が 1 byte でも違えば、別の印になる | consumer |  |
+| 配置の記録 | `placementRecord` | skill | この道具が複製で置いた skill と、その印の一覧。home ごとの `skills/.skills-lock-state.json` | 印, agent home |  |
+| 自分の複製 | `ownCopy` | skill | この道具が置いた後、だれも直していない複製。印が配置の記録と同じなら、そうみなす。次の回は、これを新しい中身に置き換えてよい | 配置の記録, 印, 人の直し |  |
+| 強制 | `force` | skill | 人の直しも置き換える指定(`--force`)。その 1 回だけに効く | 人の直し |  |
+| 置き換え | `swap` | skill | consumer の中身を新しいものにする 4 つの段。一時名で作る、いまのものを退避名へ rename する、一時名を本名へ rename する、退避を消す。2 つの rename の間は、本名が空になる | consumer |  |
+| 置き換えの名前 | `swapNames` | skill | 1 回の置き換えのために作る、一時名と退避名。毎回変え、使う前に配置の記録へ書く | 置き換え, 配置の記録 |  |
+| 残りもの | `leftover` | skill | 置き換えの名前に見えるフォルダーで、終わった後にも在るもの。配置の記録に名前が在れば、この道具のものである。無ければ、人のものかもしれないので触らない | 置き換えの名前 |  |
+| 次の印 | `nextMark` | skill | 一時名に作った中身の印。本名へ入れる前に、配置の記録へ `next` として書く。前の印は消さない。置き終えたら、これが印になる | 印, 置き換え, 配置の記録 |  |
+| 片付け | `recovery` | skill | 前の回の残りものを、配置を始める前に片付けること。退避が在って本名が空なら戻し、本名が在れば退避を消し、一時名のものは消す。宣言から外れた skill も見る | 残りもの, 置き換えの名前, 次の印, 宣言 |  |
+| 配置の鍵 | `placeLock` | skill | 同じ home に置く仕事を、同時に 1 つに限るもの。配置の記録を読む前に取り、process が終わるか落ちると、OS が外す。取れなければ、その home には何も書かない | agent home, 配置の記録 |  |
+| 配置の停止 | `placeInterruption` | skill | 置く仕事が、置き換えのどこかで止まること。process が落ちる、machine が落ちる、人が止める、rename が失敗する、のどれでも起きる | 置き換え |  |
+| 移行 | `migration` | plugin | 使うのをやめた plugin をひとそろい、home ごとに 1 度だけ off にすること。宣言の `retired` の 1 件 | agent home |  |
+| 確認 | `confirmation` | plugin | 移行の plugin が全部 off になったことを、一覧を読み直して確かめること | 移行 |  |
+| 移行の記録 | `migrationRecord` | plugin | その home で済んだ移行の一覧。`claude-plugins.sync-state.json`。確認の後に書く。読めなければ、その home では移行を 1 つもしない | 移行, 確認 |  |
+| 人の選択 | `personsChoice` | plugin | 移行が off にした plugin を、人が on に戻すこと。記録が在れば、次の回は止め直さない | 移行 |  |
+| 移行の停止 | `migrationInterruption` | plugin | 移行が、plugin を off にしてから記録を書き終えるまでの間に止まること | 移行, 移行の記録 |  |
+
+### 主張
+
+| 判定 | 主張 | 用語 | 証拠 |
+|---|---|---|---|
+| 証明済み | 用語集に、ID の重なり、無い語への参照、循環する定義は無い | 宣言, consumer, 移行 | Lean: `Glossary.AgentHomeWrites.terms_wellFormed` |
+| 反例あり | 前の Python の置き方では、どこで止まっても、人の直しは、新しいものが入る前に消えない | 置き換え, 配置の停止, 人の直し | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.personKept` |
+| 反例あり | 前の Python の置き方では、退避名に見える人のファイルは、消されない | 置き換えの名前, 残りもの | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.strayKept` |
+| 反例あり | 前の Python の置き方では、置いた直後に止まっても、次の回は、自分の複製と人の直しを取り違えない | 自分の複製, 配置の記録, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.readsRight` |
+| 反例あり | 前の Python の置き方では、2 つの rename の間で止まっても、次の回は、前に在ったものを戻す | consumer, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.comesBack` |
+| 反例あり | 前の Python の置き方では、置く仕事が 2 つ重なっても、本名に、写している途中のものは入らない | consumer, 配置の鍵 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.neverPartial` |
+| 証明済み | 直した設計では、どこで止まっても、人の直しは、強制が無ければ置き換えられず、新しいものが入る前に消えることもない | 置き換え, 片付け, 配置の停止, 人の直し, 強制 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.personKept` |
+| 証明済み | 直した設計では、どこで止まっても、配置の記録に名前の無い残りものは、消されも rename もされない | 置き換えの名前, 残りもの, 片付け, 配置の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.strayKept` |
+| 証明済み | 直した設計では、どこで止まっても、その間に store が変わっても、自分の複製と人の直しを取り違えない | 自分の複製, 次の印, 配置の記録, 配置の停止, store | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.readsRight` |
+| 証明済み | 直した設計では、どこで止まっても、次の回の片付けが終われば、前に在った skill の本名は空ではない。宣言から外れた skill でもそうである | 片付け, consumer, 宣言, 配置の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.comesBack` |
+| 証明済み | 直した設計では、どこで止まっても、本名に、写している途中のものは無い | 置き換え, consumer, 配置の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.neverPartial` |
+| 証明済み | 直した設計では、store そのものを link 越しに見ている consumer には、触らない | consumer, store | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.storeKept` |
+| 証明済み | 直した設計では、配置の記録が読めない home には、何も書かない | 配置の記録, agent home | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.noBlindWrite` |
+| 反例あり | 直した設計で、置き換えの名前がいつも同じでも、退避名に見える人のファイルは消されない | 置き換えの名前, 片付け, 残りもの | Quint 反例: `Spec/agent_home_writes.qnt` `placement_fixed_names.strayKept` |
+| 反例あり | 直した設計で、宣言に在る skill だけを片付けても、前に在った skill の本名は空のままにならない | 片付け, 宣言, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_declared_only.comesBack` |
+| 反例あり | 直した設計で、印を置いた後にだけ書いても、自分の複製と人の直しを取り違えない | 次の印, 自分の複製, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_record_last.readsRight` |
+| 反例あり | 直した設計で、強制の回が、置き換える前にいま在るものの印を記録に書いても、次の回は、強制無しに人の直しを置き換えない | 印, 強制, 人の直し, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_force_fingerprint.personKept` |
+| 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、人の直しは、強制無しに置き換えられない | 配置の鍵, 人の直し | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.personKept` |
+| 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、自分の複製と人の直しを取り違えない | 配置の鍵, 自分の複製 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.readsRight` |
+| 反例あり | 直した設計で、鍵が無く、置く仕事が 2 つ重なっても、前に在った skill の本名は空のままにならない | 配置の鍵, 片付け, consumer | Quint 反例: `Spec/agent_home_writes.qnt` `placement_without_lock.comesBack` |
+| 反例あり | いまの Python の書き方(記録のファイルへ直に書く)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_today.recordWhole` |
+| 証明済み | 直した書き方(一時ファイルに書いてから rename する)では、書いている途中で止まっても、読めない記録は残らない | 移行の記録, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.recordWhole` |
+| 証明済み | 直した書き方では、記録した後に人が on に戻した plugin は、また off にならない | 移行の記録, 人の選択 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.choiceAfterRecordKept` |
+| 証明済み | 直した書き方では、どこで止まっても、済んだという記録が在れば、移行は plugin を一度は off にしている | 移行の記録, 確認, 移行の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `migration_fixed.doneMeansTurnedOff` |
+| 反例あり | 直した書き方では、どこで止まっても、人が on に戻した plugin は、また off にならない | 移行の記録, 確認, 人の選択, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_fixed.choiceKept` |
+| 反例あり | 記録を先に書いて、それから off にしても、済んだという記録が在れば、移行は plugin を一度は off にしている | 移行の記録, 確認, 移行の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `migration_record_first.doneMeansTurnedOff` |
+| 未決定 | off にしてから記録を書くまでの間に止まり、その後で人が on に戻すと、次の回はまた off にする。道具には、止める前に落ちたのか、人が戻したのかが見分けられない。それを受け入れるか、on になっている理由を人に聞くか? | 移行, 人の選択, 移行の停止 | 業務側への質問。空白を示す反例: `Spec/agent_home_writes.qnt` `migration_fixed.choiceKept`, `Spec/agent_home_writes.qnt` `migration_record_first.doneMeansTurnedOff` |
+| 未決定 | 配置の記録に名前の無い残りものは、消さずに、毎回 1 行で知らせるだけにする。だれが、いつ片付けるか? | 残りもの, 置き換えの名前 | 業務側への質問。モデルで示せない理由: 人のファイルかどうかは中身を見た人にしか分からず、道具の状態には現れない |
+
 ## Jev の起動と deploy
 
 ### 用語

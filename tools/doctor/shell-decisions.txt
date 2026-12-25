@@ -1,0 +1,78 @@
+cmd/skills-lock/main.go	thisMachine	user == ""	branch	SKILLS_LOCK_HOME names the home of a rehearsal; without it, it is the person's own.
+cmd/skills-lock/main.go	tool.attach	code == 0	branch	A child worked when it started and ended with 0.
+cmd/skills-lock/main.go	tool.attach	err == nil && code == 0	branch	A child worked when it started and ended with 0.
+cmd/skills-lock/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
+cmd/skills-lock/main.go	tool.place	report.ExitCode()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/main.go	tool.place	report.Messages()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder || found.ShowsStore	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.find	kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
+cmd/skills-lock/place.go	home.place	found.Kind == skills.Folder	branch	The store's mark is compared only with that of a folder; taking it for every link would read every skill in every home.
+cmd/skills-lock/place.go	home.place	h.report.Placed(decision.Verb, h.folder+"/"+skill)	pingpong	Tells the report which decision was carried out, after it was.
+cmd/skills-lock/place.go	home.repair	entry.Settled(found.Fingerprint)	pingpong	The mark of what is at the name is taken after the renames, and the core settles the entry with it.
+cmd/skills-lock/place.go	home.repairAll	h.report.Failed(h.folder+"/"+skill, err)	pingpong	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	h.report.Recovered(h.folder + "/" + skill)	pingpong	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	if restored	nesting	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.repairAll	restored	branch	Tells the report what became of each interrupted swap; the core listed them and decided the repair.
+cmd/skills-lock/place.go	home.swap	entry.Swapped()	pingpong	The last entry follows the renames; the core says what it holds.
+cmd/skills-lock/place.go	home.swap	h.rules.Links	branch	Makes the new one as the rules say: a link, or a copy whose mark is written before the first rename.
+cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.write	text == nil	branch	The core renders an empty record as no text, and that is no file.
+cmd/skills-lock/place.go	placer.place	if p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	nesting	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
+cmd/skills-lock/place.go	placer.place	p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	branch	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
+cmd/skills-lock/place.go	placer.place	report.Missing(record.InstalledDir)	pingpong	The core said whether what stands in the store is a skill; the report names it once and not in every home.
+cmd/skills-lock/place.go	placer.place	report.Untouched(folder, err.Error())	pingpong	A home whose lock or record failed is reported, and the next home still gets its skills.
+cmd/skills-lock/place.go	placer.placeIn	if stuck[skill]	nesting	A skill whose repair failed keeps its two names in the record until a run can repair it.
+cmd/skills-lock/place.go	placer.placeIn	record.Unlisted(present)	pingpong	The core picks the names of no known swap from what the folder lists.
+cmd/skills-lock/place.go	placer.placeIn	report.Failed(folder+"/"+skill, err)	pingpong	One skill that failed is reported, and the next one is still placed.
+cmd/skills-lock/place.go	placer.placeIn	report.NoLinks()	pingpong	Says that a home took no link although the run asked for them.
+cmd/skills-lock/place.go	placer.placeIn	rules.Links && !h.rules.Links	branch	Says that a home took no link although the run asked for them.
+cmd/skills-lock/place.go	placer.placeIn	rules.Links && h.takesLinks()	branch	Tries a link only when the run asks for links.
+cmd/skills-lock/place.go	placer.placeIn	stuck[skill]	branch	A skill whose repair failed keeps its two names in the record until a run can repair it.
+cmd/skills-lock/store.go	tool.check	len(taken) > 0	branch	Prints what the core found; an empty list is a pass.
+cmd/skills-lock/store.go	tool.dump	err != nil || len(installed) == 0	branch	With no lock, or none that can be read, a dump would declare that there are no skills.
+cmd/skills-lock/store.go	tool.dump	len(dropped) > 0	branch	The core found the loss; only the person's flag accepts it.
+cmd/skills-lock/store.go	tool.dump	len(dropped) > 0 && !allowSelfDrop	branch	The core found the loss; only the person's flag accepts it.
+cmd/skills-lock/store.go	tool.dump	len(installed) == 0	branch	With no lock, or none that can be read, a dump would declare that there are no skills.
+cmd/skills-lock/store.go	tool.dump	len(private) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	len(taken) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	len(unconfirmed) > 0	branch	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.Collisions(records)	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.CountOurs(records)	pingpong	Counts what was written, for the line that says so.
+cmd/skills-lock/store.go	tool.dump	skills.DroppedSelf(committed, records)	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.dump	skills.Withhold(records, t.visibility(skills.Sources(records)))	pingpong	The core compares and splits the records in turn; the visibility of the sources is asked in between, and each list that is not empty is printed.
+cmd/skills-lock/store.go	tool.install	!done	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	!done && again != nil	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	again != nil	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	cli.Add(record)	pingpong	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	cli.AddFromFolder(record)	pingpong	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	failures > 0	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	failures > 0	branch	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	if !done	nesting	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.install	if !done && again != nil	nesting	Runs the calls the core builds, one skill after the other: the second try only after the first failed, and a count of what failed.
+cmd/skills-lock/store.go	tool.restore	failed || placed != 0	branch	Joins the results of the two parts into the exit code; Rex runs only after both worked.
+cmd/skills-lock/store.go	tool.restore	placed != 0	branch	Joins the results of the two parts into the exit code; Rex runs only after both worked.
+cmd/skills-lock/store.go	tool.rex	optional	branch	A restore goes on without Rex; the commands about Rex itself do not.
+cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is reported, and what the store holds is still placed.
+cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is reported, and what the store holds is still placed.
+cmd/skills-lock/store.go	tool.updateOne	err != nil || !folders[name]	branch	The CLI can update only what the store holds.
+cmd/skills-lock/store.go	tool.updateOne	record.MovementTo(hash)	pingpong	The core reads the hash after the update ran and says what it means.
+cmd/skills-lock/store.go	tool.updateOne	skills.InstalledHash(installed, record)	pingpong	The core reads the hash after the update ran and says what it means.
+cmd/skills-lock/store.go	tool.updateOne	t.attach(cli.UpdateOne(record))	branch	The CLI's lock says something new only after an update that worked.
+cmd/skills-lock/store.go	tool.visibility	answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	err == nil && answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	if err == nil && answer.ExitCode == 0	nesting	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+cmd/skills-lock/store.go	tool.visibility	skills.VisibilityOf(answer.Stdout)	pingpong	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
+internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
+internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.
+internal/system/folders.go	Folders.KindOf	info.IsDir()	branch	Translates what the file system says into the core's words.
+internal/system/folders.go	Folders.KindOf	info.Mode()&fs.ModeSymlink != 0	branch	Translates what the file system says into the core's words.
+internal/system/folders.go	Folders.SameFolder	errA == nil && errB == nil && os.SameFile(one, other)	branch	Only the file system knows whether two paths lead to one folder.
+internal/system/folders.go	filesUnder	!info.IsDir()	branch	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	filesUnder	if !info.IsDir()	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	filesUnder	range below	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0)	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Stat	runtime.GOOS == "windows" || info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.

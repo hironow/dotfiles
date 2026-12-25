@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/system"
 	"github.com/hironow/dotfiles/tools/doctor/port"
 )
 
@@ -29,8 +30,8 @@ type doctor struct {
 func newDoctor(root string) *doctor {
 	home, _ := os.UserHomeDir()
 	return &doctor{
-		commands: osCommands{},
-		files:    osFiles{},
+		commands: system.Commands{},
+		files:    system.Files{},
 		root:     root,
 		home:     home,
 		host:     currentHost(),

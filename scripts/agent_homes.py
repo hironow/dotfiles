@@ -2,10 +2,11 @@
 """The agent homes dotfiles manages, declared once.
 
 The same list used to live in three places -- claude_homes.NAMES (the Claude
-homes doctor visits), skills_lock.CONSUMER_HOMES (the homes that carry skills)
-and sync_agents.AGENTS (the homes sync writes) -- so a new home had to be added
+homes doctor visits), the homes skills-lock places skills in, and
+sync_agents.AGENTS (the homes sync writes) -- so a new home had to be added
 three times and a miss was silent. dump/harness/agent-homes.json is the one
 place; each consumer takes the part it needs, in the order declared.
+skills-lock (tools/doctor) reads the same file in Go.
 
 Only what all three share lives there: the key, the folder under the user's
 home, the kind of agent, and whether the home carries skills. Everything else
@@ -81,11 +82,6 @@ def declared(path: Path = DECLARATION) -> tuple[Home, ...]:
     return declared_homes
 
 
-def folders(kind: str | None = None, *, skills: bool | None = None) -> tuple[str, ...]:
-    """The declared folders, narrowed by kind, by carrying skills, or by both."""
-    return tuple(
-        home.folder
-        for home in declared()
-        if (kind is None or home.kind == kind)
-        and (skills is None or home.skills is skills)
-    )
+def folders(kind: str) -> tuple[str, ...]:
+    """The declared folders of one kind of agent."""
+    return tuple(home.folder for home in declared() if home.kind == kind)

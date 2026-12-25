@@ -13,12 +13,14 @@ import (
 var sourcePatterns = []string{
 	"*.go",
 	"go.mod",
+	"go.sum",
+	"cmd/*/*.go",
 	"fake/*.go",
 	"port/*.go",
 	"internal/*/*.go",
 }
 
-//go:embed *.go go.mod fake/*.go port/*.go internal/*/*.go
+//go:embed *.go go.mod go.sum cmd/*/*.go fake/*.go port/*.go internal/*/*.go
 var buildSource embed.FS
 
 // SourceMatches says whether dir holds exactly the files this binary was

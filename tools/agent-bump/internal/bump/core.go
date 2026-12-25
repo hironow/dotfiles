@@ -254,7 +254,7 @@ func Edits(it Item, t Target) ([]Edit, error) {
 		if t.Version != "" {
 			return nil, ErrSkillVersion
 		}
-		return nil, nil // skills_lock.py writes the record's new hash
+		return nil, nil // skills-lock writes the record's new hash
 	}
 	return nil, fmt.Errorf("unknown kind %q", it.Kind)
 }

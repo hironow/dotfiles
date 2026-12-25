@@ -2058,7 +2058,7 @@ doctor:
 # The checks move from scripts/doctor.sh into tools/doctor one group at a
 # time. Every path that runs the doctor builds first, so no machine diagnoses
 # itself with a build older than its checkout.
-[doc('Build the doctor tool (doctor never installs a compiler)')]
+[doc('Build the doctor and skills-lock tools (doctor never installs a compiler)')]
 [group('doctor')]
 doctor-build:
     @cd tools/doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/doctor/ ./...
@@ -2441,43 +2441,43 @@ skills *args:
 # Skills (ADR 0043): every skill, self-authored or third-party, is declared in
 # dump/harness/skill-lock.json, lives in the bunx skills CLI store
 # (~/.agents/skills) and reaches each agent home as a relative symlink placed
-# by scripts/skills_lock.py. Procedure: docs/agents/skills-maintenance.md.
+# by skills-lock (tools/doctor). Procedure: docs/agents/skills-maintenance.md.
 
 # Refuses to drop a hironow/skills record silently (--allow-self-drop).
 # Run after `bunx skills add/update/remove`.
 # Normalize ~/.agents/.skill-lock.json into dump/harness/skill-lock.json
 [doc('Normalize the CLI skill lock into dump/harness/skill-lock.json')]
 [group('agents')]
-dump-skills-lock *args:
-    @{{ UV_RUN }} scripts/skills_lock.py dump {{ args }}
+dump-skills-lock *args: doctor-build
+    @output/doctor/skills-lock dump {{ args }}
 
 # Best-effort (upstream HEAD); hironow/skills installed last so ours wins a
 # name collision; ends with skills-place.
 [doc('Restore declared skills and set up the Rex skill and hooks when Rex is installed')]
 [group('agents')]
-restore-skills-lock *args:
-    @{{ UV_RUN }} scripts/skills_lock.py restore {{ args }}
+restore-skills-lock *args: doctor-build
+    @output/doctor/skills-lock restore {{ args }}
 
 [doc('Manage the Rex skill and hooks (status, setup or remove; preview changes with --dry-run)')]
 [group('agents')]
-skills-rex action='status' *args:
-    @{{ UV_RUN }} scripts/skills_lock.py rex-{{ quote(action) }} {{ args }}
+skills-rex action='status' *args: doctor-build
+    @output/doctor/skills-lock rex-{{ quote(action) }} {{ args }}
 
 # Idempotent; copies where symlinks are unavailable; a differing real
 # directory is kept and reported (--force replaces it).
 # Link every declared skill from the store into each agent home
 [doc('Link every declared skill from the store into each agent home')]
 [group('agents')]
-skills-place *args:
-    @{{ UV_RUN }} scripts/skills_lock.py place {{ args }}
+skills-place *args: doctor-build
+    @output/doctor/skills-lock place {{ args }}
 
 # Run after a hironow/skills merge or any upstream change. `--only <name>` moves
 # one declared skill and records its new hash (`just agent-bump` uses it).
 # Refresh the CLI store (pinned `skills update -g -y`), then re-place the homes
 [doc('Refresh the skill store, then re-place the homes')]
 [group('agents')]
-skills-update *args:
-    @{{ UV_RUN }} scripts/skills_lock.py update {{ args }}
+skills-update *args: doctor-build
+    @output/doctor/skills-lock update {{ args }}
 
 # Codex runs a hook only once it is trusted. `just sync-agents x` already runs
 # this; it trusts exactly the hooks sync renders from .claude/settings.hooks.json,
@@ -2502,8 +2502,8 @@ codex-sandbox-tools *args:
 # CI barrier: no third-party skill in the declaration shadows a hironow/skills name
 [doc('CI barrier: no third-party skill shadows a hironow/skills name')]
 [group('lint')]
-skills-lock-check:
-    @{{ UV_RUN }} scripts/skills_lock.py check
+skills-lock-check: doctor-build
+    @output/doctor/skills-lock check
 
 # CDP
 

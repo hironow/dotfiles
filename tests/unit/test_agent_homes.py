@@ -1,9 +1,8 @@
-"""One declaration names the agent homes; the three consumers read it.
+"""One declaration names the agent homes, and its consumers read it.
 
-Before this, the same list lived in claude_homes.NAMES, skills_lock.CONSUMER_HOMES
-and sync_agents.AGENTS, so a new home had to be added in three places and a miss
-was silent. The declaration is the one place; these tests run the consumers and
-compare what they hold with what it says.
+A list per consumer would need a new home added in several places, and a miss
+would be silent. These tests run the Python consumers and compare what they hold
+with what the declaration says.
 """
 
 import json
@@ -17,7 +16,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import agent_homes
 import claude_homes
-import skills_lock
 import sync_agents
 
 
@@ -35,11 +33,6 @@ def test_the_declaration_is_committed_and_complete():
 def test_claude_homes_names_come_from_the_declaration():
     expected = tuple(h.folder for h in agent_homes.declared() if h.kind == "claude")
     assert claude_homes.NAMES == expected
-
-
-def test_skill_consumers_come_from_the_declaration():
-    expected = tuple(h.folder for h in agent_homes.declared() if h.skills)
-    assert tuple(skills_lock.CONSUMER_HOMES) == expected
 
 
 def test_sync_targets_come_from_the_declaration():

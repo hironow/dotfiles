@@ -303,7 +303,7 @@ func TestASkillAlreadyAtHeadReportsNoChange(t *testing.T) {
 func TestAMovedSkillReportsItsNewHash(t *testing.T) {
 	w := newWorld()
 	const next = "dddddddddddddddddddddddddddddddddddddddd"
-	// skills_lock.py writes the new hash into the declaration.
+	// skills-lock writes the new hash into the declaration.
 	w.machine.AfterInstall = func(bump.Item) {
 		w.repo.Files[bump.SkillLock] = strings.Replace(
 			w.repo.Files[bump.SkillLock], "ccbc33ed119b28c3ef7b44a7e2081ab191ad63af", next, 1)

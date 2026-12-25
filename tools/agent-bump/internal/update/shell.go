@@ -164,7 +164,7 @@ func (a App) bumpSkill(ctx context.Context, it bump.Item, version string) (bump.
 	if err := bump.CheckVersion(it, version); err != nil {
 		return bump.Result{}, err
 	}
-	// skills_lock.py writes the record's new hash; the CLI cannot move a
+	// skills-lock writes the record's new hash; the CLI cannot move a
 	// skill back, so nothing here is restored on failure.
 	if err := a.Machine.Install(ctx, it, bump.Target{}); err != nil {
 		return bump.Result{}, err

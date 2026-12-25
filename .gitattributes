@@ -37,6 +37,7 @@ tools/crypto-doctor/go.mod text eol=lf
 tools/crypto-doctor/go.sum text eol=lf
 tools/crypto-doctor/internal/doctor/*.json text eol=lf
 tools/doctor/go.mod text eol=lf
+tools/doctor/go.sum text eol=lf
 tools/jev/go.mod text eol=lf
 tools/jev/go.sum text eol=lf
 tools/skills-doctor/go.mod text eol=lf
