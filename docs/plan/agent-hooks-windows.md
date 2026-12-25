@@ -32,7 +32,7 @@ This plan is for the operator, or the agent session, on the native Windows host.
 - **Paths render refuses on Windows:** `%`, `!`, and `"` in the cmd form; `‘ ’ ‚ ‛` and `* ? [ ]` in the PowerShell form (`&` resolves wildcards in a missing path: pwsh 7.6.9 on macOS ran another program); a UNC path; a missing `.exe`.
 - **The recipe `just agent-hooks-build`** has a `[windows]` recipe of its own, which pastes the arguments into the line: the `windows-shell` hands a recipe no positional arguments, by its `-c` contract. `id` and a `check` path with no space or quote pass through; CI's `windows-jev` job runs `tests/unit/test_agent_hooks_build_recipe.py` on Windows. A path with a space or a quote splits there.
 - **Doctor's agent-hook checker** prints no shell lines on Windows yet.
-- **What Codex 0.166.0 does on Windows, from its source** (`hooks/src/engine/command_runner.rs`, `core/src/session/mod.rs`, `shell-command/src/shell_detect.rs`). These are not yet seen on the host.
+- **What Codex 0.166.0 does on Windows, from its source** (`hooks/src/engine/command_runner.rs`, `core/src/session/mod.rs`, `shell-command/src/shell_detect.rs`). These are not yet seen on the host. The installed 0.179.0 differs in one point; see "W2, the design".
     - Its session's shell on Windows is PowerShell when found, else a last fallback.
     - Hooks run with that shell's exec arguments: `-NoProfile -Command` for PowerShell, `/c` for cmd. With no session shell, they run with `%COMSPEC% /C`.
     - For cmd (the default, or any shell whose arguments hold `/c`), the command goes in as one raw argument, wrapped in one more pair of double quotes, which `/C` strips.
@@ -172,7 +172,7 @@ To run 1, in a terminal of your own. Two things changed after review round 1:
 
 ```sh
 # 0. build the stand-in (prints its own argv and its parent and grandparent image names)
-just agent-hooks-shell-probe          # not there yet: W2 adds this recipe; it writes probe.exe into the build dir
+just agent-hooks-shell-probe          # never built: Codex's source answers A1 (W2, the design), and the live check proves it
 
 # 1. a throwaway Codex home. No credential is copied into it: you sign in inside it.
 export CODEX_HOME="$(mktemp -d)/codex"
@@ -204,10 +204,10 @@ Today Windows has **no** wiring at all: `sync_agents.sync_mode` takes the `syste
 | Codex trust on Windows | **Go** | keeps it |
 | The sandbox grant (`scripts/codex_sandbox_tools.py`) | **untouched Python** (B7) | ported once, by the sync port, as `homesync codex sandbox-tools` |
 | Deciding which homes to wire, reading the fragments, composing settings | stays Python for now | replaced by `homesync` |
-| Calling the Go wiring once per sync run | **a thin Python call** in `sync_agents.py`, about 20 lines | deleted |
+| Calling the Go wiring from the sync | **a thin Python adapter** (`scripts/agent_hook_windows.py`; W2, the design) | deleted |
 | Doctor's Windows lines | Go emits the facts as JSON; `agent_hook_doctor.py` formats them | doctor's own port keeps the JSON boundary |
 
-**So the Python written in this PR is about 20 lines plus their tests.** Everything else is Go that the port keeps.
+**So the Python written in this PR is one small adapter plus its tests.** Everything else is Go that the port keeps. (The first count, 20 lines, forgot that the sync must hold the switch lock while it copies files: W2, the design.)
 
 ### B1. The lock
 
@@ -426,7 +426,7 @@ Two, so that each is reviewable and each leaves main working.
 | PR | Content |
 | --- | --- |
 | W1 | The foundations, nothing wired: the lock (B1), the stable path and `hookrelease switch` on Windows (B2), the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the release binary's name (B5b), the Windows CI job (B8). Doctor gains read-only Windows lines. No home's registration changes. |
-| W2 | The wiring in Go for Claude and Codex on Windows, called from `sync_agents.py` by about 20 lines (B6); trust, install, uninstall, rollback and gc on Windows (B7); the live checks of section C. |
+| W2 | The wiring in Go for Claude and Codex on Windows, called from `sync_agents.py` (B6); trust, install, uninstall, rollback and gc on Windows (B7); the live checks of section C. It lands as two changes, W2a and W2b (W2, the design). |
 
 W1 can land and be verified without touching a single agent home, which is what makes it safe to go first.
 
@@ -457,6 +457,130 @@ Round 3, the last one (2026-12-24). Four findings, all adopted:
 | 4. "Nothing else spells the name" was wrong: `agent-hooks-test-installed` does | The table of B5b names it, and section C says how W2 opens the recipe on Windows |
 
 1 to 3 are in `agent-hooks-go.md`, item 5. No round is left, so PR 5 checks the gate with a Quint model and tests.
+
+Round 1 of the W2 design (2026-12-26, a fresh subagent, since Codex is out of credits). Three findings, two adopted:
+
+| Finding | What changed |
+| --- | --- |
+| 1. The move of `releasestore` is already on main | Declined: it is W2a's own first code commit, not on main |
+| 2. The shared settings are merged only when there is no session, so a session on Windows would end them | Confirmed in `sync_agents.py` (both places). W2b changes the question, with a test ("Who does what") |
+| 3. Nothing says where PR 5's gate lives once Go plans the Windows homes | It stays in Python. Go registers the F and the part of the render it is given ("The plan of a home") |
+
+## W2, the design
+
+### What decides the Codex form: the source of the installed version
+
+A1 asked which shell Codex runs a hook with. The source of the installed version, 0.179.0, answers it (read 2026-12-26, tag `rust-v0.179.0`):
+
+- **The shell is PowerShell.** `default_user_shell` takes `CODEX_POWERSHELL_PATH` when that names a PowerShell on a drive, else `pwsh` on PATH, else `C:\Program Files\PowerShell\7\pwsh.exe`, else `powershell` on PATH, else the one in `System32`. cmd comes only when none of them is there.
+- **The command gets three lines more.** 0.166 passed it as written. 0.179 passes `<command>`, then `if ($?) { exit 0 }`, `if ($LASTEXITCODE) { exit $LASTEXITCODE }` and `exit 1`.
+- Codex puts each hook in a job object of its own, and ends the whole tree at the registration's timeout.
+
+The rendered PowerShell form was run in both ways, with and without the three lines, through pwsh 7.6.11 and Windows PowerShell 5.1, with a binary path that holds `'`, `$`, `(`, `&`, spaces and Japanese:
+
+| Case | Guard | rtk |
+| --- | --- | --- |
+| the real binary: a pass, a block | nothing, the guard's own deny JSON | nothing |
+| the binary exits 7, or 1 | the fallback deny JSON, exit 0 | exit 7 (1 without the three lines): the call goes on |
+| the binary is missing | the fallback deny JSON, exit 0 | exit 1: the call goes on |
+| exit 0 with malformed output | passed on as it is, so Codex fails open (the known case) | - |
+
+All four combinations gave the same answers. So sync renders `--shell powershell` for Codex on Windows, and nothing else. **A test keeps this**: `internal/registration` runs the rendered form through both PowerShells with the three lines added, on Windows CI. The recipe `just agent-hooks-shell-probe` that A1 promised is not built. The live check of section C shows the same thing in a signed-in session: a Codex line in the log means that Codex's shell read the form.
+
+### Who does what
+
+| Work | Where |
+| --- | --- |
+| Which homes, the scripts fragment (F), the third-party hook files, the shared settings, copying and deleting files, the manifest | Python (`sync_agents.py`), as today but for the session it talks to |
+| The switch lock, recovery, the release (build, check), render, the plan of each home, the switch of its link, registration and mark, gc | Go, `cmd/homesync` in `tools/agent-hooks` |
+| Codex trust, the sandbox grant | Python, unchanged but for the shell and the folders on Windows |
+
+**Go changes only the `hooks` value of `settings.json` and `hooks.json`.** The shared settings stay with Python's `_merge_settings_fragment`, which runs after the home's hooks are in, as it does on Windows today. On POSIX both go into one write; that needs the composition of the four layers, which the sync port brings to Go later.
+
+Today that merge runs only when there is **no** session: `_sync_mode_files` and `_print_plan` both ask `hook_session is None`. With a session on Windows it would stop without a word, and the `env` block of every Windows home would freeze. So W2b changes the question in both places to "does this session write the shared settings?". The POSIX session says yes, the Windows one says no. A home that stopped gets neither. A test on Windows syncs a wired home with a changed shared fragment, and wants the change in `settings.json` and the line in the preview.
+
+**Only Windows uses it.** macOS and Linux keep the Python wiring until the sync port. The Go code has no Windows branch outside the adapters W1 made, and its tests run on every OS, so the port can switch the other two over without new rules.
+
+### The session
+
+On POSIX, one `with` block holds `switch.lock` from recovery until the manifest is written, while Python copies files, registers, and deletes. A Go program that is called once per home would drop the lock in between, and another sync could register a script that this one is about to delete. So the Go side is **one child process that lives as long as the sync** and holds the lock:
+
+1. Python builds `cmd/homesync` into a temporary directory, with the Go that `agent_hook_release.go_environment` finds, and starts `homesync hooks session`.
+2. Python writes one JSON line: the operation (`sync`, `preview`, `install`, `uninstall`, `gc`) and, for each home, its key, directory, harness, F, and the names of the third-party hook files.
+3. Go takes the lock, recovers what an earlier run left, publishes the release, plans every home, and answers with one line: the messages to print, a reason when the run must stop, and each home's action, reason, and whether anything would change.
+4. For each home Python writes `{"apply": "<key>"}` and gets that home's result. Go reads the home again under the lock, and plans again when something changed since the first plan (twice at most, as today).
+5. Python closes the pipe. Go drops the lock and exits.
+
+What holds when something breaks:
+
+| What breaks | What happens |
+| --- | --- |
+| No Go, or `homesync` does not build | The run stops with the reason before anything is copied. Windows already needs Go for `doctor`, `jev` and `skills-lock` |
+| The release cannot be built or checked | As on POSIX: a wired home is kept as it is, one that is not gets the scripts, and the reason is printed |
+| Python dies, or the user stops it | The pipe closes, or Go gets the same Ctrl-C. Go never starts another home. A switch that was cut leaves its journal, and the next run recovers it |
+| `homesync` dies | The pipe ends. The home in flight and every later one are reported as stopped, none of their files are deleted, and the run exits 1 |
+| A symlink cannot be made | The link step fails, the journal restores the home, the message names Developer Mode, and the run exits 1 (B2) |
+| Another program holds `settings.json` open | The rename fails, the home is restored, and the run exits 1. The next sync does it again |
+
+`preview` takes no switch lock, recovers nothing and publishes nothing. It names the release from `id` and says "not built yet" when the file is missing, as today.
+
+### The plan of a home, and the switch
+
+The rules are the ones of `agent_hook_policy.py`, `agent_hook_codex_policy.py` and `agent_hook_wiring.py`, moved as they are. Nothing about them is new on Windows:
+
+- the table register / link / nothing / keep / scripts / uninstalled / stop, and the three operations;
+- Codex's groups never move: a group whose declaration is still wanted stays at its index, and G fills an empty group with the same matcher or goes past the end;
+- one switch is a journal with the stages link, file, mark, verify, and it restores in the opposite order. The journal keeps **format version 1**, so the sync port can recover a journal that Python wrote on macOS, and the other way round;
+- a home whose files cannot be read stops alone.
+
+| Package | Kind | What it holds |
+| --- | --- | --- |
+| `internal/registrationfile` | core | `settings.json` and `hooks.json` as ordered text: read the `hooks` groups, replace them, and leave every other byte's meaning and order alone. It refuses a duplicate key, as the journal does |
+| `internal/binarypath` | core | which paths a registration may name. The renderer's rule (`internal/registration/path.go`), moved, so that the renderer and the ownership rule read one rule |
+| `internal/hookown` | core | whose a group is: agent-hook's, the scripts', retired, or the user's (`_is_managed_hook_block`, `_runs_agent_hook_release`, `_is_retired_hook_block`) |
+| `internal/codexpolicy` | core | where Codex's groups go |
+| `internal/homeplan` | core | the two tables: from what was read and the operation to what to write, and why |
+| `internal/switchjournal` | core | the journal's text, the order of the stages, and what must be true before and after each |
+| `internal/shellchoice` | core | which PowerShell Codex picks, from the paths that exist |
+| `internal/releasestore` | shell | build, id, check, the link, and the two locks: what `cmd/hookrelease` held until W2a moved it |
+| `internal/homeswitch` | shell | runs one switch through a disk port, and recovers |
+| `cmd/homesync` | shell | the session |
+
+The names are the ones the sync design uses, so the port finds them (`docs/plan/go-cli-migration.md`, 段階 3 の 4 つ目). `internal/hookpolicy` is there already with another meaning, so the Claude table lives in `homeplan`.
+
+**PR 5's gate stays in Python, on every OS.** Go never decides whether a home still has scripts: it registers the F it is given, beside or without G. Everything the gate reads is Python's already, or comes in the answer: whether G runs (`codex_hooks_trust.problems()`), the list of processes and its record, the link, the mark, and the home's action. So PR 5 writes the gate once, in the sync, and its result reaches the Windows session as the home's F (the scripts, or none) and the part of the render to register (G, or all of it). The gate asks after the registration and the trust step of the same run, so PR 5 lets `apply` carry these two; until then they come with the first line. The deletion of the script files is Python's on every OS, as today.
+
+**Codex is wired only when its PowerShell runs a command cleanly.** Go looks for it as Codex does, and sends a token through `-NoProfile -Command`: the same token must come back, and nothing else. When there is no PowerShell, or it answers something else, Codex keeps the scripts and the message says why. On POSIX the two shells of Codex decide this in the same way.
+
+### The rest of the wiring
+
+- **Install, uninstall, gc.** `agent-hooks-install`, `-uninstall` and `-gc` lose their `[unix]` and use the same session. `gc` skips a release whose `.exe` is running, says so, and does not fail (B7).
+- **Trust.** `codex_hooks_trust.py` renders G with `--shell powershell` on Windows, and `Roots.from_env` finds the folders from `USERPROFILE` there, as Go does. Nothing else changes.
+- **Doctor.** `agent_hook_doctor.py` renders with the same shell, so that its comparison with the registration holds. Its lines for each home (the release, the link, the mark, a leftover journal) are the POSIX ones.
+- **`agent-hooks-test-installed`** loses its `[unix]`: `hookrelease link <key>` prints the link's path, and the recipe stops spelling it.
+- **`bootstrap.ps1`** reads `AllowDevelopmentWithoutDevLicense` before it deploys, and stops with the one-line fix when it is off (B2).
+
+### How it is proven
+
+| What must hold | How |
+| --- | --- |
+| Go plans what Python plans | One file of cases that both sides' tests read, as `cmd/hookrelease/testdata/link-cases.json` does: ownership, both tables, Codex's positions, journals. A change on one side alone turns the other red |
+| A switch cut anywhere ends in the old state or the new one, never between | A disk fake that fails, or stops for good, at its nth operation, for every n, every kind of switch, and then a recovery. The Python tests do the same today |
+| Nobody else's edit is lost | The same matrix, with a person's edit between two steps |
+| The real thing works on Windows | On Windows CI, and on this host first: temporary homes and folders, the real build, `sync_agents.py`, wire, sync again (nothing to do), uninstall, install, gc |
+| Codex takes the registration | On this host: `codex app-server` with a temporary `CODEX_HOME` and no sign-in lists the hooks of the written `hooks.json` and trusts them |
+| Claude and Codex really block | The owner's live check (section C) |
+
+The new words go into the glossary first, as a domain of their own (stable link, registration, mark, journal, stage, restore, G and the scripts). The Quint model comes with PR 5, whose gate it has to check.
+
+### The two changes, and what goes live
+
+| Change | Content | What changes on a machine |
+| --- | --- | --- |
+| W2a | `releasestore` and `binarypath` moved (one structural commit, before the others), the glossary's terms, the cores, `homeswitch`, `cmd/homesync`, their tests | no recipe and no script calls the new code. The move of `binarypath` gives every target a new release ID with the same behavior, so a machine that is wired builds and switches once at its next sync |
+| W2b | the Python adapter, the recipes, trust, doctor, `bootstrap.ps1`, the runbook | **the next `just sync-agents` on Windows wires that machine's homes** |
+
+After W2b has landed, the owner's order on this host is: `git pull`; `just agent-hooks-install d` (one home that is not in daily use); a session there, where `npm --version` must be blocked and `just agent-hooks-log` must show it; then `just sync-agents all` and the same check in Codex. `just agent-hooks-uninstall all` goes back to the scripts at any time, and so does a sync from a checkout before W2b.
 
 ## W1, as it is being built
 
