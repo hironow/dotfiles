@@ -64,13 +64,14 @@ func TestOnlyAYoungRecordIsWorthWaitingFor(t *testing.T) {
 		now    time.Time
 		want   bool
 	}{
-		"written a moment ago":    {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(time.Second), true},
-		"exactly at the limit":    {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit), true},
-		"one second over":         {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit + time.Second), false},
-		"a record with no moment": {proxy.Record{Port: 4321}, at, false},
-		"written in the future":   {proxy.ReadRecord(proxy.WriteRecord(4321, at.Add(time.Hour))), at, false},
-		"a moment we cannot read": {proxy.Record{Port: 4321, Started: "yesterday"}, at, false},
-		"no port":                 {proxy.Record{Started: at.Format(time.RFC3339)}, at, false},
+		"written this very moment": {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at, true},
+		"written a moment ago":     {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(time.Second), true},
+		"exactly at the limit":     {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit), true},
+		"one second over":          {proxy.ReadRecord(proxy.WriteRecord(4321, at)), at.Add(limit + time.Second), false},
+		"a record with no moment":  {proxy.Record{Port: 4321}, at, false},
+		"written in the future":    {proxy.ReadRecord(proxy.WriteRecord(4321, at.Add(time.Hour))), at, false},
+		"a moment we cannot read":  {proxy.Record{Port: 4321, Started: "yesterday"}, at, false},
+		"no port":                  {proxy.Record{Started: at.Format(time.RFC3339)}, at, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := c.record.Fresh(c.now, limit); got != c.want {

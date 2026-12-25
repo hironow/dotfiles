@@ -154,11 +154,11 @@ func split(command string) ([]string, bool) {
 			started = true
 		case strings.ContainsRune(punctuation, c):
 			flush()
-			for index < len(runes) && strings.ContainsRune(punctuation, runes[index]) {
-				token.WriteRune(runes[index])
+			token.WriteRune(c)
+			for index+1 < len(runes) && strings.ContainsRune(punctuation, runes[index+1]) {
 				index++
+				token.WriteRune(runes[index])
 			}
-			index--
 			started = true
 			flush()
 		default:

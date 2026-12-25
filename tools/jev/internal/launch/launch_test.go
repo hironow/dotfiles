@@ -9,6 +9,25 @@ import (
 	"github.com/hironow/dotfiles/tools/jev/internal/launch"
 )
 
+func TestALaunchSaysWhichHostItIsOnAndWhetherThereIsATask(t *testing.T) {
+	for _, c := range []struct {
+		launch        launch.Launch
+		onPi, hasTask bool
+	}{
+		{launch.Launch{Host: "pi", Prompt: "fix"}, true, true},
+		{launch.Launch{Host: "pi", Resume: []string{"-c"}}, true, false},
+		{launch.Launch{Host: "claude", Prompt: "fix"}, false, true},
+		{launch.Launch{Host: "claude", Resume: []string{"-c"}}, false, false},
+	} {
+		if got := c.launch.OnPi(); got != c.onPi {
+			t.Errorf("%+v: OnPi = %v", c.launch, got)
+		}
+		if got := c.launch.HasTask(); got != c.hasTask {
+			t.Errorf("%+v: HasTask = %v", c.launch, got)
+		}
+	}
+}
+
 func TestParseArgsJoinsTheTaskAndRejectsBadUsage(t *testing.T) {
 	got, err := launch.ParseArgs([]string{"claude", "fix", "the", "bug"})
 	if err != nil {
