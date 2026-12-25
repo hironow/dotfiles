@@ -385,16 +385,15 @@ jev *args: jev-build
 
 # CI audit (docs/agents/ci-speed.md): where each CI job's time goes, as p50/p95
 # seconds over the last completed runs (every attempt) of the named workflow
-# files, and per push when the pull request had its result and how many runner
-# seconds it used. Waiting is a job's started time minus its created time, so a
+# files, and per push when its last job finished and how many runner seconds it
+# used. Waiting is a job's started time minus its created time, so a
 # job that `needs` another is not charged for the wait. The report names the
 # step it counted as running; --recipe-step "JOB=STEP" names it where the
 # longest step is not the recipe. Reads GitHub through the `gh` CLI (log in
-# first). Without a workflow file it reads every workflow that checks code
-# (tests/unit/test_ci_audit_recipe.py keeps that list whole).
-#   just ci-audit                                        # last 150 runs of each
-#   just ci-audit --runs 50 unit-test.yaml               # one workflow
-#   just ci-audit --event pull_request --branch feat/x   # one branch's pull requests
+# first). Without a workflow file it reads the commit queue, whose run holds the
+# jobs of every check, and what runs on main after a land.
+#   just ci-audit                            # last 150 runs of each
+#   just ci-audit --runs 50 tbd-queue.yaml   # what a change waits for
 # Where CI time goes, per job and per push, at p50 and p95
 [doc('Where CI time goes, per job and per push, at p50 and p95')]
 [group('test')]
@@ -408,17 +407,20 @@ ci-audit *args:
     for a in "${args[@]}"; do
       case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; --repo|--repo=*) explicit_repo=1 ;; esac
     done
-    # The unit extras job runs two recipe steps: running is their span.
+    # The unit extras job runs two recipe steps: running is their span. Its name
+    # is longer where the queue calls its workflow.
     # In front: Go's flag package stops at the first workflow name.
     if [ "$steps" -eq 0 ]; then
-      args=(
-        --recipe-step "unit extras (Python 3.14 corpora, real Go)=Command guard, payload, and tool-hooks corpora on Python 3.14"
-        --recipe-step "unit extras (Python 3.14 corpora, real Go)=Agent-hook's real Go tests, with the module's Go"
-        "${args[@]}"
-      )
+      for job in "unit extras (Python 3.14 corpora, real Go)" "unit-test / unit extras (Python 3.14 corpora, real Go)"; do
+        args=(
+          --recipe-step "$job=Command guard, payload, and tool-hooks corpora on Python 3.14"
+          --recipe-step "$job=Agent-hook's real Go tests, with the module's Go"
+          "${args[@]}"
+        )
+      done
     fi
     if [ "$named" -eq 0 ]; then
-      args+=(unit-test.yaml check.yaml small-checks.yaml frontend-ci.yaml claude-lint.yaml iac-test.yaml test-emulators.yaml test-just.yaml)
+      args+=(tbd-queue.yaml tbd-trunk.yaml)
     fi
     if [ "$explicit_repo" -eq 0 ]; then
       repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"

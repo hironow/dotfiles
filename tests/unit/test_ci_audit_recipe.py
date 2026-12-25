@@ -1,12 +1,13 @@
-"""`just ci-audit` reads every workflow that checks code, and nothing else.
+"""What `just ci-audit` hands to the audit when it is called without a choice.
 
-Its default list named `small-checks.yaml` before that file existed, and missed
-`check.yaml` when it was added (ADR-0089): the audit then failed, or measured
-less than CI runs. This keeps the list and the workflow folder equal.
+Every change lands through the commit queue, whose workflow calls the checks as
+jobs of its own run (ADR-0105). An audit of the check workflows by name would
+measure only their runs after the land.
 """
 
 from __future__ import annotations
 
+import itertools
 import os
 import shutil
 import stat
@@ -17,7 +18,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# pages.yaml publishes the site from main; it checks nothing.
 
 
 def _run_recipe(tmp_path: Path, *args: str) -> list[str]:
@@ -61,3 +61,26 @@ def test_every_flag_comes_before_the_first_workflow(tmp_path: Path, args) -> Non
     first_workflow = next(i for i, a in enumerate(argv) if a.endswith(".yaml"))
     assert all(not a.startswith("--") for a in argv[first_workflow:]), argv
     assert "--recipe-step" in argv[:first_workflow]
+
+
+def test_the_default_reads_the_queue_and_what_runs_after_a_land(tmp_path: Path) -> None:
+    argv = _run_recipe(tmp_path)
+    workflows = [a for a in argv if a.endswith(".yaml")]
+    assert workflows == ["tbd-queue.yaml", "tbd-trunk.yaml"]
+
+
+def test_the_extras_job_has_its_steps_named_in_the_queue_too(tmp_path: Path) -> None:
+    # A called job's name starts with the name of the job that calls it.
+    argv = _run_recipe(tmp_path)
+    named = [
+        value.split("=", 1)
+        for flag, value in itertools.pairwise(argv)
+        if flag == "--recipe-step"
+    ]
+    steps: dict[str, list[str]] = {}
+    for job, step in named:
+        steps.setdefault(job, []).append(step)
+    extras = "unit extras (Python 3.14 corpora, real Go)"
+    assert set(steps) == {extras, f"unit-test / {extras}"}
+    assert steps[extras] == steps[f"unit-test / {extras}"]
+    assert len(steps[extras]) == 2
