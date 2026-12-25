@@ -27,11 +27,15 @@ func TestTheEnvironmentOfAClaudeNamesItsHomeOrNone(t *testing.T) {
 		[]string{"PATH=/bin", "TERM=dumb", "CLAUDE_CONFIG_DIR=/home/me/.claude-work"})
 }
 
-func TestPiKeepsItsPackagesInTheHomeUnlessTold(t *testing.T) {
-	for set, want := range map[string]string{"PATH=/bin": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=/pi": "/pi"} {
-		if got := homes.PiAgent([]string{set}, "/home/me"); got != want {
-			t.Errorf("with %s: %s, want %s", set, got, want)
-		}
+func TestAnAgentKeepsItsThingsInTheHomeUnlessTold(t *testing.T) {
+	for set, want := range map[string][]string{
+		"PATH=/bin":               {"/home/me/.pi/agent", "/home/me/.codex"},
+		"PI_CODING_AGENT_DIR=":    {"/home/me/.pi/agent", "/home/me/.codex"},
+		"PI_CODING_AGENT_DIR=/pi": {"/pi", "/home/me/.codex"},
+		"CODEX_HOME=":             {"/home/me/.pi/agent", "/home/me/.codex"},
+		"CODEX_HOME=/codex":       {"/home/me/.pi/agent", "/codex"},
+	} {
+		wantList(t, "with "+set, []string{homes.PiAgent([]string{set}, "/home/me"), homes.CodexHome([]string{set}, "/home/me")}, want)
 	}
 }
 

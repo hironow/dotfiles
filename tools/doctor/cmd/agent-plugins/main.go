@@ -147,12 +147,12 @@ func (t *tool) claudeFolders() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	declared, err := homes.Parse(raw)
+	declared, err := homes.Declared(raw, homes.Claude)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", homes.Declaration, err)
+		return nil, err
 	}
 	var folders []string
-	for _, folder := range homes.Of(declared, homes.Claude) {
+	for _, folder := range declared {
 		if info, err := t.files.Stat(filepath.Join(t.user, folder)); err == nil && info.IsDir {
 			folders = append(folders, folder)
 		}

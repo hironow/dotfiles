@@ -106,6 +106,7 @@ TARGETS = (
     Target(
         "tools/doctor",
         (
+            "aitools",
             "codexhooks",
             "diagnosis",
             "homes",

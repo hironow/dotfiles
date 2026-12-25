@@ -45,6 +45,14 @@ func Value(environment []string, name string) string {
 	return ""
 }
 
+// CodexHome is the home of Codex.
+func CodexHome(environment []string, user string) string {
+	if set := Value(environment, "CODEX_HOME"); set != "" {
+		return set
+	}
+	return path.Join(user, ".codex")
+}
+
 // PiAgent is the folder where Pi keeps what belongs to one user.
 func PiAgent(environment []string, user string) string {
 	if set := Value(environment, "PI_CODING_AGENT_DIR"); set != "" {
