@@ -105,8 +105,18 @@ TARGETS = (
     ),
     Target(
         "tools/doctor",
-        ("homes", "skills"),
-        ("./cmd/skills-lock", "./internal/system"),
+        (
+            "codexhooks",
+            "diagnosis",
+            "homes",
+            "machine",
+            "npmrogue",
+            "pythonretired",
+            "report",
+            "skills",
+            "winhost",
+        ),
+        (".", "./cmd/skills-lock", "./internal/system"),
         # Turns bytes into values and back; it reads nothing itself.
         pure_imports=("github.com/goccy/go-json",),
         every_platform=True,
