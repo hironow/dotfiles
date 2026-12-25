@@ -2157,11 +2157,10 @@ kernel-doctor-build-all:
 # shadowing the mise npm-backend version per node version (and EPERM on
 # Windows for a running exe). Removes them across every node version and
 # reshims; exits 1 while a copy is still there. Linewise (no shebang) so it
-# runs from PowerShell without cygpath, same as `doctor`. Idempotent. Build
-# the binary first with doctor-build.
+# runs from PowerShell without cygpath, same as `doctor`. Idempotent.
 [doc('Prune rogue global npm installs of the mise-managed AI CLIs')]
 [group('setup')]
-prune-rogue-npm-globals:
+prune-rogue-npm-globals: doctor-build
     @output/doctor/doctor npm-rogue --prune
 
 # The retired Coder stack's wrappers were symlinked into ~/.local/bin by a
@@ -2197,7 +2196,7 @@ prune-retired-cdr-symlinks:
 # reported but left to the editor. Linewise like the recipe above.
 [doc('Remove the Python tools the uv + ruff + ty trio retired')]
 [group('setup')]
-prune-retired-python-tools:
+prune-retired-python-tools: doctor-build
     @output/doctor/doctor python-retired --prune
 
 # ADR 0044: move the ruff or ty pin in root/emulator/RTTM/mise at once (justfile uvx

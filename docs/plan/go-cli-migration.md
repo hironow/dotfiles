@@ -847,7 +847,9 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 7(済) | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8(済) | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ(`internal/codexhooks`、`doctor --only codex-plugin-hooks`)、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
-| 10 | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |
+| 10(済) | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |
+
+10 の結果: 検査に載せると、doctor の shell に業務の判断が 160 か所残っていた。読んだ答え(`machine.Answer`)をそのまま core に渡す形に直し、残った 25 か所には理由を書いた。引数、検査の順番、子の checker の起動のしかた、報告の文は `internal/diagnosis` が決める。
 
 9 を 2 つに割らないのは、割っても得が無いからである。`internal/aitools` は `jev facts --json` を要るので、どちらの半分も Jev を待つ。`RTK_FILTER_SUBCOMMANDS` の削除も、同じ 9 に入れる。`ai_tools_check.py:717` が毎回この定数を読むので、先に消すと doctor の `rtk-guard` が落ちる。9 の中では、定数が Go と Python に 1 commit だけ並ぶ。`rtk-run-verbs` の規則は RUN の 3 か所だけを見るので、FILTER のこの重なりには触れない。
 
