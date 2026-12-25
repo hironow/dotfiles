@@ -1,0 +1,77 @@
+package npmrogue
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestTheFolderOfTheNodeVersionsComesFromWhatMiseSaid(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ where, want string }{
+		{"/home/x/.local/share/mise/installs/node/26.15.1\n", "/home/x/.local/share/mise/installs/node"},
+		{`C:\Users\x\AppData\Local\mise\installs\node\26.15.1` + "\r\n", "C:/Users/x/AppData/Local/mise/installs/node"},
+	}
+	for _, c := range cases {
+		got, err := NodeInstalls(c.where)
+		if err != nil || got != c.want {
+			t.Errorf("NodeInstalls(%q) = %q, %v; want %q", c.where, got, err, c.want)
+		}
+	}
+	// A prune must never be sent to a folder that is not mise's.
+	for _, where := range []string{"", "\n", "26.15.1", "/usr", "/usr/local/node/26", "/x/installs/node", "/x/installs/node-old/26", "installs/node"} {
+		if got, err := NodeInstalls(where); err == nil {
+			t.Errorf("NodeInstalls(%q) = %q, want an error", where, got)
+		}
+	}
+}
+
+func TestEveryManagedCLIIsLookedForInEveryNodeVersionAndBothLayouts(t *testing.T) {
+	t.Parallel()
+	copies := Candidates([]string{"24.15.0", "26.15.1"})
+	if len(copies) != 8 {
+		t.Fatalf("copies = %d, want 4 CLIs in 2 node versions", len(copies))
+	}
+	first := copies[0]
+	if first.String() != "24.15.0:@openai/codex:codex" {
+		t.Errorf("String() = %q", first)
+	}
+	if want := []string{"24.15.0/node_modules/@openai/codex", "24.15.0/lib/node_modules/@openai/codex"}; !slices.Equal(first.Folders(), want) {
+		t.Errorf("Folders() = %q, want %q", first.Folders(), want)
+	}
+	if want := []string{"24.15.0/codex", "24.15.0/codex.cmd", "24.15.0/codex.ps1", "24.15.0/bin/codex"}; !slices.Equal(first.Starters(), want) {
+		t.Errorf("Starters() = %q, want %q", first.Starters(), want)
+	}
+	var commands []string
+	for _, c := range copies[4:] {
+		if c.Node != "26.15.1" {
+			t.Errorf("node = %q, want 26.15.1", c.Node)
+		}
+		commands = append(commands, c.Command)
+	}
+	if want := []string{"codex", "claude", "copilot", "pi"}; !slices.Equal(commands, want) {
+		t.Errorf("commands = %q, want %q", commands, want)
+	}
+}
+
+func TestOnlyWhatNpmLeftOfTheSamePackageIsALeftover(t *testing.T) {
+	t.Parallel()
+	codex := Candidates([]string{"24"})[0]
+	for name, want := range map[string]bool{
+		".codex-Ab12Cd": true, "codex": false, ".codex": false, ".codexx-1": false, "codex-1": false, ".other-1": false,
+	} {
+		if got := codex.IsLeftover(name); got != want {
+			t.Errorf("IsLeftover(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestAScanThatFailedIsNotAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	copies := Candidates([]string{"24"})[:1]
+	if sweep := Sweep(copies, ""); !slices.Equal(sweep.Findings, []string{"24:@openai/codex:codex"}) || sweep.Unanswered != nil {
+		t.Errorf("Sweep = %+v", sweep)
+	}
+	if sweep := Sweep(nil, "exit 1"); !slices.Equal(sweep.Unanswered, []string{"exit 1"}) || sweep.Findings != nil {
+		t.Errorf("Sweep = %+v", sweep)
+	}
+}

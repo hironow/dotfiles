@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 
@@ -62,6 +63,8 @@ func (Files) Stat(path string) (port.FileInfo, error) {
 		Size:       info.Size(),
 	}, nil
 }
+
+func (Files) Target(path string) (string, error) { return filepath.EvalSymlinks(path) }
 
 func (Files) ListDir(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)

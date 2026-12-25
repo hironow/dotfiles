@@ -120,8 +120,8 @@ func (d *doctor) report() []machine.Finding {
 	}
 	add(machine.Zsh(d.host, d.has("zsh"), d.env("SHELL")))
 	add(machine.WslClipboard(d.host, d.clipboard()))
-	add(machine.NpmRogue(d.sweep("rogue_npm_globals.sh")))
-	add(machine.PythonRetired(d.sweep("retired_python_tools.sh")))
+	add(machine.NpmRogue(d.npmRogue().sweep()))
+	add(machine.PythonRetired(d.pythonRetired().Sweep()))
 	add(machine.DumpHost(d.dumpHost()))
 	if d.host.OS == machine.Windows {
 		add(d.windows())
@@ -237,22 +237,6 @@ func (d *doctor) clipboard() machine.Clipboard {
 		clipboard.SocketPresent = exists(d.files, clipboard.SocketPath())
 	}
 	return clipboard
-}
-
-// sweep runs one of the detector scripts. A non-zero exit means it could not
-// finish, and then nothing is claimed about this machine.
-func (d *doctor) sweep(script string) machine.Sweep {
-	out := d.run("bash", d.path("scripts", script), "detect")
-	if out.ExitCode != 0 {
-		return machine.Sweep{}
-	}
-	sweep := machine.Sweep{Ran: true}
-	for _, line := range strings.Split(strings.ReplaceAll(out.Stdout, "\r\n", "\n"), "\n") {
-		if strings.TrimSpace(line) != "" {
-			sweep.Findings = append(sweep.Findings, line)
-		}
-	}
-	return sweep
 }
 
 func (d *doctor) dumpHost() string {

@@ -383,21 +383,25 @@ func TestAnAbsoluteWaylandDisplayNamesTheSocketItself(t *testing.T) {
 func TestASweepThatCouldNotRunNeverReportsACleanMachine(t *testing.T) {
 	t.Parallel()
 	for _, sweep := range []func(machine.Sweep) []machine.Finding{machine.NpmRogue, machine.PythonRetired} {
-		unran := only(t, sweep(machine.Sweep{}))
-		if unran.Level != report.Warn || !strings.Contains(unran.Detail, "could not") {
+		unran := only(t, sweep(machine.Sweep{Unanswered: []string{"mise: exit 1", "brew: exit 2"}}))
+		if unran.Level != report.Warn || !strings.Contains(unran.Detail, "could not") ||
+			!strings.HasSuffix(unran.Detail, ": mise: exit 1; brew: exit 2") {
 			t.Errorf("a sweep that did not run = %+v, want a WARN that says so", unran)
 		}
-		clean := only(t, sweep(machine.Sweep{Ran: true}))
+		clean := only(t, sweep(machine.Sweep{}))
 		if clean.Level != report.OK {
 			t.Errorf("a sweep that found nothing = %+v, want OK", clean)
 		}
-		found := sweep(machine.Sweep{Ran: true, Findings: []string{"a", "b"}})
+		found := sweep(machine.Sweep{Findings: []string{"a", "b"}})
 		line := only(t, found)
 		if line.Level != report.Warn || !strings.Contains(line.Detail, "2") {
 			t.Errorf("a sweep with findings = %+v, want a WARN that counts them", line)
 		}
 		if notes := found[0].Notes; len(notes) != 2 || notes[0] != "    a" || notes[1] != "    b" {
 			t.Errorf("notes = %q, want each finding indented under the line", notes)
+		}
+		if both := sweep(machine.Sweep{Findings: []string{"a"}, Unanswered: []string{"b"}}); len(both) != 2 {
+			t.Errorf("findings = %+v, want what was found and what was not looked at", both)
 		}
 	}
 }

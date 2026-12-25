@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"path"
 	"path/filepath"
 
@@ -23,7 +22,7 @@ func (d *doctor) codexHookFacts() codexhooks.Facts {
 	facts := codexhooks.Facts{Installed: true, Files: d.codexHookFiles()}
 	out := d.run("codex", "plugin", "list", "--json")
 	if out.ExitCode != 0 {
-		facts.Problem = fmt.Sprintf("exit %d: %s", out.ExitCode, firstLine(out.Combined()))
+		facts.Problem = saidOnFailure(out)
 	}
 	facts.Listing = []byte(out.Stdout)
 	return facts

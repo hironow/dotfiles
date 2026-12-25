@@ -1,6 +1,8 @@
-// Command doctor reads this machine and reports what needs attention. It
-// never writes: what writes to an agent home is agent-plugins and
-// skills-lock, which are separate binaries of this module.
+// Command doctor reads this machine and reports what needs attention. No
+// check writes: what writes to an agent home is agent-plugins and
+// skills-lock, which are separate binaries of this module. Only
+// `npm-rogue --prune` and `python-retired --prune` remove something, and only
+// the two prune recipes start them.
 //
 // Every finding is one `LEVEL name - detail` line, with the fix commands and
 // a checker's own output under it, and the run ends with a summary. doctor
@@ -20,6 +22,7 @@ import (
 	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
+	"github.com/hironow/dotfiles/tools/doctor/internal/system"
 )
 
 const usage = `doctor -- read this machine and report what needs attention
@@ -31,7 +34,11 @@ const usage = `doctor -- read this machine and report what needs attention
                    when it found a warning or an error (codex-plugin-hooks)
   --help           this text
 
-doctor never writes to this machine.`
+Without a prune, doctor never writes to this machine:
+
+  doctor npm-rogue --prune        remove the npm copies of the CLIs that mise
+                                  manages from every node version
+  doctor python-retired --prune   remove the Python tools ADR-0044 retired`
 
 const banner = "🩺 Running environment doctor..."
 
@@ -43,7 +50,14 @@ type options struct {
 	source string
 	root   string
 	only   string
+	prune  string
 	help   bool
+}
+
+// prunes are what `doctor <check> --prune` runs.
+var prunes = map[string]func(pruner) int{
+	"npm-rogue":      pruner.npmGlobals,
+	"python-retired": pruner.pythonTools,
 }
 
 // checks are the ones that another tool asks for by name.
@@ -64,6 +78,12 @@ func run(args []string, out io.Writer) int {
 	}
 	if check, ok := checks[opts.only]; ok {
 		return printCheck(check(newDoctor(opts.root)), out)
+	}
+	if prune, ok := prunes[opts.prune]; ok {
+		return prune(pruner{
+			doctor: newDoctor(opts.root), removal: system.Folders{}, terminal: system.Terminal{},
+			environ: os.Environ(), out: out,
+		})
 	}
 	fmt.Fprintln(out, banner)
 	findings := buildFreshness(opts.source)
@@ -113,6 +133,10 @@ func printFindings(findings []machine.Finding, out io.Writer) report.Tally {
 func parseArgs(args []string) (options, error) {
 	var opts options
 	opts.root = "."
+	if len(args) == 2 && args[1] == "--prune" && prunes[args[0]] != nil {
+		opts.prune = args[0]
+		return opts, nil
+	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, value, inline := strings.Cut(arg, "=")

@@ -357,13 +357,12 @@ func (c Clipboard) SocketPath() string {
 	return c.RuntimeDir + "/" + c.WaylandDisplay
 }
 
-// Sweep is one run of a detector that lists what should not be on this
-// machine.
+// Sweep is one search for what should not be on this machine.
 type Sweep struct {
-	// Ran is false when the detector could not finish; then nothing is
-	// claimed about this machine.
-	Ran      bool
 	Findings []string
+	// Unanswered says what could not be looked at, and why. Nothing is
+	// claimed about it.
+	Unanswered []string
 }
 
 // NpmRogue reports npm-global copies of the AI CLIs that shadow the
@@ -371,7 +370,7 @@ type Sweep struct {
 func NpmRogue(sweep Sweep) []Finding {
 	return swept(sweep, sweepText{
 		name:  "npm-rogue",
-		unran: "could not scan node installs (mise where node failed)",
+		unran: "could not scan the node versions of mise",
 		clean: "no rogue npm-global AI CLIs shadowing mise",
 		found: "%d rogue npm-global AI CLI install(s) shadow mise -- run: just prune-rogue-npm-globals",
 	})
@@ -395,17 +394,22 @@ type sweepText struct {
 }
 
 func swept(sweep Sweep, text sweepText) []Finding {
-	if !sweep.Ran {
-		return one(report.Warn, text.name, text.unran)
+	var findings []Finding
+	if len(sweep.Findings) > 0 {
+		listed := make([]string, 0, len(sweep.Findings))
+		for _, finding := range sweep.Findings {
+			listed = append(listed, "    "+finding)
+		}
+		findings = one(report.Warn, text.name, fmt.Sprintf(text.found, len(sweep.Findings)), listed...)
 	}
-	if len(sweep.Findings) == 0 {
+	if len(sweep.Unanswered) > 0 {
+		findings = append(findings,
+			one(report.Warn, text.name, text.unran+": "+strings.Join(sweep.Unanswered, "; "))...)
+	}
+	if len(findings) == 0 {
 		return one(report.OK, text.name, text.clean)
 	}
-	listed := make([]string, 0, len(sweep.Findings))
-	for _, finding := range sweep.Findings {
-		listed = append(listed, "    "+finding)
-	}
-	return one(report.Warn, text.name, fmt.Sprintf(text.found, len(sweep.Findings)), listed...)
+	return findings
 }
 
 // DumpHost reports the host alias the restore recipes read (ADR-0030). It is

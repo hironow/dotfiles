@@ -49,6 +49,17 @@ type Files interface {
 	// Stat says what is at a path: whether it exists, and whether it is a
 	// directory. A path that cannot be read returns an error.
 	Stat(path string) (FileInfo, error)
+	// Target is where a path leads after every link on the way.
+	Target(path string) (string, error)
+}
+
+// Removal takes away what a prune was asked to. No check holds it.
+type Removal interface {
+	// Remove removes a file, a link or a whole folder. It never follows a
+	// link, and a path where nothing stands is no error.
+	Remove(path string) error
+	// RemoveEmpty removes a folder only when nothing is in it.
+	RemoveEmpty(path string) error
 }
 
 // FileInfo is the little doctor needs to know about a path.
