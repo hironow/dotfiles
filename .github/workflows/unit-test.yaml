@@ -504,11 +504,8 @@ jobs:
     name: Go tests on Windows (tools/)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: windows-latest
-    # it took 1m42s to 2m32s on 2026-11-10; agent-hook's own Windows tests
-    # (the build lock, the switch under a running .exe, the job object, the
-    # access list, the file log) came after, so there is room for them and
-    # for a cold module cache
-    timeout-minutes: 15
+    # it took 1m42s to 2m32s on 2026-11-10; room for a cold module cache
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
