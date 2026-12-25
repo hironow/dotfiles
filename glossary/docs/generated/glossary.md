@@ -80,7 +80,7 @@
 | 自分の複製 | `ownCopy` | skill | この道具が置いた後、だれも直していない複製。印が配置の記録と同じなら、そうみなす。次の回は、これを新しい中身に置き換えてよい | 配置の記録, 印, 人の直し |  |
 | 強制 | `force` | skill | 人の直しも置き換える指定(`--force`)。その 1 回だけに効く | 人の直し |  |
 | 置き換え | `swap` | skill | consumer の中身を新しいものにする 4 つの段。一時名で作る、いまのものを退避名へ rename する、一時名を本名へ rename する、退避を消す。2 つの rename の間は、本名が空になる | consumer |  |
-| 置き換えの名前 | `swapNames` | skill | 1 回の置き換えのために作る、一時名と退避名。毎回変え、置き換えの前に配置の記録へ書く。いまの Python は、いつも同じ名前を使う | 置き換え, 配置の記録 |  |
+| 置き換えの名前 | `swapNames` | skill | 1 回の置き換えのために作る、一時名と退避名。毎回変え、使う前に配置の記録へ書く | 置き換え, 配置の記録 |  |
 | 残りもの | `leftover` | skill | 置き換えの名前に見えるフォルダーで、終わった後にも在るもの。配置の記録に名前が在れば、この道具のものである。無ければ、人のものかもしれないので触らない | 置き換えの名前 |  |
 | 次の印 | `nextMark` | skill | 一時名に作った中身の印。本名へ入れる前に、配置の記録へ `next` として書く。前の印は消さない。置き終えたら、これが印になる | 印, 置き換え, 配置の記録 |  |
 | 片付け | `recovery` | skill | 前の回の残りものを、配置を始める前に片付けること。退避が在って本名が空なら戻し、本名が在れば退避を消し、一時名のものは消す。宣言から外れた skill も見る | 残りもの, 置き換えの名前, 次の印, 宣言 |  |
@@ -97,11 +97,11 @@
 | 判定 | 主張 | 用語 | 証拠 |
 |---|---|---|---|
 | 証明済み | 用語集に、ID の重なり、無い語への参照、循環する定義は無い | 宣言, consumer, 移行 | Lean: `Glossary.AgentHomeWrites.terms_wellFormed` |
-| 反例あり | いまの Python の置き方では、どこで止まっても、人の直しは、新しいものが入る前に消えない | 置き換え, 配置の停止, 人の直し | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.personKept` |
-| 反例あり | いまの Python の置き方では、退避名に見える人のファイルは、消されない | 置き換えの名前, 残りもの | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.strayKept` |
-| 反例あり | いまの Python の置き方では、置いた直後に止まっても、次の回は、自分の複製と人の直しを取り違えない | 自分の複製, 配置の記録, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.readsRight` |
-| 反例あり | いまの Python の置き方では、2 つの rename の間で止まっても、次の回は、前に在ったものを戻す | consumer, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.comesBack` |
-| 反例あり | いまの Python の置き方では、置く仕事が 2 つ重なっても、本名に、写している途中のものは入らない | consumer, 配置の鍵 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.neverPartial` |
+| 反例あり | 前の Python の置き方では、どこで止まっても、人の直しは、新しいものが入る前に消えない | 置き換え, 配置の停止, 人の直し | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.personKept` |
+| 反例あり | 前の Python の置き方では、退避名に見える人のファイルは、消されない | 置き換えの名前, 残りもの | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.strayKept` |
+| 反例あり | 前の Python の置き方では、置いた直後に止まっても、次の回は、自分の複製と人の直しを取り違えない | 自分の複製, 配置の記録, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.readsRight` |
+| 反例あり | 前の Python の置き方では、2 つの rename の間で止まっても、次の回は、前に在ったものを戻す | consumer, 配置の停止 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.comesBack` |
+| 反例あり | 前の Python の置き方では、置く仕事が 2 つ重なっても、本名に、写している途中のものは入らない | consumer, 配置の鍵 | Quint 反例: `Spec/agent_home_writes.qnt` `placement_today.neverPartial` |
 | 証明済み | 直した設計では、どこで止まっても、人の直しは、強制が無ければ置き換えられず、新しいものが入る前に消えることもない | 置き換え, 片付け, 配置の停止, 人の直し, 強制 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.personKept` |
 | 証明済み | 直した設計では、どこで止まっても、配置の記録に名前の無い残りものは、消されも rename もされない | 置き換えの名前, 残りもの, 片付け, 配置の停止 | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.strayKept` |
 | 証明済み | 直した設計では、どこで止まっても、その間に store が変わっても、自分の複製と人の直しを取り違えない | 自分の複製, 次の印, 配置の記録, 配置の停止, store | Quint + TLC 全状態: `Spec/agent_home_writes.qnt` `placement_fixed.readsRight` |

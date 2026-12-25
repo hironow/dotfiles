@@ -74,16 +74,22 @@
 
 | 用語 | ID | ファイル | そこにあるべき文字列 |
 |---|---|---|---|
-| 宣言 | `declaration` | `scripts/skills_lock.py` | `DUMP_RELATIVE = Path("dump/harness/skill-lock.json")` |
-| store | `store` | `scripts/skills_lock.py` | `def agents_store(` |
+| 宣言 | `declaration` | `tools/doctor/internal/skills/declaration.go` | `const Declaration = "dump/harness/skill-lock.json"` |
+| store | `store` | `tools/doctor/internal/skills/store.go` | `= ".agents/skills"` |
 | agent home | `agentHome` | `dump/harness/agent-homes.json` | `"folder": ".claude"` |
-| consumer | `consumer` | `scripts/skills_lock.py` | `CONSUMER_HOMES` |
-| 印 | `mark` | `scripts/skills_lock.py` | `def _fingerprint(` |
-| 配置の記録 | `placementRecord` | `scripts/skills_lock.py` | `STATE_FILE = ".skills-lock-state.json"` |
-| 自分の複製 | `ownCopy` | `scripts/skills_lock.py` | `own_copy = (` |
-| 強制 | `force` | `scripts/skills_lock.py` | `"--force",` |
-| 置き換え | `swap` | `scripts/skills_lock.py` | `def _swap_in(` |
-| 置き換えの名前 | `swapNames` | `scripts/skills_lock.py` | `.skills-lock-old"` |
+| consumer | `consumer` | `tools/doctor/internal/homes/homes.go` | `func WithSkills(` |
+| 人の直し | `personsEdit` | `tools/doctor/internal/skills/placement.go` | `KeepPersons` |
+| 印 | `mark` | `tools/doctor/port/folders.go` | `Fingerprint(path string) (string, error)` |
+| 配置の記録 | `placementRecord` | `tools/doctor/internal/skills/placement.go` | `RecordFile = ".skills-lock-state.json"` |
+| 自分の複製 | `ownCopy` | `tools/doctor/internal/skills/placement.go` | `ours := marked && found.Fingerprint == e.Fingerprint` |
+| 強制 | `force` | `tools/doctor/internal/skills/placement.go` | `!same && !ours && !rules.Force` |
+| 置き換え | `swap` | `tools/doctor/cmd/skills-lock/place.go` | `) swap(skill string, occupied bool) error` |
+| 置き換えの名前 | `swapNames` | `tools/doctor/internal/skills/placement.go` | `func SwapNames(` |
+| 残りもの | `leftover` | `tools/doctor/internal/skills/placement.go` | `) Unlisted(present []string)` |
+| 次の印 | `nextMark` | `tools/doctor/internal/skills/placement.go` | `) Ready(next string) Entry` |
+| 片付け | `recovery` | `tools/doctor/internal/skills/placement.go` | `) RepairOf(seen Leftovers) Repair` |
+| 配置の鍵 | `placeLock` | `tools/doctor/internal/skills/placement.go` | `= ".skills-lock.lock"` |
+| 配置の停止 | `placeInterruption` | `tools/doctor/cmd/skills-lock/place_test.go` | `func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(` |
 | 移行 | `migration` | `scripts/claude_plugins.py` | `retired={mid: tuple(ids)` |
 | 確認 | `confirmation` | `scripts/claude_plugins.py` | `def converged_migrations(` |
 | 移行の記録 | `migrationRecord` | `scripts/claude_plugins.py` | `def read_state(` |

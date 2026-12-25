@@ -329,7 +329,7 @@ def run_cursor_install(
     tmp_path: Path, script: Path, *, fingerprint: str
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run a copy of .cursor/install.sh in a temp repo: a stub install.sh,
-    the real mise config and skills_lock.py, and fakes for every command
+    the real mise config and skills CLI version, and fakes for every command
     that reaches past the temp folder."""
     bash = _bash()
     if not Path("/dev/fuse").is_char_device():
@@ -339,7 +339,7 @@ def run_cursor_install(
     repo = tmp_path / "repo"
     (repo / ".cursor").mkdir(parents=True)
     shutil.copy(script, repo / ".cursor" / "install.sh")
-    for rel in ("config/mise/config.toml", "scripts/skills_lock.py"):
+    for rel in ("config/mise/config.toml", "dump/harness/skills-cli-version.txt"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, repo / rel)
     (repo / "emulator").mkdir()

@@ -97,6 +97,14 @@ TARGETS = (
         # Packs and parses bytes; it opens no connection.
         pure_imports=("golang.org/x/net/dns/dnsmessage",),
     ),
+    Target(
+        "tools/doctor",
+        ("homes", "skills"),
+        ("./cmd/skills-lock", "./internal/system"),
+        "cmd/skills-lock/shell-decisions.txt",
+        # Turns bytes into values and back; it reads nothing itself.
+        pure_imports=("github.com/goccy/go-json",),
+    ),
     Target("tools/forbidden-tokens", ("tokenscan",)),
     Target("tools/gcloud-auth-check", ("authcheck",)),
     Target("tools/gcp-cost-audit", ("costaudit",)),

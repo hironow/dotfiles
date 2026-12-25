@@ -16,7 +16,7 @@
 ## どこまでやったか
 
 - 始点は「コードはあるが、用語集が無い」(B)。`scripts/runner_gc.sh`、`scripts/runner_gc_win.ps1`、`scripts/disk_gc.sh`、それらの installer、`docs/runbook/runner-disk-gc.md` を、`main` の `56eb66b7` で読んだ。用語集を書いたときは、既存のコードを変えていない。その後、`scripts/disk_gc.sh` と `scripts/runner_gc.sh` は `tools/disk-gc`(Go)に移し、直した設計で消すようにした。Windows の runner の掃除は、まだ元のままである。
-- 「agent home への書き込み」は、`scripts/skills_lock.py` と `scripts/claude_plugins.py` を `ae0b559e` で読んで書いた。直した設計は、これから Go へ移すときに使う(`docs/plan/go-cli-migration.md`)。
+- 「agent home への書き込み」は、`scripts/skills_lock.py` と `scripts/claude_plugins.py` を `ae0b559e` で読んで書いた。その後、skill を置く仕事は `tools/doctor/cmd/skills-lock`(Go)に移し、直した設計にした。plugin の移行は、まだ元のままである。
 - 到達したのは、どちらも段階 1。段階 2(問いを業界の慣行と比べる)と段階 3(道具を使わないモデルとの比較、方針の案)は、していない。
 - skill の `scan_terms.py` は、`.sh` と `.ps1` を読まない。言葉は、手で読んで拾った。だから、拾い漏れを機械は見つけない。
 
@@ -46,7 +46,7 @@
 3. それでも、移した後に戻すまでの間、使い始めた job は場所を失う。無くすには待ち合わせが要る。入れるかは未決。
 4. 「分からない」を「いない」と読むと、2 の約束は破れる。いまの `runner_gc_win.ps1` は、そう読んでいる。
 5. 単位の無い保存期間の値を、段によって違う長さに読む。`90` は、Windows の workspace の段では 2 時間、残りの段では 90 秒になる。Linux の掃除は、Go に移して 1 つの読み方にした。
-6. いまの Python の skill の置き方は、2 つの rename の間で止まると、退避した人の直しを次の回が消す。名前を毎回変えて記録に書き、次の回がそれだけを片付ければ、どこで止まっても残る。
+6. 前の Python の skill の置き方は、2 つの rename の間で止まると、退避した人の直しを次の回が消した。いまの `skills-lock` は、名前を毎回変えて記録に書き、次の回がそれだけを片付けるので、どこで止まっても残る。
 7. 置く仕事は、同じ home に対して同時に 1 つに限る。2 つ重なると、強制を付けていない回が、人の直しを置き換えうる。
 8. plugin の移行は、off にしてから記録を書くまでの間に止まると、人が on に戻した plugin を、次の回がまた off にする。順番を入れ替えても、この隙間は消えない。どうするかは未決。
 

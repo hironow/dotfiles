@@ -155,3 +155,23 @@ func (e *PersistedEnv) Get(scope port.Scope, name string) (string, bool, error) 
 	value, ok := e.values[scope][name]
 	return value, ok, nil
 }
+
+// Terminal is the person's terminal in memory: it runs nothing.
+type Terminal struct {
+	// Do is what a command does on this machine, and its exit code. Without
+	// it every command succeeds and does nothing.
+	Do func(command []string) int
+	// StartErr makes every command fail to start.
+	StartErr error
+	Commands [][]string
+	Envs     [][]string
+}
+
+func (t *Terminal) Attach(_ context.Context, env []string, command ...string) (int, error) {
+	t.Commands = append(t.Commands, slices.Clone(command))
+	t.Envs = append(t.Envs, slices.Clone(env))
+	if t.Do == nil || t.StartErr != nil {
+		return 0, t.StartErr
+	}
+	return t.Do(command), nil
+}

@@ -83,10 +83,9 @@ mise exec -- uv sync --frozen
 
 echo "[install] hironow/skills into the bunx skills store (~/.agents/skills), then place"
 # ADR 0043: the skills CLI writes only the store ('-a universal'); consumer
-# homes (~/.claude/skills, ...) get relative symlinks from scripts/skills_lock.py
-# place. Best-effort so a skills registry/network hiccup never blocks the build;
-# the pinned CLI version tracks scripts/skills_lock.py (SKILLS_CLI_VERSION).
-skills_cli_ver="$(sed -n 's/^SKILLS_CLI_VERSION = "\(.*\)"/\1/p' "${REPO_DIR}/scripts/skills_lock.py")"
+# homes (~/.claude/skills, ...) get relative symlinks from `just skills-place`.
+# Best-effort so a skills registry/network hiccup never blocks the build.
+skills_cli_ver="$(tr -d '[:space:]' < "${REPO_DIR}/dump/harness/skills-cli-version.txt" || true)"
 if [ -n "${skills_cli_ver}" ]; then
   mise exec -- bunx "skills@${skills_cli_ver}" add hironow/skills -g -s '*' -a universal -y \
     || echo "[install] WARN: 'skills add hironow/skills' did not complete (best-effort)"
@@ -95,7 +94,7 @@ if [ -n "${skills_cli_ver}" ]; then
   # the store (expected here — only hironow/skills is installed), so ignore it.
   mise exec -- just skills-place || true
 else
-  echo "[install] WARN: could not read SKILLS_CLI_VERSION; skipping skills add"
+  echo "[install] WARN: could not read dump/harness/skills-cli-version.txt; skipping skills add"
 fi
 
 echo "[install] doctor-build (the doctor never compiles while it diagnoses)"

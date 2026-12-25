@@ -61,7 +61,7 @@
 | `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 新しい CLI `tools/dns-records` |
 | `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
 | `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
-| `scripts/skills_lock.py` | 899 | 段階 3 の doctor と一緒に移す(下の「段階 2 で決めたこと」) |
+| `scripts/skills_lock.py` | 899 | `tools/doctor/cmd/skills-lock` に移した。doctor の検査が読む所だけが、まだ Python に残っている |
 | `scripts/ollama_host.py` | 1,669 | 新しい CLI `tools/ollama-host`。段階 3 の後、いちばん最後に移す(下の「段階 2 で決めたこと」) |
 
 上から順に進める。ほかから import されず、状態を持たないものを先にした。
@@ -545,7 +545,7 @@ skill の仕組みは 3 つの場所からなる。
 - 人が直した複製は残し、`kept` として報告する。`--force` のときだけ置き換える。
 - 1 件の置き換えは、まず一時名で作り、古いものを退避名に rename し、一時名を本名に rename し、最後に退避を消す。途中で失敗したら古いものを戻す。**ただし名前は固定にしない**(下の「名前を毎回変える」)。
 
-**途中で止まったとき**に何が残るかを、はっきりさせる。
+**途中で止まったとき**に何が残るかを、はっきりさせる。元の誤りの行番号は、`ae0b559e` のものである。
 
 - **元の誤り(中身が消える)**: `_swap_in`(`scripts/skills_lock.py:433`)は、古いものを `.<name>.skills-lock-old` へ rename してから、新しいものを本名へ rename する。**この 2 つの rename の間で止まると、本名が無い**。そして次の回は、置き換えを始める前に `tmp` と `backup` を**両方とも消す**(`scripts/skills_lock.py:428`)。人が直した複製がそこにあったなら、その直しは誰にも戻せない。store から作り直せるのは、store と同じ中身のときだけである。
 - 宣言から外れた skill は、次の回のどの繰り返しにも入らないので、本名が無いまま `.<name>.skills-lock-old` だけが残り続ける。その home は、その skill を黙って失う。
@@ -800,7 +800,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
 | 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
 | 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
-| 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
+| 7(済) | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8 | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
 | 10 | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |

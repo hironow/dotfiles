@@ -5,7 +5,8 @@ import Glossary.Claim
 
 dotfiles の道具が agent home に書き込む仕事のうち、途中で止まると、人が直すまで戻らないものの言葉。
 2 つある。skill を各 home に置く仕事と、plugin の移行を済ませたと記録する仕事である。
-`scripts/skills_lock.py` と `scripts/claude_plugins.py` を読んで書いた。
+skill を置く仕事は `tools/doctor/cmd/skills-lock`、移行は `scripts/claude_plugins.py` が行う。
+「前の Python」は、`skills-lock` に替えた `scripts/skills_lock.py` のことである。
 -/
 
 namespace Glossary.AgentHomeWrites
@@ -27,63 +28,69 @@ def terms : List (Entry Term Ctx) := [
   -- 置くもの
   { id := declaration, label := "宣言", context := .skill,
     gloss := "この repo が各 machine に置くと決めた skill の一覧。`dump/harness/skill-lock.json` に commit する",
-    anchors := ["scripts/skills_lock.py#DUMP_RELATIVE = Path(\"dump/harness/skill-lock.json\")"] },
+    anchors := ["tools/doctor/internal/skills/declaration.go#const Declaration = \"dump/harness/skill-lock.json\""] },
   { id := store, label := "store", context := .skill,
     gloss := "skills CLI が skill の中身を入れる場所。`~/.agents/skills/<名前>`。書くのは CLI だけで、置く仕事は読むだけである",
-    anchors := ["scripts/skills_lock.py#def agents_store("] },
+    anchors := ["tools/doctor/internal/skills/store.go#= \".agents/skills\""] },
   { id := agentHome, label := "agent home", context := .skill,
     gloss := "agent 1 つの設定のフォルダー。`~/.claude`、`~/.codex` など。一覧は `dump/harness/agent-homes.json` にある",
     anchors := ["dump/harness/agent-homes.json#\"folder\": \".claude\""] },
   { id := consumer, label := "consumer", role := some .resource, context := .skill,
     gloss := "agent home の中の、skill 1 つの置き場所。`<home>/skills/<名前>`。在るのは、store への link、中身の複製、人のもの、のどれかで、無いこともある",
     defDeps := [store, agentHome],
-    anchors := ["scripts/skills_lock.py#CONSUMER_HOMES"] },
+    anchors := ["tools/doctor/internal/homes/homes.go#func WithSkills("] },
   { id := personsEdit, label := "人の直し", context := .skill,
     gloss := "人が consumer に書いた中身。複製を直したものと、自分で置いたものの両方。どこにも控えが無いので、消すと戻らない",
-    defDeps := [consumer] },
+    defDeps := [consumer],
+    anchors := ["tools/doctor/internal/skills/placement.go#KeepPersons"] },
 
   -- 自分のものかを見分ける
   { id := mark, label := "印", context := .skill,
     gloss := "中身から計算した値(fingerprint)。中身が 1 byte でも違えば、別の印になる",
     defDeps := [consumer],
-    anchors := ["scripts/skills_lock.py#def _fingerprint("] },
+    anchors := ["tools/doctor/port/folders.go#Fingerprint(path string) (string, error)"] },
   { id := placementRecord, label := "配置の記録", context := .skill,
     gloss := "この道具が複製で置いた skill と、その印の一覧。home ごとの `skills/.skills-lock-state.json`",
     defDeps := [mark, agentHome],
-    anchors := ["scripts/skills_lock.py#STATE_FILE = \".skills-lock-state.json\""] },
+    anchors := ["tools/doctor/internal/skills/placement.go#RecordFile = \".skills-lock-state.json\""] },
   { id := ownCopy, label := "自分の複製", context := .skill,
     gloss := "この道具が置いた後、だれも直していない複製。印が配置の記録と同じなら、そうみなす。次の回は、これを新しい中身に置き換えてよい",
     defDeps := [placementRecord, mark, personsEdit],
-    anchors := ["scripts/skills_lock.py#own_copy = ("] },
+    anchors := ["tools/doctor/internal/skills/placement.go#ours := marked && found.Fingerprint == e.Fingerprint"] },
   { id := force, label := "強制", context := .skill,
     gloss := "人の直しも置き換える指定(`--force`)。その 1 回だけに効く",
     defDeps := [personsEdit],
-    anchors := ["scripts/skills_lock.py#\"--force\","] },
+    anchors := ["tools/doctor/internal/skills/placement.go#!same && !ours && !rules.Force"] },
 
   -- 置き換え
   { id := swap, label := "置き換え", context := .skill,
     gloss := "consumer の中身を新しいものにする 4 つの段。一時名で作る、いまのものを退避名へ rename する、一時名を本名へ rename する、退避を消す。2 つの rename の間は、本名が空になる",
     defDeps := [consumer],
-    anchors := ["scripts/skills_lock.py#def _swap_in("] },
+    anchors := ["tools/doctor/cmd/skills-lock/place.go#) swap(skill string, occupied bool) error"] },
   { id := swapNames, label := "置き換えの名前", context := .skill,
-    gloss := "1 回の置き換えのために作る、一時名と退避名。毎回変え、置き換えの前に配置の記録へ書く。いまの Python は、いつも同じ名前を使う",
+    gloss := "1 回の置き換えのために作る、一時名と退避名。毎回変え、使う前に配置の記録へ書く",
     defDeps := [swap, placementRecord],
-    anchors := ["scripts/skills_lock.py#.skills-lock-old\""] },
+    anchors := ["tools/doctor/internal/skills/placement.go#func SwapNames("] },
   { id := leftover, label := "残りもの", context := .skill,
     gloss := "置き換えの名前に見えるフォルダーで、終わった後にも在るもの。配置の記録に名前が在れば、この道具のものである。無ければ、人のものかもしれないので触らない",
-    defDeps := [swapNames] },
+    defDeps := [swapNames],
+    anchors := ["tools/doctor/internal/skills/placement.go#) Unlisted(present []string)"] },
   { id := nextMark, label := "次の印", context := .skill,
     gloss := "一時名に作った中身の印。本名へ入れる前に、配置の記録へ `next` として書く。前の印は消さない。置き終えたら、これが印になる",
-    defDeps := [mark, swap, placementRecord] },
+    defDeps := [mark, swap, placementRecord],
+    anchors := ["tools/doctor/internal/skills/placement.go#) Ready(next string) Entry"] },
   { id := recovery, label := "片付け", context := .skill,
     gloss := "前の回の残りものを、配置を始める前に片付けること。退避が在って本名が空なら戻し、本名が在れば退避を消し、一時名のものは消す。宣言から外れた skill も見る",
-    defDeps := [leftover, swapNames, nextMark, declaration] },
+    defDeps := [leftover, swapNames, nextMark, declaration],
+    anchors := ["tools/doctor/internal/skills/placement.go#) RepairOf(seen Leftovers) Repair"] },
   { id := placeLock, label := "配置の鍵", context := .skill,
     gloss := "同じ home に置く仕事を、同時に 1 つに限るもの。配置の記録を読む前に取り、process が終わるか落ちると、OS が外す。取れなければ、その home には何も書かない",
-    defDeps := [agentHome, placementRecord] },
+    defDeps := [agentHome, placementRecord],
+    anchors := ["tools/doctor/internal/skills/placement.go#= \".skills-lock.lock\""] },
   { id := placeInterruption, label := "配置の停止", role := some .stop, context := .skill,
     gloss := "置く仕事が、置き換えのどこかで止まること。process が落ちる、machine が落ちる、人が止める、rename が失敗する、のどれでも起きる",
-    defDeps := [swap] },
+    defDeps := [swap],
+    anchors := ["tools/doctor/cmd/skills-lock/place_test.go#func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun("] },
 
   -- plugin の移行
   { id := migration, label := "移行", context := .plugin,
@@ -119,24 +126,24 @@ def claims : List (Claim Term) := [
     verdict := .proved,
     evidence := .lean "Glossary.AgentHomeWrites.terms_wellFormed" (WellFormed terms) terms_wellFormed },
 
-  -- いまの Python の置き方: 決まった名前を使い、残りものは次の置き換えの前に消し、記録は最後に書く
+  -- 前の Python の置き方: 決まった名前を使い、残りものは次の置き換えの前に消し、記録は最後に書く
   { about := [swap, placeInterruption, personsEdit],
-    statement := "いまの Python の置き方では、どこで止まっても、人の直しは、新しいものが入る前に消えない",
+    statement := "前の Python の置き方では、どこで止まっても、人の直しは、新しいものが入る前に消えない",
     verdict := .counterexample, evidence := .violated (writes "placement_today" "personKept") },
   { about := [swapNames, leftover],
-    statement := "いまの Python の置き方では、退避名に見える人のファイルは、消されない",
+    statement := "前の Python の置き方では、退避名に見える人のファイルは、消されない",
     verdict := .counterexample, evidence := .violated (writes "placement_today" "strayKept") },
   { about := [ownCopy, placementRecord, placeInterruption],
-    statement := "いまの Python の置き方では、置いた直後に止まっても、次の回は、自分の複製と人の直しを取り違えない",
+    statement := "前の Python の置き方では、置いた直後に止まっても、次の回は、自分の複製と人の直しを取り違えない",
     verdict := .counterexample, evidence := .violated (writes "placement_today" "readsRight") },
   { about := [consumer, placeInterruption],
-    statement := "いまの Python の置き方では、2 つの rename の間で止まっても、次の回は、前に在ったものを戻す",
+    statement := "前の Python の置き方では、2 つの rename の間で止まっても、次の回は、前に在ったものを戻す",
     verdict := .counterexample, evidence := .violated (writes "placement_today" "comesBack") },
   { about := [consumer, placeLock],
-    statement := "いまの Python の置き方では、置く仕事が 2 つ重なっても、本名に、写している途中のものは入らない",
+    statement := "前の Python の置き方では、置く仕事が 2 つ重なっても、本名に、写している途中のものは入らない",
     verdict := .counterexample, evidence := .violated (writes "placement_today" "neverPartial") },
 
-  -- 直した設計: 名前を毎回変えて記録に書き、次の回がそれだけを片付け、鍵を取る
+  -- 直した設計(`skills-lock`): 名前を毎回変えて記録に書き、次の回がそれだけを片付け、鍵を取る
   { about := [swap, recovery, placeInterruption, personsEdit, force],
     statement := "直した設計では、どこで止まっても、人の直しは、強制が無ければ置き換えられず、新しいものが入る前に消えることもない",
     verdict := .proved, evidence := .holds (writes "placement_fixed" "personKept") },

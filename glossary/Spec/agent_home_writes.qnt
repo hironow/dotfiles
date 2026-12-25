@@ -16,10 +16,10 @@
 // - 人は、`place` が動いている間は複製を直さない。
 // - 人は、skill の名前を消さない。直すか、無いところへ置くだけである。
 module skill_placement {
-  // true: 置き換えごとに新しい一時名と退避名を作る。false: 決まった名前を使う(いまの Python)。
+  // true: 置き換えごとに新しい一時名と退避名を作る。false: 決まった名前を使う(前の Python)。
   const RANDOM_NAMES: bool
   // true: 名前を記録に書き、次の回が、その名前だけを見て片付ける。false: 決まった名前のものを、
-  // 次の置き換えの前に消す(いまの Python)。
+  // 次の置き換えの前に消す(前の Python)。
   const RECOVERS: bool
   // true: 宣言から外れた skill も片付ける。false: 宣言に在る skill だけを片付ける。
   const WHOLE_FOLDER: bool
@@ -205,7 +205,7 @@ module skill_placement {
     s' = advance(s, r, "dropped", without(s.dir, Set(oldOf(r))), s.entry, deleting(s, Set(oldOf(r)))),
   }
 
-  // 終わったことを記録に書く。先に書いていなければ、いまの store の印を書く(いまの Python)。
+  // 終わったことを記録に書く。先に書いていなければ、いまの store の印を書く(前の Python)。
   action finishes(r: str): bool = all {
     s.stage.get(r) == "dropped",
     s' = advance(s, r, "idle", s.dir,
@@ -331,7 +331,7 @@ module placement_fixed {
     startsWith("v1", "none").then(recordBreaks).then(reads("run1", true).fail())
 }
 
-// いまの Python: 決まった名前を使い、残りものは次の置き換えの前に消し、記録は最後に書く。鍵は無い。
+// 前の Python(`skills-lock` に替えた): 決まった名前を使い、残りものは次の置き換えの前に消し、記録は最後に書く。鍵は無い。
 module placement_today {
   import skill_placement(RANDOM_NAMES = false, RECOVERS = false, WHOLE_FOLDER = false, NEXT_FIRST = false,
                          FORCE_FINGERPRINT = false, LOCK = false).*

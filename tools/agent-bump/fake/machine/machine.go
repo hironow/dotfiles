@@ -16,7 +16,7 @@ type Fake struct {
 	FailInstall map[string]string // item name -> the version whose install fails
 	Required    []string          // what the Pi installer requires of an EGM bundle
 	// AfterInstall stands in for an installer that writes a declaration
-	// itself, as skills_lock.py writes a skill's new hash.
+	// itself, as skills-lock writes a skill's new hash.
 	AfterInstall func(bump.Item)
 }
 
