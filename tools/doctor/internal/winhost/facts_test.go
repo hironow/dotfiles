@@ -64,6 +64,7 @@ func TestOneBrokenFactChangesOneLine(t *testing.T) {
 		"no APPDATA":          {func(f *winhost.Facts) { f.AppData = "" }, "win-uv-hardening WARN"},
 		"a shadow":            {func(f *winhost.Facts) { f.MiseWhich["claude"] = said("/x") }, "winget-shadow WARN"},
 		"a shadow, no suffix": {func(f *winhost.Facts) { f.WinGetShims = []string{"codex"} }, "winget-shadow WARN"},
+		"a shadow, capitals":  {func(f *winhost.Facts) { f.WinGetShims = []string{"Codex.EXE"} }, "winget-shadow WARN"},
 		"no profile answer":   {func(f *winhost.Facts) { f.Profile.ExitCode = 3 }, "win-profile-facts WARN"},
 	}
 	healthy := levels(winhost.Report(deployed()))

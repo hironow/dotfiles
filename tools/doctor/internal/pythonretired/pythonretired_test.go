@@ -68,10 +68,24 @@ func TestEveryRetiredCopyIsFoundAndNothingElse(t *testing.T) {
 func TestAMachineWithoutTheToolsHasNothingRetired(t *testing.T) {
 	t.Parallel()
 	clean := Facts{Uv: said("/x"), UvTools: []string{"marimo"}, Brew: said("jq\n"), Mise: said("{}"), VSCode: said("")}
-	for name, facts := range map[string]Facts{"no tool at all": {}, "nothing retired": clean} {
+	for name, facts := range map[string]Facts{"only uv": {Uv: said("/x")}, "nothing retired": clean} {
 		if found := Find(facts); found.Artefacts != nil || found.Unanswered != nil {
 			t.Errorf("%s: Find = %+v, want nothing", name, found)
 		}
+	}
+}
+
+// What uv installed stays when uv goes, and only uv says where that is.
+func TestWithoutUvItsToolsAreNotLookedAt(t *testing.T) {
+	t.Parallel()
+	found := Find(Facts{Brew: said("jq\n")})
+	want := []string{"uv: it is not on PATH, and what it installed may still be here"}
+	if found.Artefacts != nil || !slices.Equal(found.Unanswered, want) {
+		t.Errorf("Find = %+v, want %q not looked at", found, want)
+	}
+	remarks := []string{"not looked at: " + want[0], "no retired Python tool was found elsewhere"}
+	if got := found.Remarks(); !slices.Equal(got, remarks) {
+		t.Errorf("remarks = %q, want %q", got, remarks)
 	}
 }
 
@@ -90,7 +104,7 @@ func TestAToolThatDidNotAnswerIsNamedAndNotTrusted(t *testing.T) {
 	if !slices.Equal(found.Unanswered, want) || !slices.Equal(found.Sweep().Unanswered, want) {
 		t.Errorf("unanswered = %q, want %q", found.Unanswered, want)
 	}
-	odd := Find(Facts{Mise: said("mise 2026")})
+	odd := Find(Facts{Uv: said("/x"), Mise: said("mise 2026")})
 	if len(odd.Unanswered) != 1 || !strings.HasPrefix(odd.Unanswered[0], "mise: ") {
 		t.Errorf("unanswered = %q, want the list that is no JSON", odd.Unanswered)
 	}
@@ -123,6 +137,16 @@ func TestWhatBroughtACopyTakesItAway(t *testing.T) {
 			Removal{Remark: "left path:pyright:/p (nothing here knows what brought it -- remove it by hand)"},
 		},
 		{
+			Artefact{Kind: executable, Name: "pyright", Path: "/b/bin/pyright", Target: "/b/Cellar/pyright/1.1/libexec/lib/node_modules/pyright/index.js"},
+			true,
+			Removal{Remark: "left path:pyright:/b/bin/pyright (it is inside a Homebrew formula -- uninstall that with brew)"},
+		},
+		{
+			Artefact{Kind: executable, Name: "pyright", Path: "/b/bin/pyright", Target: "/b/Cellar/pyright/1.1/libexec/lib/node_modules/pyright/index.js"},
+			false,
+			Removal{Remark: "gone path:pyright:/b/bin/pyright"},
+		},
+		{
 			Artefact{Kind: executable, Name: "mypy", Path: "/x/bin/mypy", Target: "/x/uv/tools/mypy/bin/mypy"},
 			false,
 			Removal{Remark: "gone path:mypy:/x/bin/mypy"},
@@ -143,7 +167,7 @@ func TestAPruneSaysWhatItCouldNotLookAtAndThatThereIsNothingToDo(t *testing.T) {
 		want  []string
 	}{
 		{Found{}, []string{"no retired Python tool was found"}},
-		{Found{Unanswered: []string{"uv: exit 1"}}, []string{"not looked at: uv: exit 1", "no retired Python tool was found"}},
+		{Found{Unanswered: []string{"uv: exit 1"}}, []string{"not looked at: uv: exit 1", "no retired Python tool was found elsewhere"}},
 		{Found{Artefacts: []Artefact{{Kind: uvTool, Name: "mypy"}}}, nil},
 	}
 	for _, c := range cases {

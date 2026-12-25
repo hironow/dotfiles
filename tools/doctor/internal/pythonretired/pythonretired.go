@@ -22,7 +22,7 @@ type Executable struct {
 }
 
 // Facts is what the shell read on this machine. A tool that is not on it has
-// nothing installed.
+// nothing installed, but for uv: what it installed stays when it goes.
 type Facts struct {
 	Executables []Executable
 	// Uv is the answer of `uv tool dir`, and UvTools the folders in there.
@@ -91,7 +91,11 @@ func (f Found) Remarks() []string {
 	for _, problem := range f.Unanswered {
 		remarks = append(remarks, "not looked at: "+problem)
 	}
-	if len(f.Artefacts) == 0 {
+	switch {
+	case len(f.Artefacts) > 0:
+	case len(f.Unanswered) > 0:
+		remarks = append(remarks, "no retired Python tool was found elsewhere")
+	default:
 		remarks = append(remarks, "no retired Python tool was found")
 	}
 	return remarks
@@ -113,6 +117,9 @@ func Find(facts Facts) Found {
 			found.Unanswered = append(found.Unanswered, tool+": "+answer.Failure())
 		}
 		return answer.Worked()
+	}
+	if !facts.Uv.Found {
+		found.Unanswered = append(found.Unanswered, "uv: it is not on PATH, and what it installed may still be here")
 	}
 	if answered("uv", facts.Uv) {
 		add(uvTool, among(facts.UvTools, "mypy", "ruff", "pyright")...)
@@ -181,7 +188,7 @@ type Removal struct {
 // by now, with the tool that brought it: there says whether it is still at
 // its path. Of the executables only the global pyright of npm is removed here
 // (<prefix>/lib/node_modules/pyright); that of a project belongs to the
-// project.
+// project, and the inside of a Homebrew formula to Homebrew.
 func (a Artefact) Removal(there bool) Removal {
 	switch a.Kind {
 	case uvTool:
@@ -195,9 +202,12 @@ func (a Artefact) Removal(there bool) Removal {
 	}
 	const global = "/lib/node_modules/pyright"
 	prefix, _, isGlobal := strings.Cut(a.Target, global+"/")
+	inFormula := strings.Contains(prefix, "/Cellar/")
 	switch {
-	case isGlobal:
+	case isGlobal && !inFormula:
 		return Removal{Paths: []string{prefix + global, a.Path}}
+	case there && inFormula:
+		return a.left("it is inside a Homebrew formula -- uninstall that with brew")
 	case there:
 		return a.left("nothing here knows what brought it -- remove it by hand")
 	default:

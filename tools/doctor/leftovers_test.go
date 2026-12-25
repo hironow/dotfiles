@@ -242,6 +242,7 @@ func TestThePyrightOfAProjectStays(t *testing.T) {
 	r := newRig(map[string]string{"/proj/node_modules/pyright/index.js": ""})
 	r.files.Link("/fake/bin/pyright", "/proj/node_modules/pyright/index.js")
 	r.commands.Install("pyright", fake.Reply{})
+	r.commands.Install("uv", fake.Reply{Stdout: "/x/uv/tools\n"})
 	if exit := r.pythonTools(); exit != 0 || !strings.Contains(r.out.String(), "left path:pyright:/fake/bin/pyright (nothing here knows") {
 		t.Errorf("prune = %d, %q", exit, r.out)
 	}
@@ -272,7 +273,12 @@ func TestAToolThatDidNotAnswerFailsThePruneToo(t *testing.T) {
 	if exit := r.pythonTools(); exit != 1 || !strings.Contains(r.out.String(), "not looked at: mise: exit 1: bad config") {
 		t.Errorf("prune = %d, %q", exit, r.out)
 	}
+	noUv := newRig(nil)
+	if exit := noUv.pythonTools(); exit != 1 || !strings.Contains(noUv.out.String(), "not looked at: uv: it is not on PATH") {
+		t.Errorf("prune without uv = %d, %q", exit, noUv.out)
+	}
 	clean := newRig(nil)
+	clean.commands.Install("uv", fake.Reply{Stdout: "/x/uv/tools\n"})
 	if exit := clean.pythonTools(); exit != 0 || clean.out.String() != "no retired Python tool was found\n" {
 		t.Errorf("prune = %d, %q", exit, clean.out)
 	}

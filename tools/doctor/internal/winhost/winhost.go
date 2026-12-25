@@ -145,10 +145,12 @@ func ManagedCLIs() []string {
 }
 
 // linked are those of them that WinGet put on PATH. Windows runs claude.exe,
-// and that is the name WinGet writes.
+// and that is the name WinGet writes, in capitals or not.
 func linked(shims []string) []string {
 	return slices.DeleteFunc(ManagedCLIs(), func(name string) bool {
-		return !slices.Contains(shims, name) && !slices.Contains(shims, name+".exe")
+		return !slices.ContainsFunc(shims, func(shim string) bool {
+			return strings.EqualFold(shim, name) || strings.EqualFold(shim, name+".exe")
+		})
 	})
 }
 
