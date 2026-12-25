@@ -29,7 +29,7 @@ func newRig(contents map[string]string) *rig {
 	r.pruner = pruner{
 		doctor: &doctor{
 			commands: r.commands, files: r.files, home: "/home/x",
-			host: machine.Host{OS: machine.Linux}, env: func(string) string { return "" },
+			host: machine.Host{OS: machine.Linux},
 		},
 		removal: r.files, terminal: r.terminal, out: r.out,
 	}

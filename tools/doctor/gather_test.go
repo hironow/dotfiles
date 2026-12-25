@@ -11,7 +11,7 @@ import (
 func TestEveryVersionOfALinuxMachineIsReported(t *testing.T) {
 	t.Parallel()
 	r := newRig(map[string]string{"/mnt/c/Users/x/AppData/Local/Google/Cloud SDK/google-cloud-sdk/bin/gcloud.cmd": ""})
-	r.env = func(name string) string { return map[string]string{"SHELL": "/usr/bin/zsh"}[name] }
+	r.environ = []string{"SHELL=/usr/bin/zsh"}
 	for _, name := range []string{"git", "just", "uv", "mise", "pnpm", "npm", "rustc", "podman", "podman-compose", "zsh"} {
 		r.commands.Install(name, fake.Reply{Stdout: name + " version 7.1\nmore\n"})
 	}
@@ -42,9 +42,7 @@ func TestTheClipboardOfAWslSessionIsLookedForWhereItsVariablesSay(t *testing.T) 
 	r := newRig(map[string]string{"/run/user/1000/wayland-0": ""})
 	r.host.WSL = true
 	r.commands.Install("wl-copy", fake.Reply{})
-	r.env = func(name string) string {
-		return map[string]string{"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/user/1000"}[name]
-	}
+	r.environ = []string{"WAYLAND_DISPLAY=wayland-0", "XDG_RUNTIME_DIR=/run/user/1000"}
 	wants(t, linesOf(r.doctor), "wsl-clipboard", report.Warn, "missing")
 	r.commands.Install("wl-paste", fake.Reply{})
 	wants(t, linesOf(r.doctor), "wsl-clipboard", report.OK, "socket present")

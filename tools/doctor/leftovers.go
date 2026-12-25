@@ -65,7 +65,6 @@ type pruner struct {
 	*doctor
 	removal  port.Removal
 	terminal port.Terminal
-	environ  []string
 	out      io.Writer
 }
 

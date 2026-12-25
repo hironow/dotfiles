@@ -53,7 +53,7 @@ func run(args []string, out io.Writer) int {
 	}
 	d := newDoctor(request.Root)
 	p := pruner{
-		doctor: d, removal: system.Folders{}, terminal: system.Terminal{}, environ: os.Environ(), out: out,
+		doctor: d, removal: system.Folders{}, terminal: system.Terminal{}, out: out,
 	}
 	switch request.Action {
 	case diagnosis.Help:

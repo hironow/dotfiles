@@ -31,7 +31,7 @@ func TestABuiltCheckerRunsFromTheCheckoutWithItsOwnSource(t *testing.T) {
 	for system, suffix := range map[machine.OS]string{machine.Linux: "", machine.Windows: ".exe"} {
 		r := newRig(nil)
 		r.root, r.host.OS = "/checkout", system
-		r.env = func(name string) string { return map[string]string{"CA_DOCTOR_OFFLINE": "1"}[name] }
+		r.environ = []string{"CA_DOCTOR_OFFLINE=1"}
 		r.commands.Install(filepath.FromSlash("/checkout/output/ca-doctor/ca-doctor"+suffix), fake.Reply{Stdout: "OK   ca-roots - fine"})
 		wants(t, linesOf(r.doctor), "ca-roots", report.OK, "fine")
 		want := []string{"--source", "/checkout/tools/ca-doctor", "--summary", "--offline"}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
 	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
+	"github.com/hironow/dotfiles/tools/doctor/internal/homes"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/system"
 	"github.com/hironow/dotfiles/tools/doctor/port"
@@ -25,8 +26,11 @@ type doctor struct {
 	root string
 	home string
 	host machine.Host
-	env  func(string) string
+	// environ is the environment of this run, as NAME=value.
+	environ []string
 }
+
+func (d *doctor) env(name string) string { return homes.Value(d.environ, name) }
 
 func newDoctor(root string) *doctor {
 	home, _ := os.UserHomeDir()
@@ -38,7 +42,7 @@ func newDoctor(root string) *doctor {
 		root:     root,
 		home:     home,
 		host:     machine.HostOf(runtime.GOOS, string(kernel)),
-		env:      os.Getenv,
+		environ:  os.Environ(),
 	}
 }
 
