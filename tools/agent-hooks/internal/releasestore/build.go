@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/goccy/go-json/jsontext"
 	json "github.com/goccy/go-json/v2"
@@ -367,7 +368,13 @@ func (systemDisk) SyncFile(path string) error {
 
 func (systemDisk) SyncDirectory(path string) error { return syncDirectory(path) }
 
-func (systemDisk) Rename(oldpath, newpath string) error { return os.Rename(oldpath, newpath) }
+// renamePatience is how long a rename waits for another program to close what
+// it renames. A scan of a new binary takes a moment, not ten seconds.
+const renamePatience = 10 * time.Second
+
+func (systemDisk) Rename(oldpath, newpath string) error {
+	return renameWhenFree(oldpath, newpath, renamePatience)
+}
 
 // publish moves a checked build from tmp to releases/<id>. The caller holds
 // the lock on releases, so what it finds there no other build is changing.
