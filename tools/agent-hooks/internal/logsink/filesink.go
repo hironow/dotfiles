@@ -34,7 +34,7 @@ func OpenFileSink(base string, owner Owner) (*FileSink, error) {
 		return nil, err
 	}
 	defer dotfiles.Close()
-	hooks, err := openDirectory(dotfiles, PrivateDir, owner, true)
+	hooks, err := openDirectory(dotfiles, directoryName, owner, true)
 	if err != nil {
 		return nil, err
 	}

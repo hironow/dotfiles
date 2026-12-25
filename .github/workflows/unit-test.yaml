@@ -502,6 +502,23 @@ jobs:
 
   # The Go modules' tests on Windows: agent-hook and the doctors have code of
   # their own there, and the go job above runs on Linux.
+  windows-hookrelease:
+    name: Release build on Windows (agent-hook)
+    # These tests build about twenty releases, two of them on an empty cache.
+    # windows-go skips them (-short), so that they run beside it and not
+    # after it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/agent-hooks/go.mod
+          cache-dependency-path: tools/agent-hooks/go.sum
+      - name: Build, switch and check releases
+        working-directory: tools/agent-hooks
+        run: go test -count=1 ./cmd/hookrelease/
   windows-go:
     name: Go tests on Windows (tools/)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false

@@ -12,7 +12,7 @@ This plan is for the operator, or the agent session, on the native Windows host.
     - each change is designed first, reviewed independently (Codex, else a subagent), shown to the owner, and only then built;
     - tests come first (Red), and `just ci` passes.
 - Read `docs/runbook/windows-host.md` before touching recipes or Python on Windows: which shell runs, `cygpath`, `%APPDATA%\uv`, cp932.
-- If you run the agent-hook binary by hand, set `LOCALAPPDATA` to a temporary directory (and `XDG_STATE_HOME` under Git Bash). Each run logs where it can, and the real state directory must stay empty until the wiring.
+- If you run the agent-hook binary by hand, set `XDG_STATE_HOME` to a temporary directory. Each run logs where it can, and the real state directory must stay empty until the wiring.
 - Report each item of part A with the commands you ran and their output pasted, and the versions: Windows build, Codex, Claude Code, pwsh and Windows PowerShell, Git for Windows, and Go. Put the results in the "Results" section of this file, by PR.
 
 ## What existed on Windows before W1 (main, PR 3c)
@@ -288,12 +288,30 @@ As built (`internal/launch/job_windows.go`, `machine_windows.go`):
 - **Files inherit the narrowed list** from the directory they are made in, so a file is rarely wider than they are. One that is gets narrowed too, after the check that it has no second name. W1 refused such a file, and that would have ended the log of the day, or the salt for good, without a word (found in the review of #846).
 - **The rewrite goes by name, the check by handle.** `ReOpenFile` refuses a directory handle (measured on this machine: access denied for `READ_CONTROL` as well as `WRITE_DAC`, with and without `FILE_FLAG_BACKUP_SEMANTICS`), so the new list is written with `SetNamedSecurityInfoW`. The check right after reads it back through the handle the sink holds, so a directory swapped under the name in between does not pass.
 - **Never hand `SetNamedSecurityInfo` a null list.** It means "everyone, in full", not "nobody" — the second case of the table above. The code refuses to call it with an empty list.
-- **The sink narrows only the directory it alone uses** (corrected after review round 2). On Windows both `logsink` and `cmd/hookrelease` start at `%LOCALAPPDATA%`, so both resolved to `…\dotfiles\agent-hooks`, and the narrowed list is inheritable: the sink would have rewritten the access list of every release binary under it. The sink's own directory is therefore `…\dotfiles\agent-hook-log` on Windows (`logsink.PrivateDir`, with `logsink.Dir` and `logsink.LogsDir` as the only way to build the path). POSIX keeps `agent-hooks`, where the sink's directory was never shared. `TestTheSinkLeavesTheReleasesAlone` puts a release tree beside the log, grants `*S-1-1-0` on the base, opens the sink and requires the release's list to be untouched.
+- **The log and the releases have different roots.** Windows hands an access list down, so a sink that narrowed a directory above the releases would rewrite the list of every release. W1 first gave the log a directory of its own beside them. Now the log is below `.local\state` and the releases are below `.local\share`, as on POSIX (next section), so the name is `agent-hooks` in both. `TestTheSinkLeavesTheReleasesAlone` grants `*S-1-1-0` on the directory above both, opens the sink, and requires the release's list to be untouched.
 - **An allowed account may also be the owner.** An elevated run creates a directory owned by the local Administrators group, not by the user. The owner check accepts this user or an account on the same allowed list the DACL uses (`ownerAllowed`), so an elevated first run does not lock the log out of every later unelevated run.
 
 The Jev port applies the same rule to its key file. Same wording there, **copied code, not a shared module**: the modules are separate and a cross-module `require` would change `go.mod`, which re-IDs every release.
 
 **No new dependency.** `golang.org/x/sys/windows` would be the comfortable way, but `go.mod` and `go.sum` are inputs of the release ID (`cmd/hookrelease/build.go`, `inputs()`), so adding it re-IDs every release on every machine and forces a switch everywhere. The lazy-DLL route costs more code and no churn. If the dependency is wanted anyway, it belongs in its own PR, so the re-ID is a decision of its own.
+
+### B4b. The folders: the POSIX layout, not `%LOCALAPPDATA%`
+
+W1 put the releases, the links, the lock and the log below `%LOCALAPPDATA%\dotfiles`. That is wrong on a machine where agents work in Claude's desktop app, and it changed before any home was wired (2026-12-25).
+
+**What was measured on this host.** A Go program that ran in the app's shell made one folder in `%LOCALAPPDATA%` and one in `%USERPROFILE%`, and asked Windows where each file really is (`GetFinalPathNameByHandle`):
+
+| Made in | Where it really is | A terminal outside the app sees it |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\<new folder>` | `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Local\<new folder>` | **no** |
+| `%LOCALAPPDATA%\dotfiles\<new folder>`, where a real `dotfiles` was there before | the same place | not asked; the app's own copy does not hold it |
+| `%USERPROFILE%\<new folder>` | the same place | yes |
+
+So a sync that an agent runs in the app, on a machine with no `%LOCALAPPDATA%\dotfiles` yet, would build the release and the links in the app's own copy. The registrations are in `~/.claude` and `~/.codex`, which every program reads. Each session outside the app would then start a program that is not there, and Claude's guards would block every tool call.
+
+Asking whether the process is packaged does not help: `GetCurrentPackageFullName` answered "no package" in that same shell.
+
+**The decision.** Windows uses the POSIX layout: `XDG_DATA_HOME`, or `%USERPROFILE%\.local\share`, for the releases and the links; `XDG_STATE_HOME`, or `%USERPROFILE%\.local\state`, for the lock, the journals and the log. The code loses its Windows branches for this, and a test keeps every OS away from the real folders in the same way. Nothing has to move on any machine: no home is wired, and `build` had worked on Windows only since #848, a few hours before.
 
 ### B5. `just agent-hooks-build` on native Windows
 
@@ -451,11 +469,11 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
 | The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file. A deadline that passes during the start is answered as the deadline too, not as a failed assignment |
-| The file log, with the owner and the access list (B4) | `3174f7fd`, `675289ba` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. The second commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
+| The file log, with the owner and the access list (B4) | `3174f7fd`, `675289ba` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. The second commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner. B4b later moved both to the POSIX layout |
 | The build recipe (B5) | `cb9779c6` | one `agent-hooks-build` serves both OSes; the shell line that passes the arguments on is main's |
 | The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
 | Doctor's read-only Windows lines | `da9395e4` | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
-| `build` itself | after #846 | #846 left the refusal in the command (`main.go`), and a test that held it there, so `just agent-hooks-build` still stopped on Windows although every part behind it worked. The refusal is gone, and the build tests that skipped on Windows run there now, from the command down |
+| `build` itself | after #846 | #846 left the refusal in the command (`main.go`), and a test that held it there, so `just agent-hooks-build` still stopped on Windows although every part behind it worked. The refusal is gone, and the build tests that skipped on Windows run there now, from the command down, in a CI job of their own (`windows-hookrelease`) |
 
 W1's parts are all in. The boundary gate now lists every decision of the module, 17 older ones included, which the tool learned to see later. W1 touches no core that a mutation sweep covers.
 

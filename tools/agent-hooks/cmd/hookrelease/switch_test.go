@@ -218,10 +218,7 @@ func mustMkdir(t *testing.T, path string) {
 func isolatedSwitchState(t *testing.T) string {
 	t.Helper()
 	base := t.TempDir()
-	// logsink.Base reads LOCALAPPDATA on Windows and XDG_STATE_HOME
-	// elsewhere, so both are set: a test must never reach the real one.
 	t.Setenv("XDG_STATE_HOME", base)
-	t.Setenv("LOCALAPPDATA", base)
 	dir := filepath.Join(base, "dotfiles", "agent-hooks")
 	mustMkdir(t, dir)
 	return dir

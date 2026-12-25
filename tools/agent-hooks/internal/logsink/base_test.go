@@ -28,10 +28,12 @@ func TestBaseUsesOnlyAbsoluteEnvironmentPaths(t *testing.T) {
 			env  map[string]string
 			want string
 		}{
-			{"local app data", map[string]string{"LOCALAPPDATA": `C:\Users\test\AppData\Local`}, `C:\Users\test\AppData\Local`},
-			{"relative app data", map[string]string{"LOCALAPPDATA": `AppData\Local`, "HOME": `C:\Users\test`}, ""},
-			{"drive relative", map[string]string{"LOCALAPPDATA": `C:Local`}, ""},
-			{"no app data", map[string]string{"HOME": `C:\Users\test`, "XDG_STATE_HOME": `C:\state`}, ""},
+			{"XDG absolute", map[string]string{"XDG_STATE_HOME": `C:\state`, "USERPROFILE": `C:\Users\test`}, `C:\state`},
+			{"XDG relative", map[string]string{"XDG_STATE_HOME": `state`, "USERPROFILE": `C:\Users\test`}, `C:\Users\test\.local\state`},
+			{"XDG drive relative", map[string]string{"XDG_STATE_HOME": `C:state`, "USERPROFILE": `C:\Users\test`}, `C:\Users\test\.local\state`},
+			{"profile fallback", map[string]string{"USERPROFILE": `C:\Users\test`}, `C:\Users\test\.local\state`},
+			{"never app data", map[string]string{"LOCALAPPDATA": `C:\Users\test\AppData\Local`}, ""},
+			{"relative profile", map[string]string{"USERPROFILE": `Users\test`}, ""},
 		}
 	}
 	for _, c := range cases {

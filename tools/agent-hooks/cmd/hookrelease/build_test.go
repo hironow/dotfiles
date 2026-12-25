@@ -80,6 +80,9 @@ func isolatedModule(t *testing.T) string {
 }
 
 func TestReleaseBuild(t *testing.T) {
+	if testing.Short() && runtime.GOOS == "windows" {
+		t.Skip("builds about twenty releases, which takes minutes on a Windows runner: the CI job windows-hookrelease runs it")
+	}
 	module := isolatedModule(t)
 	releases := filepath.Join(t.TempDir(), "releases")
 	code, path, stderr := releaseCommand(t, "build", "--into", releases)

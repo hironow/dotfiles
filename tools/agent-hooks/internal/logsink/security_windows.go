@@ -97,8 +97,8 @@ func openFlags(flags int) int { return flags }
 // takes a mode back to 0700. The owner itself is not something to fix: a
 // directory somebody else owns is not this user's log.
 //
-// Taking it back is not a nicety here. On a machine with Codex's sandbox
-// groups, LOCALAPPDATA grants one of them read and execute, and every
+// Taking it back is not a nicety here. Another program may grant a group of
+// its own access to a directory above, as Codex's sandbox does, and every
 // directory made under it inherits that. Refusing would leave the file log
 // off on such a machine for good.
 func checkDirectoryOwner(dir *os.File, info os.FileInfo, path, name string, owner Owner) error {
