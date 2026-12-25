@@ -1,0 +1,93 @@
+ask.go	World.chooseCodex	key == ""	branch	Without a key there is nobody to ask; the core gives the default.
+ask.go	World.chooseEffort	key == ""	branch	Without a key there is nobody to ask; the core gives the default.
+codexexec.go	World.runCodexExec	launch.ExecCommand(model, level, sandbox, final, baseURL)	pingpong	The command names the scratch directory that was just made.
+codexexec.go	World.runCodexExec	launch.ReadCodexRun(result.Code, result.Stderr, message)	pingpong	The core reads what the finished run left behind.
+codexexec.go	World.runCodexExec	proxy.CodexRoute(keyfile.Without(w.Environ), w.proxyPort(func(int) {\n}))	pingpong	The core turns the port that was found into Codex's environment.
+codexexec.go	readInput	len(data) > maxInput	branch	Reads one byte past the limit to see that there is more; a prompt that was cut would be another task.
+facts.go	World.runFacts	proxy.Command(cmp.Or(exe, "headroom"), port)	pingpong	The core renders the command for the port on record; nothing follows from it here.
+files.go	files.IsDir	err == nil && info.IsDir()	branch	Translates what the file system says into yes or no; a path that cannot be read is neither.
+files.go	files.IsFile	err == nil && info.Mode().IsRegular()	branch	Translates what the file system says into yes or no; a path that cannot be read is neither.
+files.go	files.Placed	!info.Mode().IsRegular()	branch	Translates what the file system says into the core's Placed; the core decides what it means.
+files.go	files.Placed	info.Mode()&os.ModeSymlink != 0	branch	Translates what the file system says into the core's Placed; the core decides what it means.
+files.go	files.Placed	target == filepath.Clean(source)	branch	Translates what the file system says into the core's Placed; the core decides what it means.
+headroom.go	World.awaitProxy	proxy.Look(health, alive(), w.Clock.Now(), until)	pingpong	Each answer of the port is put to the core, which says whether to ask again.
+headroom.go	World.proxyPort	!taken	branch	The system says whether another launch holds the lock; that one is starting the proxy.
+headroom.go	World.proxyPort	if w.awaitProxy(plan.Port, func() bool {\n\treturn true\n}, plan.Until)	nesting	Whether the proxy came up is seen from outside; one that did not is replaced, which is the plan's other half.
+headroom.go	World.proxyPort	switch plan.Action	switch	Carries out the plan the core chose.
+headroom.go	World.proxyPort	w.awaitProxy(plan.Port, func() bool {\n\treturn true\n}, plan.Until)	branch	Whether the proxy came up is seen from outside; one that did not is replaced, which is the plan's other half.
+headroom.go	World.startProxy	!w.awaitProxy(port, running.Alive, w.Clock.Now().Add(readyWait))	branch	Whether the proxy came up is seen from outside; one that did not is stopped and forgotten.
+hook.go	World.appendLog	path == ""	branch	No log was asked for.
+hook.go	World.route	request.Codex	branch	The core read which kind of worker it is; the two kinds are put to Jev as different questions.
+hook.go	World.runHook	!source.HasLine	branch	Without a key there is no Jev to ask, so the call stays as it was made.
+hook.go	World.runHook	request.Decide(w.route(request, key))	pingpong	The core rewrites the call with what Jev answered.
+host.go	deadline	timeout == 0	branch	Go has no context that never ends by a timeout of zero, so the port's zero is translated here.
+integrity.go	sourceFiles	range names	nesting	Reads every file of every pattern the build takes in.
+integrity.go	sourceMatches	builtErr == nil && hereErr == nil && maps.EqualFunc(built, here, bytes.Equal)	branch	Compares two sets of files byte for byte; a side that cannot be read does not match.
+key.go	World.jevKey	if w.Files.IsFile(path)	nesting	Takes the first of the core's key files that exists; only the file system knows which that is.
+key.go	World.jevKey	w.Files.IsFile(path)	branch	Takes the first of the core's key files that exists; only the file system knows which that is.
+key.go	World.keyIn	keyfile.InFile(name, "")	pingpong	The core reads the key out of the text of the file.
+key.go	World.keyIn	keyfile.KeyIn(text)	pingpong	The core reads the key out of the text of the file.
+launch.go	World.piRoute	!found	branch	Pi is not on PATH, so it cannot be asked for a provider.
+launch.go	World.piRoute	launch.ProviderReady(result.Code, result.Stdout)	pingpong	The core reads each answer of `pi auth check`; the first good one ends the search.
+launch.go	World.runLaunch	launch.Command(parsed.Host, parsed.Prompt, level, model, extra, parsed.Resume)	pingpong	The core turns what was asked and answered into the next step of the launch.
+launch.go	World.runLaunch	launch.WireWorkers(parsed)	pingpong	The core turns what was asked and answered into the next step of the launch.
+oracle.go	oracle.Ask	err != nil || reply.Answers == nil	branch	A reply without answers is no answer; the core judges the answers.
+oracle.go	oracle.Ask	len(data) > maxAnswer	branch	Reads one byte past the limit to see that there is more, and refuses it.
+oracle.go	oracle.Ask	reply.Answers == nil	branch	A reply without answers is no answer; the core judges the answers.
+oracle.go	oracle.Ask	response.StatusCode != http.StatusOK	branch	Any status but 200 is a refusal; a redirect is one too.
+pi.go	World.egmClean	strings.TrimSpace(out) != ""	branch	git's porcelain status is empty exactly when the checkout is clean; which files count is set by the flags of the call, not here.
+pi.go	World.gitOut	result.Code != 0	branch	A git child that ended non-zero failed; the message repeats what it printed.
+pi.go	World.installPi	install.plan.WantEGM	branch	Acts on WantEGM in the core's plan; the gate cannot follow the field through the shell's install struct.
+pi.go	World.installPi	len(refused) > 0	branch	Collects the refusals of the single extensions, so one refusal does not hold back the others.
+pi.go	World.installPiSources	install.plan.WantEGM	branch	Acts on WantEGM in the core's plan; the gate cannot follow the field through the shell's install struct.
+pi.go	World.managedCheckout	!w.Files.IsDir(filepath.Join(root, ".git"))	branch	Only the file system knows whether a .git of its own sits there.
+pi.go	World.managedCheckout	err == nil && placed.Link	branch	Only the file system says whether the root is a symlink; an error means nothing was read.
+pi.go	World.piContext	if w.there(candidate)	nesting	Takes the first of the context names the core listed that exists; only the file system knows which that is.
+pi.go	World.piContext	w.there(candidate)	branch	Takes the first of the context names the core listed that exists; only the file system knows which that is.
+pi.go	World.piSettings	!w.Files.IsFile(path)	branch	A Pi home without a settings file starts from an empty one.
+pi.go	World.placeEGMGuide	at.Link	branch	Only a regular file is edited in place; a symlink leads out of the Pi home.
+pi.go	World.placeEGMGuide	piagent.EGMContext(at.Text, filepath.ToSlash(absolute))	pingpong	The core renders the new context text from what was read; the two writes follow its answer.
+pi.go	World.placeEGMGuide	placed.Text != wanted	branch	Writes the guide only when it differs, so a run that changes nothing touches no file.
+pi.go	World.placeEGMGuide	rendered != at.Text	branch	Writes the context only when the core's rendering differs from what is there.
+pi.go	World.placeFile	symlinks	branch	Native Windows links need developer mode or elevation, so a copy stands in for the link there; the core read the platform.
+pi.go	World.placeOwnExtensions	egmOnly	branch	An EGM-only run does the bundle alone, as the command line the core parsed asked for.
+pi.go	World.recoverLostPackages	!lost	branch	Nothing was lost, so no recovery runs.
+pi.go	World.recoverLostPackages	install.plan.WantEGM	branch	Acts on WantEGM in the core's plan; the gate cannot follow the field through the shell's install struct.
+pi.go	World.recoverLostPackages	lost || !w.Files.IsDir(filepath.Join(npm, filepath.FromSlash(name)))	branch	The core named the directories; only the file system says which of them is gone.
+pi.go	World.refreshRtk	piagent.Vendored(current, version, upstream)	pingpong	The core builds the new vendored file from the texts that were read; the write follows its answer.
+pi.go	World.refreshRtk	piagent.VendoredVersion(current)	pingpong	The core reads the old version out of the file, for the line that reports the move.
+pi.go	World.refreshRtk	version == ""	branch	The core found no version in rtk's answer, so the answer is unusable.
+pi.go	World.renderAgent	piagent.OwnAgent(placed, marker)	pingpong	The core says whether the file at the agent's path is ours; the refusal and the write follow its answer.
+pi.go	World.renderAgent	placed.Text == rendered	branch	Writes only when the file differs from the core's rendering, so a run that changes nothing touches no file.
+pi.go	World.retireExtensions	!w.Files.IsDir(target)	branch	A Pi home without an extensions directory holds nothing to retire.
+pi.go	World.retireExtensions	piagent.RetiredExtension(placed, strings.TrimSuffix(name, ".ts"))	pingpong	The core says whether the leftover file is ours; the removal follows its answer.
+pi.go	World.runPi	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
+pi.go	World.there	err == nil && placed.Link	branch	Only the file system says whether a symlink sits there; an error means nothing was read.
+pi.go	World.there	w.Files.IsDir(path) || w.Files.IsFile(path)	branch	Only the file system says whether anything sits at the path.
+pi.go	World.tool	!found	branch	A command that is not on PATH cannot be run.
+pi.go	World.verifyEGM	!w.Files.IsFile(whole)	branch	Walks the list of files the core requires and names the first one that is missing.
+pi.go	World.verifyEGM	if !w.Files.IsFile(whole)	nesting	Walks the list of files the core requires and names the first one that is missing.
+pi.go	World.verifyEGM	strings.TrimSpace(head) != commit	branch	Compares git's answer with the commit the core resolved; TrimSpace strips git's newline.
+pi.go	World.writeTelemetry	len(edits) == 0	branch	The core found no telemetry key to change, so nothing is written.
+pi.go	childFailed	code == 0	branch	A child that ended non-zero failed; the message repeats what it printed.
+verify.go	World.claudeConfig	dir != ""	branch	CLAUDE_CONFIG_DIR names the Claude Code home whose records to read; without it, the default one.
+verify.go	World.collectSubagents	session == ""	branch	The host named no session, so there is no directory of worker records to walk.
+verify.go	World.dedicated	!w.awaitProxy(port, running.Alive, w.Clock.Now().Add(proxyWait))	branch	The proxy this check started never answered, so nothing could be routed through it; the wait is the check's own, not a verdict about a run.
+verify.go	World.exe	found	branch	Runs the program this machine has, or leaves the bare name for the host to resolve.
+verify.go	World.headroomCodex	verdict.ReadRows(w.fileLines(log))	pingpong	The runner finds the port through the record, so the record is written before it starts and its log is read only once it has finished.
+verify.go	World.headroomRtk	!found	branch	rtk is not installed on this machine; the core says what a missing program means for the check.
+verify.go	World.headroomRtk	verdict.AnalyzeRtk(verdict.SplitLines(result.Stdout), w.proxied(log), commands)	pingpong	The session's output, rtk's count and the proxy's log each come from the machine, and the core judges them together.
+verify.go	World.headroomTarget	!found	branch	headroom is not installed on this machine; the core says what a missing program means for the check.
+verify.go	World.headroomTarget	key == ""	branch	Without a key the worker hook rewrites nothing; the core says what that means. The key is read only for the target that needs it, because reading it can print a notice.
+verify.go	World.headroomTarget	switch target	switch	Hands each target, which the core parsed and checked, to the check that drives that program.
+verify.go	World.rtkExe	!found	branch	Without mise there is no second place to look for rtk.
+verify.go	World.rtkExe	found	branch	rtk is on PATH, or mise is asked where it put it.
+verify.go	World.sessionRecords	verdict.SubagentCalls(lines)	pingpong	Each transcript the directory lists is read in turn, and the core counts what that one holds.
+verify.go	World.subagentsIn	verdict.ReadSubagent(meta, w.fileLines(filepath.Join(dir, record.Transcript)))	pingpong	The core names the sidecar and the transcript of each delegated run; both are read before the core reads them into a record.
+verify.go	World.verifyClaude	verdict.AnalyzeClaude(lines, launch.ReadRecords(hookLines), w.collectSubagents(verdict.SessionID(lines)), debug, true)	pingpong	The core reads the session id out of the stream, and only that says which directory of worker records to read.
+verify.go	World.verifyHeadroom	verdict.Worse(worst, report)	pingpong	Each target's report is printed as it comes, and the core keeps the worse of them for the exit code.
+verify.go	World.verifyPi	!w.extensionReady()	branch	Without our extension in place the key never reaches Pi; the core says what that means. It is asked after the key, because it prints a notice of its own.
+verify.go	World.verifyPi	attempt <= piAttempts	branch	Runs the probe at most twice; the rerun is this check's own retry, and the core decides whether one is needed.
+verify.go	World.verifyPi	key == ""	branch	Without a key Jev picks no effort, so there would be nothing to tell apart; the core says what that means.
+verify.go	World.verifyPi	verdict.AnalyzePi(code, stderr, metas, calls, errors)	pingpong	Each attempt runs the probe and reads what the sessions recorded before the core judges that attempt.
+verify.go	World.workerMetas	verdict.ReadWorkerMeta(text)	pingpong	The core names the record files the directory holds; each is read before the core reads it into a record.

@@ -1,0 +1,1 @@
+proxystart_unix.go	started.Stop	s.Alive()	branch	A proxy that has ended is left alone: its process id may be somebody else's by now.

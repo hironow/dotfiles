@@ -654,7 +654,7 @@ Go の cache には、`go clean` と同じ扱いが 2 つ要る(Go 1.27.5 のソ
 - **記録には proxy の素性を書かない。** 代わりに、起動を記録した時刻を書く。port が答えず、記録が待ち時間より若い起動は、別の port を選ばずに、その port の `/health` を残り時間だけ待つ(鍵は持ったまま)。待ち時間を過ぎた記録は死んだものとして扱う。素性も直接の起動も要らないまま、Ctrl-C で止めた用意中の proxy という、いちばん多い場合が片付く。
 - **鍵ファイルの権限を読めない machine では、起動のたびに理由を 1 行 stderr に出し、鍵無しで起動する。** 黙って Jev の経路を失うのは、この計画が古いコードの欠点として挙げているものそのものである。
 
-**まだ残っている作業(この PR の外)。** `tools/jev` は boundary gate にも mutation sweep にも、まだ登録していない。登録すると嘘になるためで、`scripts/cli_boundary.py` からはいったん外してある。正直な(空の)一覧で gate を動かすと、いまのところ次のとおり: 一覧に無い shell の決定が 285 件、core が拒む package の var が 27 件、core の import が 1 件(`internal/proxy` が `path/filepath` を引いている)。sweep は 1 度も動かしていないので、`mutation-survivors.txt` は「生き残り無し」ではなく「未実行」である(空のファイルは前者に読めるので、置かずに消してある)。登録は、285 件に 1 行ずつ本当の理由を書き、27 件の var を core から出し、sweep を通してからにする。
+**検査への登録(済)。** `tools/jev` は boundary gate と mutation sweep に登録した。登録の前は、一覧に無い shell の決定が 285 件、core が拒む package の var が 27 件、core の import が 1 件あった。var と import は core から無くした。shell の決定は、判断と言えるものを core へ移して、機体や子の答えをそのまま運ぶだけのものを残し、1 件ずつ理由を書いた(`tools/jev/shell-decisions*.txt`)。6 つの core の sweep で生き残ったのは、どの入力でも答えが変わらないものだけで、その理由は各 core の `mutation-survivors.txt` にある。
 
 ## 段階 3 の 3 つ目: doctor と skills_lock
 
