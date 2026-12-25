@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// Run is the command hookrelease: build, id, check, and switch.
+// Run is the command hookrelease: build, id, check, switch, and link.
 func Run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "id" {
 		id, err := idCommand(args[1:])
@@ -33,6 +33,15 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		fmt.Fprintln(stdout, previous)
+		return 0
+	}
+	if len(args) > 0 && args[0] == "link" {
+		link, id, err := linkCommand(args[1:])
+		if err != nil {
+			fmt.Fprintln(stderr, "hookrelease link:", err)
+			return 2
+		}
+		fmt.Fprintf(stdout, "%s\n%s\n", link, id)
 		return 0
 	}
 	path, err := buildCommand(args, stderr)

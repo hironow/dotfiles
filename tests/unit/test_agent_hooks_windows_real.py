@@ -1,0 +1,150 @@
+"""Native Windows for real: a sync builds homesync and a release from this
+checkout and wires temporary homes, and the recipe tests what it installed."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Generator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import agent_hook_sync as hooks
+import agent_hook_wiring as wiring
+import sync_agents as sync
+from _agent_hooks_go import STRICT_GO, why_go_cannot_build_the_module
+from _symlinks import symlinks_available
+
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "win32", reason="wires native Windows homes"),
+    pytest.mark.skipif(
+        not STRICT_GO and not symlinks_available(),
+        reason="a home's link needs elevation or Developer Mode",
+    ),
+    # One worker under pytest-xdist, so the homes are wired once.
+    pytest.mark.xdist_group("agent-hooks-windows-real"),
+]
+
+
+@dataclass(frozen=True)
+class Machine:
+    go: str
+    env: dict[str, str]
+    claude: sync.AgentTarget
+    codex: sync.AgentTarget
+
+    def run_sync(self) -> None:
+        sync.sync_mode(ROOT, True, [self.claude, self.codex], env=self.env)
+
+    def command(self, operation: str) -> int:
+        config = sync.hook_configuration(
+            ROOT, env=self.env, all_agents=[self.claude, self.codex]
+        )
+        return hooks.run_command(config, operation, ["claude", "x"])
+
+    def link(self, key: str) -> str:
+        return str(wiring.Roots.from_env(self.env).link(key))
+
+    def commands(self, agent: sync.AgentTarget, registration: str) -> list[str]:
+        written = json.loads((agent.directory / registration).read_bytes())
+        return [
+            hook["command"]
+            for block in written["hooks"]["PreToolUse"]
+            for hook in block["hooks"]
+        ]
+
+
+@pytest.fixture(scope="module")
+def machine(tmp_path_factory: pytest.TempPathFactory) -> Generator[Machine]:
+    """Two homes that one sync has wired, with folders of their own."""
+    base = tmp_path_factory.mktemp("machine")
+    go = shutil.which("go")
+    why = why_go_cannot_build_the_module(go, base)
+    if why or go is None:
+        if STRICT_GO:
+            pytest.fail(why)
+        pytest.skip(why)
+    env = {
+        **os.environ,
+        "XDG_DATA_HOME": str(base / "data"),
+        "XDG_STATE_HOME": str(base / "state"),
+        # XDG_DATA_HOME moves mise's tools too, and mise finds Go.
+        "MISE_DATA_DIR": os.environ.get("MISE_DATA_DIR")
+        or str(Path(os.environ["LOCALAPPDATA"]) / "mise"),
+    }
+    machine = Machine(
+        go,
+        env,
+        sync.AgentTarget(base / ".claude", "Claude", key="claude", receives_hooks=True),
+        sync.AgentTarget(
+            base / ".codex", "Codex", key="codex", receives_codex_hooks=True
+        ),
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        # Codex's own trust step asks an installed Codex.
+        patch.setattr(sync, "_run_codex_steps", lambda agent: None)
+        machine.run_sync()
+        yield machine
+
+
+def test_a_sync_registers_the_hook_program_and_a_second_one_finds_nothing_to_do(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link = machine.link("claude")
+    assert set(machine.commands(machine.claude, "settings.json")) == {link}
+    codex = machine.commands(machine.codex, "hooks.json")
+    assert sum(machine.link("codex") in command for command in codex) == 3
+    machine.run_sync()
+    assert "in sync" in capsys.readouterr().out
+
+
+def test_the_installed_release_passes_the_hook_programs_own_tests(
+    machine: Machine,
+) -> None:
+    if not STRICT_GO and shutil.which("just") is None:
+        pytest.skip("just is not installed")
+    done = subprocess.run(
+        [
+            "just",
+            "--justfile",
+            str(ROOT / "justfile"),
+            "agent-hooks-test-installed",
+            "claude",
+            Path(machine.go).as_posix(),
+        ],
+        cwd=ROOT,
+        env=machine.env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
+        check=False,
+    )
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
+    assert "/agent-hooks/cmd/agent-hook" in done.stdout
+
+
+def test_an_uninstall_restores_the_scripts_and_an_install_wires_again(
+    machine: Machine,
+) -> None:
+    assert machine.command("uninstall") == 0
+    commands = machine.commands(machine.claude, "settings.json")
+    folder = machine.claude.directory.as_posix()
+    assert commands and all(c.startswith(f'sh "{folder}/hooks/') for c in commands)
+    assert not any(
+        machine.link("codex") in command
+        for command in machine.commands(machine.codex, "hooks.json")
+    )
+    assert machine.command("install") == 0
+    link = machine.link("claude")
+    assert set(machine.commands(machine.claude, "settings.json")) == {link}

@@ -56,6 +56,26 @@ func TestSwitchKeepsHomesIndependent(t *testing.T) {
 	}
 }
 
+func TestLinkNamesAHomesLinkAndItsRelease(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	root := filepath.Join(data, "dotfiles", "agent-hooks")
+	one := release(t, root, "0123456789abcdef")
+	if code, _, stderr := releaseCommand(t, "switch", "--home", "work-a", one); code != 0 {
+		t.Fatalf("switch: exit %d: %s", code, stderr)
+	}
+	code, out, stderr := releaseCommand(t, "link", "work-a")
+	if want := filepath.Join(root, "current", "work-a", linkName()) + "\n0123456789abcdef"; code != 0 || out != want {
+		t.Errorf("link: exit %d, %q, want %q: %s", code, out, want, stderr)
+	}
+	// A home with no link, no home, two homes, and a key that is none.
+	for _, args := range [][]string{{"link", "claude"}, {"link"}, {"link", "work-a", "claude"}, {"link", "../work-a"}} {
+		if code, out, stderr := releaseCommand(t, args...); code != 2 || out != "" || stderr == "" {
+			t.Errorf("%q: exit %d, %q, %q", args, code, out, stderr)
+		}
+	}
+}
+
 func TestSwitchPointsOnlyAtAReleaseOfItsOwnRoot(t *testing.T) {
 	root := t.TempDir()
 	good := release(t, root, "0123456789abcdef")

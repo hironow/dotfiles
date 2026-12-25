@@ -63,6 +63,22 @@ func switchCommand(args []string) (string, error) {
 	return switchLink(systemDisk{}, root, home, flags.Arg(0))
 }
 
+// linkCommand is a home's stable link, and the ID of the release it names.
+func linkCommand(args []string) (link, id string, err error) {
+	if len(args) != 1 || !homeKey.MatchString(args[0]) {
+		return "", "", errors.New("usage: hookrelease link KEY; KEY uses lowercase ASCII letters, digits, and -")
+	}
+	store, err := Open(io.Discard)
+	if err != nil {
+		return "", "", err
+	}
+	release, err := store.Linked(args[0])
+	if err != nil {
+		return "", "", fmt.Errorf("%s is not linked to a release: %w", args[0], err)
+	}
+	return store.Place().Link(args[0]), release.ID, nil
+}
+
 // switchState is <state>/dotfiles/agent-hooks, the directory of the lock and
 // the journals: the file log's state directory (logsink.Base).
 func switchState() (string, error) {

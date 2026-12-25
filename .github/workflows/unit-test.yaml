@@ -519,6 +519,20 @@ jobs:
       - name: Build, switch and check releases, and wire homes with them
         working-directory: tools/agent-hooks
         run: go test -count=1 ./internal/releasestore/ ./cmd/homesync/
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install just
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv tool install rust-just==1.59.0
+          (uv tool dir --bin) | Out-File -FilePath $env:GITHUB_PATH -Append
+      # The whole sync, which starts homesync, on temporary homes. A skip
+      # fails here (AGENT_HOOKS_STRICT_GO): the shards may lack the module's Go.
+      - name: Sync temporary homes, and test the release they got
+        # Git Bash: the recipe under test needs its tools.
+        shell: bash
+        env:
+          AGENT_HOOKS_STRICT_GO: "1"
+        run: uvx pytest -q -ra tests/unit/test_agent_hooks_windows_real.py
   windows-go:
     name: Go tests on Windows (tools/)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
