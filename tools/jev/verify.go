@@ -342,24 +342,10 @@ func (w World) dedicated(exe string, use func(port int, log, dir string) verdict
 		// Let Windows release the log before the directory goes.
 		w.Clock.Sleep(time.Second)
 	}()
-	if !w.waitUntilReady(running, port) {
+	if !w.awaitProxy(port, running.Alive, w.Clock.Now().Add(proxyWait)) {
 		return failed(fmt.Sprintf("the headroom proxy did not get ready on %d", port))
 	}
 	return use(port, log, dir)
-}
-
-// waitUntilReady is awaitProxy with the longer deadline a check may wait.
-func (w World) waitUntilReady(running StartedProxy, port int) bool {
-	deadline := w.Clock.Now().Add(proxyWait)
-	for {
-		if w.Proxy.Health(port).IsHeadroom() {
-			return true
-		}
-		if !running.Alive() || !w.Clock.Now().Before(deadline) {
-			return false
-		}
-		w.Clock.Sleep(readyPoll)
-	}
 }
 
 // proxied are the messages of every request the proxy logged.
