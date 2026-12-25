@@ -455,6 +455,7 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The build recipe (B5) | `cb9779c6` | one `agent-hooks-build` serves both OSes; the shell line that passes the arguments on is main's |
 | The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
 | Doctor's read-only Windows lines | `da9395e4` | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
+| `build` itself | after #846 | #846 left the refusal in the command (`main.go`), and a test that held it there, so `just agent-hooks-build` still stopped on Windows although every part behind it worked. The refusal is gone, and the build tests that skipped on Windows run there now, from the command down |
 
 W1's parts are all in. The boundary gate now lists every decision of the module, 17 older ones included, which the tool learned to see later. W1 touches no core that a mutation sweep covers.
 
