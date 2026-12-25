@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -286,9 +287,11 @@ def _git_repo(path: Path) -> Path:
 
 def _same_dir(printed: str, expected: Path) -> bool:
     """Whether the script printed ``expected``. Git Bash on native Windows
-    prints `pwd` as /c/... and `git rev-parse` as C:/..., so compare in the
-    form each one uses."""
+    prints `pwd` as /c/..., or as /tmp/... below the user's temporary folder,
+    and `git rev-parse` as C:/..., so compare in the form each one uses."""
     printed = printed.strip()
+    if os.name == "nt" and printed.startswith("/tmp/"):
+        printed = tempfile.gettempdir() + printed.removeprefix("/tmp")
     native = expected.resolve()
     return printed in {native.as_posix(), bash_path(native)} or (
         Path(printed).resolve() == native
