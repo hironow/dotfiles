@@ -200,6 +200,18 @@ class PlannedHome:
     facts: HomeFacts | CodexFacts | None  # None: the home's state could not be read
     plan: HomePlan
 
+    @property
+    def registration(self) -> str:
+        return self.home.registration
+
+    @property
+    def action(self) -> str:
+        return self.plan.action
+
+    @property
+    def reason(self) -> str:
+        return self.plan.reason
+
 
 @dataclass(frozen=True)
 class HomeResult:
@@ -238,6 +250,37 @@ class HomeResult:
 
 class SyncStopped(RuntimeError):
     pass
+
+
+class PlannedWiring(Protocol):
+    @property
+    def registration(self) -> str: ...
+    @property
+    def action(self) -> str: ...
+    @property
+    def reason(self) -> str: ...
+
+
+class AppliedWiring(Protocol):
+    @property
+    def status(self) -> str: ...
+    @property
+    def message(self) -> str: ...
+
+
+class HookSession(Protocol):
+    """What sync asks of the run that wires its homes: SyncSession below, and
+    homesync's on native Windows (agent_hook_windows)."""
+
+    @property
+    def changed(self) -> bool: ...
+    @property
+    def plans(self) -> Mapping[str, PlannedWiring]: ...
+    @property
+    def release_reason(self) -> str: ...
+    @property
+    def writes_shared_settings(self) -> bool: ...
+    def apply_home(self, key: str) -> AppliedWiring: ...
 
 
 class PosixDisk(wiring.RealDisk):
@@ -357,6 +400,9 @@ def check_shapes(
 class SyncSession:
     """A prepared release and per-home snapshots, used while switch.lock is held."""
 
+    # The hooks and the shared settings go into one write of settings.json.
+    writes_shared_settings = True
+
     def __init__(
         self,
         operation: str,
@@ -381,6 +427,10 @@ class SyncSession:
             home.plan.changed or home.plan.action == "stop"
             for home in self.plans.values()
         )
+
+    @property
+    def release_reason(self) -> str:
+        return self.offer.reason
 
     def plan_or_stop(self, home: HookHome) -> PlannedHome:
         """The home's plan, or a stop that names what could not be read: one

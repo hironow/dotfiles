@@ -1563,7 +1563,7 @@ def _print_plan(
     plans: list[_SyncPlan],
     dotfiles_dir: Path,
     verbose: bool = False,
-    hook_session: hook_sync.SyncSession | None = None,
+    hook_session: hook_sync.HookSession | None = None,
     system: str | None = None,
 ) -> bool:
     """Print sync plan. Returns True if there are changes to apply."""
@@ -1600,8 +1600,8 @@ def _print_plan(
         if hook_session is not None and plan.agent.key in hook_session.plans:
             planned = hook_session.plans[plan.agent.key]
             print(
-                f"  📄 {planned.home.registration} [agent-hook: {planned.plan.action}]"
-                + (f" {planned.plan.reason}" if planned.plan.reason else "")
+                f"  📄 {planned.registration} [agent-hook: {planned.action}]"
+                + (f" {planned.reason}" if planned.reason else "")
             )
         elif (
             plan.agent.receives_hooks or plan.agent.receives_codex_hooks
@@ -1616,7 +1616,7 @@ def _print_plan(
 
         if (
             plan.agent.receives_hooks
-            and hook_session is None
+            and not (hook_session and hook_session.writes_shared_settings)
             and _merge_settings_fragment(
                 dotfiles_dir, plan.agent, dry_run=True, system=system
             )
@@ -1935,7 +1935,7 @@ def _preview_files(
     dotfiles_dir: Path,
     agents: list[AgentTarget] | None = None,
     *,
-    hook_session: hook_sync.SyncSession | None = None,
+    hook_session: hook_sync.HookSession | None = None,
     system: str | None = None,
 ) -> None:
     """Preview mode: show what would be synced without applying changes.
@@ -2055,7 +2055,7 @@ def _sync_mode_files(
     auto_yes: bool = False,
     agents: list[AgentTarget] | None = None,
     *,
-    hook_session: hook_sync.SyncSession | None = None,
+    hook_session: hook_sync.HookSession | None = None,
     system: str | None = None,
 ) -> None:
     """Sync mode: apply sync to selected agent directories.
@@ -2184,7 +2184,7 @@ def _sync_mode_files(
         # each reads the freshly written settings.json -- no lost update.
         if (
             plan.agent.receives_hooks
-            and hook_session is None
+            and not (hook_session and hook_session.writes_shared_settings)
             and _merge_settings_fragment(dotfiles_dir, plan.agent, system=system)
         ):
             print("  ✅ 📄 settings.json: shared settings merged")
