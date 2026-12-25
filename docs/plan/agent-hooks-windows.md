@@ -113,7 +113,7 @@ Read from the history and the code, not from the status line.
 | 3a, 3b, 3c, 3d.1, 3d.2 | yes | `f316d1c6`, `39ed93b6`, `0327890c`, `324ec1be`, `61f56995` |
 | ADR-0095 (the formatter is not registered) | yes | `bc244452` |
 | **4 (the agy plugin and the Pi shim installed)** | **no** | `config/pi/extensions/` holds only `jev-sonnet-fallback.ts` and the vendored `rtk.ts`; `install_pi_extensions.py` names neither a shim nor agent-hook; `codex_agy_plugins.py` names no agent-hook plugin |
-| **this Windows PR** | W1 is this branch, W2 is **not started** | see "W1, as it is being built" below |
+| **this Windows PR** | W1 is merged (#846), W2 is **not started** | see "W1, as it is being built" below |
 | **5 (remove the old scripts)** | **no** | `ROOT_AGENTS_hooks_*` are still distributed, and sync still renders them |
 
 **Does PR 5 need PR 4? No.** PR 5 removes `ROOT_AGENTS_hooks_*`, which only Claude and Codex ever receive (`sync_agents._wants_hook`). agy receives no hook file from dotfiles, and Pi's only dotfiles-placed extension is the vendored `rtk.ts`, which PR 4 retires on its own account. PR 5 also adds agent-hook's rtk and formatter **for Codex**, which does not touch agy or Pi. So the order can be: **this Windows PR, then PR 5, then PR 4.**
@@ -172,7 +172,7 @@ To run 1, in a terminal of your own. Two things changed after review round 1:
 
 ```sh
 # 0. build the stand-in (prints its own argv and its parent and grandparent image names)
-just agent-hooks-shell-probe          # W1 adds this recipe; it writes probe.exe into the build dir
+just agent-hooks-shell-probe          # not there yet: W2 adds this recipe; it writes probe.exe into the build dir
 
 # 1. a throwaway Codex home. No credential is copied into it: you sign in inside it.
 export CODEX_HOME="$(mktemp -d)/codex"
@@ -285,7 +285,7 @@ As built (`internal/launch/job_windows.go`, `machine_windows.go`):
 
 - **The owner is checked and never rewritten.** A directory somebody else owns is not this user's log: that is refused, and no rewrite is tried.
 - **An access list that reaches further is narrowed**, to this user, SYSTEM and the local Administrators group, with inheritance from above cut off (`PROTECTED_DACL_SECURITY_INFORMATION`). This is what `restrict` is on POSIX (`acl_other.go`, `acl_darwin.go`). The list is then read back, and only a list that now passes opens the log. The two allowed accounts already reach every file on the machine, so naming them takes nothing away.
-- **Files inherit the narrowed list** from the directory they are made in, so only the two private directories are rewritten. A file whose list is wider is refused rather than rewritten; on Windows there are no log files older than this PR for that to happen to.
+- **Files inherit the narrowed list** from the directory they are made in, so a file is rarely wider than they are. One that is gets narrowed too, after the check that it has no second name. W1 refused such a file, and that would have ended the log of the day, or the salt for good, without a word (found in the review of #846).
 - **The rewrite goes by name, the check by handle.** `ReOpenFile` refuses a directory handle (measured on this machine: access denied for `READ_CONTROL` as well as `WRITE_DAC`, with and without `FILE_FLAG_BACKUP_SEMANTICS`), so the new list is written with `SetNamedSecurityInfoW`. The check right after reads it back through the handle the sink holds, so a directory swapped under the name in between does not pass.
 - **Never hand `SetNamedSecurityInfo` a null list.** It means "everyone, in full", not "nobody" — the second case of the table above. The code refuses to call it with an empty list.
 - **The sink narrows only the directory it alone uses** (corrected after review round 2). On Windows both `logsink` and `cmd/hookrelease` start at `%LOCALAPPDATA%`, so both resolved to `…\dotfiles\agent-hooks`, and the narrowed list is inheritable: the sink would have rewritten the access list of every release binary under it. The sink's own directory is therefore `…\dotfiles\agent-hook-log` on Windows (`logsink.PrivateDir`, with `logsink.Dir` and `logsink.LogsDir` as the only way to build the path). POSIX keeps `agent-hooks`, where the sink's directory was never shared. `TestTheSinkLeavesTheReleasesAlone` puts a release tree beside the log, grants `*S-1-1-0` on the base, opens the sink and requires the release's list to be untouched.
