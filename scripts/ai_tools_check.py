@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import TypedDict
 
 import claude_git_bash
 import claude_homes
@@ -832,10 +833,24 @@ def _claude_bash(home: Path, settings: Mapping[str, object]) -> ClaudeBash | Non
     )
 
 
-def _jev_facts() -> tuple[JevBuild, Mapping[str, object]]:
+class JevFacts(TypedDict, total=False):
+    """The part of `jev facts --json` this check reads; empty without a build."""
+
+    build_current: bool
+    key_source: str
+    key_private: bool
+    key_line: bool
+    proxy_port: int
+    proxy_ready: bool
+    proxy_answered: bool
+    proxy_keys: list[str] | None
+    proxy_command: list[str] | None
+
+
+def _jev_facts() -> tuple[JevBuild, JevFacts]:
     """What `jev facts` says about this machine, or why it said nothing."""
     try:
-        facts = json.loads(
+        facts: JevFacts = json.loads(
             jev_cli.run("facts", "--json", "--source", str(ROOT / "tools/jev"))
         )
     except jev_cli.JevMissing:
@@ -849,9 +864,9 @@ def _jev_facts() -> tuple[JevBuild, Mapping[str, object]]:
     return JevBuild(problem=None, current=facts.get("build_current") is True), facts
 
 
-def _jev_key_facts(jev: Mapping[str, object]) -> JevKey:
+def _jev_key_facts(jev: JevFacts) -> JevKey:
     return JevKey(
-        source=str(jev.get("key_source") or "") or None,
+        source=jev.get("key_source") or None,
         private=bool(jev.get("key_private")),
         has_key=bool(jev.get("key_line")),
     )
@@ -897,10 +912,10 @@ def gather(home: Path) -> Facts:
         headroom_proxy=None
         if port is None
         else (
-            int(port),
+            port,
             bool(jev.get("proxy_ready")),
             bool(jev.get("proxy_answered")),
-            tuple(str(key) for key in jev.get("proxy_keys") or ()),
+            tuple(jev.get("proxy_keys") or ()),
         ),
         codex_files={name: _text(codex_home / name) for name in CODEX_FILES},
         rtk_help=_run([rtk_exe, "--help"]) if rtk_exe else None,
@@ -913,7 +928,7 @@ def gather(home: Path) -> Facts:
         else None,
         rtk_classified=_guard_rtk_classified(),
         headroom_proxy_flags=tuple(
-            arg for arg in jev.get("proxy_command") or () if str(arg).startswith("--")
+            arg for arg in jev.get("proxy_command") or () if arg.startswith("--")
         ),
         claude_bash=_claude_bash(home, homes.get(".claude", {})),
         jev_build=jev_build,
