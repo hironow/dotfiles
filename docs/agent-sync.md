@@ -93,7 +93,7 @@ Parity with the original guards is verified against the corpus in `tools/agent-h
 Per-harness definitions (payload schemas, responses, and per-hook support) live in `tools/agent-hooks/harnesses/` (`README.md` explains how to write them).
 A conformance suite (`tools/agent-hooks/internal/conformance/`) runs the same scenario across all harnesses to flag definition errors.
 On each run, the binary appends one line with fixed fields only to `$XDG_STATE_HOME/dotfiles/agent-hooks/logs/<UTC date>.jsonl` (default `~/.local/state/...`, on Windows too; paths, commands, and contents are omitted). `just agent-hooks-log` displays recent rows as a table.
-`just agent-hooks-build` builds a reproducible release binary for this machine at `~/.local/share/dotfiles/agent-hooks/releases/<release ID>/agent-hook` (only if `agent-hook selftest` passes; builds to the same path run one at a time; the name is `agent-hook.exe` on Windows, where no home is wired to it yet). `just agent-hooks-build check PATH` rebuilds and compares bytes. See "Wiring agent-hook (Claude)" below for wiring Claude homes to a release, and "Wiring agent-hook (Codex)" for Codex.
+`just agent-hooks-build` builds a reproducible release binary for this machine at `~/.local/share/dotfiles/agent-hooks/releases/<release ID>/agent-hook` (only if `agent-hook selftest` passes; builds to the same path run one at a time; the name is `agent-hook.exe` on Windows). `just agent-hooks-build check PATH` rebuilds and compares bytes. See "Wiring agent-hook (Claude)" below for wiring Claude homes to a release, and "Wiring agent-hook (Codex)" for Codex.
 Whenever you change a guard, the rtk hook, the formatter, their tests, or `guard-codex.sh`, regenerate the corpus and update the Go side to match.
 Regenerate command guard with `just command-guard-corpus`, files guard and secrets guard with `just file-guards-corpus`, binary payloads with `just hook-payload-corpus`, and rtk hook and formatter with `just tool-hooks-corpus`.
 `tests/unit/test_command_guard_corpus.py`, `tests/unit/test_file_guards_corpus.py`, `tests/unit/test_hook_payload_corpus.py`, `tests/unit/test_tool_hooks_corpus.py`, and Go tests flag any drift.
@@ -113,9 +113,9 @@ echo '{"tool_input":{"file_path":"config.yml"}}' | bash ~/.claude/hooks/block-pr
 
 ## Wiring agent-hook (Claude)
 
-On macOS, Linux, and WSL, `just sync-agents` wires Claude homes (`claude`, `work-a` through `work-d`) to the agent-hook binary.
+`just sync-agents` wires Claude homes (`claude`, `work-a` through `work-d`) to the agent-hook binary.
 Registrations point in exec form to the per-home stable path `~/.local/share/dotfiles/agent-hooks/current/<home>/agent-hook` (a symlink to the release).
-Native Windows is not wired yet; it leaves the current scripts registered and prints one line stating so.
+On native Windows a Go program does this wiring, by the same rules (see "Wiring agent-hook (native Windows)" below).
 Codex (`hooks.json`) wiring is covered in the next section.
 
 Each sync run proceeds in this order (`scripts/agent_hook_sync.py`):
@@ -157,7 +157,7 @@ In Claude homes, sync owns only stable-path registrations. Blocks pointing direc
 
 ## Wiring agent-hook (Codex)
 
-On macOS, Linux, and WSL, `just sync-agents x` also adds agent-hook guards to the Codex home (`~/.codex`).
+`just sync-agents x` also adds agent-hook guards to the Codex home (`~/.codex`).
 The steps (lock, cleaning up change records, release, planning, and transactional updates) match Claude homes, with planning handled by `scripts/agent_hook_codex_plan.py`.
 Codex records hook trust by position in `hooks.json` (event, group, and handler index).
 Therefore, unlike Claude, registrations are not replaced.
@@ -175,6 +175,21 @@ Otherwise, it falls back to `scripts` or `keep` just like when no release exists
 `just agent-hooks-install x` puts guards back in the same positions, so Codex's trust records remain valid at those positions.
 After install and uninstall, run the trust step (`scripts/codex_hooks_trust.py`) just like sync.
 Because Codex runs only hooks whose hashes are trusted, earlier threads where guards were not yet trusted keep running the current scripts.
+
+## Wiring agent-hook (native Windows)
+
+On native Windows, `scripts/sync_agents.py` builds `tools/agent-hooks/cmd/homesync` from the checkout and talks to it for the whole run (`scripts/agent_hook_windows.py`).
+`homesync` takes the switch lock, recovers what an earlier run left, builds and checks the release, plans each home, and switches its link, registration, and marker.
+Python does the rest: it copies and deletes files, merges the shared settings, writes the manifest, and runs Codex's trust step.
+Install, uninstall, gc, and the preview go the same way.
+
+What differs from the other systems:
+
+- **Developer Mode must be on** (Settings, For developers), because a home's link is a symbolic link. Without it a home keeps its scripts and the run exits 1. `bootstrap.ps1` stops before it changes anything.
+- **Without Go the run stops before it copies a file**, since `homesync` cannot be built.
+- Folders are the same as elsewhere, below `%USERPROFILE%`: `.local\share\dotfiles\agent-hooks` and `.local\state\dotfiles\agent-hooks`.
+- Claude's registration names `...\current\<home>\agent-hook.exe`. Codex's is a PowerShell command, because Codex starts its hooks with PowerShell there; a home whose PowerShell fails the probe keeps its scripts.
+- `gc` keeps a release whose `.exe` is running, and says so.
 
 ## Codex hooks
 

@@ -113,7 +113,7 @@ Read from the history and the code, not from the status line.
 | 3a, 3b, 3c, 3d.1, 3d.2 | yes | `f316d1c6`, `39ed93b6`, `0327890c`, `324ec1be`, `61f56995` |
 | ADR-0095 (the formatter is not registered) | yes | `bc244452` |
 | **4 (the agy plugin and the Pi shim installed)** | **no** | `config/pi/extensions/` holds only `jev-sonnet-fallback.ts` and the vendored `rtk.ts`; `install_pi_extensions.py` names neither a shim nor agent-hook; `codex_agy_plugins.py` names no agent-hook plugin |
-| **this Windows PR** | W1 is merged (#846), W2a is built, W2b is **not started** | see "W1, as it is being built" and "W2a, as it was built" below |
+| **this Windows PR** | W1 is merged (#846), W2a and W2b are built; the owner's live checks (section C) are open | see "W1, as it is being built", "W2a, as it was built" and "W2b, as it was built" below |
 | **5 (remove the old scripts)** | **no** | `ROOT_AGENTS_hooks_*` are still distributed, and sync still renders them |
 
 **Does PR 5 need PR 4? No.** PR 5 removes `ROOT_AGENTS_hooks_*`, which only Claude and Codex ever receive (`sync_agents._wants_hook`). agy receives no hook file from dotfiles, and Pi's only dotfiles-placed extension is the vendored `rtk.ts`, which PR 4 retires on its own account. PR 5 also adds agent-hook's rtk and formatter **for Codex**, which does not touch agy or Pi. So the order can be: **this Windows PR, then PR 5, then PR 4.**
@@ -607,6 +607,24 @@ The end-to-end test on this host (temporary homes, the real build) found two spe
 | A cut or a failure anywhere ends old or new | `internal/homeswitch`: every step of every kind of switch, with a stop, a failure and a person's edit, then a recovery |
 | The real build, link and registration work | `cmd/homesync`, `TestTheHomesOfARealDisk`: preview, sync, sync again, gc, uninstall, the recovery of a cut switch, install. It runs on Linux, macOS and Windows |
 | PowerShell reads the rendered form | `internal/registration`, `TestPowerShellRunsTheRenderedForm`, through pwsh and Windows PowerShell |
+
+## W2b, as it was built
+
+What the design left open, and what W2b chose:
+
+- **Sync asks a session, whoever it is.** `agent_hook_sync.HookSession` names what sync needs of a run: the plans, the release's reason, whether anything changes, whether it writes the shared settings, and one home's switch. The POSIX session and homesync's both answer it, so `sync_agents.py` has one path.
+- **A broken conversation stays broken.** After a time limit, an answer that is no JSON, or an end, `homesync` is stopped and every later question gets the same reason. A late answer must never count as the answer to a later question.
+- **The recipe asks for the link.** `agent-hooks-test-installed` worked out the link's path in the shell, a second spelling of the layout that Windows would have made a third. `hookrelease link KEY` prints the link and the ID of the release it names.
+- **Python reads the scripts fragment and the names of the third-party hook files before homesync holds the lock**, because both go into the first request. POSIX reads them again under its lock. A sync from another checkout in that short time can leave a home that the next sync corrects; the registration itself is always read again under the lock.
+- **`bootstrap.ps1` reads the setting first**, before it installs Podman. `just podman-install` (`-PodmanOnly`) does not ask for Developer Mode.
+
+| What was proven | How |
+| --- | --- |
+| A sync, a second one, uninstall and install of real homes | `tests/unit/test_agent_hooks_windows_real.py`: temporary homes, the real build, on this host and in CI |
+| The installed release passes agent-hook's own tests | the same file runs `just agent-hooks-test-installed` on it |
+| Codex takes the registration | On this host, `codex app-server` with a temporary `CODEX_HOME` and no sign-in listed seven hooks of ours, trusted them, and then listed them as trusted and enabled (2026-12-26) |
+| Doctor reads such a machine | On this host: a fresh release, both homes wired, no difference between the render and the registration (2026-12-26) |
+| Claude and Codex really block | Open: the owner's check (section C) |
 
 ## W1, as it is being built
 

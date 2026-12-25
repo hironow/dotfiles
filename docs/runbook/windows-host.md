@@ -88,6 +88,20 @@ If missing, the Bash tool breaks, and both `j-cc` and `just jev-claude-verify` f
 `just harden-env` sets the User variable `CLAUDE_CODE_GIT_BASH_PATH` only when Claude Code cannot find Git Bash on its own (this varies per machine, so tracked fragments omit it).
 If the User environment variable already has a value, even a broken one, it is not overwritten (`claude-git-bash` warns so a human can fix it).
 
+## Agent hooks
+
+`just sync-agents` registers the hook program `agent-hook.exe` in each Claude and Codex home (`docs/agent-sync.md`, "Wiring agent-hook (native Windows)").
+
+| What you see | What to do |
+| --- | --- |
+| `this machine cannot make a symlink, so it is not wired` | Turn on Developer Mode (Settings, For developers) and sync again. Do not sync from an elevated terminal instead: each new release needs a new link |
+| `homesync: missing Go` or `mise which go: ...` | Run `mise install` in the checkout, then sync again. Nothing was changed |
+| A home stopped (`agent-hook: <home> stopped: ...`) | Its registration is as it was before. When another program held a file open, sync again |
+| The hook program blocks what it should not | `just agent-hooks-uninstall <home>` goes back to the scripts and keeps them across syncs; `just agent-hooks-install <home>` returns |
+
+`just agent-hooks-log` shows what the hook program decided, and `just agent-hooks-test-installed <home>` runs its own tests against the installed release.
+When Codex shows a hook as untrusted, `just codex-hooks-trust` trusts the ones from dotfiles.
+
 ## Scheduled tasks running in interactive sessions
 
 When Task Scheduler launches a console program (such as `powershell.exe`) directly in the owner's logon session, a console window flashes on every launch.
@@ -141,7 +155,8 @@ The following checks catch them even without a Windows host:
 | `just test-unit` (CI `windows-unit`) | Unit Tests workflow; checkout uses Git for Windows default line endings (CRLF) | Tests failing on line endings, MSYS path conversion, Git gpg, or pwsh 7 |
 | `just test-windows-powershell` | CI `windows-unit` and local Windows | Behavior differing only in Windows PowerShell 5.1 (GC, `bootstrap.ps1`, Podman install) |
 | `just go-test go` (CI `windows-go`) | Unit Tests workflow | Go tests on Windows |
-| `go test ./internal/releasestore/` in `tools/agent-hooks` (CI `windows-hookrelease`) | Unit Tests workflow | The build of an agent-hook release on Windows, which `-short` skips there |
+| `go test ./internal/releasestore/ ./cmd/homesync/` in `tools/agent-hooks` (CI `windows-hookrelease`) | Unit Tests workflow | The build of an agent-hook release on Windows, and the wiring of temporary homes with it, which `-short` skips there |
+| `tests/unit/test_agent_hooks_windows_real.py` (CI `windows-hookrelease`) | Unit Tests workflow; `just test-unit` where Go and symlinks are there | A whole sync, install, and uninstall of temporary homes, and the installed release |
 | `tests/unit/test_cross_platform_gates.py` | `just test-unit` | Removal of the above checks, or multi-command pwsh steps (which hide earlier command failures) |
 
 Follow these rules when writing code:
