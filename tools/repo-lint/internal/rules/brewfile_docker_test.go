@@ -5,9 +5,11 @@ import (
 	"testing"
 )
 
-const doctorDockerFixture = `var dockerPackages = []string{
-	"docker", "docker-buildx", "docker-compose", "docker-credential-helper",
-	"docker-desktop", "orbstack",
+const doctorDockerFixture = `func dockerPackages() []string {
+	return []string{
+		"docker", "docker-buildx", "docker-compose", "docker-credential-helper",
+		"docker-desktop", "orbstack",
+	}
 }
 `
 
@@ -31,7 +33,7 @@ func TestBrewfileDockerFree(t *testing.T) {
 		},
 		{
 			"the doctor's list is gone",
-			edit(doctorDockerList, "var dockerPackages = []string{", "var other = []string{"),
+			edit(doctorDockerList, "func dockerPackages()", "func other()"),
 			"lost its Docker package list",
 		},
 	})
