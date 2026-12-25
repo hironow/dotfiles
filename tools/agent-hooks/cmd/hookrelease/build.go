@@ -240,12 +240,8 @@ func (p releasePlan) compile(path string) error {
 // rendered launchers all derive their name from here (the Python side from
 // agent_hook_wiring.RELEASE_BINARY), so none of them can drift apart.
 //
-// Windows keeps the .exe suffix. A PE without it starts just as well
-// (measured through CreateProcess, cmd /C and pwsh), but the renderer
-// requires .exe on Windows (internal/registration/path.go), the render
-// corpus is written to it, and so is sync's ownership rule
-// (WINDOWS_STABLE). One spelling everywhere would mean changing all three
-// for nothing.
+// Windows keeps the .exe suffix because of who starts the hook: Bun and Node
+// find a program by appending .com and .exe, and run no name without a suffix.
 func binaryName(target buildTarget) string {
 	if target.OS == "windows" {
 		return "agent-hook.exe"

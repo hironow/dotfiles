@@ -3,6 +3,7 @@ package logsink_test
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
@@ -40,5 +41,15 @@ func TestBaseUsesOnlyAbsoluteEnvironmentPaths(t *testing.T) {
 				t.Fatalf("Base = %q, %v; want %q, %v", got, ok, c.want, c.want != "")
 			}
 		})
+	}
+}
+
+// The message of a run that finds no base names every variable that Base
+// reads on this system, and no other.
+func TestBaseVariablesAreTheOnesBaseReads(t *testing.T) {
+	var read []string
+	logsink.Base(func(key string) (string, bool) { read = append(read, key); return "", false })
+	if got, want := logsink.BaseVariables(), strings.Join(read, " or "); got != want {
+		t.Errorf("BaseVariables = %q, but Base reads %q", got, want)
 	}
 }

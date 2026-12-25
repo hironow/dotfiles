@@ -235,7 +235,7 @@ func TestAgentHookLogNeedsAStateDirectory(t *testing.T) {
 	// given neither XDG_STATE_HOME nor HOME, when the log is asked for
 	exit, stdout, stderr := runIn(t, "", nil, "log")
 	// then it says why there is none
-	if exit != 1 || stdout != "" || !strings.Contains(stderr, "no state directory") {
+	if exit != 1 || stdout != "" || !strings.Contains(stderr, "no state directory: "+logsink.BaseVariables()+" must be") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit 1 and why", exit, stdout, stderr)
 	}
 }

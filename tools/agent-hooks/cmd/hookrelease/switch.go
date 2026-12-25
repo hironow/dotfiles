@@ -68,16 +68,11 @@ func switchCommand(args []string) (string, error) {
 func switchState() (string, error) {
 	base, ok := logsink.Base(os.LookupEnv)
 	if !ok {
-		return "", errors.New("no state directory: XDG_STATE_HOME or HOME must be an absolute path")
+		return "", errors.New("no state directory: " + logsink.BaseVariables() + " must be an absolute path")
 	}
 	return filepath.Join(base, "dotfiles", "agent-hooks"), nil
 }
 
-// switchLink points root's current/<home>/agent-hook at the release target
-// names, resolved: a new symlink under a temporary name, renamed over the old
-// one. It syncs the parent of each directory it makes, and the link's
-// directory after the rename, so the link reaches the disk named. It returns
-// the old target, or "" when there was none.
 // linkName is the name of the stable link a home's registrations run. It
 // is the release binary's own name, so one spelling runs through the
 // switch, the ownership rule, gc and doctor.
@@ -85,6 +80,11 @@ func linkName() string {
 	return binaryName(hostTarget())
 }
 
+// switchLink points root's current/<home>/agent-hook at the release target
+// names, resolved: a new symlink under a temporary name, renamed over the old
+// one. It syncs the parent of each directory it makes, and the link's
+// directory after the rename, so the link reaches the disk named. It returns
+// the old target, or "" when there was none.
 func switchLink(disk releaseDisk, root, home, target string) (string, error) {
 	target, err := filepath.Abs(target)
 	if err != nil {
@@ -157,7 +157,7 @@ func isRelease(root, target string) error {
 	if err != nil {
 		return err
 	}
-	if !stat.Mode().IsRegular() || filepath.Base(target) != binaryName(hostTarget()) {
+	if !stat.Mode().IsRegular() || filepath.Base(target) != linkName() {
 		return fmt.Errorf("not a release binary: %s", target)
 	}
 	dir := filepath.Dir(target)

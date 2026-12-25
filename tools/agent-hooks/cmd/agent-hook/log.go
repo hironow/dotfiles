@@ -85,7 +85,7 @@ func printLog(args []string, stdout, stderr io.Writer, lookupEnv func(string) (s
 	}
 	base, ok := logsink.Base(lookupEnv)
 	if !ok {
-		_, _ = fmt.Fprintln(stderr, "agent-hook log: no state directory: XDG_STATE_HOME or HOME must be an absolute path")
+		_, _ = fmt.Fprintf(stderr, "agent-hook log: no state directory: %s must be an absolute path\n", logsink.BaseVariables())
 		return 1
 	}
 	// OpenFileSink makes what is missing; a reader should not.

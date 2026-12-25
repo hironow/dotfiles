@@ -31,6 +31,15 @@ func Dir(base string) string { return filepath.Join(base, "dotfiles", PrivateDir
 // LogsDir is where the day files are, under an absolute base.
 func LogsDir(base string) string { return filepath.Join(Dir(base), "logs") }
 
+// BaseVariables names what Base reads, for the message of a run that finds
+// no base.
+func BaseVariables() string {
+	if runtime.GOOS == "windows" {
+		return "LOCALAPPDATA"
+	}
+	return "XDG_STATE_HOME or HOME"
+}
+
 // Base returns an absolute state directory from lookupEnv (os.LookupEnv in the binary).
 // Windows uses LOCALAPPDATA. Unix prefers XDG_STATE_HOME, then HOME/.local/state.
 func Base(lookupEnv func(string) (string, bool)) (string, bool) {
