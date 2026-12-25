@@ -200,3 +200,31 @@ def test_a_sync_ends_with_a_list_only_for_guards_that_run(
     ending = policy.ending(replace(CODEX, **change), awaited, trusted)
 
     assert (ending.awaited, ending.lists, ending.problem) == expected
+
+
+NPM = "/opt/npm/node_modules"
+
+
+@pytest.mark.parametrize(
+    ("programs", "command", "harness"),
+    [
+        (["claude.exe"], None, "claude"),
+        (["codex"], "codex app-server", "codex"),
+        (["C:\\Tools\\Codex.EXE"], None, "codex"),
+        # Claude Code's own installer names the file after its version
+        (["2.1.322", "/h/.local/share/claude/versions/2.1.322"], "", "claude"),
+        (["node"], f"node {NPM}/@openai/codex/bin/codex.js -m x", "codex"),
+        (["/usr/bin/bun"], f"bun {NPM}/@anthropic-ai/claude-code/cli.js", "claude"),
+        (["MainThread", "/usr/bin/node"], "node /usr/local/bin/claude", "claude"),
+        (["node.exe"], '"C:\\n\\node.exe" "C:\\my npm\\codex.js" exec', "codex"),
+        (["node"], None, "claude codex"),  # its arguments cannot be read
+        (["node"], "node /h/.claude/plugins/x/server.js --for codex", ""),
+        (["node"], f"node {NPM}/@openai/codex-sdk/index.js", ""),
+        (["/h/claude/bin/python3"], "python3 /h/bin/claude", ""),
+        (["claude-docs"], None, ""),
+    ],
+)
+def test_a_process_is_a_harness_by_its_program_or_its_entry_script(
+    programs, command, harness
+):
+    assert policy.harnesses(programs, command) == set(harness.split())

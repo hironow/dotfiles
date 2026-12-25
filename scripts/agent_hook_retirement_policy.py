@@ -11,11 +11,25 @@ docs/plan/agent-hooks-script-retirement.md, and
 glossary/Spec/script_retirement.qnt checks them.
 """
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 # The next step of a home, and what a list waits for: the older guards leave
 # the registration, then the script files go, then nothing is left to do.
 GUARDS, FILES, DONE = "guards", "files", "done"
+
+CLAUDE, CODEX = "claude", "codex"
+_PROGRAM = re.compile(r"(?i)(?:^|[\\/])(claude|codex)(?:\.exe)?$")
+# Claude Code's own installer names the program after its version.
+_VERSION = re.compile(r"(?i)[\\/](claude)[\\/]versions[\\/][^\\/]+$")
+_RUNTIME = re.compile(r"(?i)(?:^|[\\/])(?:node|nodejs|bun)(?:\.exe)?$")
+# A runtime's argument that is an entry script: in the harness's package, or
+# the command that a package manager made for it.
+_ENTRY = re.compile(
+    r"(?i)[\\/]@anthropic-ai[\\/](claude)-code[\\/]|[\\/]@openai[\\/](codex)[\\/]"
+    r"|[\\/](claude|codex)(?:\.[cm]?js|\.exe)?(?=[\"'\s]|$)"
+)
 
 
 @dataclass(frozen=True)
@@ -153,3 +167,25 @@ def ending(
         return Ending(None, "", "no guard of this home runs" if alone else "")
     step = _next_step(home)
     return Ending(kept, "" if kept is not None or step == DONE else step, "")
+
+
+def harnesses(programs: Sequence[str], command: str | None) -> frozenset[str]:
+    """Which harness a process is: by what its program is called (`programs`
+    holds every name the OS has for it), or, for node and bun, by an entry
+    script on its command line. One whose command line cannot be read (None)
+    counts as both: to wait for too much is safe."""
+    named = {
+        found[1].lower()
+        for program in programs
+        if (found := _PROGRAM.search(program) or _VERSION.search(program))
+    }
+    if named or not any(_RUNTIME.search(program) for program in programs):
+        return frozenset(named)
+    if command is None:
+        return frozenset({CLAUDE, CODEX})
+    return frozenset(
+        name.lower()
+        for found in _ENTRY.finditer(command)
+        for name in found.groups()
+        if name
+    )
