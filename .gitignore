@@ -119,6 +119,7 @@ tools/simple-server/simple-server.exe
 /output/run-hidden/
 /output/disk-gc/
 /output/doctor/
+/output/jev/
 
 # Stray `bunx skills` output. The CLI's real lock is ~/.agents/.skill-lock.json
 # in the agent home (dot-prefixed, singular); running the CLI from the repo root
