@@ -16,7 +16,7 @@
 //
 // 守りの宣言は番号で表す。0 は script、1 と 2 は agent-hook の守りの、古い宣言と新しい宣言。
 //
-// 外からの邪魔(人の操作、巻き戻し、守りの宣言の変更、停止、信頼の失敗)は、合わせて BUDGET 回まで。
+// 外からの邪魔(人の操作、巻き戻し、守りの宣言の変更、停止、信頼の失敗、Codex が答えないこと)は、合わせて BUDGET 回まで。
 module script_retirement {
   // true: harness は、信頼した宣言だけを動かす(Codex)。false: 宣言を全部動かす(Claude)。
   const TRUST: bool
@@ -214,6 +214,18 @@ module script_retirement {
     seen' = seen, unseen' = unseen, processes' = processes,
   }
 
+  // Codex が答えない。始めなら、段を進めずに登録へ行く。終わりなら、一覧を作らない。どちらでも、
+  // 守りが宣言に在る限り、いまの一覧を残す。
+  action cannotAsk = all {
+    TRUST, at == "decide" or at == "ask", budget > 0,
+    at' = if (at == "ask") "idle" else if (DECIDES_FIRST) "register" else "ask",
+    seen' = if (at == "ask") Set() else seen, budget' = budget - 1,
+    waiting' = if (listed and declared.contains(wanted)) waiting else NO_LIST,
+    declared' = declared, trusted' = trusted, guardOn' = guardOn, files' = files,
+    installed' = installed, wanted' = wanted,
+    unseen' = unseen, processes' = processes,
+  }
+
   action syncStops = all {
     at != "idle", budget > 0,
     at' = "idle", seen' = Set(), budget' = budget - 1,
@@ -291,7 +303,7 @@ module script_retirement {
   action step = any {
     starts(1), starts(2), ends(1), ends(2),
     syncMoves,
-    trustFails, syncStops,
+    trustFails, syncStops, cannotAsk,
     personDisables, personEnables, uninstalls, installs, rollsBack, guardChanges,
     guardIsLost(true), guardIsLost(false),
   }
