@@ -2880,7 +2880,23 @@ mod? glossary
 
 # The glossary's gate with the pinned Quint. `just check` leaves it out: it also
 # runs in the dev container, which has no Lean. CI runs it in glossary.yaml.
+# Every model check asks an Apalache server. Starting one takes longer than most
+# checks, so one server serves the whole gate; without its jar, Quint starts its own.
 [doc('Check the provable glossary: Lean proofs, TLC, code anchors, generated documents (needs Lean and Java)')]
 [group('gate')]
+[script]
 glossary-check:
-    QUINT={{ quote(QUINT) }} just glossary check
+    set -euo pipefail
+    export QUINT={{ quote(QUINT) }}
+    export APALACHE_PORT="${APALACHE_PORT:-8822}"
+    accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$APALACHE_PORT") 2>/dev/null; }
+    version="$($QUINT verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /default: "[^"]+"/) {print substr($0, RSTART + 10, RLENGTH - 11); exit}')"
+    jar="${QUINT_HOME:-$HOME/.quint}/apalache-dist-$version/apalache/lib/apalache.jar"
+    if ! accepts && [ -f "$jar" ]; then
+      (cd glossary && exec java -Xmx4096m -jar "$jar" server --port="$APALACHE_PORT") >/dev/null 2>&1 &
+      server=$!
+      trap 'kill "$server" 2>/dev/null || true' EXIT
+      for _ in $(seq 60); do accepts && break; sleep 1; done
+    fi
+    if accepts; then export QUINT_APALACHE_SERVER=manage; fi
+    just glossary check
