@@ -155,7 +155,7 @@ MACHINE_LOCAL_SETTINGS = "settings.sync-local.json"
 
 # Directories to sync directly (in addition to ROOT_AGENTS_* files).
 # Skills are NOT synced: the bunx skills CLI owns the store and
-# scripts/skills_lock.py places them into every consumer home (ADR 0043).
+# `just skills-place` puts them into every consumer home (ADR 0043).
 SYNC_DIRECTORIES = ["commands", "agents"]
 
 

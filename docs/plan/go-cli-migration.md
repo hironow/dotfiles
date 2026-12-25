@@ -61,7 +61,7 @@
 | `tools/dig-all.sh`、`tools/dns-migration-check.sh` | 551 | 新しい CLI `tools/dns-records` |
 | `scripts/gcp_cost_audit.py` | 626 | 新しい CLI。`gcloud` は port の後ろに置く |
 | `emulator/scripts/check-gcloud-auth.sh` | 494 | 新しい CLI |
-| `scripts/skills_lock.py` | 899 | 段階 3 の doctor と一緒に移す(下の「段階 2 で決めたこと」) |
+| `scripts/skills_lock.py` | 899 | `tools/doctor/cmd/skills-lock` に移した。doctor の検査が読む所だけが、まだ Python に残っている |
 | `scripts/ollama_host.py` | 1,669 | 新しい CLI `tools/ollama-host`。段階 3 の後、いちばん最後に移す(下の「段階 2 で決めたこと」) |
 
 上から順に進める。ほかから import されず、状態を持たないものを先にした。
@@ -589,16 +589,16 @@ skill の仕組みは 3 つの場所からなる。
 - 人が直した複製は残し、`kept` として報告する。`--force` のときだけ置き換える。
 - 1 件の置き換えは、まず一時名で作り、古いものを退避名に rename し、一時名を本名に rename し、最後に退避を消す。途中で失敗したら古いものを戻す。**ただし名前は固定にしない**(下の「名前を毎回変える」)。
 
-**途中で止まったとき**に何が残るかを、はっきりさせる。
+**途中で止まったとき**に何が残るかを、はっきりさせる。元の誤りの行番号は、`ae0b559e` のものである。
 
 - **元の誤り(中身が消える)**: `_swap_in`(`scripts/skills_lock.py:433`)は、古いものを `.<name>.skills-lock-old` へ rename してから、新しいものを本名へ rename する。**この 2 つの rename の間で止まると、本名が無い**。そして次の回は、置き換えを始める前に `tmp` と `backup` を**両方とも消す**(`scripts/skills_lock.py:428`)。人が直した複製がそこにあったなら、その直しは誰にも戻せない。store から作り直せるのは、store と同じ中身のときだけである。
 - 宣言から外れた skill は、次の回のどの繰り返しにも入らないので、本名が無いまま `.<name>.skills-lock-old` だけが残り続ける。その home は、その skill を黙って失う。
 - **Go の直し方(復旧の手順)**。home ごとの鍵を取った直後、どの配置よりも先に、`<home>/skills/` の**フォルダー全体**を見る。宣言の 1 件ずつではなく、残っている名前から見る。宣言から外れた skill も拾うためである。
 - **名前を毎回変える(固定名をやめる)。** いまの Python は `.<name>.skills-lock-tmp` と `.<name>.skills-lock-old` という**決まった名前**を使う。決まっているから、人が同じ名前のファイルを置けば、こちらの残りものと見分けがつかない。**止まる場所しだいで、人のファイルが backup と取り違えられて消える**: 人が `.notes.skills-lock-old` を持っているところへ `notes` の置き換えが来て、記録(`next`)を書いた直後、最初の rename より前に止まると、次の回はその名前を「自分の backup」として扱う。
-- だから Go は、**1 回の置き換えごとに、一時名と退避名をその場で作る**(`.<name>.skills-lock-<16 桁の乱数>.tmp` と `....old`)。そして**その 2 つの名前を、置き換えを始める前に記録の項目へそのまま書く**。復旧は、**記録の項目に書いてある名前にしか触らない**。名前の形だけで判断することは、どこでもしない。
+- だから Go は、**1 回の置き換えごとに、一時名と退避名をその場で作る**(`.<name>.skills-lock-<16 桁の乱数>.tmp` と `....old`)。そして**その 2 つの名前を、一時名を作る前に記録の項目へそのまま書く**。復旧は、**記録の項目に書いてある名前にしか触らない**。名前の形だけで判断することは、どこでもしない。
 - **いまの Python の固定名は、Go にとって意味を持たない。** `.<name>.skills-lock-tmp` と `.<name>.skills-lock-old` が残っていても、記録に名前が無い以上、Go は消しも rename もしない。1 行で報告するだけにする。移植の前に止まった Python の残りものも、人のファイルも、同じ扱いになる。
 
-記録の項目は、置き換えを始める前にこうなる。
+記録の項目は、最初の rename の前にこうなる。
 
 ```json
 {"<name>": {"mode": "copy", "fingerprint": "<前に置いたもの。無いこともある>", "next": "<これから置く>",
@@ -612,12 +612,12 @@ skill の仕組みは 3 つの場所からなる。
 | 項目の `tmp` と同じ名前 | 有る | どちらでも | 消す。本名に入る前のものなので、失うものは無い |
 | 記録のどの項目にも無い名前 | 無い | どちらでも | **触らない**。1 行だけ出す: `⚠️ 身に覚えの無い置き換えの残り: <home>/skills/<その名前>`(固定名の `.skills-lock-tmp` と `.skills-lock-old` も、ここに入る) |
 
-宣言から外れていても、記録の項目があれば戻す。戻した件は `recovered` として報告する。復旧が終わってから、いつもの配置に進む。置き換えが終わったら、`tmp` と `backup` は `next` といっしょに記録から消す。
+宣言から外れていても、記録の項目があれば戻す。戻した件は `recovered` として報告する。本名に在るものが `next` と同じなら、置き終えていたので、`next` を `fingerprint` にする。復旧が終わってから、いつもの配置に進む。置き換えが終わったら、`tmp` と `backup` は `next` といっしょに記録から消す。
 
 - **記録そのものが読めないとき**は、**何も戻さず、何も消さず、その home には 1 つも配置しない**。`⚠️ <home>/skills/.skills-lock-state.json が読めないので、この home は触らない` と出し、ほかの home へ進む。`place` 全体は解決しない件があるとして 1 で終わる。記録が読めないまま置き換えると、人の複製を自分のものと間違えるおそれがあるので、安全側に倒す。
 
 - **元の誤り(印が合わなくなる)**: 記録(`.skills-lock-state.json`)は、全部の home を回り終えてから 1 回だけ書く(`scripts/skills_lock.py:526`)。複製を置いた直後に止まると、記録には**前の fingerprint** が残る。home ごとに書いても、複製と記録の間に隙間がある限り同じことが起きる。その後に store が変われば、次の回は「記録とも store とも違う」として、自分で置いた複製を人のものと見なし、以後ずっと `kept` にして触らない。
-- **Go の直し方(先に書く)**。置き換えの前に、**これから置く fingerprint を `next` として足すだけ**にする。`fingerprint`(この道具が前に置いたもの)は、そこに在るものをそのまま残し、無ければ無いままにする。置き換えの後に、`next` を `fingerprint` にして `next` を消す。
+- **Go の直し方(先に書く)**。最初の rename の前に、**これから置く fingerprint を `next` として足すだけ**にする。`next` は、store からではなく、一時名へ写し終えたものから計算する(写している間に store が変わりうる)。`fingerprint`(この道具が前に置いたもの)は、そこに在るものをそのまま残し、無ければ無いままにする。置き換えの後に、`next` を `fingerprint` にして `next` を消す。
 
 ```json
 前:   {"<name>": {"mode": "copy", "fingerprint": "<前に置いたもの。無いこともある>", "next": "<これから置く>"}}
@@ -781,8 +781,9 @@ commit でいうと、1 から 5 と 7、8、10 は Jev を待たない。6 は 
 | `next` を先に書けば、複製を置いた直後に止まっても、次の回は自分の複製と認める | 直した設計の証明。**いまの設計(後から 1 回書く)は反例**。home ごとに書くだけでは直らない |
 | その停止の後に人が直した複製は、`fingerprint` とも `next` とも違うので `kept` になる | 証明 |
 | store そのものを link 越しに見ている consumer は、決して触らない | 証明 |
-| 鍵が無いと、上の 1・3・5 が破れる | `place` を 2 つにしたモデルで反例 |
-| 鍵があると、上の全部が成り立つ | 全状態の検査 |
+| 鍵が無いと、人が直した複製が `--force` 無しに置き換わり、自分の複製を取り違え、退避が戻らないことがある | `place` を 2 つにしたモデルで反例 |
+| 鍵があると、上の全部が成り立つ | 全状態の検査(209,952 状態) |
+| `next` を store から計算するか、復旧で `next` を `fingerprint` にしないと、自分の複製を人のものと取り違える | 反例(2026-12-25、commit 5 のモデルで見つけ、設計に足した) |
 
 #### 本 2: plugin の移行の記録
 
@@ -843,7 +844,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
 | 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
 | 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
-| 7 | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
+| 7(済) | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8 | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
 | 10 | 後始末 | `doctor npm-rogue --prune` と `doctor python-retired --prune` を足し、`just prune-rogue-npm-globals` と `just prune-retired-python-tools` をその binary に向ける。`repo-lint` の `justfile` の規則もそこへ向け直す。`cli_boundary.py` の `TARGETS` に載せ、`shell-decisions.txt` と `mutation-survivors.txt` を書き、`tools/README.md` と runbook を直す | `rogue_npm_globals.sh`、`retired_python_tools.sh` とそのテスト(`tests/unit/test_{rogue_npm_globals,retired_python_tools}.py`) | 不要 |

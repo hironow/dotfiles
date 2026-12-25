@@ -10,3 +10,5 @@ Add one line for every theorem that a claim cites as evidence. -/
 #print axioms Glossary.DiskCleanup.readings_differ
 #print axioms Glossary.DiskCleanup.readings_agree
 #print axioms Glossary.DiskCleanup.book_check
+#print axioms Glossary.AgentHomeWrites.terms_wellFormed
+#print axioms Glossary.AgentHomeWrites.book_check

@@ -74,7 +74,7 @@ def _sources() -> list[Path]:
 
 def test_the_scan_sees_our_code() -> None:
     names = {path.relative_to(ROOT).as_posix() for path in _sources()}
-    assert "scripts/skills_lock.py" in names
+    assert "scripts/sync_agents.py" in names
     assert "tools/rttm/to_eaf.py" in names
     assert "ROOT_AGENTS_hooks_rtk-hook-claude.py" in names
 

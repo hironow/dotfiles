@@ -5,7 +5,7 @@ only in the target directory (not in dotfiles source or manifest).
 
 Orphan detection applies to the synced directories (`commands`, `agents`).
 `skills` is not synced at all since ADR 0043 (the bunx skills CLI and
-scripts/skills_lock.py own it); see test_sync_ignores_skills.py.
+`just skills-place` own it); see test_sync_ignores_skills.py.
 """
 
 import sys
