@@ -7,6 +7,9 @@ import Glossary.Claim
 sync、取り付け、取り外しのどれかで起きる。macOS と Linux では `scripts/agent_hook_*.py`、
 Windows では `tools/agent-hooks` の `homesync`(Go)が行い、どちらも同じ規則に従う
 ([計画](../../docs/plan/agent-hooks-windows.md)の「W2, the design」)。
+
+最後の文脈は、切り替えが済んだ home から script を撤去する仕事の言葉である。まだコードは無い
+([計画](../../docs/plan/agent-hooks-go.md)の PR 5)。
 -/
 
 namespace Glossary.HookWiring
@@ -17,10 +20,11 @@ inductive Term where
   | sync | install | uninstall | uninstallMark | keep
   | switch | stage | journal | restore | settlement | switchInterruption | switchLock
   | releaseCleanup
+  | scriptSet | formerGuard | scriptRetirement | awaitedProcesses | retirementGate
   deriving DecidableEq, Repr
 
 inductive Ctx where
-  | home | switching
+  | home | switching | retirement
   deriving DecidableEq, Repr
 
 open Term
@@ -141,7 +145,24 @@ def terms : List (Entry Term Ctx) := [
     gloss := "`just agent-hooks-gc`。どの固定の link も、登録も、切り替えの記録も名指さない release を消すこと。ID がどこかに書いてあれば、残す",
     defDeps := [release, stableLink, registration, journal],
     anchors := ["scripts/agent_hook_sync.py#def release_references(",
-                "tools/agent-hooks/internal/releasecleanup/releasecleanup.go#func Unreferenced("] }
+                "tools/agent-hooks/internal/releasecleanup/releasecleanup.go#func Unreferenced("] },
+
+  -- 撤去
+  { id := scriptSet, label := "script の一式", context := .retirement,
+    gloss := "home の `hooks/` に在る、我々の script のファイル全部。登録が名指すのは一部だけだが、名指された script が、隣の別の script を探す。だから、残すか消すかは、いつも全部まとめて決める",
+    defDeps := [scriptHooks] },
+  { id := formerGuard, label := "前の守り", context := .retirement,
+    gloss := "登録に残っている我々の守りの組のうち、いまの release が書く宣言と違うもの。script の守りと、宣言が変わる前の agent-hook の守りの 2 種類が在る",
+    defDeps := [scriptHooks, guards, release] },
+  { id := scriptRetirement, label := "script の撤去", context := .retirement,
+    gloss := "home から前の守りを外し、その後で script の一式を消すこと。1 回の sync ではどちらか一方しかしない。消すのは、外したときに走っていた process が全部終わってからである",
+    defDeps := [formerGuard, scriptSet, sync] },
+  { id := awaitedProcesses, label := "待つ process の一覧", context := .retirement,
+    gloss := "撤去の次の段が、終わりを待つ process の一覧。home ごとに 1 つ。どちらの段のものか、いまの守りの宣言の hash、process ごとの印を持つ。印は、番号と、OS が出す始まりの値の組で、時刻としては比べない。agent-hook の守りが動くと確かめた後に作る。守りが動いていないと分かったとき、守りを足すか信頼するとき、関門を通ったときに捨てる",
+    defDeps := [scriptRetirement, guards, trust] },
+  { id := retirementGate, label := "撤去の関門", context := .retirement,
+    gloss := "撤去を次の段に進めてよいかの判定。sync の始めに行う。待つ process の一覧が在り、agent-hook の守りが動いていて、一覧の process が全部終わっていれば、開く。一覧に無い process は、agent-hook の守りが動き始めてから始まったので、待たない",
+    defDeps := [scriptRetirement, awaitedProcesses] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)
@@ -200,6 +221,13 @@ theorem uninstall_needs_no_release :
 def switching (main invariant : String) : QuintRef :=
   { file := "Spec/hook_switch.qnt", main, invariant }
 
+def retiring (main invariant : String) : QuintRef :=
+  { file := "Spec/script_retirement.qnt", main, invariant }
+
+/-- いつかは起きる、という性質。 -/
+def retiringAtLast (main property : String) : QuintRef :=
+  { file := "Spec/script_retirement.qnt", main, invariant := property, temporal := true }
+
 def claims : List (Claim Term) := [
   { about := [release, registration, switch],
     statement := "用語集に、ID の重なり、無い語への参照、循環する定義は無い",
@@ -250,7 +278,65 @@ def claims : List (Claim Term) := [
   { about := [registration, restore],
     statement := "登録を確かめずに書いても、人の直しは消えない",
     verdict := .counterexample,
-    evidence := .violated (switching "switch_writes_blindly" "personsEditKept") }
+    evidence := .violated (switching "switch_writes_blindly" "personsEditKept") },
+
+  -- 決めた撤去
+  { about := [scriptRetirement, retirementGate, trust],
+    statement := "決めた関門で撤去すれば、Codex のどの process も、始まったときの宣言を使っても、いまの宣言を読み直しても、守りが 1 つは動く(外からの邪魔が 3 回まで、process が 2 つのモデル。agent-hook の守りが切られるか無くなるのは、前の守りが在る間だけとする)",
+    verdict := .proved, evidence := .holds (retiring "retire_codex" "everyProcessIsGuarded") },
+  { about := [scriptRetirement, retirementGate, scriptSet],
+    statement := "決めた関門で撤去すれば、走っている Codex の process が名指す script は、必ず在る",
+    verdict := .proved, evidence := .holds (retiring "retire_codex" "noScriptIsMissing") },
+  { about := [scriptRetirement, retirementGate],
+    statement := "sync が走り続け、待たれている process がいつかは終わり、人が守りを外したままにしなければ、Codex の撤去はいつか終わる。その間に、新しい process がいくつ始まってもよい",
+    verdict := .proved, evidence := .holds (retiringAtLast "retire_codex" "theRetirementFinishes") },
+  { about := [scriptRetirement, retirementGate],
+    statement := "信頼の手順が無い Claude でも、決めた関門で撤去すれば、どの process も守られる",
+    verdict := .proved, evidence := .holds (retiring "retire_claude" "everyProcessIsGuarded") },
+  { about := [scriptRetirement, retirementGate, scriptSet],
+    statement := "信頼の手順が無い Claude でも、走っている process が名指す script は、必ず在る",
+    verdict := .proved, evidence := .holds (retiring "retire_claude" "noScriptIsMissing") },
+  { about := [scriptRetirement, retirementGate],
+    statement := "信頼の手順が無い Claude でも、同じ条件で、撤去はいつか終わる",
+    verdict := .proved, evidence := .holds (retiringAtLast "retire_claude" "theRetirementFinishes") },
+
+  -- 比べた撤去
+  { about := [scriptRetirement, awaitedProcesses],
+    statement := "一覧を作らず、次の sync で前の守りを外しても、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_at_the_next_sync" "everyProcessIsGuarded") },
+  { about := [scriptRetirement, awaitedProcesses, scriptSet],
+    statement := "一覧を作らず、次の sync で script の一式を消しても、走っている Claude の process が名指す script は在る",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_claude_at_the_next_sync" "noScriptIsMissing") },
+  { about := [scriptRetirement, awaitedProcesses],
+    statement := "一覧の代わりに、process が 1 つも走っていないことを待っても、撤去はいつか終わる",
+    verdict := .counterexample,
+    evidence := .violated (retiringAtLast "retire_when_nobody_runs" "theRetirementFinishes") },
+  { about := [awaitedProcesses, trust],
+    statement := "守りが動くと確かめる前に一覧を作っても、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_lists_first" "everyProcessIsGuarded") },
+  { about := [awaitedProcesses, trust],
+    statement := "一覧を作った後は、守りが動くかを確かめなくても、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_never_asks_again" "everyProcessIsGuarded") },
+  { about := [awaitedProcesses, trust],
+    statement := "sync が守りを足し、信頼した後で、守りが動くと確かめてから外せば、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_decides_last" "everyProcessIsGuarded") },
+  { about := [awaitedProcesses, trust],
+    statement := "sync の始めに守りが動くと確かめれば、その後で守りを足し直すときに一覧を残しても、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_keeps_the_list_when_adding" "everyProcessIsGuarded") },
+  { about := [formerGuard, trust],
+    statement := "守りの宣言が変わったとき、新しい宣言をその場で前の守りと置き換えても、どの process も守られる",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_replaces_the_guard" "everyProcessIsGuarded") },
+  { about := [awaitedProcesses, trust],
+    statement := "人が守りを切り、次の sync の前に戻しても、どの process も守られる(決めた関門の、知られた限界)",
+    verdict := .counterexample,
+    evidence := .violated (retiring "retire_with_an_unseen_toggle" "everyProcessIsGuarded") }
 ]
 
 def book : Book Term Ctx :=

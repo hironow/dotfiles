@@ -246,6 +246,11 @@
 | 切り替えの停止 | `switchInterruption` | switching | 切り替えが、どこかの段で止まること。process が落ちる、machine が落ちる、人が止める、書き込みが失敗する、のどれでも起きる。harness は止まらず、そのときの登録で動き続ける | 切り替え, 段 |  |
 | 切り替えの鍵 | `switchLock` | switching | 切り替えと release の掃除を、machine で同時に 1 つに限るもの。`switch.lock`。決着の前に取り、sync が記録を書き終えるまで持つ。process が終わるか落ちると、OS が外す | 決着 |  |
 | release の掃除 | `releaseCleanup` | switching | `just agent-hooks-gc`。どの固定の link も、登録も、切り替えの記録も名指さない release を消すこと。ID がどこかに書いてあれば、残す | release, 固定の link, 登録, 切り替えの記録 |  |
+| script の一式 | `scriptSet` | retirement | home の `hooks/` に在る、我々の script のファイル全部。登録が名指すのは一部だけだが、名指された script が、隣の別の script を探す。だから、残すか消すかは、いつも全部まとめて決める | script の hook |  |
+| 前の守り | `formerGuard` | retirement | 登録に残っている我々の守りの組のうち、いまの release が書く宣言と違うもの。script の守りと、宣言が変わる前の agent-hook の守りの 2 種類が在る | script の hook, agent-hook の hook, release |  |
+| script の撤去 | `scriptRetirement` | retirement | home から前の守りを外し、その後で script の一式を消すこと。1 回の sync ではどちらか一方しかしない。消すのは、外したときに走っていた process が全部終わってからである | 前の守り, script の一式, sync |  |
+| 待つ process の一覧 | `awaitedProcesses` | retirement | 撤去の次の段が、終わりを待つ process の一覧。home ごとに 1 つ。どちらの段のものか、いまの守りの宣言の hash、process ごとの印を持つ。印は、番号と、OS が出す始まりの値の組で、時刻としては比べない。agent-hook の守りが動くと確かめた後に作る。守りが動いていないと分かったとき、守りを足すか信頼するとき、関門を通ったときに捨てる | script の撤去, agent-hook の hook, 信頼 |  |
+| 撤去の関門 | `retirementGate` | retirement | 撤去を次の段に進めてよいかの判定。sync の始めに行う。待つ process の一覧が在り、agent-hook の守りが動いていて、一覧の process が全部終わっていれば、開く。一覧に無い process は、agent-hook の守りが動き始めてから始まったので、待たない | script の撤去, 待つ process の一覧 |  |
 
 ### 主張
 
@@ -261,4 +266,19 @@
 | 反例あり | 記録を書かない切り替えでも、止まった後の home は、前の姿か後の姿のどちらかである | 切り替え, 切り替えの記録, 切り替えの停止 | Quint 反例: `Spec/hook_switch.qnt` `switch_without_journal.oldOrNew` |
 | 反例あり | 登録を link より先に変えても、agent-hook を指す登録の先には、必ず release が在る | 段, 固定の link, agent-hook の hook | Quint 反例: `Spec/hook_switch.qnt` `switch_registers_first.guardsNameARelease` |
 | 反例あり | 登録を確かめずに書いても、人の直しは消えない | 登録, 復元 | Quint 反例: `Spec/hook_switch.qnt` `switch_writes_blindly.personsEditKept` |
+| 証明済み | 決めた関門で撤去すれば、Codex のどの process も、始まったときの宣言を使っても、いまの宣言を読み直しても、守りが 1 つは動く(外からの邪魔が 3 回まで、process が 2 つのモデル。agent-hook の守りが切られるか無くなるのは、前の守りが在る間だけとする) | script の撤去, 撤去の関門, 信頼 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_codex.everyProcessIsGuarded` |
+| 証明済み | 決めた関門で撤去すれば、走っている Codex の process が名指す script は、必ず在る | script の撤去, 撤去の関門, script の一式 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_codex.noScriptIsMissing` |
+| 証明済み | sync が走り続け、待たれている process がいつかは終わり、人が守りを外したままにしなければ、Codex の撤去はいつか終わる。その間に、新しい process がいくつ始まってもよい | script の撤去, 撤去の関門 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_codex.theRetirementFinishes` |
+| 証明済み | 信頼の手順が無い Claude でも、決めた関門で撤去すれば、どの process も守られる | script の撤去, 撤去の関門 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_claude.everyProcessIsGuarded` |
+| 証明済み | 信頼の手順が無い Claude でも、走っている process が名指す script は、必ず在る | script の撤去, 撤去の関門, script の一式 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_claude.noScriptIsMissing` |
+| 証明済み | 信頼の手順が無い Claude でも、同じ条件で、撤去はいつか終わる | script の撤去, 撤去の関門 | Quint + TLC 全状態: `Spec/script_retirement.qnt` `retire_claude.theRetirementFinishes` |
+| 反例あり | 一覧を作らず、次の sync で前の守りを外しても、どの process も守られる | script の撤去, 待つ process の一覧 | Quint 反例: `Spec/script_retirement.qnt` `retire_at_the_next_sync.everyProcessIsGuarded` |
+| 反例あり | 一覧を作らず、次の sync で script の一式を消しても、走っている Claude の process が名指す script は在る | script の撤去, 待つ process の一覧, script の一式 | Quint 反例: `Spec/script_retirement.qnt` `retire_claude_at_the_next_sync.noScriptIsMissing` |
+| 反例あり | 一覧の代わりに、process が 1 つも走っていないことを待っても、撤去はいつか終わる | script の撤去, 待つ process の一覧 | Quint + TLC 反例: `Spec/script_retirement.qnt` `retire_when_nobody_runs.theRetirementFinishes` |
+| 反例あり | 守りが動くと確かめる前に一覧を作っても、どの process も守られる | 待つ process の一覧, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_lists_first.everyProcessIsGuarded` |
+| 反例あり | 一覧を作った後は、守りが動くかを確かめなくても、どの process も守られる | 待つ process の一覧, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_never_asks_again.everyProcessIsGuarded` |
+| 反例あり | sync が守りを足し、信頼した後で、守りが動くと確かめてから外せば、どの process も守られる | 待つ process の一覧, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_decides_last.everyProcessIsGuarded` |
+| 反例あり | sync の始めに守りが動くと確かめれば、その後で守りを足し直すときに一覧を残しても、どの process も守られる | 待つ process の一覧, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_keeps_the_list_when_adding.everyProcessIsGuarded` |
+| 反例あり | 守りの宣言が変わったとき、新しい宣言をその場で前の守りと置き換えても、どの process も守られる | 前の守り, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_replaces_the_guard.everyProcessIsGuarded` |
+| 反例あり | 人が守りを切り、次の sync の前に戻しても、どの process も守られる(決めた関門の、知られた限界) | 待つ process の一覧, 信頼 | Quint 反例: `Spec/script_retirement.qnt` `retire_with_an_unseen_toggle.everyProcessIsGuarded` |
 
