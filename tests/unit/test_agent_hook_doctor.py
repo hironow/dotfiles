@@ -9,6 +9,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1554,3 +1555,23 @@ def test_the_powershell_found_is_reported_and_its_absence_warned() -> None:
     assert ("INFO", "PowerShell: C:/pwsh.exe") in _lines(found, "windows")
     missing = check.Facts(system="windows", windows=check.Windows(symlinks=True))
     assert [line for line in _lines(missing, "windows") if line[0] == "WARN"]
+
+
+@pytest.mark.parametrize(
+    ("problem", "symlinks"), [(FileNotFoundError, False), (PermissionError, None)]
+)
+def test_a_missing_developer_mode_value_means_it_is_off(
+    monkeypatch: pytest.MonkeyPatch, problem: type[OSError], symlinks: bool | None
+) -> None:
+    """Windows writes the value when a person first uses the switch, so a
+    machine without the value has Developer Mode off. Only a value that
+    cannot be read is unknown."""
+
+    def open_key(*_args: object) -> None:
+        raise problem
+
+    registry = SimpleNamespace(
+        OpenKey=open_key, HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2
+    )
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    assert check._gather_windows().symlinks is symlinks

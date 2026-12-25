@@ -852,6 +852,8 @@ def _gather_windows() -> Windows:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
             value, _ = winreg.QueryValueEx(key, name)
         symlinks = bool(value)
+    except FileNotFoundError:
+        symlinks = False  # Windows writes the value at the switch's first use.
     except OSError:
         symlinks = None
     autorun = []
