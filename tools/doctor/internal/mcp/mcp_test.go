@@ -154,6 +154,18 @@ func TestAPlainClaudeAndTheOneOfAHomeGetAnEnvironmentOfTheirOwn(t *testing.T) {
 	}
 }
 
+func TestTheAgentOfAHomeRunsInThatHome(t *testing.T) {
+	const user = "/home/me"
+	if got := mcp.ClaudeHomes(user, []string{".claude-work"})[0].Folder(user); got != "/home/me/.claude-work" {
+		t.Errorf("the claude of a home runs in %s", got)
+	}
+	for _, kind := range mcp.Kinds() {
+		if got := (mcp.Place{Kind: kind}).Folder(user); got != user {
+			t.Errorf("%s runs in %s, want the user's home", kind, got)
+		}
+	}
+}
+
 func TestTheRegistriesOfThisUser(t *testing.T) {
 	var got []string
 	for _, place := range mcp.Places("/home/me", []string{".claude", ".claude-work"}, []string{"CODEX_HOME=/codex", "PI_CODING_AGENT_DIR="}) {

@@ -103,6 +103,15 @@ func TestCodexAndAntigravityGetTheReleaseOfPi(t *testing.T) {
 	b.wantCalls()
 }
 
+func TestAMarketplaceThatWasOnlyRemovedIsNoFix(t *testing.T) {
+	b := newBench(t)
+	c, a := b.withCodexAndAntigravity("agy")
+	c.marketplace, a.listed = "v0.1.0", `[{"name": "egm", "version": "0.2.0", "enabled": true}]`
+	add := "codex plugin marketplace add google/elephant-goldfish-model --ref v0.2.0 --json"
+	b.agents.Fail(add, "no network")
+	b.want("codex-agy", 1, "WARN codex-agy-plugins - codex has no EGM marketplace (`"+add+"` failed: exit 1: no network)")
+}
+
 func TestABundleJevDoesNotApproveIsNotInstalled(t *testing.T) {
 	b := newBench(t)
 	b.env = []string{"PI_CODING_AGENT_DIR=" + filepath.Join(b.home, "pi")}

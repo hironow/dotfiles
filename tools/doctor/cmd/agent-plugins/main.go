@@ -91,15 +91,17 @@ type tool struct {
 }
 
 func thisMachine(root string, out io.Writer) (*tool, error) {
+	user, err := os.UserHomeDir()
 	rehearsal := os.Getenv("AGENT_PLUGINS_HOME")
-	user := rehearsal
-	if user == "" {
-		var err error
-		if user, err = os.UserHomeDir(); err != nil {
-			return nil, err
-		}
+	if rehearsal != "" {
+		// A child runs in another folder, so it needs the full path.
+		rehearsal, err = filepath.Abs(rehearsal)
+		user = rehearsal
 	}
-	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	root, err = filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +223,9 @@ func (s seat) settle(ctx context.Context, check bool, outcome *reconcile.Outcome
 		return
 	}
 	for _, step := range todo {
+		if outcome.Leaves(step) {
+			continue
+		}
 		for _, command := range step.Commands {
 			if answer := s.ask(ctx, callLimit, command); !answer.Worked() {
 				outcome.Failed(step, command, answer)

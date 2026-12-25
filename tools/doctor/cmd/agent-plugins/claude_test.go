@@ -138,14 +138,44 @@ func TestReconcileAddsBackAfterAnInterruptedReplace(t *testing.T) {
 	b := ready(t)
 	b.inHome().Marketplaces["tools"] = "owner/tools#v1.0.5"
 	b.agents.Fail(addTools, "no network")
-	b.want("claude", 1,
-		fixedInHome+"marketplace tools is not owner/tools#v1.0.6",
-		"WARN claude-plugins - ~/.claude: marketplace tools is missing")
+	b.want("claude", 1, "WARN claude-plugins - ~/.claude: marketplace tools is missing (`"+addTools+"` failed: exit 1: no network)")
 	if _, there := b.inHome().Plugins["one@tools"]; there {
 		t.Fatal("the plugin survived the loss of its marketplace")
 	}
 	b.agents.Work(addTools)
 	b.want("claude", 0, fixedInHome+"marketplace tools is missing", fixedInHome+"one@tools is not installed for the user", everything)
+}
+
+// Without the network every download fails. One thing is lost, and what else
+// is old stays as it is.
+func TestWithoutTheNetworkOneThingIsLostAtMost(t *testing.T) {
+	b := newBench(t)
+	b.file(b.checkout, plugins.Declaration, `{
+		"marketplaces": {"tools": "owner/tools#v1.0.6", "elephant-goldfish-model": "google/elephant-goldfish-model#v0.2.0"},
+		"plugins": ["one@tools", "three@tools", "two@tools"]}`)
+	b.claude.Versions["two@tools"], b.claude.Versions["three@tools"] = "1.0.6", "1.0.6"
+	b.run("claude")
+	b.agents.Calls()
+	home := b.inHome()
+	for _, plugin := range []string{"one@tools", "two@tools"} {
+		home.Plugins[plugin] = fake.ClaudePlugin{Version: "1.0.5", Enabled: true}
+		b.agents.Fail("claude plugin install "+plugin+" --scope user", "no network")
+	}
+	delete(home.Plugins, "three@tools")
+	const addEgm = "claude plugin marketplace add google/elephant-goldfish-model#v0.2.0 --scope user"
+	home.Marketplaces["elephant-goldfish-model"], home.Marketplaces["tools"] = "google/elephant-goldfish-model#v0.1.0", "owner/tools#v1.0.5"
+	b.agents.Fail(addEgm, "no network")
+	b.want("claude", 1,
+		"WARN claude-plugins - ~/.claude: marketplace elephant-goldfish-model is missing (`"+addEgm+"` failed: exit 1: no network)",
+		"WARN claude-plugins - ~/.claude: marketplace tools is not owner/tools#v1.0.6 (left as it is, because the new marketplace elephant-goldfish-model did not come)")
+	b.wantCalls("claude plugin marketplace remove elephant-goldfish-model --scope user", addEgm)
+	home.Marketplaces["elephant-goldfish-model"], home.Marketplaces["tools"] = "google/elephant-goldfish-model#v0.2.0", "owner/tools#v1.0.6"
+
+	b.want("claude", 1,
+		fixedInHome+"three@tools is not installed for the user",
+		"WARN claude-plugins - ~/.claude: one@tools is not installed for the user (`claude plugin install one@tools --scope user` failed: exit 1: no network)",
+		"WARN claude-plugins - ~/.claude: two@tools is 1.0.5, not 1.0.6 (left as it is, because the new one@tools did not come)")
+	b.wantCalls("claude plugin uninstall one@tools --scope user", "claude plugin install one@tools --scope user", "claude plugin install three@tools --scope user")
 }
 
 func TestAnInstallThatFailsSaysWhyAndTheOthersGoOn(t *testing.T) {

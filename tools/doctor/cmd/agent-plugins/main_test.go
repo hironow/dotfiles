@@ -147,6 +147,11 @@ func TestARehearsalIsPointedAtItsOwnHome(t *testing.T) {
 	if !filepath.IsAbs(rehearsal.root) {
 		t.Errorf("the checkout is %s", rehearsal.root)
 	}
+	t.Chdir(home)
+	t.Setenv("AGENT_PLUGINS_HOME", "elsewhere")
+	if relative, err := thisMachine(".", nil); err != nil || !filepath.IsAbs(relative.user) || homes.Value(relative.env, "HOME") != relative.user {
+		t.Errorf("a child, which runs in another folder, gets the home %s (%v)", relative.user, err)
+	}
 	t.Setenv("AGENT_PLUGINS_HOME", "")
 	real, err := thisMachine(".", nil)
 	if user, _ := os.UserHomeDir(); err != nil || real.user != user || homes.Value(real.env, "CODEX_HOME") != "/real/.codex" {

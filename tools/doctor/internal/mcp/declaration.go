@@ -98,10 +98,10 @@ func (d Declared) Steps(kind string, registry Registry) []reconcile.Step {
 		url, found := registry[name]
 		switch {
 		case !found:
-			steps = append(steps, reconcile.Step{Why: missing(name), Commands: [][]string{add}})
+			steps = append(steps, reconcile.Step{Thing: name, Why: missing(name), Commands: [][]string{add}})
 		case url != d.Servers[name].URL:
 			// Claude Code's `mcp add` fails on a name it holds.
-			steps = append(steps, reconcile.Step{Why: moved(name), Commands: [][]string{removal(kind, name), add}})
+			steps = append(steps, reconcile.Step{Thing: name, Why: moved(name), Replaces: true, Commands: [][]string{removal(kind, name), add}})
 		}
 	}
 	return steps

@@ -57,17 +57,20 @@ func forUser(command ...string) []string {
 func (d Declared) MarketplaceSteps(listed []ListedMarketplace) []reconcile.Step {
 	var steps []reconcile.Step
 	for _, marketplace := range d.Marketplaces {
-		add := forUser("marketplace", "add", marketplace.Source)
+		thing, add := "marketplace "+marketplace.Name, forUser("marketplace", "add", marketplace.Source)
 		i := slices.IndexFunc(listed, func(l ListedMarketplace) bool { return l.Name == marketplace.Name })
 		switch {
 		case i < 0:
 			steps = append(steps, reconcile.Step{
-				Why:      fmt.Sprintf("marketplace %s is missing", marketplace.Name),
+				Thing:    thing,
+				Why:      thing + " is missing",
 				Commands: [][]string{add},
 			})
 		case !marketplace.is(listed[i]):
 			steps = append(steps, reconcile.Step{
-				Why:      fmt.Sprintf("marketplace %s is not %s", marketplace.Name, marketplace.Source),
+				Thing:    thing,
+				Why:      thing + " is not " + marketplace.Source,
+				Replaces: true,
 				Commands: [][]string{forUser("marketplace", "remove", marketplace.Name), add},
 			})
 		}
@@ -129,8 +132,8 @@ func on(listed []Installed, plugin string) bool {
 // installed and enabled, the others switched off.
 func (d Declared) PluginSteps(listed []Installed, record Record) []reconcile.Step {
 	var steps []reconcile.Step
-	say := func(why string, commands ...[]string) {
-		steps = append(steps, reconcile.Step{Why: why, Commands: commands})
+	say := func(plugin, why string, commands ...[]string) {
+		steps = append(steps, reconcile.Step{Thing: plugin, Why: plugin + why, Commands: commands})
 	}
 	for _, plugin := range d.Plugins {
 		install := forUser("install", plugin)
@@ -138,16 +141,21 @@ func (d Declared) PluginSteps(listed []Installed, record Record) []reconcile.Ste
 		want := d.marketplaceOf(plugin).release()
 		switch {
 		case !found:
-			say(plugin+" is not installed for the user", install)
+			say(plugin, " is not installed for the user", install)
 		case want != "" && installed.Version != want:
-			say(fmt.Sprintf("%s is %s, not %s", plugin, installed.Version, want), forUser("uninstall", plugin), install)
+			steps = append(steps, reconcile.Step{
+				Thing:    plugin,
+				Why:      fmt.Sprintf("%s is %s, not %s", plugin, installed.Version, want),
+				Replaces: true,
+				Commands: [][]string{forUser("uninstall", plugin), install},
+			})
 		case !installed.Enabled:
-			say(plugin+" is disabled", forUser("enable", plugin))
+			say(plugin, " is disabled", forUser("enable", plugin))
 		}
 	}
 	for _, plugin := range d.Disabled {
 		if on(listed, plugin) {
-			say(plugin+" is declared disabled", forUser("disable", plugin))
+			say(plugin, " is declared disabled", forUser("disable", plugin))
 		}
 	}
 	for _, migration := range d.Retired {
@@ -156,7 +164,7 @@ func (d Declared) PluginSteps(listed []Installed, record Record) []reconcile.Ste
 		}
 		for _, plugin := range migration.Plugins {
 			if on(listed, plugin) {
-				say(fmt.Sprintf("%s is retired by %s", plugin, migration.ID), forUser("disable", plugin))
+				say(plugin, " is retired by "+migration.ID, forUser("disable", plugin))
 			}
 		}
 	}

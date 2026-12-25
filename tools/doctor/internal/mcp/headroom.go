@@ -25,8 +25,9 @@ func headroomEgress() []string { return []string{"DO_NOT_TRACK=1", "HEADROOM_BEA
 // its registry.
 func HeadroomSteps(text []byte) ([]reconcile.Step, error) {
 	add := slices.Concat([]string{Claude, "mcp", "add", headroom, "--scope", "user"}, switches(), []string{"--"}, headroomCommand())
+	missing := []reconcile.Step{{Thing: headroom, Why: "no headroom MCP server", Commands: [][]string{add}}}
 	if text == nil {
-		return []reconcile.Step{{Why: "no headroom MCP server", Commands: [][]string{add}}}, nil
+		return missing, nil
 	}
 	servers, err := jsonServers(text)
 	if err != nil {
@@ -34,7 +35,7 @@ func HeadroomSteps(text []byte) ([]reconcile.Step, error) {
 	}
 	raw, found := servers[headroom]
 	if !found {
-		return []reconcile.Step{{Why: "no headroom MCP server", Commands: [][]string{add}}}, nil
+		return missing, nil
 	}
 	var server struct {
 		Command string            `json:"command"`
@@ -62,7 +63,10 @@ func HeadroomSteps(text []byte) ([]reconcile.Step, error) {
 	}
 	// `mcp add` refuses a name that is there; left alone, the old one would
 	// keep its egress.
-	return []reconcile.Step{{Why: why, Commands: [][]string{{Claude, "mcp", "remove", headroom, "--scope", "user"}, add}}}, nil
+	return []reconcile.Step{{
+		Thing: headroom, Why: why, Replaces: true,
+		Commands: [][]string{{Claude, "mcp", "remove", headroom, "--scope", "user"}, add},
+	}}, nil
 }
 
 func switches() []string {

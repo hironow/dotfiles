@@ -99,7 +99,7 @@ func (t *tool) unused(place mcp.Place) bool {
 // in is the seat of the agent whose registry this is.
 func (s seat) in(place mcp.Place) seat {
 	place.Home = filepath.FromSlash(place.Home)
-	s.env = place.Environment(s.env)
+	s.folder, s.env = place.Folder(s.folder), place.Environment(s.env)
 	return s
 }
 

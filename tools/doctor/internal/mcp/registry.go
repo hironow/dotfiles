@@ -61,6 +61,15 @@ func (p Place) Environment(environment []string) []string {
 	return environment
 }
 
+// Folder is where the agent of this place runs. For `claude` the settings of
+// that folder count too, so it runs in the home itself and in no project.
+func (p Place) Folder(user string) string {
+	if p.Home != "" {
+		return p.Home
+	}
+	return user
+}
+
 // ClaudeHomes are the registries of the Claude homes below the user's home.
 func ClaudeHomes(user string, folders []string) []Place {
 	var places []Place
