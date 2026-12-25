@@ -9,7 +9,7 @@ package machine
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,6 +43,20 @@ type Host struct {
 	OS OS
 	// WSL is a Linux host whose kernel is Microsoft's.
 	WSL bool
+}
+
+// HostOf reads the host from Go's name of the system and the release of its
+// kernel. Git Bash, MSYS and Cygwin all run native Windows binaries, so they
+// are Windows.
+func HostOf(system, kernelRelease string) Host {
+	switch system {
+	case "windows":
+		return Host{OS: Windows}
+	case "darwin":
+		return Host{OS: Darwin}
+	default:
+		return Host{OS: Linux, WSL: strings.Contains(strings.ToLower(kernelRelease), "microsoft")}
+	}
 }
 
 // Finding is one line, with the text doctor prints under it. The notes are
@@ -96,10 +110,18 @@ type PodmanFacts struct {
 	Machines       []string
 }
 
-var (
-	cliVersion    = regexp.MustCompile(`^podman(\.exe)?\s+version\s+(\d+)\.`)
-	engineVersion = regexp.MustCompile(`^(\d+)\.`)
-)
+// PodmanFrom reads the answers of `podman --version`, `podman info` and
+// `podman machine list`. The last one only reads; it never starts a machine.
+func PodmanFrom(version, info, machines Answer) PodmanFacts {
+	facts := PodmanFacts{
+		Installed: version.Found, CLIVersion: version.Said(), EngineVersion: info.Said(),
+		MachinesListed: machines.Worked(),
+	}
+	if facts.MachinesListed {
+		facts.Machines = strings.Fields(machines.Stdout)
+	}
+	return facts
+}
 
 // Podman judges the container stack. Podman 5+ is required (ADR-0067), and
 // native Windows may keep the CLI with no machine at all and run the managed
@@ -111,21 +133,21 @@ func Podman(host Host, facts PodmanFacts) []Finding {
 	case facts.CLIVersion == "":
 		return one(report.Err, "podman", "cannot read CLI version; check native installation and PATH")
 	}
-	major := cliVersion.FindStringSubmatch(facts.CLIVersion)
-	if major == nil {
+	major, known := cliMajor(facts.CLIVersion)
+	if !known {
 		return one(report.Err, "podman", "unrecognized CLI version; Podman 5+ is required")
 	}
-	if atoi(major[2]) < 5 {
+	if major < 5 {
 		return one(report.Err, "podman", facts.CLIVersion+"; native Podman 5+ is required")
 	}
 	if facts.EngineVersion == "" {
 		return podmanWithoutEngine(host, facts)
 	}
-	engine := engineVersion.FindStringSubmatch(facts.EngineVersion)
-	if engine == nil {
+	engine, known := majorOf(facts.EngineVersion)
+	if !known {
 		return one(report.Err, "podman", "selected engine version is unreadable")
 	}
-	if atoi(engine[1]) < 5 {
+	if engine < 5 {
 		return one(report.Err, "podman", "selected engine "+facts.EngineVersion+"; Podman 5+ is required")
 	}
 	return one(report.OK, "podman", facts.CLIVersion+"; selected engine "+facts.EngineVersion+" reachable")
@@ -140,9 +162,20 @@ func podmanWithoutEngine(host Host, facts PodmanFacts) []Finding {
 		"CLI 5+ present, selected engine unavailable; operator activation is separate")
 }
 
-func atoi(text string) int {
-	n, _ := strconv.Atoi(text)
-	return n
+// cliMajor reads `podman version 5.7.1`. On Windows it calls itself
+// podman.exe.
+func cliMajor(line string) (int, bool) {
+	words := strings.Fields(line)
+	if len(words) < 3 || strings.TrimSuffix(words[0], ".exe") != "podman" || words[1] != "version" {
+		return 0, false
+	}
+	return majorOf(words[2])
+}
+
+func majorOf(version string) (int, bool) {
+	text, _, dotted := strings.Cut(version, ".")
+	major, err := strconv.Atoi(text)
+	return major, dotted && err == nil
 }
 
 // Brew reports Homebrew where it is used: macOS needs it, Linux may have it,
@@ -169,13 +202,25 @@ type BrewPackages struct {
 	Casks    []string
 }
 
+// PackagesFrom reads what `brew list` said about both kinds of package.
+func PackagesFrom(formulae, casks Answer) BrewPackages {
+	if !formulae.Worked() || !casks.Worked() {
+		return BrewPackages{}
+	}
+	return BrewPackages{
+		Readable: true, Formulae: strings.Fields(formulae.Stdout), Casks: strings.Fields(casks.Stdout),
+	}
+}
+
 // dockerPackages are the Homebrew packages ADR-0067 does not allow. The
 // `docker` formula alone is the client, not a runtime, and is allowed; the
 // cask of the same name is not. repo-lint holds the same list for the
 // Brewfile.
-var dockerPackages = []string{
-	"docker", "docker-buildx", "docker-compose", "docker-credential-helper",
-	"docker-desktop", "orbstack",
+func dockerPackages() []string {
+	return []string{
+		"docker", "docker-buildx", "docker-compose", "docker-credential-helper",
+		"docker-desktop", "orbstack",
+	}
 }
 
 // BrewDocker names the disallowed Docker packages of a macOS machine,
@@ -198,10 +243,8 @@ func BrewDocker(host Host, brew Tool, packages BrewPackages) []Finding {
 			if kind.name == "formula" && pkg == "docker" {
 				continue // the client, not a runtime
 			}
-			for _, bad := range dockerPackages {
-				if pkg == bad {
-					hits = append(hits, pkg)
-				}
+			if slices.Contains(dockerPackages(), pkg) {
+				hits = append(hits, pkg)
 			}
 		}
 		if len(hits) > 0 {
@@ -215,6 +258,23 @@ func BrewDocker(host Host, brew Tool, packages BrewPackages) []Finding {
 	return one(report.Warn, "brew-docker", fmt.Sprintf(
 		"Homebrew has %s (ADR 0067: use Podman); a new dump would fail repo-lint: %s",
 		strings.Join(found, " "), strings.Join(fixes, "; ")))
+}
+
+// WindowsSDKPlaces are where the installer of the Cloud SDK puts it on
+// Windows, as patterns below /mnt, where WSL has the drives.
+func WindowsSDKPlaces() []string {
+	return []string{
+		"[a-zA-Z]/Users/*/AppData/Local/Google/Cloud SDK/google-cloud-sdk/bin/gcloud.cmd",
+		"[a-zA-Z]/Program Files*/Google/Cloud SDK/google-cloud-sdk/bin/gcloud.cmd",
+	}
+}
+
+// WindowsSDK is the one doctor names of those found below /mnt.
+func WindowsSDK(found []string) string {
+	if len(found) == 0 {
+		return ""
+	}
+	return "/mnt/" + found[0]
 }
 
 // Gcloud reports the Cloud SDK. One copy per machine is the rule, so a WSL
@@ -246,6 +306,16 @@ type Validation struct {
 	// Output is what the recipe printed, already stripped of the nested
 	// just wrapper's own error line.
 	Output string
+}
+
+// ValidationFrom reads the answer of such a recipe. The nested just prints
+// its own "error: recipe ... failed" line on the by-design exit 2, which says
+// nothing about PATH, so it is dropped.
+func ValidationFrom(answer Answer) Validation {
+	kept := slices.DeleteFunc(Lines(answer.Combined()), func(line string) bool {
+		return strings.HasPrefix(line, "error: recipe ") && strings.Contains(line, "failed with exit code")
+	})
+	return Validation{ExitCode: answer.ExitCode, Output: strings.Join(kept, "\n")}
 }
 
 // PathDuplicates reports duplicate command names on PATH. Exit 2 is the
@@ -280,7 +350,7 @@ func PathWindows(host Host, run Validation) []Finding {
 
 func notes(output string) []string {
 	var kept []string
-	for _, line := range strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n") {
+	for _, line := range Lines(output) {
 		if strings.TrimSpace(line) != "" {
 			kept = append(kept, line)
 		}
@@ -438,6 +508,36 @@ type WslProbe struct {
 	Roots  []DistroRoot
 }
 
+// RunningDistros reads the names `wsl.exe -l --running -q` prints. One line is
+// one name, and a name may hold spaces.
+func RunningDistros(list Answer) []string {
+	if !list.Worked() {
+		return nil
+	}
+	var names []string
+	for _, line := range Lines(wideText(list.Stdout)) {
+		if name := strings.TrimSpace(line); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// RootOf reads what findmnt said about the root of a distro.
+func RootOf(distro string, mount Answer) DistroRoot {
+	return DistroRoot{Distro: distro, Mount: strings.TrimSpace(wideText(mount.Stdout))}
+}
+
+// WslProbeFrom puts the two together. A machine without wsl.exe has no distro
+// to list.
+func WslProbeFrom(list Answer, roots []DistroRoot) WslProbe {
+	return WslProbe{Listed: list.Worked() || !list.Found, Roots: roots}
+}
+
+// wideText reads what wsl.exe prints: UTF-16LE, which for the names and
+// mount options doctor looks at is the ASCII bytes with a zero between them.
+func wideText(text string) string { return strings.ReplaceAll(text, "\x00", "") }
+
 // WslRoots reports the root filesystem of each running distro. A corrupted
 // vhdx makes WSL boot a distro on a read-only overlay: shells open, writes
 // vanish. Only already-running distros are looked at.
@@ -503,7 +603,7 @@ func PodmanCompose(found, ran bool, output string) []Finding {
 // podman-compose names podman's version first and its own after it.
 func onOneLine(output string) string {
 	var kept []string
-	for _, line := range strings.Split(output, "\n") {
+	for _, line := range Lines(output) {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			kept = append(kept, trimmed)
 		}

@@ -9,8 +9,10 @@
 package npmrogue
 
 import (
+	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
@@ -30,8 +32,11 @@ func (c Copy) String() string {
 // NodeInstalls is the folder with one folder per node version. It accepts
 // only an answer of `mise where node` that has the shape of one: a prune must
 // never be sent anywhere else.
-func NodeInstalls(where string) (string, error) {
-	version := strings.ReplaceAll(strings.TrimSpace(where), `\`, "/")
+func NodeInstalls(where machine.Answer) (string, error) {
+	if !where.Worked() {
+		return "", errors.New("mise where node: " + where.Failure())
+	}
+	version := strings.ReplaceAll(strings.TrimSpace(where.Stdout), `\`, "/")
 	installs := path.Dir(version)
 	if !strings.HasSuffix(installs, "/installs/node") {
 		return "", fmt.Errorf("`mise where node` answered %q, which is no node version of mise", version)
@@ -39,8 +44,26 @@ func NodeInstalls(where string) (string, error) {
 	return installs, nil
 }
 
-// Candidates are the copies that could be there.
-func Candidates(nodes []string) []Copy {
+// Places are the folders of every copy that could be there, below the folder
+// of the node versions.
+func Places(nodes []string) []string {
+	var places []string
+	for _, candidate := range candidates(nodes) {
+		places = append(places, candidate.Folders()...)
+	}
+	return places
+}
+
+// CopiesAt are the copies that have one of these folders.
+func CopiesAt(nodes, places []string) []Copy {
+	return slices.DeleteFunc(candidates(nodes), func(candidate Copy) bool {
+		return !slices.ContainsFunc(candidate.Folders(), func(folder string) bool {
+			return slices.Contains(places, folder)
+		})
+	})
+}
+
+func candidates(nodes []string) []Copy {
 	var copies []Copy
 	for _, node := range nodes {
 		copies = append(copies,
@@ -73,15 +96,22 @@ func (c Copy) IsLeftover(name string) bool {
 	return strings.HasPrefix(name, "."+path.Base(c.Package)+"-")
 }
 
-// Sweep is what doctor reports: the copies, or why they could not be looked
-// for.
-func Sweep(copies []Copy, problem string) machine.Sweep {
+// Found is what is below the folder of the node versions, or the reason why
+// nobody could look.
+type Found struct {
+	Installs string
+	Copies   []Copy
+	Problem  string
+}
+
+// Sweep is what doctor reports.
+func (f Found) Sweep() machine.Sweep {
 	var sweep machine.Sweep
-	for _, found := range copies {
+	for _, found := range f.Copies {
 		sweep.Findings = append(sweep.Findings, found.String())
 	}
-	if problem != "" {
-		sweep.Unanswered = []string{problem}
+	if f.Problem != "" {
+		sweep.Unanswered = []string{f.Problem}
 	}
 	return sweep
 }

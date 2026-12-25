@@ -4,9 +4,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 )
 
-func said(text string) Answer { return Answer{Asked: true, Text: text} }
+func said(text string) machine.Answer { return machine.Answer{Found: true, Stdout: text} }
 
 const (
 	miseList = `{
@@ -75,14 +77,16 @@ func TestAMachineWithoutTheToolsHasNothingRetired(t *testing.T) {
 
 func TestAToolThatDidNotAnswerIsNamedAndNotTrusted(t *testing.T) {
 	t.Parallel()
-	failed := func(text string) Answer { return Answer{Asked: true, Text: text, Problem: "exit 1"} }
+	failed := func(text string) machine.Answer {
+		return machine.Answer{Found: true, ExitCode: 1, Stdout: text, Stderr: "no"}
+	}
 	found := Find(Facts{
 		Uv: failed("/x"), UvTools: []string{"mypy"}, Brew: failed("ruff"), Mise: failed(miseList), VSCode: failed(extensions),
 	})
 	if found.Artefacts != nil {
 		t.Errorf("artefacts = %q, want none: a tool that failed proves nothing", texts(found.Artefacts))
 	}
-	want := []string{"uv: exit 1", "brew: exit 1", "mise: exit 1", "code: exit 1"}
+	want := []string{"uv: exit 1: no", "brew: exit 1: no", "mise: exit 1: no", "code: exit 1: no"}
 	if !slices.Equal(found.Unanswered, want) || !slices.Equal(found.Sweep().Unanswered, want) {
 		t.Errorf("unanswered = %q, want %q", found.Unanswered, want)
 	}
@@ -96,29 +100,55 @@ func TestWhatBroughtACopyTakesItAway(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		artefact Artefact
+		there    bool
 		want     Removal
 	}{
-		{Artefact{Kind: uvTool, Name: "mypy"}, Removal{Command: []string{"uv", "tool", "uninstall", "mypy"}}},
-		{Artefact{Kind: brewFormula, Name: "ruff"}, Removal{Command: []string{"brew", "uninstall", "ruff"}}},
-		{Artefact{Kind: miseVersion, Name: "ruff@0.12.7"}, Removal{Command: []string{"mise", "uninstall", "ruff@0.12.7"}}},
-		{Artefact{Kind: extension, Name: "x"}, Removal{Left: "an extension of the editor -- uninstall it in VS Code"}},
+		{Artefact{Kind: uvTool, Name: "mypy"}, false, Removal{Command: []string{"uv", "tool", "uninstall", "mypy"}}},
+		{Artefact{Kind: brewFormula, Name: "ruff"}, false, Removal{Command: []string{"brew", "uninstall", "ruff"}}},
+		{Artefact{Kind: miseVersion, Name: "ruff@0.12.7"}, false, Removal{Command: []string{"mise", "uninstall", "ruff@0.12.7"}}},
+		{Artefact{Kind: extension, Name: "x"}, false, Removal{Remark: "left vscode:x (an extension of the editor -- uninstall it in VS Code)"}},
 		{
 			Artefact{Kind: executable, Name: "pyright", Path: "/p/bin/pyright", Target: "/p/lib/node_modules/pyright/index.js"},
+			true,
 			Removal{Paths: []string{"/p/lib/node_modules/pyright", "/p/bin/pyright"}},
 		},
 		{
 			Artefact{Kind: executable, Name: "pyright", Path: "/proj/node_modules/.bin/pyright", Target: "/proj/node_modules/pyright/index.js"},
-			Removal{Left: "nothing here knows what brought it -- remove it by hand"},
+			true,
+			Removal{Remark: "left path:pyright:/proj/node_modules/.bin/pyright (nothing here knows what brought it -- remove it by hand)"},
 		},
 		{
 			Artefact{Kind: executable, Name: "pyright", Path: "/p", Target: "/p/lib/node_modules/pyright-extra/index.js"},
-			Removal{Left: "nothing here knows what brought it -- remove it by hand"},
+			true,
+			Removal{Remark: "left path:pyright:/p (nothing here knows what brought it -- remove it by hand)"},
+		},
+		{
+			Artefact{Kind: executable, Name: "mypy", Path: "/x/bin/mypy", Target: "/x/uv/tools/mypy/bin/mypy"},
+			false,
+			Removal{Remark: "gone path:mypy:/x/bin/mypy"},
 		},
 	}
 	for _, c := range cases {
-		got := c.artefact.Removal()
-		if !slices.Equal(got.Command, c.want.Command) || !slices.Equal(got.Paths, c.want.Paths) || got.Left != c.want.Left {
+		got := c.artefact.Removal(c.there)
+		if !slices.Equal(got.Command, c.want.Command) || !slices.Equal(got.Paths, c.want.Paths) || got.Remark != c.want.Remark {
 			t.Errorf("%s: Removal() = %+v, want %+v", c.artefact, got, c.want)
+		}
+	}
+}
+
+func TestAPruneSaysWhatItCouldNotLookAtAndThatThereIsNothingToDo(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		found Found
+		want  []string
+	}{
+		{Found{}, []string{"no retired Python tool was found"}},
+		{Found{Unanswered: []string{"uv: exit 1"}}, []string{"not looked at: uv: exit 1", "no retired Python tool was found"}},
+		{Found{Artefacts: []Artefact{{Kind: uvTool, Name: "mypy"}}}, nil},
+	}
+	for _, c := range cases {
+		if got := c.found.Remarks(); !slices.Equal(got, c.want) {
+			t.Errorf("Remarks() of %+v = %q, want %q", c.found, got, c.want)
 		}
 	}
 }

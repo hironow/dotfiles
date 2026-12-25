@@ -48,13 +48,14 @@ func onStop(command string) string {
 
 const script = `"${PLUGIN_ROOT}/on-stop.sh"`
 
+func said(text string) machine.Answer { return machine.Answer{Found: true, Stdout: text} }
+
 // windowsWith is a Windows host with Codex, one enabled plugin warp@mk and one
 // disabled plugin off@mk.
 func windowsWith(files ...File) []report.Line {
 	facts := Facts{
-		Installed: true,
-		Listing:   []byte(`{"installed":[{"pluginId":"warp@mk","enabled":true},{"pluginId":"off@mk","enabled":false}],"available":[]}`),
-		Files:     files,
+		Listing: said(`{"installed":[{"pluginId":"warp@mk","enabled":true},{"pluginId":"off@mk","enabled":false}],"available":[]}`),
+		Files:   files,
 	}
 	return linesOf(Report(machine.Host{OS: machine.Windows}, facts))
 }
@@ -167,29 +168,55 @@ func TestAnUnreadableFileDoesNotHideAHookOfAnotherVersion(t *testing.T) {
 func TestAListThatCodexDidNotGiveIsNotAPass(t *testing.T) {
 	t.Parallel()
 	cases := map[string]Facts{
-		"it failed":      {Installed: true, Problem: "exit 1: no such command"},
-		"it is not JSON": {Installed: true, Listing: []byte("Updating ...")},
-		"it has no list": {Installed: true, Listing: []byte(`{"available":[]}`)},
+		"it failed": {Listing: machine.Answer{
+			Found: true, ExitCode: 1, Stdout: `{"installed":[]}`, Stderr: "no such command",
+		}},
+		"it is not JSON": {Listing: said("Updating ...")},
+		"it has no list": {Listing: said(`{"available":[]}`)},
 	}
 	for name, facts := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			only(t, linesOf(Report(machine.Host{OS: machine.Windows}, facts)), report.Warn,
-				"codex plugin list --json", facts.Problem)
+				"codex plugin list --json", facts.Listing.Stderr)
 		})
 	}
 }
 
 func TestNoPluginAtAllIsFine(t *testing.T) {
 	t.Parallel()
-	facts := Facts{Installed: true, Listing: []byte(`{"installed":[]}`)}
+	facts := Facts{Listing: said(`{"installed":[]}`)}
 	only(t, linesOf(Report(machine.Host{OS: machine.Windows}, facts)), report.OK)
 }
 
 func TestAHostWithoutWindowsOrWithoutCodexIsOnlyANote(t *testing.T) {
 	t.Parallel()
 	for _, os := range []machine.OS{machine.Linux, machine.Darwin} {
-		only(t, linesOf(Report(machine.Host{OS: os}, Facts{Installed: true})), report.Info, "not Windows")
+		only(t, linesOf(Report(machine.Host{OS: os}, Facts{Listing: said("{}")})), report.Info, "not Windows")
 	}
 	only(t, linesOf(Report(machine.Host{OS: machine.Windows}, Facts{})), report.Info, "codex not on PATH")
+}
+
+func TestAFileIsNamedAfterItsPlaceInTheCache(t *testing.T) {
+	t.Parallel()
+	file := FileAt("mk/warp/1.0.0/hooks/hooks.json", []byte("x"), "p")
+	if file.Marketplace != "mk" || file.Plugin != "warp" || file.Path != "mk/warp/1.0.0/hooks/hooks.json" ||
+		string(file.Text) != "x" || file.Problem != "p" {
+		t.Errorf("FileAt() = %+v", file)
+	}
+	for configured, want := range map[string]string{"": "/home/x/.codex/plugins/cache", "/elsewhere": "/elsewhere/plugins/cache"} {
+		if got := Cache(configured, "/home/x"); got != want {
+			t.Errorf("Cache(%q) = %q, want %q", configured, got, want)
+		}
+	}
+}
+
+func TestTheFilesAreJudgedInTheOrderOfTheirPlaces(t *testing.T) {
+	t.Parallel()
+	lines := windowsWith(
+		File{Marketplace: "mk", Plugin: "warp", Path: "b", Problem: "second"},
+		File{Marketplace: "mk", Plugin: "warp", Path: "a", Problem: "first"})
+	if len(lines) != 2 || !strings.Contains(lines[0].Detail, "first") {
+		t.Errorf("lines = %v, want them sorted", lines)
+	}
 }

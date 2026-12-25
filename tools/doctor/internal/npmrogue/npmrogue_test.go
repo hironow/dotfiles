@@ -2,7 +2,10 @@ package npmrogue
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 )
 
 func TestTheFolderOfTheNodeVersionsComesFromWhatMiseSaid(t *testing.T) {
@@ -12,22 +15,26 @@ func TestTheFolderOfTheNodeVersionsComesFromWhatMiseSaid(t *testing.T) {
 		{`C:\Users\x\AppData\Local\mise\installs\node\26.15.1` + "\r\n", "C:/Users/x/AppData/Local/mise/installs/node"},
 	}
 	for _, c := range cases {
-		got, err := NodeInstalls(c.where)
+		got, err := NodeInstalls(machine.Answer{Found: true, Stdout: c.where})
 		if err != nil || got != c.want {
 			t.Errorf("NodeInstalls(%q) = %q, %v; want %q", c.where, got, err, c.want)
 		}
 	}
 	// A prune must never be sent to a folder that is not mise's.
 	for _, where := range []string{"", "\n", "26.15.1", "/usr", "/usr/local/node/26", "/x/installs/node", "/x/installs/node-old/26", "installs/node"} {
-		if got, err := NodeInstalls(where); err == nil {
+		if got, err := NodeInstalls(machine.Answer{Found: true, Stdout: where}); err == nil {
 			t.Errorf("NodeInstalls(%q) = %q, want an error", where, got)
 		}
+	}
+	failed := machine.Answer{Found: true, ExitCode: 1, Stdout: "/x/installs/node/26", Stderr: "no node"}
+	if _, err := NodeInstalls(failed); err == nil || !strings.Contains(err.Error(), "mise where node: exit 1: no node") {
+		t.Errorf("NodeInstalls of an answer that failed = %v, want what mise said", err)
 	}
 }
 
 func TestEveryManagedCLIIsLookedForInEveryNodeVersionAndBothLayouts(t *testing.T) {
 	t.Parallel()
-	copies := Candidates([]string{"24.15.0", "26.15.1"})
+	copies := candidates([]string{"24.15.0", "26.15.1"})
 	if len(copies) != 8 {
 		t.Fatalf("copies = %d, want 4 CLIs in 2 node versions", len(copies))
 	}
@@ -55,7 +62,7 @@ func TestEveryManagedCLIIsLookedForInEveryNodeVersionAndBothLayouts(t *testing.T
 
 func TestOnlyWhatNpmLeftOfTheSamePackageIsALeftover(t *testing.T) {
 	t.Parallel()
-	codex := Candidates([]string{"24"})[0]
+	codex := candidates([]string{"24"})[0]
 	for name, want := range map[string]bool{
 		".codex-Ab12Cd": true, "codex": false, ".codex": false, ".codexx-1": false, "codex-1": false, ".other-1": false,
 	} {
@@ -65,13 +72,28 @@ func TestOnlyWhatNpmLeftOfTheSamePackageIsALeftover(t *testing.T) {
 	}
 }
 
+func TestACopyIsThereWhenOneOfItsTwoFoldersIs(t *testing.T) {
+	t.Parallel()
+	nodes := []string{"22", "24"}
+	if places := Places(nodes); len(places) != 16 || !slices.Contains(places, "24/lib/node_modules/@openai/codex") {
+		t.Errorf("Places() = %q, want both layouts of 4 CLIs in 2 node versions", places)
+	}
+	found := CopiesAt(nodes, []string{"22/lib/node_modules/@github/copilot", "24/node_modules/@openai/codex"})
+	if len(found) != 2 || found[0].String() != "22:@github/copilot:copilot" || found[1].String() != "24:@openai/codex:codex" {
+		t.Errorf("CopiesAt() = %v", found)
+	}
+	if found := CopiesAt(nodes, nil); len(found) != 0 {
+		t.Errorf("CopiesAt() = %v, want none", found)
+	}
+}
+
 func TestAScanThatFailedIsNotAnEmptyOne(t *testing.T) {
 	t.Parallel()
-	copies := Candidates([]string{"24"})[:1]
-	if sweep := Sweep(copies, ""); !slices.Equal(sweep.Findings, []string{"24:@openai/codex:codex"}) || sweep.Unanswered != nil {
+	copies := candidates([]string{"24"})[:1]
+	if sweep := (Found{Copies: copies}).Sweep(); !slices.Equal(sweep.Findings, []string{"24:@openai/codex:codex"}) || sweep.Unanswered != nil {
 		t.Errorf("Sweep = %+v", sweep)
 	}
-	if sweep := Sweep(nil, "exit 1"); !slices.Equal(sweep.Unanswered, []string{"exit 1"}) || sweep.Findings != nil {
+	if sweep := (Found{Problem: "exit 1"}).Sweep(); !slices.Equal(sweep.Unanswered, []string{"exit 1"}) || sweep.Findings != nil {
 		t.Errorf("Sweep = %+v", sweep)
 	}
 }

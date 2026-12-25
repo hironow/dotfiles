@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +66,10 @@ func (Files) Stat(path string) (port.FileInfo, error) {
 }
 
 func (Files) Target(path string) (string, error) { return filepath.EvalSymlinks(path) }
+
+func (Files) Glob(folder, pattern string) ([]string, error) {
+	return fs.Glob(os.DirFS(folder), pattern)
+}
 
 func (Files) ListDir(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)

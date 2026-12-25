@@ -26,23 +26,35 @@ import (
 const Name = "codex-plugin-hooks"
 
 // interpreters are the commands that open the script themselves.
-var interpreters = []string{
-	"node", "bun", "bunx", "npx", "deno", "python", "python3", "py", "uv",
-	"bash", "sh", "zsh", "powershell", "pwsh", "cmd",
+func interpreters() []string {
+	return []string{
+		"node", "bun", "bunx", "npx", "deno", "python", "python3", "py", "uv",
+		"bash", "sh", "zsh", "powershell", "pwsh", "cmd",
+	}
 }
 
-var scriptSuffixes = []string{".sh", ".bash", ".py", ".rb", ".pl"}
+func scriptSuffixes() []string { return []string{".sh", ".bash", ".py", ".rb", ".pl"} }
 
 // Facts is what the shell read about Codex on this machine.
 type Facts struct {
-	// Installed says that codex is on PATH.
-	Installed bool
-	// Listing is what `codex plugin list --json` printed, and Problem says
-	// why it printed nothing that can be used.
-	Listing []byte
-	Problem string
+	// Listing is the answer of `codex plugin list --json`.
+	Listing machine.Answer
 	Files   []File
 }
+
+// Cache is the folder with the plugins that Codex fetched, as
+// <marketplace>/<plugin>/<version>, below the home that CODEX_HOME names or
+// the usual one.
+func Cache(codexHome, home string) string {
+	if codexHome == "" {
+		codexHome = home + "/.codex"
+	}
+	return codexHome + "/plugins/cache"
+}
+
+// Places are the two where a version of a plugin keeps its hooks, as patterns
+// below the cache.
+func Places() []string { return []string{"*/*/*/hooks/hooks.json", "*/*/*/hooks.json"} }
 
 // File is the hooks file of one cached version of a plugin.
 type File struct {
@@ -55,22 +67,32 @@ type File struct {
 	Problem string
 }
 
+// FileAt is the hooks file at a path below the cache.
+func FileAt(name string, text []byte, problem string) File {
+	marketplace, rest, _ := strings.Cut(name, "/")
+	plugin, _, _ := strings.Cut(rest, "/")
+	return File{Marketplace: marketplace, Plugin: plugin, Path: name, Text: text, Problem: problem}
+}
+
 // Report judges the hooks of every plugin that Codex has installed and
 // enabled. A cached copy of another plugin does nothing.
 func Report(host machine.Host, facts Facts) []machine.Finding {
 	if host.OS != machine.Windows {
 		return one(report.Info, "not Windows; Codex runs these hooks through sh")
 	}
-	if !facts.Installed {
+	if !facts.Listing.Found {
 		return one(report.Info, "codex not on PATH; skipped")
 	}
-	enabled, err := enabledPlugins(facts)
+	enabled, err := enabledPlugins(facts.Listing)
 	if err != nil {
 		return one(report.Warn, "no hook was checked: cannot read `codex plugin list --json`: "+err.Error())
 	}
 	var findings []machine.Finding
 	named := map[string]bool{}
-	for _, file := range facts.Files {
+	files := slices.SortedStableFunc(slices.Values(facts.Files), func(a, b File) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+	for _, file := range files {
 		plugin := file.Plugin + "@" + file.Marketplace
 		if !enabled[plugin] {
 			continue
@@ -101,9 +123,9 @@ func one(level report.Level, detail string) []machine.Finding {
 	return []machine.Finding{{Line: report.Line{Level: level, Name: Name, Detail: detail}}}
 }
 
-func enabledPlugins(facts Facts) (map[string]bool, error) {
-	if facts.Problem != "" {
-		return nil, errors.New(facts.Problem)
+func enabledPlugins(answer machine.Answer) (map[string]bool, error) {
+	if !answer.Worked() {
+		return nil, errors.New(answer.Failure())
 	}
 	var listing struct {
 		Installed []struct {
@@ -111,7 +133,7 @@ func enabledPlugins(facts Facts) (map[string]bool, error) {
 			Enabled bool   `json:"enabled"`
 		} `json:"installed"`
 	}
-	if err := json.Unmarshal(facts.Listing, &listing); err != nil {
+	if err := json.Unmarshal([]byte(answer.Stdout), &listing); err != nil {
 		return nil, err
 	}
 	if listing.Installed == nil {
@@ -172,13 +194,13 @@ func eventsThatOpenAWindow(file File) ([]string, error) {
 func runsFileDirectly(command string) bool {
 	word := firstWord(command)
 	name := strings.ToLower(word[strings.LastIndexAny(word, `\/`)+1:])
-	if slices.Contains(interpreters, strings.TrimSuffix(name, ".exe")) {
+	if slices.Contains(interpreters(), strings.TrimSuffix(name, ".exe")) {
 		return false
 	}
 	if strings.ContainsAny(word, `\/`) || strings.HasPrefix(word, "$") {
 		return true
 	}
-	return slices.ContainsFunc(scriptSuffixes, func(suffix string) bool {
+	return slices.ContainsFunc(scriptSuffixes(), func(suffix string) bool {
 		return strings.HasSuffix(name, suffix)
 	})
 }

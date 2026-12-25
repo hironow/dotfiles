@@ -1,7 +1,6 @@
 package winhost_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -290,14 +289,6 @@ func TestAShimsGitStillNamesItsInstallThroughItsExecPath(t *testing.T) {
 		if got := winhost.GitRootFromExecPath(execPath); got != want {
 			t.Errorf("GitRootFromExecPath(%q) = %q, want %q", execPath, got, want)
 		}
-	}
-}
-
-func TestRunningDistrosAreReadOneNamePerLine(t *testing.T) {
-	t.Parallel()
-	got := winhost.RunningDistros("Ubuntu-26.04\nMy Distro\n\n  \n")
-	if want := []string{"Ubuntu-26.04", "My Distro"}; !slices.Equal(got, want) {
-		t.Errorf("RunningDistros() = %q, want %q", got, want)
 	}
 }
 

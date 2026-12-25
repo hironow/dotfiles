@@ -13,15 +13,6 @@ import (
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 )
 
-// Answer is what one tool said about what it has installed.
-type Answer struct {
-	// Asked is false for a tool that is not on this machine: it has nothing.
-	Asked bool
-	Text  string
-	// Problem says why there is no answer.
-	Problem string
-}
-
 // Executable is a command found on PATH.
 type Executable struct {
 	Name string
@@ -30,18 +21,19 @@ type Executable struct {
 	Target string
 }
 
-// Facts is what the shell read on this machine.
+// Facts is what the shell read on this machine. A tool that is not on it has
+// nothing installed.
 type Facts struct {
 	Executables []Executable
 	// Uv is the answer of `uv tool dir`, and UvTools the folders in there.
-	Uv      Answer
+	Uv      machine.Answer
 	UvTools []string
 	// Brew is the answer of `brew list --formula`.
-	Brew Answer
+	Brew machine.Answer
 	// Mise is the answer of `mise ls --json`.
-	Mise Answer
+	Mise machine.Answer
 	// VSCode is the answer of `code --list-extensions`.
-	VSCode Answer
+	VSCode machine.Answer
 }
 
 // Executables are the commands to look for on PATH.
@@ -92,6 +84,19 @@ func (f Found) Sweep() machine.Sweep {
 	return sweep
 }
 
+// Remarks are what a prune says beside the artefacts: what it could not look
+// at, and that there is nothing to do.
+func (f Found) Remarks() []string {
+	var remarks []string
+	for _, problem := range f.Unanswered {
+		remarks = append(remarks, "not looked at: "+problem)
+	}
+	if len(f.Artefacts) == 0 {
+		remarks = append(remarks, "no retired Python tool was found")
+	}
+	return remarks
+}
+
 // Find lists the retired copies. The executables come after the tools that
 // may have brought them, so that a prune sees which ones went away with those.
 func Find(facts Facts) Found {
@@ -103,20 +108,20 @@ func Find(facts Facts) Found {
 	}
 	// answered says whether a tool's answer can be read. A tool that failed
 	// proves nothing about what it has.
-	answered := func(tool string, answer Answer) bool {
-		if answer.Problem != "" {
-			found.Unanswered = append(found.Unanswered, tool+": "+answer.Problem)
+	answered := func(tool string, answer machine.Answer) bool {
+		if answer.Found && !answer.Worked() {
+			found.Unanswered = append(found.Unanswered, tool+": "+answer.Failure())
 		}
-		return answer.Asked && answer.Problem == ""
+		return answer.Worked()
 	}
 	if answered("uv", facts.Uv) {
 		add(uvTool, among(facts.UvTools, "mypy", "ruff", "pyright")...)
 	}
 	if answered("brew", facts.Brew) {
-		add(brewFormula, among(strings.Fields(facts.Brew.Text), "ruff", "pyright")...)
+		add(brewFormula, among(strings.Fields(facts.Brew.Stdout), "ruff", "pyright")...)
 	}
 	if answered("mise", facts.Mise) {
-		versions, err := unmanaged(facts.Mise.Text, "ruff", "ty")
+		versions, err := unmanaged(facts.Mise.Stdout, "ruff", "ty")
 		if err != nil {
 			found.Unanswered = append(found.Unanswered, "mise: "+err.Error())
 		}
@@ -127,7 +132,7 @@ func Find(facts Facts) Found {
 			Artefact{Kind: executable, Name: command.Name, Path: command.Path, Target: command.Target})
 	}
 	if answered("code", facts.VSCode) {
-		add(extension, among(strings.Fields(facts.VSCode.Text), "ms-python.mypy-type-checker")...)
+		add(extension, among(strings.Fields(facts.VSCode.Stdout), "ms-python.mypy-type-checker")...)
 	}
 	return found
 }
@@ -165,17 +170,19 @@ func unmanaged(list string, tools ...string) ([]string, error) {
 }
 
 // Removal is how a copy goes away: by a command, by removing paths, or not at
-// all, and then Left says why.
+// all, and then Remark says why.
 type Removal struct {
 	Command []string
 	Paths   []string
-	Left    string
+	Remark  string
 }
 
-// Removal takes a copy away with what brought it. Of the executables only the
-// global pyright of npm is removed here (<prefix>/lib/node_modules/pyright);
-// that of a project belongs to the project.
-func (a Artefact) Removal() Removal {
+// Removal takes a copy away with what brought it. An executable may be gone
+// by now, with the tool that brought it: there says whether it is still at
+// its path. Of the executables only the global pyright of npm is removed here
+// (<prefix>/lib/node_modules/pyright); that of a project belongs to the
+// project.
+func (a Artefact) Removal(there bool) Removal {
 	switch a.Kind {
 	case uvTool:
 		return Removal{Command: []string{"uv", "tool", "uninstall", a.Name}}
@@ -184,12 +191,20 @@ func (a Artefact) Removal() Removal {
 	case miseVersion:
 		return Removal{Command: []string{"mise", "uninstall", a.Name}}
 	case extension:
-		return Removal{Left: "an extension of the editor -- uninstall it in VS Code"}
+		return a.left("an extension of the editor -- uninstall it in VS Code")
 	}
 	const global = "/lib/node_modules/pyright"
 	prefix, _, isGlobal := strings.Cut(a.Target, global+"/")
-	if !isGlobal {
-		return Removal{Left: "nothing here knows what brought it -- remove it by hand"}
+	switch {
+	case isGlobal:
+		return Removal{Paths: []string{prefix + global, a.Path}}
+	case there:
+		return a.left("nothing here knows what brought it -- remove it by hand")
+	default:
+		return Removal{Remark: "gone " + a.String()}
 	}
-	return Removal{Paths: []string{prefix + global, a.Path}}
+}
+
+func (a Artefact) left(why string) Removal {
+	return Removal{Remark: "left " + a.String() + " (" + why + ")"}
 }

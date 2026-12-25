@@ -114,10 +114,11 @@ func (f *Files) Link(name, target string) { f.links[clean(name)] = clean(target)
 func (f *Files) Use(name string) { f.inUse = append(f.inUse, clean(name)) }
 
 func (f *Files) Target(name string) (string, error) {
-	if target, ok := f.links[clean(name)]; ok {
-		return target, nil
+	target, ok := f.links[clean(name)]
+	if !ok {
+		target = clean(name)
 	}
-	return clean(name), nil
+	return filepath.FromSlash(target), nil
 }
 
 func (f *Files) Remove(name string) error {
@@ -189,6 +190,23 @@ func (f *Files) ListDir(name string) ([]string, error) {
 	}
 	if names == nil {
 		return nil, fmt.Errorf("%s: no such directory", name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func (f *Files) Glob(folder, pattern string) ([]string, error) {
+	prefix := clean(folder) + "/"
+	var names []string
+	for other := range f.contents {
+		name, below := strings.CutPrefix(other, prefix)
+		matches, err := path.Match(pattern, name)
+		if err != nil {
+			return nil, err
+		}
+		if below && matches {
+			names = append(names, name)
+		}
 	}
 	slices.Sort(names)
 	return names, nil

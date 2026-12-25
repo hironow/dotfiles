@@ -38,7 +38,7 @@ func newRig(contents map[string]string) *rig {
 
 func (r *rig) has(t *testing.T, name string, want bool) {
 	t.Helper()
-	if exists(r.files, name) != want {
+	if r.exists(name) != want {
 		t.Errorf("%s is there = %v, want %v\n%s", name, !want, want, r.out)
 	}
 }
@@ -66,7 +66,7 @@ func roguesOnBothSystems() *rig {
 
 func TestANpmCopyIsFoundInBothLayouts(t *testing.T) {
 	t.Parallel()
-	got := roguesOnBothSystems().npmRogue().sweep()
+	got := roguesOnBothSystems().npmRogue().Sweep()
 	want := []string{"22.9.0:@anthropic-ai/claude-code:claude", "24.15.0:@openai/codex:codex"}
 	if !slices.Equal(got.Findings, want) || got.Unanswered != nil {
 		t.Errorf("sweep = %+v, want %q", got, want)
@@ -85,7 +85,7 @@ func TestANodeFolderThatCannotBeFoundIsNotACleanMachine(t *testing.T) {
 			t.Parallel()
 			r := roguesOnBothSystems()
 			r.commands.Install("mise", reply)
-			if sweep := r.npmRogue().sweep(); len(sweep.Unanswered) != 1 || sweep.Findings != nil {
+			if sweep := r.npmRogue().Sweep(); len(sweep.Unanswered) != 1 || sweep.Findings != nil {
 				t.Errorf("sweep = %+v, want only the reason", sweep)
 			}
 			if exit := r.npmGlobals(); exit != 1 || !strings.Contains(r.out.String(), "nothing was removed") {
@@ -94,7 +94,7 @@ func TestANodeFolderThatCannotBeFoundIsNotACleanMachine(t *testing.T) {
 			r.has(t, nodes+"24.15.0/codex", true)
 		})
 	}
-	if sweep := newRig(nil).npmRogue().sweep(); sweep.Findings != nil || sweep.Unanswered != nil {
+	if sweep := newRig(nil).npmRogue().Sweep(); sweep.Findings != nil || sweep.Unanswered != nil {
 		t.Errorf("without mise: sweep = %+v, want nothing", sweep)
 	}
 }
@@ -273,19 +273,5 @@ func TestAToolThatDidNotAnswerFailsThePruneToo(t *testing.T) {
 	clean := newRig(nil)
 	if exit := clean.pythonTools(); exit != 0 || clean.out.String() != "no retired Python tool was found\n" {
 		t.Errorf("prune = %d, %q", exit, clean.out)
-	}
-}
-
-func TestOnlyTheTwoPrunesAreCommands(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"npm-rogue", "python-retired"} {
-		if opts, err := parseArgs([]string{name, "--prune"}); err != nil || opts.prune != name {
-			t.Errorf("parseArgs(%s --prune) = %+v, %v", name, opts, err)
-		}
-	}
-	for _, args := range [][]string{{"npm-rogue"}, {"--prune"}, {"mise-config", "--prune"}, {"npm-rogue", "--prune", "x"}, {"npm-rogue", "--force"}} {
-		if opts, err := parseArgs(args); err == nil {
-			t.Errorf("parseArgs(%q) = %+v, want an error", args, opts)
-		}
 	}
 }

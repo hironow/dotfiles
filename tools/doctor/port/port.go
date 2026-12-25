@@ -29,23 +29,15 @@ type Output struct {
 	ExitCode int
 }
 
-// Combined is what doctor reads from a child: a child writes its findings to
-// stdout, but a crash often lands on stderr.
-func (o Output) Combined() string {
-	if o.Stderr == "" {
-		return o.Stdout
-	}
-	if o.Stdout == "" {
-		return o.Stderr
-	}
-	return o.Stdout + "\n" + o.Stderr
-}
-
 // Files reads this machine's files. doctor never writes through it.
 type Files interface {
 	ReadFile(path string) ([]byte, error)
 	// ListDir returns the names directly under a directory, sorted.
 	ListDir(path string) ([]string, error)
+	// Glob returns the files below a folder that a pattern of path.Match
+	// names, sorted, as paths with forward slashes from that folder. A
+	// folder that is not there has none.
+	Glob(folder, pattern string) ([]string, error)
 	// Stat says what is at a path: whether it exists, and whether it is a
 	// directory. A path that cannot be read returns an error.
 	Stat(path string) (FileInfo, error)

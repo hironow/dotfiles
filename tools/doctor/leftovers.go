@@ -7,62 +7,43 @@ import (
 	"io"
 	"path"
 	"path/filepath"
+	"slices"
 
-	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/npmrogue"
 	"github.com/hironow/dotfiles/tools/doctor/internal/pythonretired"
 	"github.com/hironow/dotfiles/tools/doctor/port"
 )
 
-// rogues are the npm copies found below the folder of the node versions, or
-// the reason why nobody could look.
-type rogues struct {
-	installs string
-	copies   []npmrogue.Copy
-	problem  string
-}
-
-func (r rogues) sweep() machine.Sweep { return npmrogue.Sweep(r.copies, r.problem) }
-
 // npmRogue looks through every node version of mise. Without mise there is
 // none.
-func (d *doctor) npmRogue() rogues {
-	if !d.has("mise") {
-		return rogues{}
+func (d *doctor) npmRogue() npmrogue.Found {
+	where := d.ask("mise", "where", "node")
+	if !where.Found {
+		return npmrogue.Found{}
 	}
-	where := d.run("mise", "where", "node")
-	if where.ExitCode != 0 {
-		return rogues{problem: "mise where node: " + saidOnFailure(where)}
-	}
-	installs, err := npmrogue.NodeInstalls(where.Stdout)
+	installs, err := npmrogue.NodeInstalls(where)
 	if err != nil {
-		return rogues{problem: err.Error()}
+		return npmrogue.Found{Problem: err.Error()}
 	}
 	nodes, err := d.files.ListDir(installs)
 	if err != nil {
-		return rogues{problem: err.Error()}
+		return npmrogue.Found{Problem: err.Error()}
 	}
-	found := rogues{installs: installs}
-	for _, candidate := range npmrogue.Candidates(nodes) {
-		for _, folder := range candidate.Folders() {
-			if exists(d.files, path.Join(installs, folder)) {
-				found.copies = append(found.copies, candidate)
-				break
-			}
-		}
-	}
-	return found
+	there := slices.DeleteFunc(npmrogue.Places(nodes), func(place string) bool {
+		return !d.exists(path.Join(installs, place))
+	})
+	return npmrogue.Found{Installs: installs, Copies: npmrogue.CopiesAt(nodes, there)}
 }
 
 // pythonRetired asks every tool that may have brought a retired copy.
 func (d *doctor) pythonRetired() pythonretired.Found {
 	facts := pythonretired.Facts{
-		Uv:     d.answer("uv", "tool", "dir"),
-		Brew:   d.answer("brew", "list", "--formula", "-1"),
-		Mise:   d.answer("mise", "ls", "--json"),
-		VSCode: d.answer("code", "--list-extensions"),
+		Uv:     d.ask("uv", "tool", "dir"),
+		Brew:   d.ask("brew", "list", "--formula", "-1"),
+		Mise:   d.ask("mise", "ls", "--json"),
+		VSCode: d.ask("code", "--list-extensions"),
 	}
-	facts.UvTools = d.names(firstLine(facts.Uv.Text))
+	facts.UvTools = d.names(facts.Uv.Said())
 	for _, name := range pythonretired.Executables() {
 		where, err := d.commands.Look(name)
 		if err != nil {
@@ -76,23 +57,6 @@ func (d *doctor) pythonRetired() pythonretired.Found {
 			pythonretired.Executable{Name: name, Path: where, Target: filepath.ToSlash(target)})
 	}
 	return pythonretired.Find(facts)
-}
-
-func (d *doctor) answer(tool string, args ...string) pythonretired.Answer {
-	if !d.has(tool) {
-		return pythonretired.Answer{}
-	}
-	out := d.run(tool, args...)
-	if out.ExitCode != 0 {
-		return pythonretired.Answer{Asked: true, Problem: saidOnFailure(out)}
-	}
-	return pythonretired.Answer{Asked: true, Text: out.Stdout}
-}
-
-// saidOnFailure is what a tool that failed said about it. Its error comes
-// before what it had already printed.
-func saidOnFailure(out port.Output) string {
-	return fmt.Sprintf("exit %d: %s", out.ExitCode, firstLine(out.Stderr+"\n"+out.Stdout))
 }
 
 // pruner removes what a check of doctor found. Only a person starts it, with
@@ -111,26 +75,31 @@ func (p pruner) say(format string, values ...any) { fmt.Fprintf(p.out, format+"\
 // that is still there fails the run, after every other one was tried.
 func (p pruner) npmGlobals() int {
 	found := p.npmRogue()
-	if found.problem != "" {
-		p.say("nothing was removed: %s", found.problem)
+	if found.Problem != "" {
+		p.say("nothing was removed: %s", found.Problem)
 		return 1
 	}
 	remaining := 0
-	for _, rogue := range found.copies {
-		if err := p.removeCopy(found.installs, rogue); err != nil {
+	for _, rogue := range found.Copies {
+		if err := p.removeCopy(found.Installs, rogue); err != nil {
 			remaining++
 			p.say("could NOT remove %s from node %s (%v) -- close it and run this again", rogue.Package, rogue.Node, err)
 			continue
 		}
 		p.say("removed %s from node %s", rogue.Package, rogue.Node)
 	}
-	if len(found.copies) > 0 {
-		if out := p.run("mise", "reshim"); out.ExitCode != 0 {
-			p.say("run `mise reshim` by hand: %s", saidOnFailure(out))
-		}
+	if len(found.Copies) > 0 {
+		p.reshim()
 	}
-	p.say("rogue npm globals: %d removed, %d still there", len(found.copies)-remaining, remaining)
+	p.say("rogue npm globals: %d removed, %d still there", len(found.Copies)-remaining, remaining)
 	return min(remaining, 1)
+}
+
+// reshim takes the shims away that mise made for the removed copies.
+func (p pruner) reshim() {
+	if answer := p.ask("mise", "reshim"); !answer.Worked() {
+		p.say("run `mise reshim` by hand: %s", answer.Failure())
+	}
 }
 
 func (p pruner) removeCopy(installs string, rogue npmrogue.Copy) error {
@@ -156,28 +125,22 @@ func (p pruner) removeCopy(installs string, rogue npmrogue.Copy) error {
 // pythonTools removes the retired Python tools with what brought them.
 func (p pruner) pythonTools() int {
 	found := p.pythonRetired()
-	for _, problem := range found.Unanswered {
-		p.say("not looked at: %s", problem)
+	for _, remark := range found.Remarks() {
+		p.say("%s", remark)
 	}
 	remaining := len(found.Unanswered)
 	for _, artefact := range found.Artefacts {
-		removal := artefact.Removal()
-		switch {
-		case artefact.Path != "" && !exists(p.files, artefact.Path) && removal.Left != "":
-			p.say("gone %s", artefact)
-		case removal.Left != "":
-			p.say("left %s (%s)", artefact, removal.Left)
-		default:
-			if err := p.carryOut(removal); err != nil {
-				remaining++
-				p.say("could NOT remove %s: %v", artefact, err)
-				continue
-			}
-			p.say("removed %s", artefact)
+		removal := artefact.Removal(p.exists(artefact.Path))
+		if removal.Remark != "" {
+			p.say("%s", removal.Remark)
+			continue
 		}
-	}
-	if len(found.Artefacts) == 0 {
-		p.say("no retired Python tool was found")
+		if err := p.carryOut(removal); err != nil {
+			remaining++
+			p.say("could NOT remove %s: %v", artefact, err)
+			continue
+		}
+		p.say("removed %s", artefact)
 	}
 	return min(remaining, 1)
 }

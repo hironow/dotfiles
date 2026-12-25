@@ -13,14 +13,12 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
-	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 	"github.com/hironow/dotfiles/tools/doctor/internal/system"
 )
@@ -46,123 +44,35 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout))
 }
 
-type options struct {
-	source string
-	root   string
-	only   string
-	prune  string
-	help   bool
-}
-
-// prunes are what `doctor <check> --prune` runs.
-var prunes = map[string]func(pruner) int{
-	"npm-rogue":      pruner.npmGlobals,
-	"python-retired": pruner.pythonTools,
-}
-
-// checks are the ones that another tool asks for by name.
-var checks = map[string]func(*doctor) []machine.Finding{
-	codexhooks.Name: (*doctor).codexPluginHooks,
-}
-
 // run is the outermost shell: arguments in, lines out, exit code back.
 func run(args []string, out io.Writer) int {
-	opts, err := parseArgs(args)
+	request, err := diagnosis.ParseArguments(args)
 	if err != nil {
 		fmt.Fprintln(out, report.Line{Level: report.Err, Name: "doctor-arguments", Detail: err.Error()})
 		return 2
 	}
-	if opts.help {
+	d := newDoctor(request.Root)
+	p := pruner{
+		doctor: d, removal: system.Folders{}, terminal: system.Terminal{}, environ: os.Environ(), out: out,
+	}
+	switch request.Action {
+	case diagnosis.Help:
 		fmt.Fprintln(out, usage)
 		return 0
+	case diagnosis.CodexPluginHooks:
+		text, exitCode := diagnosis.OneCheck(codexhooks.Report(d.host, d.codexHooks()))
+		fmt.Fprint(out, text)
+		return exitCode
+	case diagnosis.NpmRogue:
+		return p.npmGlobals()
+	case diagnosis.PythonRetired:
+		return p.pythonTools()
+	default:
+		fmt.Fprintln(out, banner)
+		text, exitCode := diagnosis.Whole(append(
+			diagnosis.Freshness(request.Source, SourceMatches(request.Source)),
+			diagnosis.Findings(d.facts())...))
+		fmt.Fprint(out, text)
+		return exitCode
 	}
-	if check, ok := checks[opts.only]; ok {
-		return printCheck(check(newDoctor(opts.root)), out)
-	}
-	if prune, ok := prunes[opts.prune]; ok {
-		return prune(pruner{
-			doctor: newDoctor(opts.root), removal: system.Folders{}, terminal: system.Terminal{},
-			environ: os.Environ(), out: out,
-		})
-	}
-	fmt.Fprintln(out, banner)
-	findings := buildFreshness(opts.source)
-	findings = append(findings, newDoctor(opts.root).report()...)
-	return printReport(findings, out)
-}
-
-// buildFreshness is doctor's one finding about itself. An old build runs --
-// a machine that cannot build is exactly where diagnosing matters -- but it
-// says so first.
-func buildFreshness(source string) []machine.Finding {
-	if source == "" || SourceMatches(source) {
-		return nil
-	}
-	return []machine.Finding{{Line: report.Line{
-		Level:  report.Warn,
-		Name:   "doctor-build",
-		Detail: "this build is older than the checkout -- run: just doctor-build",
-	}}}
-}
-
-// printReport writes every line, the text under it, and the summary.
-func printReport(findings []machine.Finding, out io.Writer) int {
-	tally := printFindings(findings, out)
-	fmt.Fprintln(out, tally.Summary())
-	return tally.ExitCode()
-}
-
-// printCheck writes the lines of one check, as the other checkers do for
-// their --check.
-func printCheck(findings []machine.Finding, out io.Writer) int {
-	return printFindings(findings, out).CheckerExitCode()
-}
-
-func printFindings(findings []machine.Finding, out io.Writer) report.Tally {
-	lines := make([]report.Line, 0, len(findings))
-	for _, finding := range findings {
-		fmt.Fprintln(out, finding.Line)
-		for _, note := range finding.Notes {
-			fmt.Fprintln(out, note)
-		}
-		lines = append(lines, finding.Line)
-	}
-	return report.Count(lines)
-}
-
-func parseArgs(args []string) (options, error) {
-	var opts options
-	opts.root = "."
-	if len(args) == 2 && args[1] == "--prune" && prunes[args[0]] != nil {
-		opts.prune = args[0]
-		return opts, nil
-	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		name, value, inline := strings.Cut(arg, "=")
-		if !inline && (name == "--source" || name == "--root" || name == "--only") {
-			rest := args[i+1:]
-			if len(rest) == 0 {
-				return options{}, errors.New(name + " needs a value")
-			}
-			value = rest[0]
-			i++
-		}
-		switch name {
-		case "--help", "-h":
-			opts.help = true
-		case "--source":
-			opts.source = value
-		case "--root":
-			opts.root = value
-		case "--only":
-			if checks[value] == nil {
-				return options{}, fmt.Errorf("--only knows no check %q", value)
-			}
-			opts.only = value
-		default:
-			return options{}, fmt.Errorf("unknown argument %q", arg)
-		}
-	}
-	return opts, nil
 }
