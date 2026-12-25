@@ -1,11 +1,9 @@
-internal/launch/job_windows.go	hasExited	code != stillActive	branch	Windows names a process that still runs with one fixed exit code.
-internal/launch/job_windows.go	hasExited	handle == 0	branch	A Windows call reports its failure with a zero result.
-internal/launch/job_windows.go	hasExited	ok == 0	branch	A Windows call reports its failure with a zero result.
-internal/launch/job_windows.go	jobObject.assign	exitedErr == nil && exited	branch	A child that already ended cannot join a job, and needs none.
-internal/launch/job_windows.go	jobObject.assign	handle == 0	branch	A Windows call reports its failure with a zero result.
-internal/launch/job_windows.go	jobObject.assign	ok != 0	branch	A Windows call reports its failure with a zero result.
-internal/launch/job_windows.go	jobObject.close	j == nil	branch	The cleanup also runs where no job was made.
-internal/launch/job_windows.go	jobObject.close	j.handle == 0	branch	The cleanup also runs where no job was made.
+internal/launch/job_windows.go	hasExited	err == nil && event == syscall.WAIT_OBJECT_0	branch	Windows signals the handle of a process that has ended.
+internal/launch/job_windows.go	hasExited	event == syscall.WAIT_OBJECT_0	branch	Windows signals the handle of a process that has ended.
+internal/launch/job_windows.go	jobObject.assign	j.handle == 0	branch	The job has ended already, and its handle is gone.
+internal/launch/job_windows.go	jobObject.assign	ok == 0	branch	A Windows call reports its failure with a zero result.
+internal/launch/job_windows.go	jobObject.assign	ok == 0 && !hasExited(syscall.Handle(handle))	branch	A child that already ended cannot join a job, and needs none.
+internal/launch/job_windows.go	jobObject.close	j.handle == 0	branch	The job has ended already, and its handle is gone.
 internal/launch/job_windows.go	newKillOnCloseJob	handle == 0	branch	A Windows call reports its failure with a zero result.
 internal/launch/job_windows.go	newKillOnCloseJob	ok == 0	branch	A Windows call reports its failure with a zero result.
 internal/launch/machine_windows.go	ExecMachine.Run	command.Combined	branch	Direct stderr to the stdout buffer when combined output was requested.

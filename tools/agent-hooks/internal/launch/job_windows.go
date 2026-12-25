@@ -5,6 +5,7 @@ package launch
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -18,19 +19,16 @@ import (
 const (
 	jobObjectExtendedLimitInformation = 9
 	jobObjectLimitKillOnJobClose      = 0x2000
-	processTerminate                  = 0x0001
-	processSetQuota                   = 0x0100
-	processQueryLimitedInformation    = 0x1000
-	stillActive                       = 259
 )
+
+// errJobClosed is the answer to a child that comes after the job has ended.
+var errJobClosed = errors.New("the job has ended already")
 
 var (
 	kernel32                    = syscall.NewLazyDLL("kernel32.dll")
 	procCreateJobObject         = kernel32.NewProc("CreateJobObjectW")
 	procSetInformationJobObject = kernel32.NewProc("SetInformationJobObject")
 	procAssignProcessToJob      = kernel32.NewProc("AssignProcessToJobObject")
-	procOpenProcess             = kernel32.NewProc("OpenProcess")
-	procGetExitCodeProcess      = kernel32.NewProc("GetExitCodeProcess")
 )
 
 type ioCounters struct {
@@ -63,11 +61,12 @@ type jobExtendedLimitInformation struct {
 	PeakJobMemoryUsed     uintptr
 }
 
-// jobObject holds the one handle whose closing ends the job.
+// jobObject holds the one handle whose closing ends the job. The lock keeps
+// a deadline from closing it under an assign: Windows gives the number of a
+// closed handle to the next thing it opens.
 type jobObject struct {
+	mu     sync.Mutex
 	handle syscall.Handle
-	once   sync.Once
-	err    error
 }
 
 // newKillOnCloseJob makes an unnamed job that kills its members when this
@@ -94,62 +93,52 @@ func newKillOnCloseJob() (*jobObject, error) {
 	return job, nil
 }
 
-// assign puts a started child into the job. The caller holds the child's
-// own handle (os/exec keeps it until Wait), so the PID cannot be another
-// process by the time this runs.
+// assign puts a started child into the job. It uses the handle os/exec
+// holds, so it can never reach another process that got the same PID.
 //
 // A command that finishes between Start and here cannot be assigned any
 // more, and needs no job: that case is not an error. Anything the child
 // started before it was assigned stays outside the job, a window of a few
 // microseconds that os/exec leaves no way to close (a suspended start would
 // need the main thread's handle, which it does not give out).
-func (j *jobObject) assign(pid int) error {
-	handle, _, err := procOpenProcess.Call(processSetQuota|processTerminate, 0, uintptr(pid))
-	if handle == 0 {
-		return fmt.Errorf("open child %d: %w", pid, err)
+func (j *jobObject) assign(child *os.Process) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.handle == 0 {
+		return errJobClosed
 	}
-	defer func() { _ = syscall.CloseHandle(syscall.Handle(handle)) }()
-	ok, _, assignErr := procAssignProcessToJob.Call(uintptr(j.handle), handle)
-	if ok != 0 {
-		return nil
-	}
-	exited, exitedErr := hasExited(pid)
-	if exitedErr == nil && exited {
-		return nil
-	}
-	return fmt.Errorf("assign child %d to the job: %w", pid, assignErr)
-}
-
-// hasExited reports whether the process has already ended.
-func hasExited(pid int) (bool, error) {
-	handle, _, err := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
-	if handle == 0 {
-		return false, fmt.Errorf("open child %d: %w", pid, err)
-	}
-	defer func() { _ = syscall.CloseHandle(syscall.Handle(handle)) }()
-	var code uint32
-	ok, _, codeErr := procGetExitCodeProcess.Call(handle, uintptr(unsafe.Pointer(&code)))
-	runtime.KeepAlive(&code)
-	if ok == 0 {
-		return false, fmt.Errorf("read the exit code of %d: %w", pid, codeErr)
-	}
-	return code != stillActive, nil
-}
-
-// close ends the job and everything still in it. It is safe to call from
-// several goroutines and more than once: the deadline's cancel function and
-// the cleanup at the end of Run both call it.
-func (j *jobObject) close() error {
-	if j == nil {
-		return nil
-	}
-	j.once.Do(func() {
-		if j.handle == 0 {
-			return
-		}
-		if err := syscall.CloseHandle(j.handle); err != nil && !errors.Is(err, syscall.EINVAL) {
-			j.err = fmt.Errorf("close the job: %w", err)
+	var refused error
+	err := child.WithHandle(func(handle uintptr) {
+		ok, _, callErr := procAssignProcessToJob.Call(uintptr(j.handle), handle)
+		if ok == 0 && !hasExited(syscall.Handle(handle)) {
+			refused = callErr
 		}
 	})
-	return j.err
+	if err := errors.Join(err, refused); err != nil {
+		return fmt.Errorf("assign child %d to the job: %w", child.Pid, err)
+	}
+	return nil
+}
+
+// hasExited reports whether the process has ended: Windows signals its
+// handle then.
+func hasExited(process syscall.Handle) bool {
+	event, err := syscall.WaitForSingleObject(process, 0)
+	return err == nil && event == syscall.WAIT_OBJECT_0
+}
+
+// close ends the job and everything still in it. The deadline and the end
+// of Run both call it, and the second call has nothing left to do.
+func (j *jobObject) close() error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.handle == 0 {
+		return nil
+	}
+	handle := j.handle
+	j.handle = 0
+	if err := syscall.CloseHandle(handle); err != nil {
+		return fmt.Errorf("close the job: %w", err)
+	}
+	return nil
 }

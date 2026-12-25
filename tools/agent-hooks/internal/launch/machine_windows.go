@@ -45,9 +45,13 @@ func (ExecMachine) Run(command process.Command) (process.Result, error) {
 	if err := cmd.Start(); err != nil {
 		return process.Result{}, err
 	}
-	if err := job.assign(cmd.Process.Pid); err != nil {
+	if err := job.assign(cmd.Process); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		// A deadline that passed during the start has closed the job.
+		if ctx.Err() != nil {
+			return process.Result{}, ctx.Err()
+		}
 		return process.Result{}, err
 	}
 	err = cmd.Wait()

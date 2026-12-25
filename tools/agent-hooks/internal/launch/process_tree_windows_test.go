@@ -97,3 +97,19 @@ func TestExecMachineKillsTheWholeTreeOnWindows(t *testing.T) {
 		t.Errorf("the descendant outlived the deadline: %d then %d bytes, %v", before.Size(), after.Size(), err)
 	}
 }
+
+// A deadline that passes while the child is still being started is the
+// deadline too, not a failure to put the child into its job.
+func TestADeadlineDuringTheStartIsTheDeadline(t *testing.T) {
+	exe := os.Args[0]
+	for range 20 {
+		_, err := (launch.ExecMachine{}).Run(process.Command{
+			Path:     exe,
+			Args:     []string{exe, "-test.run=TestWindowsProcessTreeHelper"},
+			Deadline: time.Now().Add(time.Millisecond),
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Run = %v, want the deadline", err)
+		}
+	}
+}
