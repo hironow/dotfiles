@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -86,13 +87,19 @@ type Files struct {
 func NewFiles(contents map[string]string) *Files {
 	tree := make(map[string]string, len(contents))
 	for name, body := range contents {
-		tree[path.Clean(name)] = body
+		tree[clean(name)] = body
 	}
 	return &Files{contents: tree}
 }
 
+// clean makes one name of the ways to write a path: Windows takes both
+// slashes.
+func clean(name string) string {
+	return path.Clean(filepath.ToSlash(name))
+}
+
 func (f *Files) ReadFile(name string) ([]byte, error) {
-	body, ok := f.contents[path.Clean(name)]
+	body, ok := f.contents[clean(name)]
 	if !ok {
 		return nil, fmt.Errorf("%s: no such file", name)
 	}
@@ -100,11 +107,11 @@ func (f *Files) ReadFile(name string) ([]byte, error) {
 }
 
 func (f *Files) Stat(name string) (port.FileInfo, error) {
-	clean := path.Clean(name)
-	if body, ok := f.contents[clean]; ok {
+	tidy := clean(name)
+	if body, ok := f.contents[tidy]; ok {
 		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
 	}
-	prefix := clean + "/"
+	prefix := tidy + "/"
 	for other := range f.contents {
 		if strings.HasPrefix(other, prefix) {
 			return port.FileInfo{Exists: true, IsDir: true}, nil
@@ -114,8 +121,7 @@ func (f *Files) Stat(name string) (port.FileInfo, error) {
 }
 
 func (f *Files) ListDir(name string) ([]string, error) {
-	clean := path.Clean(name)
-	prefix := clean + "/"
+	prefix := clean(name) + "/"
 	var names []string
 	for other := range f.contents {
 		rest, found := strings.CutPrefix(other, prefix)

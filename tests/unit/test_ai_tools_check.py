@@ -345,6 +345,42 @@ def test_a_codex_check_that_cannot_run_warns() -> None:
     ) in check.report(facts)
 
 
+def test_a_check_inside_the_doctor_that_cannot_run_names_the_build() -> None:
+    facts = _facts(checks={"codex": {"codex-plugin-hooks": None}})
+    assert (
+        "WARN",
+        "codex",
+        "codex-plugin-hooks failed to run -- run: just doctor-build",
+    ) in check.report(facts)
+
+
+def test_every_codex_checker_is_started_as_what_it_is() -> None:
+    commands = [check.checker_command(name) for name in check.CHECKERS["codex"][1]]
+    assert [command[-2:] for command in commands] == [
+        [str(check.ROOT / "scripts" / "codex_hooks_trust.py"), "--check"],
+        [str(check.ROOT / "scripts" / "codex_sandbox_tools.py"), "--check"],
+        ["--only", "codex-plugin-hooks"],
+    ]
+    doctor = Path(commands[2][0])
+    assert doctor.parent == check.ROOT / "output" / "doctor"
+    assert doctor.stem == "doctor"
+
+
+@pytest.mark.parametrize(
+    ("text", "code", "answer"),
+    [
+        ("WARN x - y", 1, "WARN x - y"),
+        # a doctor older than this checkout: it knows no such check
+        ("ERR  doctor-arguments - unknown argument", 2, None),
+    ],
+)
+def test_a_usage_error_is_no_answer_of_a_checker(
+    text: str, code: int, answer: str | None
+) -> None:
+    program = f"print({text!r}); raise SystemExit({code})"
+    assert check._run([sys.executable, "-c", program], checker=True) == answer
+
+
 def test_the_proxy_state_is_shown_but_never_a_problem() -> None:
     running = _facts(headroom_proxy=(4321, HEALTH))
     assert _levels(running)["headroom-proxy"] == "OK"

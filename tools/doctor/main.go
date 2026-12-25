@@ -17,6 +17,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 )
@@ -26,6 +27,8 @@ const usage = `doctor -- read this machine and report what needs attention
   --source <dir>   the checkout this binary should match (tools/doctor);
                    a build older than the checkout adds one warning
   --root <dir>     the checkout to report about (default: this directory)
+  --only <check>   print the lines of one check and nothing else, and exit 1
+                   when it found a warning or an error (codex-plugin-hooks)
   --help           this text
 
 doctor never writes to this machine.`
@@ -39,7 +42,13 @@ func main() {
 type options struct {
 	source string
 	root   string
+	only   string
 	help   bool
+}
+
+// checks are the ones that another tool asks for by name.
+var checks = map[string]func(*doctor) []machine.Finding{
+	codexhooks.Name: (*doctor).codexPluginHooks,
 }
 
 // run is the outermost shell: arguments in, lines out, exit code back.
@@ -52,6 +61,9 @@ func run(args []string, out io.Writer) int {
 	if opts.help {
 		fmt.Fprintln(out, usage)
 		return 0
+	}
+	if check, ok := checks[opts.only]; ok {
+		return printCheck(check(newDoctor(opts.root)), out)
 	}
 	fmt.Fprintln(out, banner)
 	findings := buildFreshness(opts.source)
@@ -75,6 +87,18 @@ func buildFreshness(source string) []machine.Finding {
 
 // printReport writes every line, the text under it, and the summary.
 func printReport(findings []machine.Finding, out io.Writer) int {
+	tally := printFindings(findings, out)
+	fmt.Fprintln(out, tally.Summary())
+	return tally.ExitCode()
+}
+
+// printCheck writes the lines of one check, as the other checkers do for
+// their --check.
+func printCheck(findings []machine.Finding, out io.Writer) int {
+	return printFindings(findings, out).CheckerExitCode()
+}
+
+func printFindings(findings []machine.Finding, out io.Writer) report.Tally {
 	lines := make([]report.Line, 0, len(findings))
 	for _, finding := range findings {
 		fmt.Fprintln(out, finding.Line)
@@ -83,9 +107,7 @@ func printReport(findings []machine.Finding, out io.Writer) int {
 		}
 		lines = append(lines, finding.Line)
 	}
-	tally := report.Count(lines)
-	fmt.Fprintln(out, tally.Summary())
-	return tally.ExitCode()
+	return report.Count(lines)
 }
 
 func parseArgs(args []string) (options, error) {
@@ -94,10 +116,10 @@ func parseArgs(args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, value, inline := strings.Cut(arg, "=")
-		if !inline && (name == "--source" || name == "--root") {
+		if !inline && (name == "--source" || name == "--root" || name == "--only") {
 			rest := args[i+1:]
 			if len(rest) == 0 {
-				return options{}, errors.New(name + " needs a directory")
+				return options{}, errors.New(name + " needs a value")
 			}
 			value = rest[0]
 			i++
@@ -109,6 +131,11 @@ func parseArgs(args []string) (options, error) {
 			opts.source = value
 		case "--root":
 			opts.root = value
+		case "--only":
+			if checks[value] == nil {
+				return options{}, fmt.Errorf("--only knows no check %q", value)
+			}
+			opts.only = value
 		default:
 			return options{}, fmt.Errorf("unknown argument %q", arg)
 		}
