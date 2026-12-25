@@ -255,10 +255,12 @@ jobs:
           GOOS=windows go vet ./...
           GOOS=freebsd go vet ./internal/launch/
   go-macos:
-    name: Go tests on macOS (agent-hook file log)
+    name: Go tests on macOS (agent-hook file log and release)
     # The agent-hook file log removes macOS ACLs through raw system calls
     # (tools/agent-hooks/internal/logsink/acl_darwin.go). That code builds
-    # and runs only on macOS, and the go job above runs on Linux.
+    # and runs only on macOS, and the go job above runs on Linux. The release
+    # tests run here too, because the temporary directory of macOS is below a
+    # symlink, which has caught a test that compared unresolved paths.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: macos-latest
     steps:
@@ -267,11 +269,11 @@ jobs:
         with:
           go-version-file: tools/agent-hooks/go.mod
           cache-dependency-path: tools/agent-hooks/go.sum
-      - name: Vet the module and test the file log
+      - name: Vet the module, and test the file log and the release
         working-directory: tools/agent-hooks
         run: |
           go vet ./...
-          go test -count=1 ./internal/logsink/
+          go test -count=1 ./internal/logsink/ ./cmd/hookrelease/
   windows-jev:
     name: Jev launcher + just HOME on PowerShell
     # tools/jev has adapters only Windows compiles: the file ACL of the key

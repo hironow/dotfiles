@@ -65,9 +65,6 @@ func buildCommand(args []string, stderr io.Writer) (string, error) {
 	if flags.NArg() != 0 {
 		return "", errors.New("expected build flags only")
 	}
-	if runtime.GOOS == "windows" {
-		return "", errors.New("build is not wired on Windows in PR 3")
-	}
 	if into == "" {
 		root, err := dataRoot()
 		if err != nil {

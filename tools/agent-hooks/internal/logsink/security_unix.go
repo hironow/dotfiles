@@ -44,7 +44,7 @@ func checkFileOwner(_ *os.File, info os.FileInfo, name string, owner Owner) erro
 
 // checkFileLinks refuses a second name for the file, and takes away any
 // access the mode gives others.
-func checkFileLinks(file *os.File, info os.FileInfo, name string) error {
+func checkFileLinks(file *os.File, info os.FileInfo, name string, _ Owner) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return fmt.Errorf("%s: file owner or type is unsafe", name)

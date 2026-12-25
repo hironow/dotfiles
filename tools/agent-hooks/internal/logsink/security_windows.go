@@ -105,7 +105,13 @@ func checkDirectoryOwner(dir *os.File, info os.FileInfo, path, name string, owne
 	if !info.IsDir() {
 		return fmt.Errorf("%s: directory owner or type is unsafe", name)
 	}
-	err := checkSecurity(dir, owner)
+	return takeBack(dir, path, name, owner)
+}
+
+// takeBack narrows the access list of an open object to this user when it
+// reaches further. An object of somebody else is refused as it is.
+func takeBack(object *os.File, path, name string, owner Owner) error {
+	err := checkSecurity(object, owner)
 	if err == nil {
 		return nil
 	}
@@ -116,7 +122,7 @@ func checkDirectoryOwner(dir *os.File, info os.FileInfo, path, name string, owne
 	if restrictErr := restrictSecurity(path, owner); restrictErr != nil {
 		return fmt.Errorf("%s: %w", name, errors.Join(err, restrictErr))
 	}
-	if err := checkSecurity(dir, owner); err != nil {
+	if err := checkSecurity(object, owner); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
@@ -136,21 +142,23 @@ type wrongOwner struct{ found string }
 
 func (w wrongOwner) Error() string { return "owner is " + w.found + ", not this user" }
 
-// checkFileOwner requires a regular file this user owns whose DACL reaches
-// no further.
+// checkFileOwner requires a regular file this user owns. What its access
+// list says waits for checkFileLinks, which may rewrite the list.
 func checkFileOwner(file *os.File, info os.FileInfo, name string, owner Owner) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: file owner or type is unsafe", name)
 	}
-	if err := checkSecurity(file, owner); err != nil {
+	var wrong wrongOwner
+	if err := checkSecurity(file, owner); errors.As(err, &wrong) {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
 }
 
 // checkFileLinks refuses a second name for the file, as a hard link to it
-// would let its holder read the log after the sink's own checks.
-func checkFileLinks(file *os.File, _ os.FileInfo, name string) error {
+// would let its holder read the log after the sink's own checks. Then it
+// takes the access list back to this user, as POSIX does with the mode.
+func checkFileLinks(file *os.File, _ os.FileInfo, name string, owner Owner) error {
 	var data syscall.ByHandleFileInformation
 	if err := syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &data); err != nil {
 		return fmt.Errorf("%s: read the file's links: %w", name, err)
@@ -158,7 +166,7 @@ func checkFileLinks(file *os.File, _ os.FileInfo, name string) error {
 	if data.NumberOfLinks != 1 {
 		return extraLinks
 	}
-	return nil
+	return takeBack(file, file.Name(), name, owner)
 }
 
 // checkSecurity reads the open object's owner and DACL and requires that
@@ -271,14 +279,15 @@ func sidString(sid unsafe.Pointer) (string, error) {
 	return text, nil
 }
 
-// restrictSecurity gives the directory an access list of its own, holding
-// this user and the allowed accounts and nothing else, and stops it from
-// inheriting more. Everything made inside it afterwards inherits that list.
+// restrictSecurity gives the directory or file an access list of its own,
+// holding this user and the allowed accounts and nothing else, and stops it
+// from inheriting more. Everything made inside a directory afterwards
+// inherits that list.
 //
-// The handle the sink holds was opened for reading, and ReOpenFile refuses
-// a directory handle, so the list has to be written by name. The check that
-// follows reads it back through the handle the sink keeps, so a directory
-// swapped under the name in between is caught there.
+// The handle the sink holds was opened without the right to change the list,
+// and ReOpenFile refuses a directory handle, so the list has to be written
+// by name. The check that follows reads it back through the handle the sink
+// keeps, so an object swapped under the name in between is caught there.
 func restrictSecurity(path string, owner Owner) error {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {

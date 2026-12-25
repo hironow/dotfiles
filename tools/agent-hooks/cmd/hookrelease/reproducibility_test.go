@@ -165,15 +165,35 @@ func exerciseReleaseBuild(t *testing.T, module, path, releases string) {
 	t.Run("refusals and cleanup", func(t *testing.T) {
 		testReleaseRefusals(t, module)
 	})
-	entries, err := os.ReadDir(releases)
+	if left := filesIn(t, releases); !slices.Equal(left, lockFiles()) {
+		t.Fatalf("files beside the releases = %q, want %q", left, lockFiles())
+	}
+}
+
+// lockFiles names what a build leaves in a releases directory beside the
+// releases: on Windows the lock's file, which no build removes, and nothing
+// where the directory itself is the lock.
+func lockFiles() []string {
+	if runtime.GOOS == "windows" {
+		return []string{".build.lock"}
+	}
+	return nil
+}
+
+// filesIn names the entries of dir that are not directories.
+func filesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var files []string
 	for _, entry := range entries {
 		if !entry.IsDir() {
-			t.Fatalf("temporary build file left behind: %s", entry.Name())
+			files = append(files, entry.Name())
 		}
 	}
+	return files
 }
 
 func testIncompleteReleaseRecovery(t *testing.T, path, releases string, original []byte, leftover string) {
@@ -464,6 +484,22 @@ func TestCheckForeignReleaseAndARMLevel(t *testing.T) {
 	}
 }
 
+// leftByFailedBuild names what a failed first build left behind: the
+// releases directory it made, or on Windows, where that directory stays for
+// the lock's file, anything else in it.
+func leftByFailedBuild(t *testing.T, releases string) []string {
+	t.Helper()
+	if _, err := os.Stat(releases); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if runtime.GOOS != "windows" {
+		return []string{releases}
+	}
+	return slices.DeleteFunc(entryNames(t, releases), func(name string) bool {
+		return slices.Contains(lockFiles(), name)
+	})
+}
+
 func testReleaseRefusals(t *testing.T, module string) {
 	t.Helper()
 	for _, tc := range []struct{ name, file, text, reason string }{
@@ -497,8 +533,8 @@ func testReleaseRefusals(t *testing.T, module string) {
 			if code == 0 || !strings.Contains(stderr, tc.reason) {
 				t.Fatalf("refusal exit %d, want %s: %s", code, tc.reason, stderr)
 			}
-			if _, err := os.Stat(releases); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("failed build left its release directory: %v", err)
+			if left := leftByFailedBuild(t, releases); len(left) != 0 {
+				t.Fatalf("a failed build left %q", left)
 			}
 		})
 	}

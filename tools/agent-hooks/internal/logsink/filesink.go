@@ -122,7 +122,7 @@ func checkFile(root *os.Root, file *os.File, name string, owner Owner) error {
 	if err := checkName(root, name, info); err != nil {
 		return err
 	}
-	return checkFileLinks(file, info, name)
+	return checkFileLinks(file, info, name, owner)
 }
 
 type fileProblem string
