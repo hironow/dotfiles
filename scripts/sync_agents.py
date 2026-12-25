@@ -1921,22 +1921,32 @@ def preview_mode(
     env: Mapping[str, str] | None = None,
     system: str | None = None,
     hook_disk: hook_wiring.Disk | None = None,
+    hook_start: homesync.Start = homesync.start_homesync,
 ) -> None:
     """Preview existing releases and fresh settings; never take switch.lock."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
     wired = _wired(agents)
-    if not wired or system == "Windows":
-        if wired:
-            print(
-                "agent-hook: native Windows keeps today's scripts; binary wiring is not available"
-            )
+    if not wired:
         _preview_files(dotfiles_dir, agents, system=system)
         return
+
+    def preview(session: hook_sync.HookSession) -> None:
+        reason = session.release_reason or "verification unknown until sync"
+        print(f"agent-hook preview: {reason}")
+        _preview_files(dotfiles_dir, agents, hook_session=session, system=system)
+
     try:
         selected_env = dict(os.environ if env is None else env)
-        roots = hook_wiring.Roots.from_env(selected_env)
         validate_hook_layers(dotfiles_dir, wired, system)
+        if system == "Windows":
+            homes = [homesync_home(dotfiles_dir, agent, system) for agent in wired]
+            with homesync.open_session(
+                "preview", homes, selected_env, start=hook_start
+            ) as session:
+                preview(session)
+            return
+        roots = hook_wiring.Roots.from_env(selected_env)
         source = (
             hook_source
             if hook_source is not None
@@ -1952,12 +1962,8 @@ def preview_mode(
             disk=hook_disk,
             system=system,
         )
-        print(
-            "agent-hook preview: "
-            + (prepared.offer.reason or "verification unknown until sync")
-        )
-        _preview_files(dotfiles_dir, agents, hook_session=prepared, system=system)
-    except (ValueError, OSError) as exc:
+        preview(prepared)
+    except (hook_sync.SyncStopped, ValueError, OSError) as exc:
         print(f"❌ Error: {exc}")
         sys.exit(1)
 
@@ -2031,6 +2037,7 @@ def sync_mode(
     system: str | None = None,
     hook_disk: hook_wiring.Disk | None = None,
     hook_steps: hook_wiring.Steps | None = None,
+    hook_start: homesync.Start = homesync.start_homesync,
 ) -> None:
     """Hold the common lock from recovery through the manifest and Codex steps."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
@@ -2039,20 +2046,23 @@ def sync_mode(
     if not (dotfiles_dir / BASE_FILE).exists():
         print(f"❌ Error: Base file not found: {dotfiles_dir / BASE_FILE}")
         sys.exit(1)
-    if not wired or system == "Windows":
-        try:
-            validate_hook_layers(dotfiles_dir, wired, system)
-        except ValueError as exc:
-            print(f"❌ Error: {exc}")
-            sys.exit(1)
-        if wired:
-            print(
-                "agent-hook: native Windows keeps today's scripts; binary wiring is not available"
-            )
+    if not wired:
         _sync_mode_files(dotfiles_dir, auto_yes, agents, system=system)
         return
     selected_env = dict(os.environ if env is None else env)
     try:
+        if system == "Windows":
+            validate_hook_layers(dotfiles_dir, wired, system)
+            with homesync.open_session(
+                "sync",
+                [homesync_home(dotfiles_dir, agent, system) for agent in wired],
+                selected_env,
+                start=hook_start,
+            ) as session:
+                _sync_mode_files(
+                    dotfiles_dir, auto_yes, agents, hook_session=session, system=system
+                )
+            return
         roots = hook_wiring.Roots.from_env(selected_env)
         source = (
             hook_source
@@ -2190,8 +2200,8 @@ def _sync_mode_files(
                     print(f"  ⏭️  {icon} {action.relative_path}: Skipped")
 
         # Register the hooks: the session for a home it plans (the Claude
-        # homes, and Codex since PR 3d.2), else the scripts' merge (native
-        # Windows). Idempotent and manifest-independent.
+        # homes, and Codex since PR 3d.2), else the scripts' merge.
+        # Idempotent and manifest-independent.
         if hook_session is not None and plan.agent.key in hook_session.plans:
             # A home that stops keeps its state; the other homes go on, and
             # the run exits 1 after the manifest and the Codex steps.

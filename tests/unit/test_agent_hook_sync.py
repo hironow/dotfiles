@@ -300,27 +300,6 @@ def test_hooks_in_any_settings_layer_stop_before_home_or_release_writes(
     assert not (agent.directory / "settings.json").exists()
 
 
-def test_native_windows_keeps_scripts_without_calling_the_source(
-    workspace: tuple, capsys: pytest.CaptureFixture[str]
-) -> None:
-    dotfiles, agent, roots, source = workspace
-    sync.sync_mode(
-        dotfiles,
-        auto_yes=True,
-        agents=[agent],
-        hook_source=source,
-        env=dict(os.environ),
-        system="Windows",
-    )
-    assert source.calls == []
-    assert not roots.link("claude").exists()
-    assert "native Windows" in capsys.readouterr().out
-    command = json.loads((agent.directory / "settings.json").read_bytes())["hooks"][
-        "PreToolUse"
-    ][0]["hooks"][0]["command"]
-    assert command.startswith('sh "')
-
-
 def test_real_release_source_reports_missing_go_without_running_anything(
     tmp_path: Path,
 ) -> None:
