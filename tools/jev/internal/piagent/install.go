@@ -218,7 +218,7 @@ func OwnGuide(placed Placed) bool {
 	if placed.Link {
 		return false
 	}
-	return !placed.File || strings.HasPrefix(placed.Text, EGMGuideMarker)
+	return !placed.File || startsWithLine(placed.Text, strings.TrimSuffix(EGMGuideMarker, "\n"))
 }
 
 // ContextNames are the Pi context files, in the order Pi itself reads them. An

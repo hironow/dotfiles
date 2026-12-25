@@ -185,8 +185,7 @@ func Placement(sourceText string, placed Placed, symlinks bool) Action {
 	if !placed.File {
 		return Place
 	}
-	marker := firstLine(sourceText) + "\n"
-	if !symlinks && strings.HasPrefix(placed.Text, marker) {
+	if !symlinks && startsWithLine(placed.Text, firstLine(sourceText)) {
 		return Refresh
 	}
 	if body, vendored := VendoredBody(sourceText); vendored && placed.Text == body {
@@ -242,7 +241,7 @@ func ExtensionKeyState(sourceText string, placed Placed) ExtensionState {
 	if !placed.File {
 		return ExtensionMissing
 	}
-	if strings.HasPrefix(placed.Text, firstLine(sourceText)+"\n") {
+	if startsWithLine(placed.Text, firstLine(sourceText)) {
 		return ExtensionStale
 	}
 	return ExtensionForeign
@@ -308,4 +307,12 @@ func AgentMarkerFor(name string) string {
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")
 	return strings.TrimSuffix(line, "\r")
+}
+
+// startsWithLine says whether text opens with exactly this line, ended the
+// Unix way or the Windows way: a copy written on Windows, or made from a
+// checkout with core.autocrlf, ends its lines with CRLF.
+func startsWithLine(text, line string) bool {
+	rest, found := strings.CutPrefix(text, line)
+	return found && (strings.HasPrefix(rest, "\n") || strings.HasPrefix(rest, "\r\n"))
 }

@@ -428,6 +428,40 @@ func TestPiInstallPlacesOurExtensionAndRefusesAPersonsFile(t *testing.T) {
 	}
 }
 
+// Where links cannot be made, the copy of ours made from a CRLF checkout, or
+// left by the Python installer, ends its lines with CRLF. It is still ours,
+// so the next install replaces it with the source.
+func TestPiInstallRefreshesACopyOfOursWithCRLF(t *testing.T) {
+	m := piMachine(t)
+	m.Platform = "windows"
+	destination := filepath.Join(home, ".pi/agent/extensions/jev-sonnet-fallback.ts")
+	m.files.Put(destination, piagent.ExtensionMarker+"jev-sonnet-fallback\r\nconst a = 0\r\n")
+
+	if err := m.installPi(filepath.Join(home, ".pi/agent"), false); err != nil {
+		t.Fatalf("install = %v", err)
+	}
+	if got := m.files.Text[filepath.ToSlash(destination)]; got != piagent.ExtensionMarker+"jev-sonnet-fallback\nconst a = 1\n" {
+		t.Fatalf("extension = %q, want the source", got)
+	}
+}
+
+// The Python installer wrote the EGM guide with CRLF on Windows. The guide is
+// still ours: it is replaced, and the install does not stop at it.
+func TestTheEGMGuideWrittenWithCRLFIsReplaced(t *testing.T) {
+	m := newMachine()
+	agentDir := filepath.Join(home, ".pi/agent")
+	guide := filepath.Join(agentDir, "docs/agents/egm.md")
+	m.files.Put(filepath.Join(checkout, "ROOT_AGENTS_docs_agents_egm.md"), "# EGM\nnew\n")
+	m.files.Put(guide, "<!-- dotfiles-managed: egm-guide -->\r\n# EGM\r\nold\r\n")
+
+	if err := m.placeEGMGuide(agentDir); err != nil {
+		t.Fatalf("placeEGMGuide = %v", err)
+	}
+	if got := m.files.Text[filepath.ToSlash(guide)]; got != piagent.EGMGuideMarker+"# EGM\nnew\n" {
+		t.Fatalf("guide = %q, want our marker and the source", got)
+	}
+}
+
 func TestPiInstallRetiresOurOwnLeftoverOnly(t *testing.T) {
 	m := piMachine(t)
 	extensions := filepath.Join(home, ".pi/agent/extensions")
