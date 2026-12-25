@@ -15,7 +15,7 @@ This plan is for the operator, or the agent session, on the native Windows host.
 - If you run the agent-hook binary by hand, set `LOCALAPPDATA` to a temporary directory (and `XDG_STATE_HOME` under Git Bash). Each run logs where it can, and the real state directory must stay empty until the wiring.
 - Report each item of part A with the commands you ran and their output pasted, and the versions: Windows build, Codex, Claude Code, pwsh and Windows PowerShell, Git for Windows, and Go. Put the results in the "Results" section of this file, by PR.
 
-## What exists on Windows today (main, PR 3c)
+## What existed on Windows before W1 (main, PR 3c)
 
 - **The binary** answers Claude's and Codex's payloads on Windows as on POSIX. Its stage watchdog kills only the direct child at the deadline (no job object yet).
 - **No file log on Windows:** the standard library cannot check a file's owner and DACL.
@@ -96,7 +96,7 @@ For each item, record what you ran, what happened, and whether it matches the ex
 - Live tests on the host:
     - Claude and Codex sessions block `npm --version` and a `.yml` write, and rtk rewrites `git status`;
     - each firing logs one line.
-- The old subprocess tests pass against the installed release.
+- The old subprocess tests pass against the installed release. `just agent-hooks-test-installed` is a `[unix]` recipe that spells the path of the link itself. W2 opens it on Windows, and `hookrelease` then answers where the link is, so the name stays in one place (B5b).
 - `just ci` passes on the host, and PR CI is green.
 
 ## Where the whole hooks plan stands (checked 2026-12-24, against main `eb723173`)
@@ -113,7 +113,7 @@ Read from the history and the code, not from the status line.
 | 3a, 3b, 3c, 3d.1, 3d.2 | yes | `f316d1c6`, `39ed93b6`, `0327890c`, `324ec1be`, `61f56995` |
 | ADR-0095 (the formatter is not registered) | yes | `bc244452` |
 | **4 (the agy plugin and the Pi shim installed)** | **no** | `config/pi/extensions/` holds only `jev-sonnet-fallback.ts` and the vendored `rtk.ts`; `install_pi_extensions.py` names neither a shim nor agent-hook; `codex_agy_plugins.py` names no agent-hook plugin |
-| **this Windows PR** | **no** | `hookrelease switch` refuses Windows (`cmd/hookrelease/switch.go:24`), and `lockReleases` is `errors.ErrUnsupported` off unix (`lock_other.go`) |
+| **this Windows PR** | W1 is this branch, W2 is **not started** | see "W1, as it is being built" below |
 | **5 (remove the old scripts)** | **no** | `ROOT_AGENTS_hooks_*` are still distributed, and sync still renders them |
 
 **Does PR 5 need PR 4? No.** PR 5 removes `ROOT_AGENTS_hooks_*`, which only Claude and Codex ever receive (`sync_agents._wants_hook`). agy receives no hook file from dotfiles, and Pi's only dotfiles-placed extension is the vendored `rtk.ts`, which PR 4 retires on its own account. PR 5 also adds agent-hook's rtk and formatter **for Codex**, which does not touch agy or Pi. So the order can be: **this Windows PR, then PR 5, then PR 4.**
@@ -300,9 +300,9 @@ The `[windows]` recipe pastes its arguments into the line, so a path with a spac
 
 As built:
 
-- The `[windows]` `set shell` ends in `exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"`. just appends the recipe's name and then its arguments after the recipe text, exactly as it does for the POSIX shell, so `[positional-arguments]` now means the same thing on both. With no arguments `$@` is empty and `$0` is still the shell, which is the contract the guard test already pinned.
+- The `[windows]` `set shell` ends in `exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"`. The Jev port brought this line to main first, with the same contract and a test of its own, so this branch keeps main's. just appends the recipe's name and then its arguments after the recipe text, exactly as it does for the POSIX shell, so `[positional-arguments]` now means the same thing on both. With no arguments `$@` is empty and `$0` is still the shell, which is the contract the guard test already pinned.
 - `agent-hooks-build` is **one recipe** again, with no `[unix]`. The `[windows]` copy and its separate `--list` text are gone.
-- New guard: `test_mechanism_passes_positional_arguments` runs the shell array with a recipe name and two arguments, one of them `/a b/o'brien $x`, and requires `$0`, `$#` and `$1` to arrive whole. It was Red before the change (`$1: unbound variable`).
+- The guard is `test_mechanism_passes_positional_arguments`: it runs the shell array with a recipe name and two arguments, and requires each to arrive whole.
 - `test_a_path_with_a_space_quote_and_dollar_stays_one_argument` no longer skips on Windows, and both `--list` texts are one again.
 
 ### B5b. The release binary's name: `.exe` on Windows, spelled in one place
@@ -322,7 +322,8 @@ Every place the name appears today, from reading the code:
 | Python | `agent_hook_sync.py:101` | the preview path, hand-built |
 | Python | `agent_hook_sync.py:782`, `:793`, `:802`, `:839` | gc's `release_references` and the link reader |
 | Python | `agent_hook_doctor.py:511` | the message text |
-| Python | `ai_tools_check.py:317` | `command.endswith("/agent-hook")`, which never matches the Windows registration (backslashes and `.exe`). **Fixed in W1** (`d5531df6`): the last segment against the name, both spellings |
+| Go | `tools/doctor/internal/aitools/claude.go`, `runsRtk` | reads the registration of a home. It was `ai_tools_check.py:317`, whose `command.endswith("/agent-hook")` never matched the Windows form (backslashes and `.exe`). The port of the doctor to Go takes both spellings, with a test for each |
+| just | `justfile`, `agent-hooks-test-installed` | writes `current/$key/agent-hook`. `[unix]` only, so the name is right there today; W2 replaces it (section C) |
 | Go | `cmd/hooklatency/measure.go:52` | builds its own stand-in at `<root>/agent-hook`. Unreachable on Windows today: `cmd/hooklatency/main.go:36` refuses the OS. **B4 took the file log out of that refusal but left the refusal standing**, because every sample still runs through `/bin/sh` (`cmd/hooklatency/process.go:37`), which native Windows has not. The message now says that. The stand-in name is already built from `binaryName`, so nothing else moves |
 
 **The hard reason the suffix stays: the starter.** Claude Code is a Bun program, and Bun and Node start a child through libuv, which resolves a name **by appending `.com` and `.exe`**. It does not run a file whose name has no extension. Measured here (2026-12-24, temp folder, stand-in binary, `winprobe/ab.mjs` and the lead's `extprobe/probe.mjs`), one directory, the same bytes under several names:
@@ -344,7 +345,7 @@ So without the suffix every guard of Claude on Windows would be "program not fou
 - **One source per side, and nothing else.** Go: `binaryName` is the only producer; `check.go` loses its own `.exe` branch and calls it, and so do the stable link's name and `isRelease`. Python: `agent_hook_wiring.RELEASE_BINARY`, which `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all read. Tests hold `isRelease` to the name the build produces, and the link's name to the binary's.
 - **Two ways to the path, because preview builds nothing.** A real run reads the path `hookrelease build --into` prints on stdout (`agent_hook_sync.py:87`). A preview never calls `build`, so it assembles `releases/<ID>/<RELEASE_BINARY>` from the ID that `hookrelease id` printed (`:101`) and reports "not built yet" when that file is missing. The code stays as it is; only the name comes from one place.
 - **This changes no release ID.** `cmd/hookrelease` is not in `go list -deps ./cmd/agent-hook`, so the ID's inputs do not see it.
-- Searched again for `"agent-hook"` and `/agent-hook` across `scripts/`, `tools/` and the `justfile`: what is left is this table's rows, the comments, and test data that the tests now rewrite for the host (`hostName` in `switch_test.go`). Nothing else spells the name.
+- Searched again for `"agent-hook"` and `/agent-hook` across `scripts/`, `tools/` and the `justfile`: what is left is this table's rows, the comments, and test data that the tests now rewrite for the host (`hostName` in `switch_test.go`).
 
 ### B6. Sync and doctor on Windows
 
@@ -385,7 +386,8 @@ The exec-form test (`internal/registration/exec_form_windows_test.go`):
 PR 5's condition is decided **per machine**, not by what is on main, so the gate lives in the sync itself and the Go sync port carries it over (`docs/plan/go-cli-migration.md`, 段階 3 の 4 つ目). What this PR has to make true:
 
 - A Windows home that **could not be wired** (no symlink, B2) counts as a **closed** gate. Its script registrations and its script files stay untouched, so it always holds one set of guards.
-- A Windows home that **is** wired reports the same facts as POSIX (trust state, the link's target, the mark, the journal), so the gate can be evaluated there at all.
+- A Windows home that **is** wired reports the same facts as POSIX (whether G runs, the link's target, the mark, the journal), so the gate can be evaluated there at all.
+- The gate stores a list of running processes. On Windows the mark of a process is its pid and its creation `FILETIME`, unchanged (`agent-hooks-go.md`, item 5).
 - When any input of the gate cannot be read, the gate is closed.
 
 ### What W1 does to the release ID
@@ -424,6 +426,19 @@ Round 1 of the part B design (2026-12-24, Codex through the lead). Seven finding
 
 Added in the same commit: PR 5's gate as a per-machine gate inside the sync (and the matching text in `agent-hooks-go.md` item 5), and what W1 does to the release ID.
 
+Round 2 (2026-12-24, a fresh subagent, since Codex was out of credits). Seven findings, all adopted: the gate must not wait before G is registered; the script files of a home go as one set; the moment G was trusted must be stored; the name of the link in B2; one more place that spelled the name; how a preview finds the path; and Developer Mode as the only fix.
+
+Round 3, the last one (2026-12-24). Four findings, all adopted:
+
+| Finding | What changed |
+| --- | --- |
+| 1. G can be trusted and disabled, and then no guard runs once the scripts are gone | The gate asks whether G **runs**, and asks again in the run that empties the script registrations |
+| 2. Nothing said where Codex's rtk and formatter move | In the one write that empties the script registrations (S4); the files go one stage later (S5) |
+| 3. A stored time and the start time of a process drift apart when the clock is corrected | The record holds a list of running processes instead, and no time is compared |
+| 4. "Nothing else spells the name" was wrong: `agent-hooks-test-installed` does | The table of B5b names it, and section C says how W2 opens the recipe on Windows |
+
+1 to 3 are in `agent-hooks-go.md`, item 5. No round is left, so PR 5 checks the gate with a Quint model and tests.
+
 ## W1, as it is being built
 
 Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for linux and darwin):
@@ -435,12 +450,12 @@ Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for lin
 | The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
 | The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
 | The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file |
-| The file log, with the owner and the access list (B4) | `3174f7fd`, this commit | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. This commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
-| The build recipe (B5) | `cb9779c6` | the Windows `set shell` passes the arguments on, so one `agent-hooks-build` serves both OSes |
+| The file log, with the owner and the access list (B4) | `3174f7fd`, `675289ba` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. The second commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
+| The build recipe (B5) | `cb9779c6` | one `agent-hooks-build` serves both OSes; the shell line that passes the arguments on is main's |
 | The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
 | Doctor's read-only Windows lines | `da9395e4` | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
 
-W1's parts are all in. What is left before the PR: `core-shell-gate`, the mutation sweep for what this PR touched, and the full gate.
+W1's parts are all in. The boundary gate now lists every decision of the module, 17 older ones included, which the tool learned to see later. W1 touches no core that a mutation sweep covers.
 
 **Doctor's Windows lines.** A `Windows` fact (`agent_hook_doctor.py`) holds three answers the machine gives about itself, read through `winreg` and `shutil.which`, with nothing written:
 
@@ -450,6 +465,6 @@ W1's parts are all in. What is left before the PR: `core-shell-gate`, the mutati
 
 These lines do not need an agent home, so they come before the "no agent home" answer. On this machine they report Developer Mode on, no `AutoRun` in either hive (which matches part A), and pwsh 7.
 
-Found on the way, to be fixed inside W1:
+Found on the way, and fixed inside W1:
 
-- `agent_hook_release.RELEASE_FILE` is `/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook` and doctor `fullmatch`es a resolved path against it. On Windows that path is `C:/Users/...`, so it can never match: doctor would report "no release" for a healthy release. The pattern needs the drive prefix and the OS's binary name, exactly as `WINDOWS_STABLE` already has them.
+- `agent_hook_release.RELEASE_FILE` was `/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook` and doctor `fullmatch`es a resolved path against it. On Windows that path is `C:/Users/...`, so it could never match: doctor would have reported "no release" for a healthy release. The pattern now takes the drive prefix and the OS's binary name, as `WINDOWS_STABLE` does.

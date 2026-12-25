@@ -7,8 +7,8 @@ import (
 	"fmt"
 )
 
-// switchLock has no implementation here: switch refuses Windows until its
-// own PR, which brings a lock tested on Windows.
+// switchLock has no implementation here: agent-hook ships only to Unix and
+// Windows, and switch refuses every other system.
 type switchLock struct{}
 
 func takeSwitchLock(releaseDisk, string, []string) (switchLock, error) {
