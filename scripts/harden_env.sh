@@ -130,8 +130,9 @@ if [ -n "${APPDATA:-}" ] && [ -z "${HARDEN_ENV_SKIP_WIN_PATH:-}" ] \
   # Claude Code's Bash tool needs Git Bash. Where its own lookup finds none
   # (git through a scoop shim), point CLAUDE_CODE_GIT_BASH_PATH at ours; a value
   # already set for the User is left alone (`just doctor` checks it).
-  _git_bash="$(uv run --frozen "$(dirname "${BASH_SOURCE[0]}")/claude_git_bash.py" --to-set 2>/dev/null || true)"
-  if [ -n "$_git_bash" ]; then
+  if ! _git_bash="$("$(dirname "${BASH_SOURCE[0]}")/../output/doctor/doctor" git-bash --to-set 2>/dev/null)"; then
+    echo "  - CLAUDE_CODE_GIT_BASH_PATH: not checked, doctor is not built or gave no answer (run: just doctor-build, then just harden-env)"
+  elif [ -n "$_git_bash" ]; then
     # The path travels as data in the environment, never inside the script text
     HARDEN_ENV_GIT_BASH="$_git_bash" _powershell -NoProfile -Command \
       "[Environment]::SetEnvironmentVariable('CLAUDE_CODE_GIT_BASH_PATH', \$env:HARDEN_ENV_GIT_BASH, 'User')"

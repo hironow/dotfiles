@@ -3,18 +3,18 @@ package diagnosis
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
-	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
+	"github.com/hironow/dotfiles/tools/doctor/internal/aitools"
 )
 
 // What doctor can be asked to do. An empty action is the whole report.
 const (
-	Help             = "help"
-	CodexPluginHooks = codexhooks.Name
-	NpmRogue         = "npm-rogue"
-	PythonRetired    = "python-retired"
+	Help          = "help"
+	AiTools       = aitools.Name
+	NpmRogue      = "npm-rogue"
+	PythonRetired = "python-retired"
+	GitBash       = "git-bash"
 )
 
 // Request is what doctor was asked to do.
@@ -29,7 +29,8 @@ type Request struct {
 // ParseArguments reads the command line.
 func ParseArguments(args []string) (Request, error) {
 	request := Request{Root: "."}
-	if len(args) == 2 && args[1] == "--prune" && slices.Contains([]string{NpmRogue, PythonRetired}, args[0]) {
+	switch strings.Join(args, " ") {
+	case NpmRogue + " --prune", PythonRetired + " --prune", GitBash + " --to-set":
 		request.Action = args[0]
 		return request, nil
 	}
@@ -48,7 +49,7 @@ func ParseArguments(args []string) (Request, error) {
 			i++
 			value = args[i]
 		}
-		if name == "--only" && value != CodexPluginHooks {
+		if name == "--only" && value != AiTools {
 			return Request{}, fmt.Errorf("--only knows no check %q", value)
 		}
 		*target = value

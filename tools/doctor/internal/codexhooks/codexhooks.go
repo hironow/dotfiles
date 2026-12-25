@@ -45,12 +45,7 @@ type Facts struct {
 // Cache is the folder with the plugins that Codex fetched, as
 // <marketplace>/<plugin>/<version>, below the home that CODEX_HOME names or
 // the usual one.
-func Cache(codexHome, home string) string {
-	if codexHome == "" {
-		codexHome = home + "/.codex"
-	}
-	return codexHome + "/plugins/cache"
-}
+func Cache(codexHome string) string { return codexHome + "/plugins/cache" }
 
 // Places are the two where a version of a plugin keeps its hooks, as patterns
 // below the cache.

@@ -25,11 +25,12 @@ func codexHost(t *testing.T, environ []string, codex fake.Reply, codexHome strin
 		contents[filepath.Join(codexHome, filepath.FromSlash(name))] = text
 	}
 	return &doctor{
-		commands: commands,
-		files:    fake.NewFiles(contents),
-		home:     "/home/x",
-		host:     machine.Host{OS: machine.Windows},
-		environ:  environ,
+		commands:  commands,
+		files:     fake.NewFiles(contents),
+		persisted: fake.NewPersistedEnv(),
+		home:      "/home/x",
+		host:      machine.Host{OS: machine.Windows},
+		environ:   environ,
 	}, commands
 }
 

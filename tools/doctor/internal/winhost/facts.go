@@ -21,8 +21,7 @@ type Facts struct {
 	GitExecPath machine.Answer
 	Wsl         machine.WslProbe
 	// Profile is the answer of scripts/ps_profile_facts.sh.
-	Profile          machine.Answer
-	MiseConfigInSync bool
+	Profile machine.Answer
 	// AppData is where Windows keeps the settings of programs. UvToml says
 	// that uv/uv.toml is in there.
 	AppData    string
@@ -41,7 +40,7 @@ func Report(facts Facts) []machine.Finding {
 		MachinePath(pathOf(facts.MachinePath)),
 		facts.git(),
 		machine.WslRoots(machine.Host{OS: machine.Windows}, facts.Wsl),
-		Profile(facts.Profile, facts.MiseConfigInSync),
+		Profile(facts.Profile),
 		UvHardening(facts.AppData != "" && facts.UvToml),
 		UnixClis(facts.Jq, facts.Shellcheck),
 		WinGetShadow(linked(facts.WinGetShims), managed(facts.MiseWhich)),

@@ -12,20 +12,14 @@ import (
 func (d *doctor) windows() winhost.Facts {
 	const machinePath = "[Environment]::GetEnvironmentVariable('Path','Machine')"
 	shell := d.powershell()
-	git, err := d.commands.Look("git")
-	if err != nil {
-		git = ""
-	}
 	facts := winhost.Facts{
 		PersistedPath: d.ask(shell, "-NoProfile", "-Command",
 			"[Environment]::GetEnvironmentVariable('Path','User') + ';' + "+machinePath),
 		MachinePath: d.ask(shell, "-NoProfile", "-Command", machinePath),
-		Git:         git,
+		Git:         d.where("git"),
 		GitExecPath: d.ask("git", "--exec-path"),
 		Wsl:         d.wslProbe(),
 		Profile:     d.ask("bash", d.path("scripts", "ps_profile_facts.sh")),
-		MiseConfigInSync: d.sameFile(
-			d.path("config", "mise", "config.toml"), filepath.Join(d.home, ".config", "mise", "config.toml")),
 		AppData:     d.env("APPDATA"),
 		UvToml:      d.exists(filepath.Join(d.env("APPDATA"), "uv", "uv.toml")),
 		Jq:          d.has("jq"),

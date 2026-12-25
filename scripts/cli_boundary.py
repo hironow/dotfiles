@@ -325,7 +325,6 @@ PYTHON_TESTS = {
     "agent_hook_codex_policy": "agent_hook_codex_plan",
 }
 PYTHON_ADAPTERS = (
-    "doctor_output",
     "agent_hook_plan",
     "agent_hook_codex_plan",
 )

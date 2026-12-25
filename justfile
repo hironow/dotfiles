@@ -674,10 +674,10 @@ clean-all: clean clean-cache
 [group('runner')]
 [linux]
 [windows]
-status: _disk-gc-build
+status: _disk-gc-build doctor-build
     @output/disk-gc/disk-gc status
     @echo '--- AI tooling (rtk / headroom / hooks) ---'
-    @{{ UV_RUN }} scripts/ai_tools_check.py
+    -@output/doctor/doctor --only ai-tools
 
 # Disk: report host cache sizes + free space. Measures only, never deletes.
 [doc('Report host cache sizes + free space (measures only, never deletes)')]

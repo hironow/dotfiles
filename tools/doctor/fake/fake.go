@@ -98,6 +98,9 @@ type Files struct {
 	inUse    []string
 }
 
+// Put writes one file.
+func (f *Files) Put(name, body string) { f.contents[clean(name)] = body }
+
 func NewFiles(contents map[string]string) *Files {
 	tree := make(map[string]string, len(contents))
 	for name, body := range contents {
@@ -215,13 +218,14 @@ func (f *Files) Glob(folder, pattern string) ([]string, error) {
 // PersistedEnv is the Windows registry's environment, in memory.
 type PersistedEnv struct {
 	values map[port.Scope]map[string]string
+	closed map[port.Scope]error
 }
 
 func NewPersistedEnv() *PersistedEnv {
-	return &PersistedEnv{values: map[port.Scope]map[string]string{
-		port.User:    {},
-		port.Machine: {},
-	}}
+	return &PersistedEnv{
+		values: map[port.Scope]map[string]string{port.User: {}, port.Machine: {}},
+		closed: map[port.Scope]error{},
+	}
 }
 
 // Set writes a variable of one scope, as the operator or an installer would.
@@ -229,9 +233,12 @@ func (e *PersistedEnv) Set(scope port.Scope, name, value string) {
 	e.values[scope][name] = value
 }
 
+// Fail makes a scope unreadable.
+func (e *PersistedEnv) Fail(scope port.Scope, err error) { e.closed[scope] = err }
+
 func (e *PersistedEnv) Get(scope port.Scope, name string) (string, bool, error) {
 	value, ok := e.values[scope][name]
-	return value, ok, nil
+	return value, ok, e.closed[scope]
 }
 
 // Terminal is the person's terminal in memory: it runs nothing.

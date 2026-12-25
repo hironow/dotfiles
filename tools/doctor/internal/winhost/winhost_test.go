@@ -206,7 +206,6 @@ func TestTheDeployedStateOfThisWindowsHostIsOneLine(t *testing.T) {
 	t.Parallel()
 	inSync := winhost.Deployed(winhost.ProfileState{
 		HasStarshipBlock: true, HasMiseBlock: true, HasCorepackBlock: true, HasJevBlock: true,
-		MiseConfigInSync: true,
 	})
 	if line := only(t, inSync); line.Level != report.OK {
 		t.Errorf("a deployed host = %+v, want OK", line)
@@ -218,7 +217,7 @@ func TestTheDeployedStateOfThisWindowsHostIsOneLine(t *testing.T) {
 	if drifted.Level != report.Warn {
 		t.Fatalf("a drifted host = %+v, want WARN", drifted)
 	}
-	for _, want := range []string{"corepack", "starship-before-mise", "mise-activate-outdated", "profile:jev,", "mise-config", "just deploy"} {
+	for _, want := range []string{"corepack", "starship-before-mise", "mise-activate-outdated", "profile:jev,", "just deploy"} {
 		if !strings.Contains(drifted.Detail, want) {
 			t.Errorf("detail = %q, want it to name %q", drifted.Detail, want)
 		}
@@ -254,7 +253,7 @@ func TestAnOldJevBlockAsksForADeploy(t *testing.T) {
 	} {
 		facts := completeProfileFacts()
 		facts["jev-block"] = state
-		answer, unreadable := winhost.ProfileFacts(0, facts, true)
+		answer, unreadable := winhost.ProfileFacts(0, facts)
 		if len(unreadable) != 0 {
 			t.Fatalf("%s: %+v", state, unreadable)
 		}
@@ -376,7 +375,7 @@ func completeProfileFacts() map[string]string {
 
 func TestProfileFactsThatNeverArrivedClaimNothingAboutTheBlocks(t *testing.T) {
 	t.Parallel()
-	answer, findings := winhost.ProfileFacts(127, map[string]string{}, true)
+	answer, findings := winhost.ProfileFacts(127, map[string]string{})
 	line := only(t, findings)
 	if line.Level != report.Warn || line.Name != "win-profile-facts" {
 		t.Fatalf("a reader that did not run = %+v, want one WARN", line)
@@ -393,7 +392,7 @@ func TestProfileFactsMissingOneFactAreUnreadableToo(t *testing.T) {
 	t.Parallel()
 	facts := completeProfileFacts()
 	delete(facts, "mise-block")
-	_, findings := winhost.ProfileFacts(0, facts, true)
+	_, findings := winhost.ProfileFacts(0, facts)
 	line := only(t, findings)
 	if !strings.Contains(line.Detail, "mise-block") {
 		t.Errorf("the line = %q, want it to name the missing fact", line.Detail)
@@ -402,7 +401,7 @@ func TestProfileFactsMissingOneFactAreUnreadableToo(t *testing.T) {
 
 func TestCompleteProfileFactsAreJudgedWithoutAWarningOfTheirOwn(t *testing.T) {
 	t.Parallel()
-	answer, findings := winhost.ProfileFacts(0, completeProfileFacts(), true)
+	answer, findings := winhost.ProfileFacts(0, completeProfileFacts())
 	if len(findings) != 0 {
 		t.Fatalf("a complete answer = %+v, want no line of its own", findings)
 	}

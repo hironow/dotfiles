@@ -40,9 +40,10 @@ type Facts struct {
 	NpmRogue       npmrogue.Found
 	PythonRetired  pythonretired.Found
 	// DumpHost is the answer of scripts/dump_host.sh.
-	DumpHost machine.Answer
-	Windows  winhost.Facts
-	Checked  []Checked
+	DumpHost  machine.Answer
+	Windows   winhost.Facts
+	AiTooling AiTooling
+	Checked   []Checked
 }
 
 // Versioned are the tools doctor asks for their version.
@@ -81,6 +82,7 @@ func Findings(facts Facts) []machine.Finding {
 	if facts.Host.OS == machine.Windows {
 		findings = append(findings, winhost.Report(facts.Windows)...)
 	}
+	findings = append(findings, AiToolLines(facts.AiTooling)...)
 	for _, checked := range facts.Checked {
 		findings = append(findings, checked.findings()...)
 	}
@@ -108,8 +110,7 @@ func Whole(findings []machine.Finding) (text string, exitCode int) {
 	return text + tally.Summary() + "\n", tally.ExitCode()
 }
 
-// OneCheck is the text of one check and nothing else, as the other checkers
-// print it for their --check, and its exit code.
+// OneCheck is the text of one check and nothing else, and its exit code.
 func OneCheck(findings []machine.Finding) (text string, exitCode int) {
 	text, tally := written(findings)
 	return text, tally.CheckerExitCode()

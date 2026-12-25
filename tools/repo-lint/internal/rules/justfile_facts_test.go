@@ -77,7 +77,7 @@ site-serve:
 pages-serve:
     go run ./tools/simple-server -host 127.0.0.1 -dir site
 
-status: _disk-gc-build
+status: _disk-gc-build doctor-build
     @output/disk-gc/disk-gc status
 
 run-hidden-build:
@@ -183,6 +183,7 @@ func TestJustfileRecipeFacts(t *testing.T) {
 		{"a server serves the checkout", edit(j, "-dir site", "-dir ."), "-dir"},
 		{"a server listens on every host", edit(j, "-host 127.0.0.1", "-host 0.0.0.0"), "-host"},
 		{"status runs something else", edit(j, "@output/disk-gc/disk-gc status", "bash scripts/status.sh"), "the built disk-gc"},
+		{"status runs an old doctor", edit(j, "status: _disk-gc-build doctor-build", "status: _disk-gc-build"), "must build disk-gc and doctor"},
 		{"run-hidden gets a console", edit(j, "-ldflags=-H=windowsgui ", ""), "windowsgui"},
 		{"submodules use git 2.44's flag", edit(j, "git -c submodule.recurse=false submodule update --remote", "git submodule update --no-recurse-submodules --remote"), "submodule"},
 		// The test read only a space or a tab as indentation, so an NBSP line

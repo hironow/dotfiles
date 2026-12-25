@@ -1,3 +1,23 @@
+aitools.go	doctor.aiTooling	d.has(cli)	branch	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTooling	if d.has(cli)	nesting	The checkers of an agent start its command line tool, so only an agent on PATH has any.
+aitools.go	doctor.aiTools	aitools.CodexFiles()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.ConfiguredGitBash(d.environ, facts.ClaudeHomes)	pingpong	The setting may stand in the settings of a home, which are read first.
+aitools.go	doctor.aiTools	aitools.Jev(d.host)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	aitools.TelemetryVariables()	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
+aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.copies	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.copies	copies.First()	pingpong	The copy that a shell would run is asked for its version once the copies are known.
+aitools.go	doctor.copies	err == nil && info.Executable	branch	Every file on PATH counts that can be started; what is not there or not a program is no copy.
+aitools.go	doctor.copies	if err == nil && info.Executable	nesting	Every file on PATH counts that can be started; what is not there or not a program is no copy.
+aitools.go	doctor.copies	range aitools.FileNames(tool)	nesting	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.present	d.exists(filepath.Join(folder, name))	branch	The core names the places; only the disk knows which are there.
+aitools.go	doctor.present	if d.exists(filepath.Join(folder, name))	nesting	The core names the places; only the disk knows which are there.
+aitools.go	doctor.text	!info.Exists	branch	That a file is not there is an answer of its own, and no problem with reading it.
 cmd/agent-plugins/claude.go	claudeHome.remember	err != nil || text == nil	branch	The core renders a record that did not change as no text, and that is no write.
 cmd/agent-plugins/claude.go	claudeHome.remember	text == nil	branch	The core renders a record that did not change as no text, and that is no write.
 cmd/agent-plugins/claude.go	claudeHome.visit	check	branch	A check writes nothing, not even the record.
@@ -120,6 +140,7 @@ gather.go	doctor.codexHooks	codexhooks.FileAt(name, text, problem)	pingpong	The 
 gather.go	doctor.codexHooks	d.host.OS != machine.Windows	branch	These hooks open a window on Windows only, so Codex is not asked elsewhere: its answer takes seconds.
 gather.go	doctor.facts	d.host.OS == machine.Windows	branch	Only a Windows host has a registry, a PowerShell profile and WinGet to read.
 gather.go	doctor.facts	d.host.WSL	branch	The recipe looks for Windows folders in PATH, and only a WSL host can have them.
+gather.go	doctor.facts	diagnosis.Checkers(d.host, filepath.ToSlash(d.root), d.env("CA_DOCTOR_OFFLINE"))	pingpong	The core says which checkers to start; what they say goes back to it with everything else.
 gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; what they say goes back to it with everything else.
 integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
 internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.

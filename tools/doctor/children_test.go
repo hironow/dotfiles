@@ -49,8 +49,6 @@ func TestAnOllamaViolationIsReportedOnceAndNotAsACheckThatDidNotRun(t *testing.T
 	if extra := byName["ollama-inspection"]; len(extra) != 0 {
 		t.Errorf("ollama-inspection = %v, want no line: the check ran and found the violation", extra)
 	}
-	// The other checkers always exit 0, so their exit 1 stays a crash.
-	for _, name := range []string{"ai-tools", "agent-hook"} {
-		wants(t, byName, name, report.Warn, "exit 1")
-	}
+	// The checker of agent-hook always exits 0, so its exit 1 stays a crash.
+	wants(t, byName, "agent-hook", report.Warn, "exit 1")
 }

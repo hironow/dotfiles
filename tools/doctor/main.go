@@ -17,7 +17,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/hironow/dotfiles/tools/doctor/internal/codexhooks"
 	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 	"github.com/hironow/dotfiles/tools/doctor/internal/system"
@@ -29,8 +28,12 @@ const usage = `doctor -- read this machine and report what needs attention
                    a build older than the checkout adds one warning
   --root <dir>     the checkout to report about (default: this directory)
   --only <check>   print the lines of one check and nothing else, and exit 1
-                   when it found a warning or an error (codex-plugin-hooks)
+                   when it found a warning or an error (ai-tools: rtk,
+                   headroom, Jev and how the agents are wired to them)
   --help           this text
+
+  doctor git-bash --to-set        Windows: print the Git Bash that harden-env
+                                  should set for the User, or nothing
 
 Without a prune, doctor never writes to this machine:
 
@@ -59,10 +62,18 @@ func run(args []string, out io.Writer) int {
 	case diagnosis.Help:
 		fmt.Fprintln(out, usage)
 		return 0
-	case diagnosis.CodexPluginHooks:
-		text, exitCode := diagnosis.OneCheck(codexhooks.Report(d.host, d.codexHooks()))
+	case diagnosis.AiTools:
+		text, exitCode := diagnosis.OneCheck(diagnosis.AiToolLines(d.aiTooling()))
 		fmt.Fprint(out, text)
 		return exitCode
+	case diagnosis.GitBash:
+		bash, err := d.gitBashToSet()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "doctor: the registry gave no answer:", err)
+			return 1
+		}
+		fmt.Fprintln(out, bash)
+		return 0
 	case diagnosis.NpmRogue:
 		return p.npmGlobals()
 	case diagnosis.PythonRetired:

@@ -56,7 +56,6 @@ def test_python_decisions_run_without_checkout_imports(tmp_path, monkeypatch):
         "agent_hook_codex_policy": "agent_hook_codex_plan",
     }
     assert set(gate.PYTHON_ADAPTERS) == {
-        "doctor_output",
         "agent_hook_plan",
         "agent_hook_codex_plan",
     }

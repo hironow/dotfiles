@@ -56,7 +56,7 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"serverHost", reOf(newServerHost()), "group1", "-host 0.0.0.0\u00a0x", "0.0.0.0"},
 		{"serverDir", reOf(newServerDir()), "group1", "-dir a\u00a0b", "a"},
 		{"whitespace", reOf(newWhitespace()), "sub=", "a\u00a0b", "ab"},
-		{"statusWired", reOf(newStatusWired()), "found", "status: _disk-gc-build\n\u00a0@output/disk-gc/disk-gc status", "true"},
+		{"statusWired", reOf(newStatusWired()), "found", "status: _disk-gc-build doctor-build\n\u00a0@output/disk-gc/disk-gc status", "true"},
 		{"runHiddenBuild", reOf(newRunHiddenBuild()), "group1", "run-hidden-build:\n a\n\u00a0b\nx", " a\n\u00a0b\n"},
 		{"submoduleGuard", reOf(newSubmoduleGuard()), "found", "git -c submodule.recurse=false\u00a0submodule update --remote", "true"},
 		{"validateDuplicates", reOf(newValidateDuplicates()), "group1", "validate-path-duplicates:\n a\n\u00a0b\nx", " a\n\u00a0b\n"},

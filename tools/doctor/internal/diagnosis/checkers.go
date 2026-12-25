@@ -50,13 +50,6 @@ func Checkers(host machine.Host, root, caOffline string) []Checker {
 			name:    name, built: true,
 		}
 	}
-	script := func(name, file string, args ...string) Checker {
-		return Checker{
-			Program: "uv",
-			Args:    append([]string{"run", "--frozen", path.Join(root, "scripts", file)}, args...),
-			name:    name,
-		}
-	}
 
 	ca := built("ca", "--summary")
 	ca.missing = "CA check unavailable -- run: just ca-doctor-build; then just doctor (docs/runbook/ca-doctor.md)"
@@ -69,16 +62,23 @@ func Checkers(host machine.Host, root, caOffline string) []Checker {
 	kernel.advisory = true
 	kernel.missing = "kernel check unavailable -- run: just kernel-doctor-build; then just doctor (docs/runbook/kernel-doctor.md)"
 
-	aiTools := script("ai-tools", "ai_tools_check.py")
-	aiTools.missing = "uv missing: cannot check rtk / headroom"
-	agentHook := script("agent-hook", "agent_hook_doctor.py")
+	agentHook := script(root, "agent-hook", "agent_hook_doctor.py")
 	agentHook.missing = "uv missing: cannot check agent-hook"
-	ollama := script("ollama-inspection", "ollama_host.py", "--check")
+	ollama := script(root, "ollama-inspection", "ollama_host.py", "--check")
 	ollama.missing = "uv missing: Ollama ownership unverified"
 	ollama.notApplicableExit = 3
 	ollama.violationExit = 1
 
-	return []Checker{ca, crypto, kernel, aiTools, agentHook, ollama}
+	return []Checker{ca, crypto, kernel, agentHook, ollama}
+}
+
+// script is a checker that is still Python.
+func script(root, name, file string, args ...string) Checker {
+	return Checker{
+		Program: "uv",
+		Args:    append([]string{"run", "--frozen", path.Join(root, "scripts", file)}, args...),
+		name:    name,
+	}
 }
 
 // findings are the lines the checker was believed for, and the line that says

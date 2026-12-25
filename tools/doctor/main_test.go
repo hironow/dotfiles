@@ -49,7 +49,7 @@ func TestTheHelpNamesEveryCommand(t *testing.T) {
 	if code := run([]string{"--help"}, &out); code != 0 {
 		t.Errorf("exit = %d, want 0", code)
 	}
-	for _, name := range []string{"--source", "--root", "--only", "codex-plugin-hooks", "npm-rogue --prune", "python-retired --prune"} {
+	for _, name := range []string{"--source", "--root", "--only", "ai-tools", "git-bash --to-set", "npm-rogue --prune", "python-retired --prune"} {
 		if !strings.Contains(out.String(), name) {
 			t.Errorf("the help does not name %s", name)
 		}
