@@ -1,3 +1,8 @@
+// Package fake holds working in-memory stand-ins for the ports that homeswitch
+// reaches the disk and the releases through. They are not in internal/fake,
+// which the hook program's selftest uses: whatever that program imports is an
+// input of its release ID, and a change to the wiring must not give every
+// machine a new release.
 package fake
 
 import (

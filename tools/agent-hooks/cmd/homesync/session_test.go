@@ -12,8 +12,8 @@ import (
 	"github.com/goccy/go-json/jsontext"
 	json "github.com/goccy/go-json/v2"
 
-	"github.com/hironow/dotfiles/tools/agent-hooks/internal/fake"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/homeplan"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/homeswitch/fake"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/registration"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/releasestore"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/switchjournal"

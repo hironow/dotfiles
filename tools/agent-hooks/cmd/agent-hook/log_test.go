@@ -65,8 +65,9 @@ func runBinaryIn(t *testing.T, bin, state string, stdin []byte, args ...string) 
 // an idle Mac: about 20 ms typical, up to 400 ms, against at most 15 ms when
 // they exist); on busy CI runners the first run passed the deadline and left
 // no line (the test took 0.26 s and 0.46 s, 2026-11-23). A test that needs a
-// run's line starts here, so the timed run only appends. logsink's own tests
-// cover making the directories and the salt.
+// run's line starts here, so the timed run only appends. The day's file is
+// there too, and empty: on a busy Windows machine a run made the file and then
+// passed the deadline (2026-12-26). logsink's own tests cover making them all.
 func preparedState(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
@@ -88,7 +89,15 @@ func preparedState(t *testing.T) string {
 	if _, ok := sink.Salt(); !ok {
 		t.Fatal("logsink made no salt")
 	}
+	if err := os.WriteFile(dayFile(state), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return state
+}
+
+// dayFile is today's log below a state directory.
+func dayFile(state string) string {
+	return filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
 }
 
 func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
@@ -103,7 +112,7 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q; want the pass", exit, stdout)
 	}
 	// then its line is in today's file there, private to the user
-	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
+	day := dayFile(state)
 	data, err := os.ReadFile(day)
 	if err != nil {
 		t.Fatal(err)
@@ -138,27 +147,20 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 
 func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
 	state := preparedState(t)
-	payload, err := harnesses.FS.ReadFile("claude/fixtures/pre-bash.json")
+	// given a day's log with one line as a run writes it, and lines a reader
+	// cannot trust: a timeout, values outside the fixed sets, and a line that
+	// is no JSON object
+	written, err := logline.Build(logline.Firing{Harness: "claude"}, nil, time.Now(), [8]byte{1}, [16]byte{1}).Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// given a day's log with one real line
-	if exit, _, _ := runIn(t, state, payload, "claude", "pre", "--hook", "command-guard"); exit != 0 {
-		t.Fatalf("hook run exit %d", exit)
-	}
-	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
-	real, err := os.ReadFile(day)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// and lines a reader cannot trust: a timeout, values outside the fixed
-	// sets, and a line that is no JSON object
 	var fields map[string]any
-	if err := json.Unmarshal(real, &fields); err != nil {
+	if err := json.Unmarshal(written, &fields); err != nil {
 		t.Fatal(err)
 	}
 	var crafted []byte
 	for _, set := range []map[string]any{
+		{},
 		{"error": "hook.timeout"},
 		{"error": "weird.code", "mismatch": "odd\x01"},
 	} {
@@ -171,14 +173,7 @@ func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
 		crafted = append(append(crafted, encoded...), '\n')
 	}
 	crafted = append(crafted, "not a line\n"...)
-	file, err := os.OpenFile(day, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.Write(crafted); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
+	if err := os.WriteFile(dayFile(state), crafted, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// when the summary is asked for

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hironow/dotfiles/tools/agent-hooks/internal/fake"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/homeswitch"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/homeswitch/fake"
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/switchjournal"
 )
 
