@@ -30,6 +30,19 @@ import (
 // 26 real probes run here, so 15 s stays inside go test's 10 minutes.
 var probeCommands = OSCommands{Timeout: 15 * time.Second}
 
+// runOnce runs a real client to its end before a test bounds it. The first run
+// of a program on a fresh machine can be far slower than the next ones: on a
+// windows-latest runner node was still starting after 15 s, and was killed
+// before it connected (2026-12-25). That start says nothing about the TLS
+// verdict, so it happens here, where go test's own limit comes first. It is the
+// probe itself, against an address that refuses the connection.
+func runOnce(t *testing.T, kind, command string) {
+	t.Helper()
+	commands := &observedCommands{inner: OSCommands{Timeout: time.Hour}}
+	ExternalProbe{Path: command, Kind: kind, Commands: commands}.Probe(t.Context(), "https://127.0.0.1:1/")
+	t.Logf("first run of %s; %s", kind, commands)
+}
+
 func TestTLSProbeDoesNotConfuseHTTPFailureAndCertificateFailure(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer server.Close()
@@ -75,6 +88,7 @@ func TestNodeProbeSNIAndCertificateIdentity(t *testing.T) {
 	if err != nil {
 		t.Skip("node not installed")
 	}
+	runOnce(t, "node", command)
 	observed := make(chan string, 4)
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
 	server.TLS = &tls.Config{
@@ -124,6 +138,7 @@ func TestNodeProbeRejectsTrustedIPIdentityMismatch(t *testing.T) {
 	if err != nil {
 		t.Skip("node not installed")
 	}
+	runOnce(t, "node", command)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +240,7 @@ func TestNodeProbeIPv6Literal(t *testing.T) {
 	if err != nil {
 		t.Skip("node not installed")
 	}
+	runOnce(t, "node", command)
 	listener, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Skip("no IPv6 loopback")
@@ -291,6 +307,7 @@ func TestExternalProbeAdaptersAgainstLocalTLS(t *testing.T) {
 			t.Setenv("ALL_PROXY", "")
 			t.Setenv("all_proxy", "")
 			t.Setenv("NODE_TLS_REJECT_UNAUTHORIZED", "1")
+			runOnce(t, tc.kind, command)
 			probe := ExternalProbe{Path: command, Kind: tc.kind, Commands: probeCommands}
 			t.Setenv(tc.env, bundle)
 			if got := probe.Probe(context.Background(), server.URL); got != Accepted {
