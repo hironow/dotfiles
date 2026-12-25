@@ -21,9 +21,6 @@ type started struct {
 }
 
 func (s started) Alive() bool {
-	if s.process == nil {
-		return false
-	}
 	select {
 	case <-s.gone:
 		return false
@@ -36,20 +33,14 @@ func (s started) Alive() bool {
 // A proxy that has already been reaped is left alone: its process id may
 // belong to somebody else by now, and the session died with it.
 func (s started) Stop() {
-	if s.process != nil && s.Alive() {
+	if s.Alive() {
 		_ = syscall.Kill(-s.process.Pid, syscall.SIGTERM)
 	}
-	if s.log != nil {
-		s.log.Close()
-	}
+	s.log.Close()
 }
 
 // Release lets the proxy live on.
-func (s started) Release() {
-	if s.log != nil {
-		s.log.Close()
-	}
-}
+func (s started) Release() { s.log.Close() }
 
 // Start starts a proxy in a session of its own, so it outlives this launch and
 // hears nothing the launch's terminal sends.

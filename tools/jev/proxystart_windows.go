@@ -29,9 +29,6 @@ type started struct {
 }
 
 func (s started) Alive() bool {
-	if s.process == nil {
-		return false
-	}
 	select {
 	case <-s.gone:
 		return false
@@ -47,12 +44,10 @@ func (s started) Stop() {
 	case s.job != 0:
 		_ = windows.TerminateJobObject(s.job, 1)
 		_ = windows.CloseHandle(s.job)
-	case s.process != nil && s.Alive():
+	case s.Alive():
 		_ = s.process.Kill()
 	}
-	if s.log != nil {
-		s.log.Close()
-	}
+	s.log.Close()
 }
 
 // Release lets the proxy live on: the job handle is closed without ending it.
@@ -62,9 +57,7 @@ func (s started) Release() {
 	if s.job != 0 {
 		_ = windows.CloseHandle(s.job)
 	}
-	if s.log != nil {
-		s.log.Close()
-	}
+	s.log.Close()
 }
 
 // Start starts a proxy detached from this launch's console, so it outlives the
