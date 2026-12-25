@@ -13,6 +13,7 @@ Helper tools for development and testing.
 - gcloud-auth-check: Go tool that says whether gcloud's two logins work and what to run if not (`just emu-gcloud-auth-check`)
 - gcp-cost-audit: Go tool that reads a GCP project through `gcloud` and names what has no bound; read-only (`just gcp-cost-audit`)
 - headroom-compress-measure: Go tool that measures what headroom's compressor does to four fixed payloads (`just headroom-compress-measure`)
+- [jev](../docs/runbook/jev-launchers.md): Go command behind `j-cc` and `j-pi`; reads the key, asks Jev once, reuses or starts the headroom proxy, launches the host, and deploys the Pi home (`just jev`, `just pi-extensions-install`, `just jev-claude-verify`)
 - [kernel-doctor](../docs/runbook/kernel-doctor.md): Go tool that checks the running or reported Linux kernel version against a reviewed CVE fix floor (not a verdict)
 - [mise-versions](./mise-versions/README.md): Go tool that writes `config/mise/image-tools.toml` versions into both `install.sh` files and checks for drift
 - [run-hidden](../docs/runbook/windows-host.md): Windowless launcher started by Windows scheduled tasks; starts a console program without a window and returns its exit code (Go tool, ADR 0081)

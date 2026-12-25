@@ -1,0 +1,11 @@
+files_windows.go	files.ACL	acl == nil	branch	Translates Windows' two ways of having no permission list into the core's one; no owner is an error.
+files_windows.go	files.ACL	err != nil || ownerSID == nil	branch	Translates Windows' two ways of having no permission list into the core's one; no owner is an error.
+files_windows.go	files.ACL	err == nil && acl == nil	branch	Translates Windows' two ways of having no permission list into the core's one; no owner is an error.
+files_windows.go	files.ACL	errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) || (err == nil && acl == nil)	branch	Translates Windows' two ways of having no permission list into the core's one; no owner is an error.
+files_windows.go	files.ACL	index < uint32(acl.AceCount)	branch	Walks the entries of the list Windows returned.
+files_windows.go	files.ACL	keyfile.ReadAce(entry.Header.AceType)	pingpong	The core says what a kind of entry means; the walk collects the names.
+files_windows.go	files.ACL	ownerSID == nil	branch	Translates Windows' two ways of having no permission list into the core's one; no owner is an error.
+host_windows.go	programCommand	launch.BehindShim(program, miseWhich(ctx, launch.ShimName(program)))	pingpong	The core reads what mise answered about the shim.
+proxystart_windows.go	started.Release	s.job != 0	branch	A terminal can forbid its children a job of their own; then there is no handle to end or close.
+proxystart_windows.go	started.Stop	s.Alive()	branch	Without a job the proxy itself is ended, unless it already has.
+proxystart_windows.go	started.Stop	s.job != 0	branch	A terminal can forbid its children a job of their own; then there is no handle to end or close.

@@ -205,7 +205,7 @@ func TestOnlyAWinGetCopyOfSomethingMiseManagesIsAShadow(t *testing.T) {
 func TestTheDeployedStateOfThisWindowsHostIsOneLine(t *testing.T) {
 	t.Parallel()
 	inSync := winhost.Deployed(winhost.ProfileState{
-		HasStarshipBlock: true, HasMiseBlock: true, HasCorepackBlock: true,
+		HasStarshipBlock: true, HasMiseBlock: true, HasCorepackBlock: true, HasJevBlock: true,
 		MiseConfigInSync: true,
 	})
 	if line := only(t, inSync); line.Level != report.OK {
@@ -218,21 +218,53 @@ func TestTheDeployedStateOfThisWindowsHostIsOneLine(t *testing.T) {
 	if drifted.Level != report.Warn {
 		t.Fatalf("a drifted host = %+v, want WARN", drifted)
 	}
-	for _, want := range []string{"corepack", "starship-before-mise", "mise-activate-outdated", "mise-config", "just deploy"} {
+	for _, want := range []string{"corepack", "starship-before-mise", "mise-activate-outdated", "profile:jev,", "mise-config", "just deploy"} {
 		if !strings.Contains(drifted.Detail, want) {
 			t.Errorf("detail = %q, want it to name %q", drifted.Detail, want)
 		}
 	}
 }
 
-func TestAnUnclosedMiseBlockIsItsOwnLineAndIsNeverRewritten(t *testing.T) {
+func TestAnUnclosedBlockIsItsOwnLineAndIsNeverRewritten(t *testing.T) {
 	t.Parallel()
-	if findings := winhost.ProfileMiseUnclosed(false, `C:\Users\x\profile.ps1`); len(findings) != 0 {
+	const profile = `C:\Users\x\profile.ps1`
+	if findings := winhost.ProfileUnclosed(winhost.ProfileAnswer{Profile: profile}); len(findings) != 0 {
 		t.Error("a healthy profile got a line; this check speaks only when it must")
 	}
-	line := only(t, winhost.ProfileMiseUnclosed(true, `C:\Users\x\profile.ps1`))
-	if line.Level != report.Warn || !strings.Contains(line.Detail, `C:\Users\x\profile.ps1`) {
-		t.Errorf("an unclosed block = %+v, want a WARN naming the profile", line)
+	for name, answer := range map[string]winhost.ProfileAnswer{
+		"mise activate": {Profile: profile, MiseUnclosed: true},
+		"Jev launchers": {Profile: profile, JevUnclosed: true},
+	} {
+		line := only(t, winhost.ProfileUnclosed(answer))
+		if line.Level != report.Warn || !strings.Contains(line.Detail, profile) || !strings.Contains(line.Detail, name) {
+			t.Errorf("an unclosed %s block = %+v, want a WARN naming it and the profile", name, line)
+		}
+	}
+}
+
+// `git pull` alone leaves the functions of the last deploy in the profile, and
+// they call a launcher the checkout no longer has.
+func TestAnOldJevBlockAsksForADeploy(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]string{
+		"current":  "",
+		"stale":    "profile:jev-outdated",
+		"absent":   "profile:jev ",
+		"unclosed": "",
+	} {
+		facts := completeProfileFacts()
+		facts["jev-block"] = state
+		answer, unreadable := winhost.ProfileFacts(0, facts, true)
+		if len(unreadable) != 0 {
+			t.Fatalf("%s: %+v", state, unreadable)
+		}
+		if answer.JevUnclosed != (state == "unclosed") {
+			t.Errorf("%s: unclosed = %v", state, answer.JevUnclosed)
+		}
+		line := only(t, winhost.Deployed(answer.State))
+		if (line.Level == report.OK) != (want == "") || !strings.Contains(line.Detail, want) {
+			t.Errorf("%s = %+v, want %q", state, line, want)
+		}
 	}
 }
 
@@ -337,6 +369,7 @@ func completeProfileFacts() map[string]string {
 		"block-corepack":       "yes",
 		"starship-before-mise": "no",
 		"mise-block":           "current",
+		"jev-block":            "current",
 		"legacy-blocks":        "no",
 	}
 }

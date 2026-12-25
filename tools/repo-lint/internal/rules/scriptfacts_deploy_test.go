@@ -8,7 +8,7 @@ const deployWiringFixture = `case "$(uname -s)" in
     if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
       ps_profile_drop_block "$ps_profile" 'Jev launchers'
     fi
-    printf 'function j-cc { }\nfunction j-pi { }\n' >> "$ps_profile"
+    ps_profile_jev_block >> "$ps_profile"
     (export MISE_NODE_COREPACK=0 && run_agent_steps)
     exit 0
     ;;
@@ -20,11 +20,14 @@ mise -C / install
 `
 
 func TestDeployWiringFacts(t *testing.T) {
-	d := deployScriptPath
-	runCases(t, deployWiringFacts(), func() Inputs { return Inputs{d: deployWiringFixture} }, []ruleCase{
+	d, lib := deployScriptPath, psProfileLibPath
+	runCases(t, deployWiringFacts(), func() Inputs {
+		return Inputs{d: deployWiringFixture, lib: "function j-cc { }\nfunction j-pi { }\n"}
+	}, []ruleCase{
 		{"no login PATH on Unix", edit(d, "ensure_zprofile_login_path\n", ""), "test_unix_deploy_adds_the_block"},
 		{"agent steps before mise installs", edit(d, "mise -C / install\n    run_agent_steps\n", "    run_agent_steps\nmise -C / install\n"), "test_unix_deploy_runs_the_steps_after_mise_installs"},
-		{"the old launcher names", edit(d, "function j-cc { }", "function jev-claude { }"), "test_powershell_launchers_are_in_native_deploy"},
+		{"no Jev block", edit(d, "    ps_profile_jev_block >> \"$ps_profile\"\n", ""), "test_powershell_launchers_are_in_native_deploy"},
+		{"the old launcher names", edit(lib, "function j-cc { }", "function jev-claude { }"), "test_powershell_launchers_are_in_native_deploy"},
 		{"corepack on for the agent steps", edit(d, "(export MISE_NODE_COREPACK=0 && run_agent_steps)", "run_agent_steps"), "test_powershell_launchers_are_in_native_deploy"},
 		{"the Jev block is never refreshed", edit(d, "      ps_profile_drop_block \"$ps_profile\" 'Jev launchers'\n", "      :\n"), "test_the_native_deploy_refreshes_the_block_instead_of_skipping_it"},
 	})

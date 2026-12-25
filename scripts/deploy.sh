@@ -20,7 +20,7 @@ ensure_zprofile_login_path() {
 }
 
 # Share these steps with Windows, which exits before the Unix deploy tail.
-AGENT_STEPS='install_pi_extensions.py pi-extensions-install Installing Pi extensions
+AGENT_STEPS='jev pi-extensions-install Installing Pi extensions
 codex_agy_plugins.py codex-agy-plugins-install Installing the Codex and Antigravity plugins
 claude_plugins.py claude-plugins-install Installing Claude Code plugins
 headroom_mcp.py headroom-mcp-register Registering headroom'"'"'s MCP server
@@ -38,10 +38,16 @@ run_agent_steps() {
   fi
   while read -r script recipe what; do
     case "$script" in
-      install_pi_extensions.py|codex_agy_plugins.py|claude_plugins.py)
+      jev|codex_agy_plugins.py|claude_plugins.py)
         if [[ -z "$release" ]]; then continue; fi ;;
     esac
     echo "==> $what..."
+    # The Jev step builds its own binary first, so it runs through its recipe.
+    if [[ "$script" == jev ]]; then
+      just --justfile "$HOME/dotfiles/justfile" "$recipe" ||
+        echo "==> WARN: $recipe failed; run 'just $recipe' after resolving the error"
+      continue
+    fi
     mise -C / exec -- python ~/dotfiles/scripts/"$script" ||
       echo "==> WARN: $script failed; run 'just $recipe' after resolving the error"
   done <<EOF
@@ -150,18 +156,15 @@ case "$(uname -s)" in
     # var (or ~/.config/jev/env). The block is rewritten on every deploy, so a rename
     # reaches profiles that already carry it.
     ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"
-    if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
-      ps_profile_drop_block "$ps_profile" 'Jev launchers'
+    if ps_profile_jev_unclosed "$ps_profile"; then
+      echo "==> WARNING: PowerShell \$PROFILE has '${ps_jev_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
+    else
+      if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
+        ps_profile_drop_block "$ps_profile" 'Jev launchers'
+      fi
+      { printf '\n'; ps_profile_jev_block; } >> "$ps_profile"
+      echo "==> PowerShell \$PROFILE updated with Jev launchers"
     fi
-    {
-      printf '\n%s\n' "$ps_jev_marker_begin"
-      cat <<'POWERSHELL'
-function j-cc { & mise exec -- python "$HOME/dotfiles/scripts/jev_launch.py" claude @args }
-function j-pi { & mise exec -- python "$HOME/dotfiles/scripts/jev_launch.py" pi @args }
-POWERSHELL
-      printf '%s\n' "$ps_marker_end"
-    } >> "$ps_profile"
-    echo "==> PowerShell \$PROFILE updated with Jev launchers"
     if command -v mise >/dev/null 2>&1; then
       (export MISE_NODE_COREPACK=0 && run_agent_steps)
     fi
@@ -229,9 +232,6 @@ if [ ! -d ~/.local/share/fzf-tab ]; then
 fi
 if command -v mise >/dev/null 2>&1; then
     run_agent_steps
-elif command -v pi >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    python3 ~/dotfiles/scripts/install_pi_extensions.py || echo "==> WARN: Pi extension installation failed; run 'just pi-extensions-install' after resolving the error"
-    echo "==> mise not on PATH; run 'just codex-agy-plugins-install', 'just claude-plugins-install', 'just headroom-mcp-register' and 'just agent-mcp-install' after provisioning"
 else
     echo "==> mise not on PATH; run 'just pi-extensions-install', 'just codex-agy-plugins-install', 'just claude-plugins-install', 'just headroom-mcp-register' and 'just agent-mcp-install' after provisioning"
 fi

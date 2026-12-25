@@ -93,6 +93,7 @@ block-activate=yes
 block-corepack=yes
 starship-before-mise=no
 mise-block=current
+jev-block=current
 legacy-blocks=no
 `
 

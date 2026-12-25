@@ -323,27 +323,27 @@ func piExtensionsTypeOnlyImports() Rule {
 // It is the managed, licensed copy, and its upstream body rewrites only Bash,
 // honours the RTK_DISABLED kill switch, and fails open.
 func piRtkExtensionScoped() Rule {
-	sentinelConstant := regexp.MustCompile(`(?m)^VENDORED_SENTINEL = ("(?:[^"\\]|\\.)*")$`)
+	sentinelConstant := regexp.MustCompile(`(?m)^[ \t]*(?:const[ \t]+)?VendoredSentinel\s*=\s*("(?:[^"\\]|\\.)*")$`)
 	const id = "pi-rtk-extension-scoped"
 	return Rule{
 		ID:     id,
 		Why:    "the vendored rtk extension is the managed Apache-2.0 copy that rewrites only Bash, has a kill switch, and fails open",
-		Inputs: []Input{{Path: piRtkExtension, Format: Text}, {Path: piInstaller, Format: Text}},
+		Inputs: []Input{{Path: piRtkExtension, Format: Text}, {Path: jevEGMPins, Format: Text}},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: id, path: piRtkExtension}
 			text, _ := in[piRtkExtension].(string)
 			if !strings.HasPrefix(text, "// dotfiles-managed: rtk\n") {
 				r.add("rtk.ts must start with the // dotfiles-managed: rtk header")
 			}
-			installer, _ := in[piInstaller].(string)
+			installer, _ := in[jevEGMPins].(string)
 			m := sentinelConstant.FindStringSubmatch(installer)
 			if m == nil {
-				r.addAt(piInstaller, "VENDORED_SENTINEL must be a string constant")
+				r.addAt(jevEGMPins, "VendoredSentinel must be a string constant")
 				return r.out
 			}
 			sentinel, err := strconv.Unquote(m[1])
 			if err != nil {
-				r.addAt(piInstaller, "cannot read VENDORED_SENTINEL: %v", err)
+				r.addAt(jevEGMPins, "cannot read VendoredSentinel: %v", err)
 				return r.out
 			}
 			header, body, found := strings.Cut(text, sentinel)

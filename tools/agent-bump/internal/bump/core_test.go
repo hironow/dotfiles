@@ -51,8 +51,8 @@ const skillJSON = `{
 `
 
 const installerPy = `EGM_PACKAGE = "git:github.com/google/elephant-goldfish-model"
-EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.1.0"
-EGM_COMMIT = "b3a35956759bf7f024af2ff061b2e0b44b438e4c"
+EGMSource = "git:github.com/google/elephant-goldfish-model@v0.1.0"
+EGMCommit = "b3a35956759bf7f024af2ff061b2e0b44b438e4c"
 `
 
 func files() map[string]string {
@@ -60,7 +60,7 @@ func files() map[string]string {
 		ClaudePlugins: claudeJSON,
 		PiPackages:    piJSON,
 		SkillLock:     skillJSON,
-		PiInstaller:   installerPy,
+		JevEGMPins:    installerPy,
 	}
 }
 
@@ -77,7 +77,7 @@ func fixtureItems(t *testing.T, files map[string]string) (Declarations, error) {
 			t.Fatal(err)
 		}
 	}
-	return DeclaredItems(markets, packages, skills, files[PiInstaller])
+	return DeclaredItems(markets, packages, skills, files[JevEGMPins])
 }
 
 func parsed(t *testing.T) Declarations {
@@ -199,14 +199,14 @@ func TestEGMEditsEveryPinTogether(t *testing.T) {
 	for path, want := range map[string]string{
 		ClaudePlugins: `"google/elephant-goldfish-model#v0.1.2"`,
 		PiPackages:    `"git:github.com/google/elephant-goldfish-model@v0.1.2"`,
-		PiInstaller:   `EGM_COMMIT = "` + sha + `"`,
+		JevEGMPins:    `EGMCommit = "` + sha + `"`,
 	} {
 		if !strings.Contains(out[path], want) || strings.Contains(out[path], "v0.1.0") {
 			t.Errorf("%s:\n%s", path, out[path])
 		}
 	}
-	if !strings.Contains(out[PiInstaller], `EGM_SOURCE = "git:github.com/google/elephant-goldfish-model@v0.1.2"`) {
-		t.Errorf("EGM_SOURCE not moved:\n%s", out[PiInstaller])
+	if !strings.Contains(out[JevEGMPins], `EGMSource = "git:github.com/google/elephant-goldfish-model@v0.1.2"`) {
+		t.Errorf("EGM_SOURCE not moved:\n%s", out[JevEGMPins])
 	}
 }
 
