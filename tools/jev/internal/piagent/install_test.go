@@ -306,8 +306,25 @@ func TestOwnGuide(t *testing.T) {
 			placed: piagent.Placed{File: true, Text: piagent.EGMGuideMarker + "body"},
 		},
 		{
+			// The Python installer wrote the guide with Windows line ends.
+			name: "our own guide, written with CRLF", want: true,
+			placed: piagent.Placed{File: true, Text: "<!-- dotfiles-managed: egm-guide -->\r\nbody\r\n"},
+		},
+		{
+			name:   "our marker with more on its line",
+			placed: piagent.Placed{File: true, Text: "<!-- dotfiles-managed: egm-guide -->mine\r\n"},
+		},
+		{
+			name:   "our marker, then a lone carriage return",
+			placed: piagent.Placed{File: true, Text: "<!-- dotfiles-managed: egm-guide -->\rmine\n"},
+		},
+		{
 			name:   "a file of the person's",
 			placed: piagent.Placed{File: true, Text: "my own notes"},
+		},
+		{
+			name:   "a file of the person's that opens with an empty line",
+			placed: piagent.Placed{File: true, Text: "\r\nmy own notes"},
 		},
 		{name: "a symlink", placed: piagent.Placed{Link: true}},
 	} {

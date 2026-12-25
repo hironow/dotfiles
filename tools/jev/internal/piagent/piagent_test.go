@@ -92,22 +92,48 @@ func TestTelemetryEdits(t *testing.T) {
 
 const source = "// dotfiles-managed: jev-sonnet-fallback\nexport const run = () => {};\n"
 
+// crlfSource is the source as a Windows checkout with core.autocrlf holds it,
+// and as a copy written there with Windows line ends reads.
+var crlfSource = strings.ReplaceAll(source, "\n", "\r\n")
+
 func TestPlacement(t *testing.T) {
 	for name, c := range map[string]struct {
 		placed   piagent.Placed
 		symlinks bool
 		want     piagent.Action
 	}{
-		"our own link":                    {piagent.Placed{Link: true, LinkToSource: true}, true, piagent.Keep},
-		"someone else's link":             {piagent.Placed{Link: true}, true, piagent.Refuse},
-		"nothing at all":                  {piagent.Placed{}, true, piagent.Place},
-		"a copy of ours, on Windows":      {piagent.Placed{File: true, Text: source}, false, piagent.Refresh},
-		"a copy of ours where links work": {piagent.Placed{File: true, Text: source}, true, piagent.Refuse},
-		"a person's file":                 {piagent.Placed{File: true, Text: "// mine\n"}, false, piagent.Refuse},
+		"our own link":                         {piagent.Placed{Link: true, LinkToSource: true}, true, piagent.Keep},
+		"someone else's link":                  {piagent.Placed{Link: true}, true, piagent.Refuse},
+		"nothing at all":                       {piagent.Placed{}, true, piagent.Place},
+		"a copy of ours, on Windows":           {piagent.Placed{File: true, Text: source}, false, piagent.Refresh},
+		"a copy of ours where links work":      {piagent.Placed{File: true, Text: source}, true, piagent.Refuse},
+		"a CRLF copy of ours, on Windows":      {piagent.Placed{File: true, Text: crlfSource}, false, piagent.Refresh},
+		"a CRLF copy of ours where links work": {piagent.Placed{File: true, Text: crlfSource}, true, piagent.Refuse},
+		"our marker, then a lone carriage return": {
+			piagent.Placed{File: true, Text: "// dotfiles-managed: jev-sonnet-fallback\rmine\n"}, false, piagent.Refuse,
+		},
+		"a person's file": {piagent.Placed{File: true, Text: "// mine\n"}, false, piagent.Refuse},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := piagent.Placement(source, c.placed, c.symlinks); got != c.want {
 				t.Errorf("Placement = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// A Windows checkout holds the source with CRLF, so the copy made from it
+// carries CRLF too. The next deploy must still know it for ours.
+func TestACopyOfACRLFSourceIsStillOurs(t *testing.T) {
+	for name, placed := range map[string]string{
+		"the CRLF copy":      crlfSource,
+		"an older LF copy":   source,
+		"an older CRLF copy": "// dotfiles-managed: jev-sonnet-fallback\r\nold();\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := piagent.Placement(crlfSource, piagent.Placed{File: true, Text: placed}, false)
+			if got != piagent.Refresh {
+				t.Errorf("Placement = %q, want refresh", got)
 			}
 		})
 	}
@@ -161,9 +187,13 @@ func TestAStaleCopyOfOursIsNeitherCurrentNorForeign(t *testing.T) {
 		"our link":                  {piagent.Placed{Link: true, LinkToSource: true}, piagent.ExtensionCurrent},
 		"the source, byte for byte": {piagent.Placed{File: true, Text: source}, piagent.ExtensionCurrent},
 		"our older copy":            {piagent.Placed{File: true, Text: "// dotfiles-managed: jev-sonnet-fallback\nold();\n"}, piagent.ExtensionStale},
-		"another link":              {piagent.Placed{Link: true}, piagent.ExtensionForeign},
-		"someone's file":            {piagent.Placed{File: true, Text: "// mine\n"}, piagent.ExtensionForeign},
-		"nothing at all":            {piagent.Placed{}, piagent.ExtensionMissing},
+		"our older copy with CRLF":  {piagent.Placed{File: true, Text: "// dotfiles-managed: jev-sonnet-fallback\r\nold();\r\n"}, piagent.ExtensionStale},
+		"our marker, then a lone carriage return": {
+			piagent.Placed{File: true, Text: "// dotfiles-managed: jev-sonnet-fallback\rold();\n"}, piagent.ExtensionForeign,
+		},
+		"another link":   {piagent.Placed{Link: true}, piagent.ExtensionForeign},
+		"someone's file": {piagent.Placed{File: true, Text: "// mine\n"}, piagent.ExtensionForeign},
+		"nothing at all": {piagent.Placed{}, piagent.ExtensionMissing},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := piagent.ExtensionKeyState(source, c.placed); got != c.want {
