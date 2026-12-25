@@ -406,7 +406,7 @@ PR 5's condition is decided **per machine**, not by what is on main, so the gate
 
 - A Windows home that **could not be wired** (no symlink, B2) counts as a **closed** gate. Its script registrations and its script files stay untouched, so it always holds one set of guards.
 - A Windows home that **is** wired reports the same facts as POSIX (whether G runs, the link's target, the mark, the journal), so the gate can be evaluated there at all.
-- The gate stores a list of running processes. On Windows the mark of a process is its pid and its creation `FILETIME`, unchanged (`agent-hooks-go.md`, item 5).
+- The gate stores a list of running processes. On Windows the mark of a process is its pid and its creation `FILETIME`, unchanged ([agent-hooks-script-retirement](agent-hooks-script-retirement.md), which holds the gate's rules).
 - When any input of the gate cannot be read, the gate is closed.
 
 ### What W1 does to the release ID
@@ -456,7 +456,7 @@ Round 3, the last one (2026-12-24). Four findings, all adopted:
 | 3. A stored time and the start time of a process drift apart when the clock is corrected | The record holds a list of running processes instead, and no time is compared |
 | 4. "Nothing else spells the name" was wrong: `agent-hooks-test-installed` does | The table of B5b names it, and section C says how W2 opens the recipe on Windows |
 
-1 to 3 are in `agent-hooks-go.md`, item 5. No round is left, so PR 5 checks the gate with a Quint model and tests.
+1 to 3 are in [agent-hooks-script-retirement](agent-hooks-script-retirement.md). No round is left, so PR 5 checks the gate with a Quint model and tests.
 
 Round 1 of the W2 design (2026-12-26, a fresh subagent, since Codex is out of credits). Three findings, two adopted:
 
@@ -551,7 +551,7 @@ The rules are the ones of `agent_hook_policy.py`, `agent_hook_codex_policy.py` a
 
 The names are the ones the sync design uses, so the port finds them (`docs/plan/go-cli-migration.md`, 段階 3 の 4 つ目). `internal/hookpolicy` is there already with another meaning, so the Claude table lives in `homeplan`.
 
-**PR 5's gate stays in Python, on every OS.** Go never decides whether a home still has scripts: it registers the F it is given, beside or without G. Everything the gate reads is Python's already, or comes in the answer: whether G runs (`codex_hooks_trust.problems()`), the list of processes and its record, the link, the mark, and the home's action. So PR 5 writes the gate once, in the sync, and its result reaches the Windows session as the home's F (the scripts, or none) and the part of the render to register (G, or all of it). The gate asks after the registration and the trust step of the same run, so PR 5 lets `apply` carry these two; until then they come with the first line. The deletion of the script files is Python's on every OS, as today.
+**PR 5's gate stays in Python, on every OS.** Go never decides whether a home still has scripts: it registers the F it is given, beside or without G. Everything the gate reads is Python's already, or comes in the answer: whether G runs (`codex_hooks_trust.problems()`), the list of processes and its record, the link, the mark, and the home's action. So PR 5 writes the gate once, in the sync, and its result reaches the Windows session as the home's F (the scripts, or none) and the part of the render to register (G, or all of it). The gate decides at the start of a run, so these two come with the first line, as they do today (its Quint model showed that deciding after the trust step misses a loss of G; `apply` was to carry them until then). The deletion of the script files is Python's on every OS, as today.
 
 **Codex is wired only when its PowerShell runs a command cleanly.** Go looks for it as Codex does, and sends a token through `-NoProfile -Command`: the same token must come back, and nothing else. When there is no PowerShell, or it answers something else, Codex keeps the scripts and the message says why. On POSIX the two shells of Codex decide this in the same way.
 

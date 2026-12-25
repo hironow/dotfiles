@@ -1,0 +1,206 @@
+# 古い hook の script を撤去する
+
+[agent-hooks-go](agent-hooks-go.md) の PR 5 の計画。撤去の規則は、この文書だけに書く。用語は
+[用語集](../../glossary/docs/generated/glossary.md)の「hooks の切り替え」に、モデルは
+[`script_retirement.qnt`](../../glossary/Spec/script_retirement.qnt) に在る。
+
+## まとめ
+
+- **撤去するもの:** `ROOT_AGENTS_hooks_*` の script 10 個、`.claude/settings.hooks.json`、その test と、Go の test の入力を
+  script から作る道具。守りは、release の `agent-hook` だけになる。
+- **一度には消せない。** 走っている Codex と Claude Code は、始まったときの登録と信頼を持ち続ける。早く
+  消すと、その session は守りの無いまま動く。だから sync が home ごとに、古い session が終わるのを待つ。
+- **5 段に分ける。** 1 から 3 は、振る舞いが変わらないので、先に main へ入れる。4 から home の姿が
+  変わる。5 で repo から消す。**4 と 5 は、所有者の確認が済むまで入れない。**
+- **所有者の承認は 2 回**(3 と 5)。残りは、触る path の上で承認が要らない。
+
+## 撤去の規則
+
+「G」は agent-hook の守りの 3 つ(files、secrets、command)、「script の一式」は home の `hooks/` に在る我々の
+script 全部、「前の守り」は、登録に残っている守りのうち、いまの release が書く宣言と違うものを指す。前の守り
+には、script の守りと、宣言が変わる前の G が在る。
+
+### home の段
+
+| 段 | home の姿 | sync がすること | 次の段へ進む条件 |
+| --- | --- | --- | --- |
+| 1. 足す | 前の守りが在り、G が無いか、動いていない | G を前の守りの**隣に**足し、同じ回に信頼する。G が動くと確かめたら、一覧を作る | G が動く |
+| 2. 待つ | 前の守りと G が在り、一覧が在る | 何も外さない | 一覧の process が全部終わる |
+| 3. 外す | 〃 | **1 回の書き込みで**、前の守りをその位置のまま空にし、agent-hook の rtk と整形を登録する。続けて信頼し、2 つ目の一覧を作る | 2 つ目の一覧の process が全部終わる |
+| 4. 消す | 前の守りが無く、script の一式が在る | script の一式を、まとめて消す | — |
+| 済み | G と、agent-hook の rtk と整形だけ | — | G の宣言が変わったら、1 へ戻る |
+
+- Claude には信頼の手順が無いので、足すと同時に外す。だから 1 の次は 4 の前の一覧になる。いま
+  つないである Claude の home は、もうそこに居る。
+- G が「動く」とは、G のどの宣言も登録に在り、信頼され、切られておらず、async でないこと
+  (`codex_hooks_trust.problems()` が、G を 1 つも挙げない)。
+- 1 から 2 の間の home は、action を `scripts-held` と報告し、待っている process の番号を 1 行で言う。
+- 人が切った G を、sync が入れ直すことは無い。
+- 「外す」書き込みで、**G の位置と宣言は変えない。** Codex の信頼は位置と宣言の hash に付くので、動かすと、
+  信頼し直すまでに始まった session が守りを失う。いまの `check` は、両方の持ち主の組が変わる回には、G の
+  移動を見逃す。だから、この回の G は test で押さえる。
+- 同じ回に登録する rtk と整形は、守りではない。その信頼に失敗したら WARN を出して先へ進み、次の sync が
+  もう一度信頼する。一覧の hash は G だけのものなので、rtk と整形が変わっても、一覧は捨てない。
+- script の登録が無い home で G が動かなければ、受け止めるものが無い。WARN ではなく、sync は 0 でない
+  終わり方をし、doctor は ERR を出す。
+
+### 1 回の sync の順
+
+sync は、切り替えの鍵を持ったまま、次の順に進む。
+
+1. **決める。** 一覧が在る home だけ、G がいま動いているかを Codex に聞く。動いていなければ、一覧を捨てる。
+   動いていて、一覧の process が全部終わっていれば、この回で段を進める。
+2. **書く。** 決めた姿を登録に書く。G を足すときは、**書く前に**一覧を捨てる。
+3. **信頼する**(Codex だけ)。G を信頼し直すときも、**信頼する前に**一覧を捨てる。
+4. **一覧を作る。** 次の段が在り、一覧がまだ無ければ、G が動くと確かめた後に、process を数えて書く。
+
+決めるのは始めで、数えるのは終わりである。すでに「済み」の home には、どれも起きない。
+
+### 一覧
+
+- home ごとに 1 つ、`<state>/retirement-<home>.json`。次の段の名前(守りを外す、または一式を消す)、G の
+  宣言の hash、process ごとの印を持つ。command line、path、環境変数は書かない。
+- 印は、OS が出す値をそのまま使い、等しいかだけを見る。Windows は `(pid, 作成の FILETIME)`、Linux は
+  `(boot_id, pid, 始まりの tick)`、macOS は `(pid, 始まりの時刻)`。時刻の前後は比べない。
+- G の hash か段の名前が合わない一覧は、無いものとする。読めない一覧、数えられない process、答えない
+  `codex app-server`、壊れた `config.toml` では、home を**いまの段に置く**。どれも、G が動くかと、だれを待つかを
+  決める入力である。
+- 書き方は、ほかの状態のファイルと同じで、途中で止まっても半分のファイルを残さない。
+
+### process の見分け方
+
+- 実行ファイルの名前が `claude`、`claude.exe` なら Claude Code、`codex`、`codex.exe` なら Codex。
+- `node` と `bun` は、引数に Claude Code か Codex の入り口の script が在るときだけ数える。引数を
+  読めなければ、両方に数える。
+- どの home の process かは、外から分からない。だから、その harness の process は全部数える。
+- 待ちすぎる側に倒している。Windows の Claude の desktop app も `claude.exe` なので、app を終えるまで待つ。
+- WSL の中の Codex は、Windows の sync からは見えない。WSL の `CODEX_HOME` を Windows の `.codex` に向ける
+  設定は、この repo には無い。
+
+### script の一式
+
+- 登録は `block-prohibited-commands.sh` だけを名指し、その wrapper が隣の `.py` を探す。`.py` だけを消すと、
+  どの shell command も止まる。だから、**1 つでも名指されている間は、全部残す。**
+- いまの sync は、repo に元の無い `hooks/` のファイルを、すぐ消す(`_detect_managed_dir_orphans`)。一式は、
+  この掃除の対象から外し、4 の段だけが消す。
+- 消すのは、その home の登録を書き終えた後である。登録で止まった home では、何も消さない(いまと同じ)。
+- 一式を消した home に、sync は script をまた置かない。
+
+### 取り外しと、つなげない home
+
+- 登録に script が無い home では、取り外しを断る。戻す先が無いからである。
+- 外した印の在る home は、いまの姿のまま残す。script の登録が在るので、一式も残る。
+- release を作れない、Codex の shell が合わない、Windows で Developer Mode が無い、のどれかで G を登録
+  できない home は、script のまま残り、sync は 0 でない終わり方をして、直し方を言う。
+- script の登録が無い home には、release が用意できる限り、script を足さない。
+- 5 の後は、新しい machine に置ける script が無い。release を用意できなければ、その home には守りが無い。
+  sync は 0 でない終わり方をし、doctor は ERR を出す。Windows の `bootstrap.ps1` は、配る前に
+  Developer Mode を確かめる(もう在る)。
+
+## モデルで分かったこと
+
+`agent-hooks-go.md` に決めてあった関門は、2 か所を直した。どちらも、Codex の session が守りを 1 つも
+動かさなくなる道が、モデルで見つかったからである。
+
+1. **決めるのを、sync の始めにした。** もとの順は「G を足し、信頼し、動くと確かめて、外す」だった。sync の
+   間に G が消え、そのとき始まった session が在っても、sync が G を直してから確かめるので、気づかない。
+   直すときに一覧を捨てることも要る。始めに確かめるだけでは、確かめてから足すまでの間が残る。
+2. **G の宣言が変わったら、新しい G を前の G の隣に足す。** いまの sync は、その場で置き換える。script が
+   隣に在る間は、それで安全だった。撤去の後は、前の G だけを信頼している session が、守りを失う。
+
+ほかの性質も、process が 2 つ、外からの邪魔が 3 回までの全部の状態で確かめた。repo のモデルと CI が調べるのは、
+この大きさである。手元の写しで、3 つと 3 回、2 つと 4 回も 1 度ずつ調べ、守りの性質は同じだった。
+
+- どの session も、始まったときの登録でも、いまの登録でも、守りが 1 つは動く。
+- 走っている session が名指す script は、在る。
+- sync が続き、待たれている process が終われば、撤去はいつか終わる。新しい session がいくつ始まってもよい。
+
+残る限界は 2 つある。
+
+- 人が Codex の `/hooks` で G を切り、session を始め、次の sync の前に戻すと、sync には見えない。その session は、
+  撤去の後に守りを失いうる。G を切ることは人の決定なので、受け入れる。
+- 前の守りを外した後に、G の宣言か信頼が無くなると(人が消す、ほかの道具が書き直す、Codex が忘れる)、次の sync が
+  直すまでに始まった session には、守りが無い。script が受け止めることは、もう無い。Claude の home は、もう同じ
+  状態である。モデルは、G が無くなるのを、前の守りが在る間だけに限っている。
+
+## 進め方
+
+| | 中身 | 触る所 | 承認 | いつ |
+| --- | --- | --- | --- | --- |
+| 1 | この計画、用語、モデル | `docs/plan/`、`glossary/` | 要らない | いま |
+| 2 | 関門の判定、process の印、一覧の読み書き。まだだれも呼ばない | `scripts/` の新しい module と test | 要らない | 1 の後 |
+| 3 | 登録の作り方に、2 つの指定を足す。既定は、いまと同じ | `scripts/agent_hook_codex_*.py`、`tools/agent-hooks` | **1 回目** | 2 の後 |
+| 4 | つなぐ。sync、信頼の手順、doctor、取り外しの断り、指示書の文 | `scripts/`、`tools/doctor`、guide | 要らない | **所有者の確認の後** |
+| 5 | repo から消す | 下の一覧 | **2 回目** | 4 が main に入り、この PC と Mac の全部の home が「済み」になった後 |
+
+### 2. 判定
+
+- 純粋な core が、値から値を決める。入力は、登録に在る組の種類、G が動くか(分からない、も在る)、release と
+  shell の用意、一覧、いま走っている印、一式が在るか。答えは、script と前の守りを残すか、登録する範囲
+  (G だけか、全部か)、一式を消すか、一覧を捨てるか、終わりに数えるか、人に言う 1 行。
+- モデルの反例の筋書きを、そのまま test にする。ほかに、時計を前後に動かす、番号の再利用、別の
+  `boot_id`、読めない一覧、切られた G、async の G、`.py` だけが消える入力、外した直後の回を入れる。
+- commit は 400 行以下に分ける。超えると、大きさで承認が要る。4 も同じ。
+- process は、標準ライブラリと OS の道具だけで数える。Linux は `/proc`、macOS は `ps`、Windows は
+  PowerShell の `Win32_Process`。test は偽物を使い、本物は自分が起こした process だけで確かめる。
+
+### 3. 登録の作り方
+
+- 「前の守りを隣に残すか、置き換えるか」と「G だけか、全部か」の 2 つを、Python の policy と Go の `homesync` が
+  受け取る。既定は、いまの振る舞い(置き換える、G だけ)で、4 が値を渡し始める。Windows の `homesync` には、いまと同じ最初の 1 行で渡す。決めるのが始めになったので、
+  home ごとの `apply` に載せる必要は無くなった。
+- 新しい release は、前の release が書いた G の command も受け取る。固定の link は先に新しい release を
+  指すからである。前の宣言の見本を test に置き、起動できることを確かめる。
+- 「外す」書き込みの前と後で、G の組の位置と宣言が同じことを、Python と Go の両方で確かめる。
+- Python と Go は、同じ事例の表(`plan-cases.json`)で突き合わせる。
+
+### 4. つなぐ
+
+- `codex_hooks_trust.py` は、G が動くかを機械が読める形でも答える。一覧に数えないように、自分が起こした
+  `codex app-server` が終わってから process を数える。
+- 同じ手順は、`hooks/` のファイルが repo と違うと、信頼せずに止まる。一式を消した home では、これを見ない。
+- doctor は、段と、待っている process を言う。3 の段からは、登録の全部を render と比べる。
+- **戻し方:** この commit を revert して sync する。script は repo にまだ在るので、登録とファイルが戻る。
+  もう一度進めるときは、段の名前が合わない一覧を捨て、新しく待つ。この道もモデルに入っている。
+
+### 5. 消す
+
+- script 10 個、`.claude/settings.hooks.json`、fragment を読み、作る code。script の登録を我々のものと見分ける
+  code は残す。まだ撤去の途中の machine が在りうるからである。
+- その home の script の登録は、いま登録に在るものをそのまま F として渡す。だから Go の変更は要らない。
+- script を走らせる test と、corpus を作る 4 つの道具、`old_script_fixes.py`、その recipe と test、Unit Tests の
+  Python 3.14 の段。**corpus のファイル(`*.jsonl`)と単語の表は残す。** Go の test の入力だからである。
+- repo-lint の規則 `rtk-run-verbs` から Python の側を外す。Go の guard と doctor の突き合わせは残る。
+- `hooklatency` から、script との比較を外す。release の時間の上限は残す。
+- `tests/durations/*.json` から、消した test を外す。
+- dev container の test は、queue ではなく land の後に走る。先に手元で `just test` を通す。その sync は
+  release を作るので、container に Go が在ることも確かめる(`ci-bootstrap.sh` が入れている)。
+
+## 所有者の確認
+
+4 の前に要る。A から始まる番号は [Windows の計画](agent-hooks-windows.md)のもの。
+
+| 確認 | いま |
+| --- | --- |
+| Claude Code の実際の session が、この PC で禁止の command を止める | 済み(2026-12-26、`~/.claude`) |
+| A6 Claude Code が、release の無い、答えない、壊れた答えの hook を、止める側に倒す | まだ |
+| A1、A2、A3 Codex の実際の session が、禁止の command を止める | まだ。Codex の credit が要る |
+| A7 どの hook も、この PC で動く。A8 WSL | まだ |
+| Mac の home が、いまの main で同期済み | まだ確かめていない |
+
+## レビュー
+
+2026-12-26、この文脈を持たない subagent が 1 回(Codex は credit 切れ)。指摘は 4 件で、全部採った。
+
+| 指摘 | 直したこと |
+| --- | --- |
+| 「外す」書き込みで G を動かさない規則と、その test が、移すときに落ちた | 戻した。`check` が見逃すことも code で確かめて書いた |
+| rtk と整形の信頼の失敗は WARN、という規則が落ちた | 戻した |
+| モデルは、前の守りを外した後に G が無くなる道を締め出している。主張にその限定が無い | 限界として書き、主張の範囲を狭めた。その home では WARN でなく失敗にすることも足した |
+| 3 つの process と 4 回の邪魔の検査は、repo のモデルから再現できず、README と食い違う | 手元の写しで調べたことと、repo が調べる大きさを分けて書いた |
+
+## 触らないもの
+
+- agy と Pi。script を受け取っていない(PR 4 の仕事)。
+- 信頼の記録の掃除。空にした位置の記録は、Codex の `config.toml` に残る。害は無い。
+- 同期の Go への移行。関門は Python に置き、移行がそのまま運ぶ。
