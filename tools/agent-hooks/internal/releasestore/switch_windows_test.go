@@ -100,3 +100,31 @@ func TestHelperSleeps(t *testing.T) {
 	}
 	time.Sleep(time.Minute)
 }
+
+// Windows does not delete a program that runs. gc keeps that release whole.
+func TestAReleaseThatRunsIsKept(t *testing.T) {
+	store := testStore(t)
+	path := fakeRelease(t, store.root, "0123456789abcdef")
+	running := exec.Command(path, "-test.run=TestHelperSleeps")
+	running.Env = append(os.Environ(), "HOOKRELEASE_FAKE_SLEEP=1")
+	if err := running.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() {
+		_ = running.Process.Kill()
+		_ = running.Wait()
+	}
+	t.Cleanup(stop)
+	time.Sleep(100 * time.Millisecond)
+
+	if err := store.Delete("0123456789abcdef"); !errors.Is(err, ErrRunning) {
+		t.Fatalf("deleting a release that runs: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the release is not whole any more: %v", err)
+	}
+	stop()
+	if err := store.Delete("0123456789abcdef"); err != nil {
+		t.Errorf("deleting it afterwards: %v", err)
+	}
+}

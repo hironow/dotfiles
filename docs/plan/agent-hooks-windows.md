@@ -113,7 +113,7 @@ Read from the history and the code, not from the status line.
 | 3a, 3b, 3c, 3d.1, 3d.2 | yes | `f316d1c6`, `39ed93b6`, `0327890c`, `324ec1be`, `61f56995` |
 | ADR-0095 (the formatter is not registered) | yes | `bc244452` |
 | **4 (the agy plugin and the Pi shim installed)** | **no** | `config/pi/extensions/` holds only `jev-sonnet-fallback.ts` and the vendored `rtk.ts`; `install_pi_extensions.py` names neither a shim nor agent-hook; `codex_agy_plugins.py` names no agent-hook plugin |
-| **this Windows PR** | W1 is merged (#846), W2 is **not started** | see "W1, as it is being built" below |
+| **this Windows PR** | W1 is merged (#846), W2a is built, W2b is **not started** | see "W1, as it is being built" and "W2a, as it was built" below |
 | **5 (remove the old scripts)** | **no** | `ROOT_AGENTS_hooks_*` are still distributed, and sync still renders them |
 
 **Does PR 5 need PR 4? No.** PR 5 removes `ROOT_AGENTS_hooks_*`, which only Claude and Codex ever receive (`sync_agents._wants_hook`). agy receives no hook file from dotfiles, and Pi's only dotfiles-placed extension is the vendored `rtk.ts`, which PR 4 retires on its own account. PR 5 also adds agent-hook's rtk and formatter **for Codex**, which does not touch agy or Pi. So the order can be: **this Windows PR, then PR 5, then PR 4.**
@@ -510,7 +510,7 @@ On POSIX, one `with` block holds `switch.lock` from recovery until the manifest 
 1. Python builds `cmd/homesync` into a temporary directory, with the Go that `agent_hook_release.go_environment` finds, and starts `homesync hooks session`.
 2. Python writes one JSON line: the operation (`sync`, `preview`, `install`, `uninstall`, `gc`) and, for each home, its key, directory, harness, F, and the names of the third-party hook files.
 3. Go takes the lock, recovers what an earlier run left, publishes the release, plans every home, and answers with one line: the messages to print, a reason when the run must stop, and each home's action, reason, and whether anything would change.
-4. For each home Python writes `{"apply": "<key>"}` and gets that home's result. Go reads the home again under the lock, and plans again when something changed since the first plan (twice at most, as today).
+4. For each home Python writes `{"apply": "<key>"}` and gets that home's result. Go reads the home again under the lock and plans it afresh, whatever the first plan said.
 5. Python closes the pipe. Go drops the lock and exits.
 
 What holds when something breaks:
@@ -544,6 +544,7 @@ The rules are the ones of `agent_hook_policy.py`, `agent_hook_codex_policy.py` a
 | `internal/homeplan` | core | the two tables: from what was read and the operation to what to write, and why |
 | `internal/switchjournal` | core | the journal's text, the order of the stages, and what must be true before and after each |
 | `internal/shellchoice` | core | which PowerShell Codex picks, from the paths that exist |
+| `internal/releasecleanup` | core | which releases no link and no registration names |
 | `internal/releasestore` | shell | build, id, check, the link, and the two locks: what `cmd/hookrelease` held until W2a moved it |
 | `internal/homeswitch` | shell | runs one switch through a disk port, and recovers |
 | `cmd/homesync` | shell | the session |
@@ -583,6 +584,29 @@ The new words go into the glossary first, as a domain of their own (`glossary/Gl
 | W2b | the Python adapter, the recipes, trust, doctor, `bootstrap.ps1`, the runbook | **the next `just sync-agents` on Windows wires that machine's homes** |
 
 After W2b has landed, the owner's order on this host is: `git pull`; `just agent-hooks-install d` (one home that is not in daily use); a session there, where `npm --version` must be blocked and `just agent-hooks-log` must show it; then `just sync-agents all` and the same check in Codex. `just agent-hooks-uninstall all` goes back to the scripts at any time, and so does a sync from a checkout before W2b.
+
+## W2a, as it was built
+
+What the design left open, and what W2a chose:
+
+- **An apply plans afresh every time.** Python plans, compares, and tries twice. Go holds the lock, so it reads the home once more and carries out that plan. When a person's edit comes after that, the switch itself finds it: before the file step it stops and puts the link back.
+- **A change of one part needs no journal.** The disk replaces one file or one link whole or not at all, so `switchjournal.Alone` checks that the home is still as it was planned, and does the one step. A journal is only for two parts or more.
+- **A switch is over when its journal is gone.** Looking at the home once more after that could turn a finished switch into a stopped one, when that look failed. The failure matrix found this.
+- **A switch whose journal could not be read back does not begin.** The next run could not recover it.
+
+The end-to-end test on this host (temporary homes, the real build) found two spelling bugs that no unit test had shown:
+
+| Bug | What it would have done | Fix |
+| --- | --- | --- |
+| The rule that finds agent-hook's guards in a render wanted a space after the guard's name. The PowerShell form has `;` there | Codex on Windows would never have been wired: "the guards are not whole" | Go and Python take both. The shared cases hold the PowerShell form now |
+| The home's directory came with backslashes, and the scripts' commands spell it with `/` | The scripts' groups would have counted as the user's own, and stayed beside agent-hook | `cmd/homesync` hands the cores the `/` form |
+
+| What was proven | How |
+| --- | --- |
+| Go plans what Python plans | The shared tables (119 plans, and the journals), which the Python tests read too |
+| A cut or a failure anywhere ends old or new | `internal/homeswitch`: every step of every kind of switch, with a stop, a failure and a person's edit, then a recovery |
+| The real build, link and registration work | `cmd/homesync`, `TestTheHomesOfARealDisk`: preview, sync, sync again, gc, uninstall, the recovery of a cut switch, install. It runs on Linux, macOS and Windows |
+| PowerShell reads the rendered form | `internal/registration`, `TestPowerShellRunsTheRenderedForm`, through pwsh and Windows PowerShell |
 
 ## W1, as it is being built
 

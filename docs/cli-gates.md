@@ -51,6 +51,8 @@ This gate checks named units, not every file in their modules.
   rendering and CLI I/O, `logline` uses package state and codecs, and
   `selftest` stores a machine factory in each case. They are not included as
   pure cores or excused by entries in the launcher's decision list.
+- `tools/agent-hooks/cmd/homesync` is checked for Linux only. What it starts on
+  Windows to try Codex's shell (`codexshell_windows.go`) is not.
 - Seven emulator Go commands, both bundled plugin Go commands, the Brotli,
   CA and kernel doctors, run-hidden and simple-server each combine shell and
   decisions in one production package. The crypto doctor's internal doctor
@@ -70,7 +72,7 @@ uv run --frozen python scripts/cli_boundary.py mutation --workers 6
 ```
 
 The Go inventory in `scripts/cli_boundary.py` covers nine CLIs and the hook
-launcher. Of the twelve hook core packages, eleven have mutation sites.
+launcher. Of the launcher's twelve core packages, eleven have mutation sites.
 `bashsubst.Output` only calls string functions, so the boundary check and
 ordinary tests cover it, not the sweep. The sweep also exercises agent-bump's
 update shell and stops on the first error. Review each surviving expression

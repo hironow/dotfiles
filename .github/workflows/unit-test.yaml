@@ -269,11 +269,11 @@ jobs:
         with:
           go-version-file: tools/agent-hooks/go.mod
           cache-dependency-path: tools/agent-hooks/go.sum
-      - name: Vet the module, and test the file log and the release
+      - name: Vet the module, and test the file log, the release and the homes
         working-directory: tools/agent-hooks
         run: |
           go vet ./...
-          go test -count=1 ./internal/logsink/ ./internal/releasestore/
+          go test -count=1 ./internal/logsink/ ./internal/releasestore/ ./cmd/homesync/
   windows-jev:
     name: Jev launcher + just HOME on PowerShell
     # tools/jev has adapters only Windows compiles: the file ACL of the key
@@ -516,9 +516,9 @@ jobs:
         with:
           go-version-file: tools/agent-hooks/go.mod
           cache-dependency-path: tools/agent-hooks/go.sum
-      - name: Build, switch and check releases
+      - name: Build, switch and check releases, and wire homes with them
         working-directory: tools/agent-hooks
-        run: go test -count=1 ./internal/releasestore/
+        run: go test -count=1 ./internal/releasestore/ ./cmd/homesync/
   windows-go:
     name: Go tests on Windows (tools/)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false

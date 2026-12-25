@@ -130,25 +130,42 @@
 | 固定の link | `stableLink` | `scripts/agent_hook_wiring.py` | `def link(self, key: str) -> Path:` |
 | 登録 | `registration` | `scripts/agent_hook_sync.py` | `registration: str = "settings.json"` |
 | 登録 | `registration` | `scripts/sync_agents.py` | `registration="hooks.json"` |
+| 登録 | `registration` | `tools/agent-hooks/internal/homeplan/order.go` | `func FileName(` |
 | hook の組 | `hookGroup` | `scripts/sync_agents.py` | `def _is_managed_hook_block(` |
+| hook の組 | `hookGroup` | `tools/agent-hooks/internal/registrationfile/registrationfile.go` | `type Group struct` |
 | script の hook | `scriptHooks` | `scripts/sync_agents.py` | `marker = f"{agent.directory.as_posix()}/hooks/"` |
+| script の hook | `scriptHooks` | `tools/agent-hooks/internal/hookown/hookown.go` | `func (h Home) runsScript(` |
 | agent-hook の hook | `guards` | `scripts/sync_agents.py` | `def _runs_agent_hook_release(` |
 | agent-hook の hook | `guards` | `scripts/agent_hook_codex_policy.py` | `GUARDS = ("files-guard", "secrets-guard", "command-guard")` |
+| agent-hook の hook | `guards` | `tools/agent-hooks/internal/codexpolicy/codexpolicy.go` | `func Guards(` |
 | 人の組 | `personsGroup` | `scripts/agent_hook_codex_policy.py` | `raise PlacementInvalid(f"user group {event}[{index}] moved or changed")` |
+| 人の組 | `personsGroup` | `tools/agent-hooks/internal/codexpolicy/codexpolicy.go` | `func check(` |
 | rtk 自身の組 | `retiredGroup` | `scripts/sync_agents.py` | `def _is_retired_hook_block(` |
+| rtk 自身の組 | `retiredGroup` | `tools/agent-hooks/internal/hookown/hookown.go` | `func retired(` |
 | つないだ home | `wired` | `scripts/sync_agents.py` | `def wired_from(settings: dict) -> bool:` |
 | 信頼 | `trust` | `scripts/codex_hooks_trust.py` | `def problems(` |
 | sync | `sync` | `scripts/agent_hook_policy.py` | `def _decision(` |
+| sync | `sync` | `tools/agent-hooks/internal/homeplan/homeplan.go` | `func claudeAction(` |
 | 取り付け | `install` | `scripts/agent_hook_policy.py` | `if operation == "install":` |
+| 取り付け | `install` | `tools/agent-hooks/internal/homeplan/run.go` | `case "install":` |
 | 取り外し | `uninstall` | `scripts/agent_hook_policy.py` | `if operation == "uninstall":` |
+| 取り外し | `uninstall` | `tools/agent-hooks/internal/homeplan/run.go` | `case "uninstall":` |
 | 外した印 | `uninstallMark` | `scripts/agent_hook_wiring.py` | `return self.state / "uninstalled" / _home_key(key)` |
+| 外した印 | `uninstallMark` | `tools/agent-hooks/internal/switchjournal/journal.go` | `func (p Place) Mark(` |
 | 据え置き | `keep` | `scripts/agent_hook_policy.py` | `return "keep", reason` |
+| 据え置き | `keep` | `tools/agent-hooks/internal/homeplan/homeplan.go` | `Keep Action = "keep"` |
 | 切り替え | `switch` | `scripts/agent_hook_wiring.py` | `def apply_change(` |
+| 切り替え | `switch` | `tools/agent-hooks/internal/homeswitch/homeswitch.go` | `func (s Switcher) Run(` |
 | 段 | `stage` | `scripts/agent_hook_wiring.py` | `"install": ("link", "file", "mark", "verify"),` |
+| 段 | `stage` | `tools/agent-hooks/internal/switchjournal/journal.go` | `func forward(` |
 | 切り替えの記録 | `journal` | `scripts/agent_hook_wiring.py` | `return self.state / f"switch-{_home_key(key)}.json"` |
+| 切り替えの記録 | `journal` | `tools/agent-hooks/internal/switchjournal/journal.go` | `func (p Place) Journal(` |
 | 復元 | `restore` | `scripts/agent_hook_wiring.py` | `def _restore_file(` |
+| 復元 | `restore` | `tools/agent-hooks/internal/switchjournal/switch.go` | `func putBack(` |
 | 決着 | `settlement` | `scripts/agent_hook_wiring.py` | `def recover(` |
+| 決着 | `settlement` | `tools/agent-hooks/internal/homeswitch/homeswitch.go` | `func (s Switcher) Recover(` |
 | 切り替えの鍵 | `switchLock` | `scripts/agent_hook_wiring.py` | `def switch_lock(` |
 | 切り替えの鍵 | `switchLock` | `tools/agent-hooks/internal/releasestore/switchlock_windows.go` | `func takeSwitchLock(` |
 | release の掃除 | `releaseCleanup` | `scripts/agent_hook_sync.py` | `def release_references(` |
+| release の掃除 | `releaseCleanup` | `tools/agent-hooks/internal/releasecleanup/releasecleanup.go` | `func Unreferenced(` |
 

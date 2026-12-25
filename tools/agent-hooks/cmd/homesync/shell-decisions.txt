@@ -1,0 +1,35 @@
+cmd/homesync/main.go	run	!slices.Equal(args, []string{"hooks", "session"})	branch	Refuse every other command line before anything of the machine is read.
+cmd/homesync/session.go	machine.serve	err != nil || told.Stopped != ""	branch	Read lines only in a run that applies: after a stop, a preview or a gc the first answer is the last one.
+cmd/homesync/session.go	machine.serve	err != nil || told.Stopped != "" || !run.Applies()	branch	Read lines only in a run that applies: after a stop, a preview or a gc the first answer is the last one.
+cmd/homesync/session.go	machine.serve	result.Message()	pingpong	Write the core's line for a person beside the result it describes.
+cmd/homesync/session.go	machine.serve	told.Stopped != ""	branch	Read lines only in a run that applies: after a stop, a preview or a gc the first answer is the last one.
+cmd/homesync/session.go	session.apply	!ok	branch	A key that the first line did not name has no order to carry out; the core words that answer.
+cmd/homesync/session.go	session.begin	err != nil || told.Stopped != ""	branch	End the run when a recovery failed, or when the core says that a person has to look at it first.
+cmd/homesync/session.go	session.begin	if err != nil || told.Stopped != ""	nesting	End the run when a recovery failed, or when the core says that a person has to look at it first.
+cmd/homesync/session.go	session.begin	range recovered	nesting	Tell each switch that the recovery ended; the core words the line and the stop.
+cmd/homesync/session.go	session.begin	run.Changes	branch	Recover only in a run that holds the switch lock, which the core's Run says.
+cmd/homesync/session.go	session.begin	run.Collects	branch	Collect releases instead of planning homes when the core's Run says so.
+cmd/homesync/session.go	session.begin	told.Changed || decided.Changes	branch	Sum up over the homes whether the core has anything to change.
+cmd/homesync/session.go	session.begin	told.Stopped != ""	branch	End the run when the core says why it cannot go on.
+cmd/homesync/session.go	session.begin	told.Stopped != ""	branch	End the run when the core says why it cannot go on.
+cmd/homesync/session.go	session.collect	if line != ""	nesting	Tell what the core has to say about a release, and nothing when it is silent.
+cmd/homesync/session.go	session.collect	line != ""	branch	Tell what the core has to say about a release, and nothing when it is silent.
+cmd/homesync/session.go	session.collect	releasecleanup.Goes(name, mentions, remove)	pingpong	Ask the core about each release again, right before its deletion, with the texts as they are by then.
+cmd/homesync/session.go	session.collect	s.switcher.Place.Release(name)	pingpong	Name each release by the path that the core gives it.
+cmd/homesync/session.go	session.order	release == nil	branch	Render only when there is a release to render for; the order already holds the reason when there is none.
+cmd/homesync/session.go	session.release	get == nil	branch	The core's Run names where its release comes from, and a run that gives none asks nobody.
+internal/homeswitch/homeswitch.go	Switcher.Look	journal != switchjournal.Nothing	branch	Say whether a journal is on the disk, as the core wants to know it.
+internal/homeswitch/homeswitch.go	Switcher.Look	s.Place.Journal(home)	pingpong	Read the four parts of a home at the paths that the core gives them.
+internal/homeswitch/homeswitch.go	Switcher.Recover	home == ""	branch	Skip the names in the state directory that the core does not read as a journal's.
+internal/homeswitch/homeswitch.go	Switcher.Recover	how.Status == switchjournal.Stopped	branch	Stop at the first home that a person has to look at: a later switch must not hide it.
+internal/homeswitch/homeswitch.go	Switcher.Recover	if home == ""	nesting	Skip the names in the state directory that the core does not read as a journal's.
+internal/homeswitch/homeswitch.go	Switcher.Recover	if how.Status == switchjournal.Stopped	nesting	Stop at the first home that a person has to look at: a later switch must not hide it.
+internal/homeswitch/homeswitch.go	Switcher.Recover	s.Place.Recovery(home, journal)	pingpong	Read each journal, and run what the core makes of it, before the next home.
+internal/homeswitch/homeswitch.go	Switcher.Recover	switchjournal.HomeOf(name)	pingpong	Ask the core whose journal each name in the state directory is.
+internal/homeswitch/homeswitch.go	Switcher.Run	change.Failed(err.Error())	pingpong	Tell the core about a look or a step that failed; it chooses the way back.
+internal/homeswitch/homeswitch.go	Switcher.Run	change.Failed(err.Error())	pingpong	Tell the core about a look or a step that failed; it chooses the way back.
+internal/homeswitch/homeswitch.go	Switcher.Run	change.Next(seen)	pingpong	Look at the home before every step, because another program can change it between two steps.
+internal/homeswitch/homeswitch.go	Switcher.Run	change.Over()	pingpong	Go on until the core says that the switch is over.
+internal/homeswitch/homeswitch.go	Switcher.carryOut	if step.Marked	nesting	The mark is a file that is there or not, so the core's value picks the write or the removal.
+internal/homeswitch/homeswitch.go	Switcher.carryOut	step.Marked	branch	The mark is a file that is there or not, so the core's value picks the write or the removal.
+internal/homeswitch/homeswitch.go	Switcher.carryOut	switch step.Do	switch	Match each step of the core to the one call that carries it out.

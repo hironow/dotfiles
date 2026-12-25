@@ -89,6 +89,26 @@ TARGETS = (
         "cmd/hooklatency/shell-decisions.txt",
     ),
     Target(
+        "tools/agent-hooks",
+        (
+            "binarypath",
+            "codexpolicy",
+            "homeplan",
+            "hookown",
+            "registrationfile",
+            "releasecleanup",
+            "shellchoice",
+            "switchjournal",
+        ),
+        ("./cmd/homesync", "./internal/homeswitch"),
+        "cmd/homesync/shell-decisions.txt",
+        # Turn bytes into values and back; they read nothing themselves.
+        pure_imports=(
+            "github.com/goccy/go-json/jsontext",
+            "github.com/goccy/go-json/v2",
+        ),
+    ),
+    Target(
         "tools/disk-gc",
         ("cleanup", "runner", "podman", "status"),
         (".", "./internal/folders"),
