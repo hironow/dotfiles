@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/latency"
+	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
 )
 
 // recordingCommands simulates formatting and logging, with fixed wall times.
