@@ -15,6 +15,9 @@ import (
 // lockFileName is the build lock inside a releases directory. POSIX locks
 // the directory itself with flock, which Windows cannot do, so the lock is
 // a file. gc ignores it: it reads only entries named by 16 hex digits.
+//
+// No build removes it. While Windows deletes a file, it answers an open of
+// the same name with "access denied", so a waiting build would fail.
 const lockFileName = ".build.lock"
 
 // errorSharingViolation is ERROR_SHARING_VIOLATION: someone holds the file
@@ -27,18 +30,14 @@ var errLocked = errors.New("another build holds the releases lock")
 // releasesLock is a build's exclusive lock on its releases directory. The
 // system closes the handle when the process ends, killed or not, so a dead
 // build leaves no stale lock.
-type releasesLock struct {
-	file    *os.File
-	path    string
-	created []string
-}
+type releasesLock struct{ file *os.File }
 
 // lockReleases makes the releases directory and its parents if needed and
 // locks it, waiting for another build if it has to.
 func lockReleases(releases string, stderr io.Writer) (releasesLock, error) {
 	said := false
 	for {
-		lock, err := lockReleasesOnce(releases, stderr)
+		lock, err := lockReleasesOnce(releases)
 		if !errors.Is(err, errLocked) {
 			return lock, err
 		}
@@ -52,37 +51,18 @@ func lockReleases(releases string, stderr io.Writer) (releasesLock, error) {
 
 // lockReleasesOnce tries once and reports errLocked when another build has
 // it. The caller that waits is lockReleases.
-func lockReleasesOnce(releases string, _ io.Writer) (releasesLock, error) {
-	var created []string
-	fail := func(err error) (releasesLock, error) {
-		removeEmptyDirectories(created)
+func lockReleasesOnce(releases string) (releasesLock, error) {
+	if err := os.MkdirAll(releases, 0o755); err != nil {
 		return releasesLock{}, err
 	}
-	for range 10 {
-		made, err := makeReleaseParents(releases)
-		created = deepestFirst(append(created, made...))
-		if err != nil {
-			return fail(err)
-		}
-		testHookBeforeOpen()
-		path := filepath.Join(releases, lockFileName)
-		file, err := openExclusive(path)
-		if errors.Is(err, os.ErrNotExist) {
-			// A failed first build removed the directory between the two
-			// steps, as on POSIX.
-			continue
-		}
-		if err != nil {
-			if errors.Is(err, errLocked) {
-				removeEmptyDirectories(created)
-				return releasesLock{}, errLocked
-			}
-			return fail(err)
-		}
-		return releasesLock{file: file, path: path, created: created}, nil
+	file, err := openExclusive(filepath.Join(releases, lockFileName))
+	if err != nil {
+		return releasesLock{}, err
 	}
-	return fail(fmt.Errorf("%s kept changing while this build waited for it", releases))
+	return releasesLock{file}, nil
 }
+
+func (l releasesLock) release() { l.file.Close() }
 
 // openExclusive takes a lock file: it asks for write access and shares
 // read only, so a second holder is refused while a reporter can still read
@@ -107,14 +87,7 @@ func openExclusive(path string) (*os.File, error) {
 	return os.NewFile(uintptr(handle), path), nil
 }
 
-// openLockForReading opens the lock file the way a reporter must: read
-// access, sharing read and write, so an open reader never makes a build's
-// lock attempt fail.
-func openLockForReading(releases string) (*os.File, error) {
-	return openSharedForReading(filepath.Join(releases, lockFileName))
-}
-
-// openSharedForReading is the reporter's open, for any lock file.
+// openSharedForReading is the reporter's open.
 func openSharedForReading(path string) (*os.File, error) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
@@ -128,38 +101,4 @@ func openSharedForReading(path string) (*os.File, error) {
 		return nil, &os.PathError{Op: "createfile", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(handle), path), nil
-}
-
-// readLockRecord returns what the holder wrote about itself, for a message
-// that names who is holding the lock.
-func readLockRecord(releases string) ([]byte, error) {
-	file, err := openLockForReading(releases)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	return io.ReadAll(file)
-}
-
-// record replaces the holder's own description in the lock file.
-func (l releasesLock) record(what []byte) error {
-	if err := l.file.Truncate(0); err != nil {
-		return err
-	}
-	if _, err := l.file.WriteAt(what, 0); err != nil {
-		return err
-	}
-	return l.file.Sync()
-}
-
-// release closes the handle, removes the lock file when nobody else holds
-// it, and removes the directories this build made if they are still empty.
-func (l releasesLock) release() {
-	if l.file != nil {
-		l.file.Close()
-		// Another holder keeps it open without sharing deletes, so this
-		// fails harmlessly while a build is running.
-		_ = os.Remove(l.path)
-	}
-	removeEmptyDirectories(l.created)
 }

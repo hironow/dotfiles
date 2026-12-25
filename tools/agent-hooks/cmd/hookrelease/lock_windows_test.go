@@ -4,16 +4,46 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// holdLockForHelper is the child process of TestAKilledHolderFreesTheLock:
-// it takes the lock and then waits to be killed.
+// Builds that take and drop the lock at the same moment only ever wait for
+// each other. None of them fails.
+func TestBuildsThatCrossOnlyWait(t *testing.T) {
+	releases := filepath.Join(t.TempDir(), "releases")
+	if err := os.MkdirAll(releases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Now().Add(300 * time.Millisecond)
+	var builds sync.WaitGroup
+	for range 4 {
+		builds.Go(func() {
+			for time.Now().Before(end) {
+				lock, err := lockReleasesOnce(releases)
+				if errors.Is(err, errLocked) {
+					continue
+				}
+				if err != nil {
+					t.Errorf("a build failed while another one ended: %v", err)
+					return
+				}
+				lock.release()
+			}
+		})
+	}
+	builds.Wait()
+}
+
+// TestHelperHoldsTheLock is the child process of
+// TestAKilledHolderFreesTheLock: it takes the lock and then waits to be
+// killed.
 func TestHelperHoldsTheLock(t *testing.T) {
 	releases := os.Getenv("HOOKRELEASE_TEST_HOLD")
 	if releases == "" {
@@ -64,9 +94,8 @@ func TestAKilledHolderFreesTheLock(t *testing.T) {
 	releases := filepath.Join(t.TempDir(), "releases")
 	child := helperHoldingTheLock(t, releases)
 
-	var waited strings.Builder
-	if _, err := lockReleasesOnce(releases, &waited); err == nil {
-		t.Fatal("a second build took the lock while the first held it")
+	if _, err := lockReleasesOnce(releases); !errors.Is(err, errLocked) {
+		t.Fatalf("a second build, while the first holds the lock: %v, want errLocked", err)
 	}
 
 	if err := child.Process.Kill(); err != nil {
@@ -76,7 +105,7 @@ func TestAKilledHolderFreesTheLock(t *testing.T) {
 
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		lock, err := lockReleasesOnce(releases, &waited)
+		lock, err := lockReleasesOnce(releases)
 		if err == nil {
 			lock.release()
 			return
@@ -88,39 +117,21 @@ func TestAKilledHolderFreesTheLock(t *testing.T) {
 	}
 }
 
-// A reporter reads the holder's record while the lock is held, and taking
-// the lock is never refused because a reporter has the file open.
-func TestAReaderNeitherTakesNorBlocksTheLock(t *testing.T) {
+// A reader that has the lock file open does not refuse the next build.
+func TestAReaderDoesNotBlockTheLock(t *testing.T) {
 	releases := filepath.Join(t.TempDir(), "releases")
-	if err := os.MkdirAll(releases, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	lock, err := lockReleases(releases, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lock.record([]byte("holder\n")); err != nil {
-		t.Fatalf("the holder cannot write its record: %v", err)
-	}
-
-	record, err := readLockRecord(releases)
+	reader, err := openSharedForReading(filepath.Join(releases, lockFileName))
 	if err != nil {
-		t.Fatalf("a reporter cannot read the holder's record: %v", err)
-	}
-	if string(record) != "holder\n" {
-		t.Errorf("record = %q, want %q", record, "holder\n")
-	}
-
-	// A reader open at the moment the holder goes away must not make the
-	// next build's lock attempt fail.
-	reader, err := openLockForReading(releases)
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a reader cannot open the lock file of a running build: %v", err)
 	}
 	defer reader.Close()
 	lock.release()
 
-	again, err := lockReleasesOnce(releases, os.Stderr)
+	again, err := lockReleasesOnce(releases)
 	if err != nil {
 		t.Fatalf("a reader made a lock attempt fail: %v", err)
 	}
