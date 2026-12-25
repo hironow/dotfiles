@@ -90,7 +90,7 @@ func Report(host machine.Host, facts Facts) []machine.Finding {
 	var findings []machine.Finding
 	named := map[string]bool{}
 	files := slices.SortedStableFunc(slices.Values(facts.Files), func(a, b File) int {
-		return strings.Compare(a.Path, b.Path)
+		return slices.Compare(strings.Split(a.Path, "/"), strings.Split(b.Path, "/"))
 	})
 	for _, file := range files {
 		plugin := file.Plugin + "@" + file.Marketplace

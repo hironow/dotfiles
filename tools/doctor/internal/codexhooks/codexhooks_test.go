@@ -219,4 +219,12 @@ func TestTheFilesAreJudgedInTheOrderOfTheirPlaces(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[0].Detail, "first") {
 		t.Errorf("lines = %v, want them sorted", lines)
 	}
+	// Folder by folder: the hooks folder of a version comes before a file
+	// beside it, whatever sorts first as text.
+	beside := File{Marketplace: "mk", Plugin: "warp", Path: "mk/warp/1/hooks.json", Problem: "beside"}
+	inside := File{Marketplace: "mk", Plugin: "warp", Path: "mk/warp/1/hooks/hooks.json", Problem: "inside"}
+	lines = windowsWith(beside, inside)
+	if len(lines) != 2 || !strings.Contains(lines[0].Detail, "inside") {
+		t.Errorf("lines = %v, want the hooks folder first", lines)
+	}
 }
