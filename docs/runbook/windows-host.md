@@ -141,6 +141,7 @@ The following checks catch them even without a Windows host:
 | `just test-unit` (CI `windows-unit`) | Unit Tests workflow; checkout uses Git for Windows default line endings (CRLF) | Tests failing on line endings, MSYS path conversion, Git gpg, or pwsh 7 |
 | `just test-windows-powershell` | CI `windows-unit` and local Windows | Behavior differing only in Windows PowerShell 5.1 (GC, `bootstrap.ps1`, Podman install) |
 | `just go-test go` (CI `windows-go`) | Unit Tests workflow | Go tests on Windows |
+| `go test ./cmd/hookrelease/` in `tools/agent-hooks` (CI `windows-hookrelease`) | Unit Tests workflow | The build of an agent-hook release on Windows, which `-short` skips there |
 | `tests/unit/test_cross_platform_gates.py` | `just test-unit` | Removal of the above checks, or multi-command pwsh steps (which hide earlier command failures) |
 
 Follow these rules when writing code:
