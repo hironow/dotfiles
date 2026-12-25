@@ -108,7 +108,8 @@ Install on a clean machine with one line of PowerShell (ADR 0039).
 irm https://raw.githubusercontent.com/hironow/dotfiles/main/bootstrap.ps1 | iex
 ```
 
-`bootstrap.ps1` checks for Podman 5 or later first and installs `Podman.CLI` via winget if missing (if already installed, it leaves it as is; use `just podman-install` to update to latest).
+`bootstrap.ps1` needs Developer Mode (Settings, For developers), because the agent hooks are reached through symbolic links; without it the script stops before it changes anything.
+It checks for Podman 5 or later first and installs `Podman.CLI` via winget if missing (if already installed, it leaves it as is; use `just podman-install` to update to latest).
 Next, it installs scoop, git, just, jq, mise, and pwsh, and clones to `~\dotfiles` over HTTPS.
 Then it runs `add-scoop`, `deploy`, `harden-env`, `sync-agents`, `restore-skills-lock`, and `doctor`.
 It is safe to run repeatedly; when done, open a new pwsh (where `$PROFILE` takes effect).

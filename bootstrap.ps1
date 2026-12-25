@@ -5,6 +5,8 @@
 # Pick the scoop manifest host (default: windows):
 #   $env:DOTFILES_HOST = 'windows'; irm ... | iex
 #
+# Needs Developer Mode (Settings, For developers), and stops without it.
+#
 # Scope: native Podman (ADR 0067 winget exception) -> scoop/git/just/jq/mise/pwsh
 # -> HTTPS clone -> the existing
 # just chain (add-scoop, deploy, harden-env, sync-agents, restore-skills-lock,
@@ -170,6 +172,23 @@ function Install-NativePodman([switch]$Latest) {
     Assert-NativePodman
 }
 
+$DeveloperModeKey = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+
+# An agent home reaches its hook program through a symbolic link, and each new
+# release needs a new one. Without Developer Mode only an elevated process may
+# make it, so the sync at the end would leave the home without guards. The
+# setting is read, not tried: an elevated trial would succeed, and the
+# unelevated sync would fail all the same.
+function Assert-DeveloperMode {
+    $setting = Get-ItemProperty -LiteralPath $DeveloperModeKey -Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue
+    if (-not $setting -or $setting.AllowDevelopmentWithoutDevLicense -ne 1) {
+        throw 'This machine cannot make a symlink, so no agent home could be wired: turn on Developer Mode (Settings, For developers) and run this again. Nothing was changed.'
+    }
+}
+
+if (-not $PodmanOnly) {
+    Assert-DeveloperMode
+}
 Install-NativePodman -Latest:$PodmanOnly
 if ($PodmanOnly) {
     return

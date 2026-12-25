@@ -138,6 +138,9 @@ function global:Get-ItemProperty {
     if ($LiteralPath -eq 'Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment') {
         return [pscustomobject]@{ Path = ($global:MachinePath -join ';') }
     }
+    if ($LiteralPath -eq 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -and -not $S.only) {
+        return [pscustomobject]@{ AllowDevelopmentWithoutDevLicense = 1 }
+    }
     throw "UNEXPECTED registry read $LiteralPath"
 }
 function global:Get-Process {

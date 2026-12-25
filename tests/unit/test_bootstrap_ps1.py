@@ -69,7 +69,18 @@ function global:Get-Command {
 function global:podman {
     $global:LASTEXITCODE = 0
     if (($args -join ' ') -ne '--version') { throw 'UNEXPECTED podman' }
+    Record 'podman --version'
     'podman version 5.8.0'
+}
+function global:Get-ItemProperty {
+    [CmdletBinding()]
+    param([string]$LiteralPath, [string]$Name)
+    $key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+    if ($LiteralPath -ne $key -or $Name -ne 'AllowDevelopmentWithoutDevLicense') {
+        throw "UNEXPECTED Get-ItemProperty $LiteralPath $Name"
+    }
+    if ($null -eq $global:S.developer) { return }
+    [pscustomobject]@{ AllowDevelopmentWithoutDevLicense = $global:S.developer }
 }
 function global:Get-ExecutionPolicy {
     param([string]$Scope)
@@ -109,7 +120,7 @@ function global:git {
 foreach ($n in @('Invoke-RestMethod', 'Invoke-Expression', 'Invoke-WebRequest', 'winget', 'Start-Process')) {
     Set-Item -Path "function:global:$n" -Value ([scriptblock]::Create("throw 'UNEXPECTED $n'"))
 }
-foreach ($n in @('Get-Command', 'podman', 'Get-ExecutionPolicy', 'Set-ExecutionPolicy', 'cmd', 'just', 'Test-Path', 'git', 'Invoke-RestMethod', 'Invoke-Expression', 'winget', 'Start-Process')) {
+foreach ($n in @('Get-Command', 'podman', 'Get-ItemProperty', 'Get-ExecutionPolicy', 'Set-ExecutionPolicy', 'cmd', 'just', 'Test-Path', 'git', 'Invoke-RestMethod', 'Invoke-Expression', 'winget', 'Start-Process')) {
     $c = Microsoft.PowerShell.Core\Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue
     if (-not $c -or $c.Module) { throw "SHADOW FAILED $n" }
 }
@@ -136,12 +147,20 @@ def run_bootstrap(
     origin: str,
     cloned: bool = True,
     policy: str = "RemoteSigned",
+    developer: int | None = 1,
 ) -> list[str]:
     """Run `script` (bootstrap.ps1 or a copy) and return the calls it made."""
     assert PWSH is not None
     settings = tmp_path / "settings.json"
     settings.write_text(
-        json.dumps({"origin": origin, "cloned": cloned, "policy": policy}),
+        json.dumps(
+            {
+                "origin": origin,
+                "cloned": cloned,
+                "policy": policy,
+                "developer": developer,
+            }
+        ),
         encoding="utf-8",
     )
     wrapper = tmp_path / "wrapper.ps1"
@@ -205,6 +224,16 @@ def check_open_policy_is_left_alone(tmp_path: Path, script: Path) -> None:
     calls = run_bootstrap(tmp_path, script, origin=OURS, policy="RemoteSigned")
     assert "Get-ExecutionPolicy -Scope CurrentUser" in calls, calls
     assert not [c for c in calls if c.startswith("Set-ExecutionPolicy")], calls
+
+
+@needs_pwsh
+@pytest.mark.parametrize("developer", [0, None], ids=["off", "never set"])
+def test_a_machine_without_developer_mode_is_left_as_it_is(
+    tmp_path: Path, developer: int | None
+) -> None:
+    calls = run_bootstrap(tmp_path, BOOTSTRAP, origin=OURS, developer=developer)
+    assert len(calls) == 1 and calls[0].startswith("error: "), calls
+    assert "turn on Developer Mode (Settings, For developers)" in calls[0]
 
 
 @needs_pwsh
