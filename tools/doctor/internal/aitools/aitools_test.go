@@ -163,7 +163,19 @@ func TestTheLiveMiseConfigIsThatOfOriginMain(t *testing.T) {
 			func(f *aitools.Facts) { other(f); f.Mise.Tracked = failed("no such ref") },
 			"OK   mise-config - " + place + " present, not compared (origin/main's copy is unreadable: no git, or no fetch yet)",
 		},
-		"another config": {other, stale},
+		"no git, and the config of this checkout": {
+			func(f *aitools.Facts) { f.Mise.Tracked, f.Mise.Checkout = failed("no such ref"), body(miseConfig) },
+			"OK   mise-config - " + place + " matches this checkout's (origin/main's copy is unreadable: no git, or no fetch yet)",
+		},
+		"no git, and another config than this checkout's": {
+			func(f *aitools.Facts) {
+				other(f)
+				f.Mise.Tracked, f.Mise.Checkout = failed("no such ref"), body(miseConfig)
+			},
+			"WARN mise-config - " + place + " differs from this checkout's (origin/main's copy is unreadable: no git, or no fetch yet) -- run: just deploy",
+		},
+		"a checkout that is ahead": {func(f *aitools.Facts) { f.Mise.Checkout = body("[other]") }, ""},
+		"another config":           {other, stale},
 		"a folder that is a link": {func(f *aitools.Facts) {
 			other(f)
 			f.Mise.Folder, f.Mise.File = "/data/mise", "/data/mise/config.toml"
@@ -450,6 +462,13 @@ func TestOnlyJccGoesThroughHeadroom(t *testing.T) {
 			address("http://localhost")(f)
 			f.CodexFiles[0] = body("headroom-init-codex")
 		}, "WARN headroom-routing - headroom init/wrap routes ~/.claude, ~/.codex" + why + "headroom unwrap claude and headroom unwrap codex, then just sync-agents"},
+		"a config that nobody may read": {
+			func(f *aitools.Facts) { f.CodexFiles[1] = aitools.Text{Problem: "no permission"} },
+			"WARN headroom-routing - cannot read ~/.codex/config.toml: no permission",
+		},
+		"hooks that nobody may read, and a config that routes": {func(f *aitools.Facts) {
+			f.CodexFiles = []aitools.Text{{Problem: "no permission"}, body("headroom-init-codex")}
+		}, "WARN headroom-routing - cannot read ~/.codex/hooks.json: no permission\n" + codex},
 	})
 	if got := aitools.CodexFiles(); !slices.Equal(got, []string{"hooks.json", "config.toml"}) {
 		t.Errorf("the files of Codex are %q", got)

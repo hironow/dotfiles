@@ -49,6 +49,16 @@ func TestRunningAToolThisMachineLacksIsAnError(t *testing.T) {
 	}
 }
 
+func TestAToolThatHangsEndsWithItsTime(t *testing.T) {
+	commands := fake.NewCommands()
+	commands.Install("slow", fake.Reply{Hangs: true})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := commands.Run(ctx, "slow"); !errors.Is(err, context.Canceled) {
+		t.Errorf("it ended with %v", err)
+	}
+}
+
 func TestAToolCanBeGivenAFailureToStart(t *testing.T) {
 	t.Parallel()
 	commands := fake.NewCommands()

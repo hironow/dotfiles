@@ -60,6 +60,9 @@ func equipped() *rig {
 	return r
 }
 
+// without takes a file or a folder away from this machine.
+func (r *rig) without(name string) { _ = r.files.Remove(name) }
+
 // tooling are the lines of the check ai-tools.
 func tooling(r *rig) []report.Line {
 	var lines []report.Line
@@ -107,6 +110,36 @@ func TestEachPlaceThatIsReadReachesItsLine(t *testing.T) {
 			"WARN claude-homes - no Claude home was checked: cannot read dump/harness/agent-homes.json",
 		},
 		"a skill that is not in the store": {func(r *rig) { r.home = "/home/y" }, "WARN skills-store - 1 of 1"},
+		"a skill whose link leads nowhere": {func(r *rig) {
+			r.without("/home/x/.agents/skills/gh")
+			r.files.Link("/home/x/.agents/skills/gh", "/gone/gh")
+		}, "WARN skills-store - 1 of 1"},
+		"a skill that is only a file": {func(r *rig) {
+			r.without("/home/x/.agents/skills/gh")
+			r.files.Put("/home/x/.agents/skills/gh", "")
+		}, "WARN skills-store - 1 of 1"},
+		"a skill through a link": {func(r *rig) {
+			r.without("/home/x/.agents/skills/gh")
+			r.files.Link("/home/x/.agents/skills/gh", "/work/gh")
+			r.files.Put("/work/gh/SKILL.md", "")
+		}, "OK   skills-store - 1 declared"},
+		"an extension of Pi that is a folder": {func(r *rig) {
+			r.without("/home/x/.pi/agent/extensions/rtk.ts")
+			r.files.Put("/home/x/.pi/agent/extensions/rtk.ts/old.ts", "")
+		}, "WARN pi-extensions - missing rtk.ts"},
+		"a Claude home that is only a file": {func(r *rig) { r.files.Put("/home/x/.claude-work", "") }, "OK   claude-rtk-hook - in 1 Claude home(s)"},
+		"two names of one install": {func(r *rig) {
+			r.commands.Answer("mise", []string{"which", "rtk"}, fake.Reply{Stdout: "/mise/installs/rtk/1.0.0/rtk"})
+			r.files.Put("/bin/rtk.cmd", "")
+		}, "WARN rtk - " + filepath.FromSlash("/bin/rtk") + " is not mise's: mise install rtk"},
+		"a config of Codex that nobody may read": {func(r *rig) {
+			r.without("/home/x/.codex/config.toml")
+			r.files.Put("/home/x/.codex/config.toml/x", "")
+		}, "WARN headroom-routing - cannot read ~/.codex/config.toml: "},
+		"the mise config of this checkout": {func(r *rig) {
+			r.commands.Install("git", fake.Reply{ExitCode: 128})
+			r.files.Put("/checkout/config/mise/config.toml", "[tools]")
+		}, " matches this checkout's "},
 	} {
 		r := equipped()
 		c.change(r)

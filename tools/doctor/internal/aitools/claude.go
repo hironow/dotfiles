@@ -124,6 +124,12 @@ func routesCodex(file Text) bool {
 // (docs/runbook/jev-launchers.md).
 func (f Facts) headroomRouting(claude []settings) []machine.Finding {
 	const name = "headroom-routing"
+	var findings []machine.Finding
+	for i, file := range f.CodexFiles {
+		if file.Problem != "" {
+			findings = append(findings, one(report.Warn, name, "cannot read ~/.codex/"+CodexFiles()[i]+": "+file.Problem)...)
+		}
+	}
 	var where, fixes []string
 	for _, home := range claude {
 		if home.routesClaude() {
@@ -137,12 +143,15 @@ func (f Facts) headroomRouting(claude []settings) []machine.Finding {
 		where = append(where, "~/.codex")
 		fixes = append(fixes, "headroom unwrap codex")
 	}
-	if where == nil {
-		return one(report.OK, name, "only j-cc and its Codex workers use it")
+	switch {
+	case where != nil:
+		return append(findings, one(report.Warn, name, "headroom init/wrap routes "+strings.Join(where, ", ")+
+			" through a local proxy, so plain claude/codex fail while it is down (and Claude loses Remote Control): "+
+			strings.Join(fixes, " and ")+", then just sync-agents")...)
+	case findings != nil:
+		return findings
 	}
-	return one(report.Warn, name, "headroom init/wrap routes "+strings.Join(where, ", ")+
-		" through a local proxy, so plain claude/codex fail while it is down (and Claude loses Remote Control): "+
-		strings.Join(fixes, " and ")+", then just sync-agents")
+	return one(report.OK, name, "only j-cc and its Codex workers use it")
 }
 
 // PiExtensions are the extensions dotfiles gives Pi.

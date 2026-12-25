@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/homes"
@@ -110,6 +111,9 @@ func thisMachine(root string, out io.Writer) (*tool, error) {
 		root: root, user: user, env: homes.Rehearsal(os.Environ(), rehearsal),
 	}, nil
 }
+
+// variables is the environment to look a variable up in.
+func (t *tool) variables() []string { return homes.Readable(runtime.GOOS, t.env) }
 
 func (t *tool) do(command plugins.Command) int {
 	ctx, cancel := context.WithCancel(context.Background())

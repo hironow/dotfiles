@@ -38,7 +38,7 @@ func (t *tool) codexAgy(ctx context.Context, check bool) {
 	if name := s.first(names); name == "" {
 		t.say(run.Line(report.Info, strings.Join(names, " / ")+" not on PATH; skipped"))
 	} else {
-		bundle := filepath.Join(homes.PiAgent(t.env, t.user), filepath.FromSlash(release.Relative))
+		bundle := filepath.Join(homes.PiAgent(t.variables(), t.user), filepath.FromSlash(release.Relative))
 		visit(s, func() ([]reconcile.Step, error) {
 			return release.AntigravitySteps(name, bundle, s.ask(ctx, callLimit, plugins.AntigravityListing(name))), nil
 		})

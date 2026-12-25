@@ -27,6 +27,7 @@ func (d *doctor) aiTooling() diagnosis.AiTooling {
 
 func (d *doctor) aiTools() aitools.Facts {
 	rtk, headroom := d.copies("rtk"), d.copies("headroom")
+	store := filepath.Join(d.home, skills.Store)
 	facts := aitools.Facts{
 		Host: d.host, Env: d.environ, Rtk: rtk, Headroom: headroom,
 		RtkHelp:           d.ask(rtk.First(), "--help"),
@@ -34,11 +35,11 @@ func (d *doctor) aiTools() aitools.Facts {
 		HeadroomTelemetry: d.ask(headroom.First(), "telemetry", "--json"),
 		HeadroomProxyHelp: d.ask(headroom.First(), "proxy", "--help"),
 		RtkExtension:      d.text(d.path(aitools.RtkExtension)),
-		PiExtensions:      d.present(filepath.Join(homes.PiAgent(d.environ, d.home), "extensions"), aitools.PiExtensions()),
+		PiExtensions:      d.filesOf(filepath.Join(homes.PiAgent(d.environ, d.home), "extensions"), aitools.PiExtensions()),
 		Mise:              d.miseConfig(),
 		Skills: aitools.SkillsStore{
 			Declaration: d.text(d.path(skills.Declaration)),
-			Held:        d.names(filepath.Join(d.home, skills.Store)),
+			Held:        d.foldersOf(store, d.names(store)),
 		},
 		Jev: d.ask(d.path(aitools.Jev(d.host)), "facts", "--json", "--source", d.path(aitools.JevSource)),
 	}
@@ -65,6 +66,7 @@ func (d *doctor) copies(tool string) aitools.Copies {
 			file := filepath.Join(folder, name)
 			if info, err := d.files.Stat(file); err == nil && info.Executable {
 				files = append(files, file)
+				break // The other names in a folder belong to the same install.
 			}
 		}
 	}
@@ -77,7 +79,8 @@ func (d *doctor) miseConfig() aitools.MiseConfig {
 	place := filepath.FromSlash(aitools.MisePlace(d.environ, d.home))
 	return aitools.MiseConfig{
 		Place: place, Live: d.text(place), Folder: d.target(filepath.Dir(place)), File: d.target(place),
-		Tracked: d.ask("git", "-C", d.root, "show", aitools.TrackedMiseConfig),
+		Tracked:  d.ask("git", "-C", d.root, "show", aitools.TrackedMiseConfig),
+		Checkout: d.text(d.path(aitools.MiseConfigSource)),
 	}
 }
 
@@ -100,7 +103,7 @@ func (d *doctor) claudeHomes() (found []aitools.ClaudeHome, problem string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	for _, folder := range d.present(d.home, declared) {
+	for _, folder := range d.foldersOf(d.home, declared) {
 		found = append(found, aitools.ClaudeHome{
 			Folder: folder, Settings: d.text(filepath.Join(d.home, folder, "settings.json")),
 		})
@@ -108,11 +111,22 @@ func (d *doctor) claudeHomes() (found []aitools.ClaudeHome, problem string) {
 	return found, ""
 }
 
-// present are those of the names that are there, below a folder.
-func (d *doctor) present(folder string, names []string) []string {
+// foldersOf are those of the names below a place that lead to a folder.
+func (d *doctor) foldersOf(place string, names []string) []string {
 	var found []string
 	for _, name := range names {
-		if d.exists(filepath.Join(folder, name)) {
+		if d.look(filepath.Join(place, name)).IsDir {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
+// filesOf are those of the names below a place that lead to a file.
+func (d *doctor) filesOf(place string, names []string) []string {
+	var found []string
+	for _, name := range names {
+		if info := d.look(filepath.Join(place, name)); info.Exists && !info.IsDir {
 			found = append(found, name)
 		}
 	}
@@ -139,7 +153,7 @@ func (d *doctor) text(place string) aitools.Text {
 // this one.
 func (d *doctor) gitBash(configured string) aitools.GitBash {
 	bash := aitools.GitBash{Configured: configured, Git: d.where("git"), Sh: d.where("sh"), Home: d.home}
-	bash.Existing = d.present("", bash.Places())
+	bash.Existing = d.filesOf("", bash.Places())
 	return bash
 }
 

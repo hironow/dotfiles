@@ -23,6 +23,8 @@ type MiseConfig struct {
 	Folder, File string
 	// Tracked is the answer of git for the copy of origin/main.
 	Tracked machine.Answer
+	// Checkout is the copy of this checkout.
+	Checkout Text
 }
 
 // MisePlace is where mise reads its global config.
@@ -38,8 +40,12 @@ func MisePlace(environment []string, home string) string {
 	return path.Join(folder, "config.toml")
 }
 
-// TrackedMiseConfig is the file of origin/main that `just deploy` places.
-const TrackedMiseConfig = "origin/main:config/mise/config.toml"
+// MiseConfigSource is the file of a checkout that `just deploy` places, and
+// TrackedMiseConfig that of origin/main.
+const (
+	MiseConfigSource  = "config/mise/config.toml"
+	TrackedMiseConfig = "origin/main:" + MiseConfigSource
+)
 
 // symlinkedInto is the file that the config is only a link to.
 func (m MiseConfig) symlinkedInto() string {
@@ -62,7 +68,7 @@ func (m MiseConfig) findings() []machine.Finding {
 	case m.Live.Body == nil:
 		return one(report.Warn, name, "no "+m.Place+": no tool or [env] of this repo is active -- run: just deploy")
 	case !m.Tracked.Worked():
-		return one(report.OK, name, m.Place+" present, not compared (origin/main's copy is unreadable: no git, or no fetch yet)")
+		return m.againstTheCheckout(name)
 	case withoutPlatform(string(m.Live.Body)) == withoutPlatform(m.Tracked.Stdout):
 		return one(report.OK, name, m.Place+" matches origin/main")
 	}
@@ -72,6 +78,19 @@ func (m MiseConfig) findings() []machine.Finding {
 			"(`just deploy` copies the file onto itself through the symlink and cannot fix it)")
 	}
 	return one(report.Warn, name, m.Place+" differs from origin/main's: the deployed copy is stale or edited by hand -- run: just deploy")
+}
+
+// againstTheCheckout compares the live config with what `just deploy` would
+// place, where git cannot show that of origin/main.
+func (m MiseConfig) againstTheCheckout(name string) []machine.Finding {
+	const why = " (origin/main's copy is unreadable: no git, or no fetch yet)"
+	switch {
+	case m.Checkout.Body == nil:
+		return one(report.OK, name, m.Place+" present, not compared"+why)
+	case withoutPlatform(string(m.Live.Body)) == withoutPlatform(string(m.Checkout.Body)):
+		return one(report.OK, name, m.Place+" matches this checkout's"+why)
+	}
+	return one(report.Warn, name, m.Place+" differs from this checkout's"+why+" -- run: just deploy")
 }
 
 // withoutPlatform is a text without its platform: a checkout can have the line

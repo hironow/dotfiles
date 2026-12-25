@@ -2,8 +2,11 @@ package main
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/doctor/fake"
+	"github.com/hironow/dotfiles/tools/doctor/internal/diagnosis"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/report"
 )
@@ -61,4 +64,37 @@ func TestAMacIsAskedForItsHomebrewPackages(t *testing.T) {
 	wants(t, linesOf(r.doctor), "brew-docker", report.Warn, "unchecked")
 	r.commands.Install("brew", fake.Reply{Stdout: "docker\n"})
 	wants(t, linesOf(r.doctor), "brew-docker", report.Warn, "brew uninstall --cask docker")
+}
+
+func TestAToolThatHangsIsGivenUpInTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(nil)
+		r.commands.Install("slow", fake.Reply{Hangs: true})
+		started := time.Now()
+		if answer := r.ask("slow", "--version"); answer.ExitCode != 127 || answer.Stderr == "" {
+			t.Errorf("a question that hangs gives %+v", answer)
+		}
+		if took := time.Since(started); took != time.Minute {
+			t.Errorf("a question takes %s, want a minute", took)
+		}
+		started = time.Now()
+		checked := r.checked([]diagnosis.Checker{{Program: "slow"}})
+		if answer := checked[0].Answer; answer.ExitCode != 127 || answer.Stderr == "" {
+			t.Errorf("a checker that hangs gives %+v", answer)
+		}
+		// It asks many tools itself, and agent-plugins stops after 240 s.
+		if took := time.Since(started); took != 5*time.Minute {
+			t.Errorf("a checker takes %s, want five minutes", took)
+		}
+		r.host.OS = machine.Windows
+		r.commands.Install("codex", fake.Reply{Hangs: true})
+		started = time.Now()
+		if listing := r.codexHooks().Listing; listing.ExitCode != 127 {
+			t.Errorf("a Codex that hangs gives %+v", listing)
+		}
+		if took := time.Since(started); took != 5*time.Minute {
+			t.Errorf("the plugins of Codex take %s, want five minutes", took)
+		}
+	})
 }

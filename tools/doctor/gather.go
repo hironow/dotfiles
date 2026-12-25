@@ -44,22 +44,31 @@ func newDoctor(root string) *doctor {
 		root:      root,
 		home:      home,
 		host:      machine.HostOf(runtime.GOOS, string(kernel)),
-		environ:   os.Environ(),
+		environ:   homes.Readable(runtime.GOOS, os.Environ()),
 	}
 }
 
-// answerLimit is the time one tool may take. agent-plugins asks an agent in
-// several homes and stops by itself before (checkBudget).
-const answerLimit = 300 * time.Second
+const (
+	// answerLimit is the time a tool may take for one question.
+	answerLimit = 60 * time.Second
+	// checkerLimit is that of a checker, which asks many tools itself, and of
+	// Codex, which can take over a minute to name its plugins while others
+	// ask it too. agent-plugins stops by itself before (checkBudget).
+	checkerLimit = 300 * time.Second
+)
 
-// ask runs a tool and returns what it said. A tool that is not there or could
-// not start answers with an exit code of its own, so nothing mistakes it for
-// a tool that ran.
 func (d *doctor) ask(name string, args ...string) machine.Answer {
+	return d.askWithin(answerLimit, name, args...)
+}
+
+// askWithin runs a tool and returns what it said. A tool that is not there,
+// could not start or took too long answers with an exit code of its own, so
+// nothing mistakes it for a tool that ran.
+func (d *doctor) askWithin(limit time.Duration, name string, args ...string) machine.Answer {
 	if _, err := d.commands.Look(name); err != nil {
 		return machine.Answer{ExitCode: 127, Stderr: err.Error()}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), answerLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	out, err := d.commands.Run(ctx, name, args...)
 	if err != nil {
@@ -91,15 +100,18 @@ func (d *doctor) path(parts ...string) string {
 	return filepath.Join(append([]string{d.root}, parts...)...)
 }
 
-// exists says whether a path is there at all. A path that cannot be read
-// counts as absent, exactly as the shell's `[ -e ]` has it.
-func (d *doctor) exists(name string) bool {
+// look says what a path leads to. One that cannot be read counts as absent,
+// exactly as the shell's `[ -e ]` has it.
+func (d *doctor) look(name string) port.FileInfo {
 	info, err := d.files.Stat(name)
 	if err != nil {
-		return false
+		return port.FileInfo{}
 	}
-	return info.Exists
+	return info
 }
+
+// exists says whether a path is there at all.
+func (d *doctor) exists(name string) bool { return d.look(name).Exists }
 
 // names lists a folder. What is not a folder has no names.
 func (d *doctor) names(folder string) []string {
@@ -171,7 +183,7 @@ func (d *doctor) checked(checkers []diagnosis.Checker) []diagnosis.Checked {
 	for _, checker := range checkers {
 		checked = append(checked, diagnosis.Checked{
 			Checker: checker,
-			Answer:  d.ask(filepath.FromSlash(checker.Program), checker.Args...),
+			Answer:  d.askWithin(checkerLimit, filepath.FromSlash(checker.Program), checker.Args...),
 		})
 	}
 	return checked
@@ -183,7 +195,7 @@ func (d *doctor) codexHooks() codexhooks.Facts {
 	if d.host.OS != machine.Windows {
 		return codexhooks.Facts{}
 	}
-	facts := codexhooks.Facts{Listing: d.ask("codex", "plugin", "list", "--json")}
+	facts := codexhooks.Facts{Listing: d.askWithin(checkerLimit, "codex", "plugin", "list", "--json")}
 	cache := codexhooks.Cache(homes.CodexHome(d.environ, d.home))
 	for _, name := range d.matches(cache, codexhooks.Places()) {
 		text, err := d.files.ReadFile(path.Join(cache, name))

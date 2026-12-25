@@ -40,10 +40,19 @@ func TestAnAgentKeepsItsThingsInTheHomeUnlessTold(t *testing.T) {
 }
 
 func TestAnEmptyVariableIsAnUnsetOne(t *testing.T) {
-	environment := []string{"PATH=/bin", "Codex_Home=/elsewhere=x", "PI_CODING_AGENT_DIR="}
+	environment := []string{"PATH=/bin", "CODEX_HOME=/elsewhere=x", "PI_CODING_AGENT_DIR="}
 	for name, want := range map[string]string{"CODEX_HOME": "/elsewhere=x", "PI_CODING_AGENT_DIR": "", "HOME": "", "PAT": ""} {
 		if got := homes.Value(environment, name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
+}
+
+func TestOnlyWindowsReadsANameInAnyCase(t *testing.T) {
+	environment := []string{"Path=/bin", "do_not_track=1", "=C:=C:/x"}
+	for system, want := range map[string][]string{"windows": {"/bin", "1"}, "linux": {"", ""}, "darwin": {"", ""}} {
+		readable := homes.Readable(system, environment)
+		wantList(t, "on "+system, []string{homes.Value(readable, "PATH"), homes.Value(readable, "DO_NOT_TRACK")}, want)
+	}
+	wantList(t, "the environment itself", environment, []string{"Path=/bin", "do_not_track=1", "=C:=C:/x"})
 }
