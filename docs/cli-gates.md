@@ -27,9 +27,9 @@ Missing tools or digest mismatches fail the check.
 
 ## Python scope
 
-The Python check reads three cores (`doctor_lines`, `agent_hook_policy`,
-`agent_hook_codex_policy`) and the direct adapters of the two hook policies,
-listed in `PYTHON_ADAPTERS`. It checks the same private snapshot for import
+The Python check reads four cores (`doctor_lines`, `agent_hook_policy`,
+`agent_hook_codex_policy`, `agent_hook_retirement_policy`) and the direct
+adapters of the first two hook policies, listed in `PYTHON_ADAPTERS`. It checks the same private snapshot for import
 usage and boundaries. The exceptions permit `Iterable`, `Mapping` and
 `Sequence` in parameter annotations and direct `re.compile` calls on string
 literals. The local checker must support `-lang python`.

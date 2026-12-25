@@ -1,0 +1,155 @@
+"""When a home may lose its hook scripts: observed values in, a decision out.
+
+A running Codex or Claude Code keeps the registration of its start, and Codex
+its trust too. So a home loses what a process may still rely on in two steps,
+the older guards' registration and then the script files, and each step waits
+for the processes that ran when agent-hook's guards began to work.
+
+One sync calls gate() before it writes a registration, after_adding() where it
+adds or trusts a guard, and ending() after the trust step. The rules are in
+docs/plan/agent-hooks-script-retirement.md, and
+glossary/Spec/script_retirement.qnt checks them.
+"""
+
+from dataclasses import dataclass
+
+# The next step of a home, and what a list waits for: the older guards leave
+# the registration, then the script files go, then nothing is left to do.
+GUARDS, FILES, DONE = "guards", "files", "done"
+
+
+@dataclass(frozen=True)
+class Process:
+    pid: int
+    started: str  # as the OS writes it: equal or not, never earlier or later
+
+
+@dataclass(frozen=True)
+class AwaitedProcesses:
+    """The processes one step waits for, all of them to end."""
+
+    stage: str  # GUARDS or FILES
+    guard: str  # the hash of the guards they were listed for
+    processes: frozenset[Process]
+
+
+@dataclass(frozen=True)
+class Home:
+    trusts: bool  # its harness runs only the hooks it trusts (Codex)
+    marked: bool  # uninstalled
+    unready: str  # why agent-hook cannot be registered; "" when it can
+    guard: str  # the hash of the guards this release declares
+    declared: bool  # each of them is registered
+    older_guards: bool  # so are guards with another declaration
+    scripts: bool  # so is a script
+    files: bool  # the home has script files
+
+
+@dataclass(frozen=True)
+class Decision:
+    scripts: bool  # the scripts are registered, with their files beside them
+    older_guards: bool  # older guards stay registered beside this release's
+    everything: bool  # register rtk and the formatter too, not the guards alone
+    deletes_files: bool
+    awaited: AwaitedProcesses | None  # the list from here on
+    held: str  # why a listed step waits; "" when it does not
+
+
+@dataclass(frozen=True)
+class Ending:
+    awaited: AwaitedProcesses | None
+    lists: str  # the step to list the running processes for; "" for none
+    problem: str  # why the sync has to fail; "" when it does not
+
+
+def _next_step(home: Home) -> str:
+    if home.scripts or home.older_guards:
+        return GUARDS
+    return FILES if home.files else DONE
+
+
+def _listed(home: Home, awaited: AwaitedProcesses | None) -> bool:
+    return (
+        awaited is not None
+        and awaited.stage == _next_step(home)
+        and awaited.guard == home.guard
+    )
+
+
+def _guards_run(home: Home, trusted: bool | None) -> bool | None:
+    """Would a process that starts now run each of agent-hook's guards?
+    `trusted` is Codex's word for it, and None that there was no answer."""
+    if not home.declared:
+        return False
+    return trusted if home.trusts else True
+
+
+def _held(
+    runs: bool | None,
+    awaited: AwaitedProcesses,
+    running: frozenset[Process] | None,
+) -> str:
+    if runs is None:
+        return "Codex did not say whether agent-hook's guards run"
+    if not runs:
+        return "agent-hook's guards did not run, so the wait starts again"
+    if running is None:
+        return "the running processes could not be counted"
+    pids = sorted(process.pid for process in awaited.processes & running)
+    return "waiting for processes to end: " + ", ".join(map(str, pids)) if pids else ""
+
+
+def gate(
+    home: Home,
+    awaited: AwaitedProcesses | None,
+    trusted: bool | None,
+    running: frozenset[Process] | None,
+) -> Decision:
+    """The gate, asked before the sync writes. `running` is None when the
+    processes could not be counted. Whatever is not known holds the home where
+    it is; only guards that did not run start the wait again, because a process
+    that is on no list may have started without them."""
+    if home.marked or home.unready:
+        ours = home.declared or home.older_guards
+        return Decision(home.scripts or not ours, True, False, False, awaited, "")
+    listed = awaited if _listed(home, awaited) else None
+    runs = _guards_run(home, trusted)
+    held = "" if listed is None else _held(runs, listed, running)
+    opens = listed is not None and not held
+    waits = home.trusts and not (opens and _next_step(home) == GUARDS)
+    scripts = home.scripts and waits
+    return Decision(
+        scripts,
+        waits,
+        not scripts,
+        opens and _next_step(home) == FILES,
+        None if opens or runs is False else listed,
+        held,
+    )
+
+
+def after_adding(
+    awaited: AwaitedProcesses | None, adds: bool
+) -> AwaitedProcesses | None:
+    """The list once the sync adds or trusts one of agent-hook's guards. That
+    guard did not run until now, whatever the gate saw, so the wait starts
+    again. The sync drops the list before it adds or trusts the guard."""
+    return None if adds else awaited
+
+
+def ending(
+    home: Home, awaited: AwaitedProcesses | None, trusted: bool | None
+) -> Ending:
+    """What a sync does last: list the running processes for the next step,
+    once agent-hook's guards run. It counts them only after it asked."""
+    if home.marked or home.unready:
+        return Ending(awaited, "", "")
+    runs = _guards_run(home, trusted)
+    kept = awaited if _listed(home, awaited) else None
+    if runs is None:
+        return Ending(kept, "", "")
+    if not runs:
+        alone = not (home.scripts or home.older_guards)
+        return Ending(None, "", "no guard of this home runs" if alone else "")
+    step = _next_step(home)
+    return Ending(kept, "" if kept is not None or step == DONE else step, "")

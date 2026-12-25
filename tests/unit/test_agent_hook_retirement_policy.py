@@ -1,0 +1,202 @@
+"""When a home may lose its hook scripts (docs/plan/agent-hooks-script-retirement.md).
+
+test_agent_hook_retirement_walk.py takes the same decisions through every order
+of events; these pin the cases one by one, and what the model leaves out.
+"""
+
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+import agent_hook_retirement_policy as policy
+from agent_hook_retirement_policy import (
+    FILES,
+    GUARDS,
+    AwaitedProcesses,
+    Home,
+    Process,
+)
+
+OLD, LATER = Process(41, "1"), Process(52, "2")
+
+# Agent-hook's guards and the scripts are both registered; Codex trusts both.
+CODEX = Home(
+    trusts=True,
+    marked=False,
+    unready="",
+    guard="g",
+    declared=True,
+    older_guards=False,
+    scripts=True,
+    files=True,
+)
+CLAUDE = replace(CODEX, trusts=False, scripts=False)
+
+
+def listed(*processes: Process, stage: str = GUARDS, guard: str = "g"):
+    return AwaitedProcesses(stage, guard, frozenset(processes))
+
+
+def test_a_reused_pid_is_not_the_process_the_step_waits_for():
+    # when: the listed process ended, and a later one took its number
+    running = frozenset({replace(OLD, started="9")})
+    decision = policy.gate(CODEX, listed(OLD), True, running)
+
+    # then: the scripts leave the registration, and the list is used up
+    assert decision == policy.Decision(
+        scripts=False,
+        older_guards=False,
+        everything=True,
+        deletes_files=False,
+        awaited=None,
+        held="",
+    )
+
+
+def test_a_waiting_home_names_the_processes_it_waits_for():
+    awaited = listed(LATER, OLD, Process(1, "0"))
+    decision = policy.gate(CODEX, awaited, True, frozenset({OLD, LATER}))
+
+    assert decision == policy.Decision(
+        scripts=True,
+        older_guards=True,
+        everything=False,
+        deletes_files=False,
+        awaited=awaited,
+        held="waiting for processes to end: 41, 52",
+    )
+
+
+@pytest.mark.parametrize(
+    ("trusted", "running", "kept", "held"),
+    [
+        (None, frozenset(), True, "Codex did not say whether agent-hook's guards run"),
+        (True, None, True, "the running processes could not be counted"),
+        (
+            False,
+            frozenset(),
+            False,
+            "agent-hook's guards did not run, so the wait starts again",
+        ),
+    ],
+    ids=["no answer", "not counted", "guards off"],
+)
+def test_a_home_stays_where_it_is_on_what_the_sync_cannot_know(
+    trusted, running, kept, held
+):
+    awaited = listed(OLD)
+    decision = policy.gate(CODEX, awaited, trusted, running)
+
+    assert (decision.scripts, decision.older_guards) == (True, True)
+    assert decision.awaited == (awaited if kept else None)
+    assert decision.held == held
+
+
+@pytest.mark.parametrize(
+    "awaited",
+    [None, listed(stage=FILES), listed(guard="another")],
+    ids=["no list", "another step's", "other guards'"],
+)
+def test_only_the_list_of_this_step_and_these_guards_opens_the_gate(awaited):
+    decision = policy.gate(CODEX, awaited, True, frozenset())
+
+    assert (decision.scripts, decision.awaited, decision.held) == (True, None, "")
+
+
+def test_the_files_go_once_no_listed_process_runs():
+    home = replace(CODEX, scripts=False)
+    awaited = listed(OLD, stage=FILES)
+
+    # when: the listed process runs, and when it has ended
+    waits = policy.gate(home, awaited, True, frozenset({OLD}))
+    opens = policy.gate(home, awaited, True, frozenset({LATER}))
+
+    # then
+    assert (waits.deletes_files, waits.everything, waits.awaited) == (
+        False,
+        True,
+        awaited,
+    )
+    assert (opens.deletes_files, opens.everything, opens.awaited) == (True, True, None)
+
+
+def test_changed_guards_go_beside_the_older_ones():
+    home = replace(CODEX, declared=False, older_guards=True, scripts=False, files=False)
+    decision = policy.gate(home, None, None, None)
+
+    assert (decision.scripts, decision.older_guards) == (False, True)
+    assert decision.everything
+
+
+def test_claude_code_replaces_its_scripts_at_once():
+    # given: a Claude home that sync wires for the first time
+    home = replace(CLAUDE, declared=False, scripts=True)
+    decision = policy.gate(home, None, None, None)
+
+    # then: its files wait for the processes that name them
+    assert (decision.scripts, decision.older_guards) == (False, False)
+    assert (decision.everything, decision.deletes_files) == (True, False)
+    assert policy.ending(CLAUDE, decision.awaited, None).lists == FILES
+
+
+@pytest.mark.parametrize(
+    "held", [{"marked": True}, {"unready": "no release"}], ids=["marked", "unready"]
+)
+@pytest.mark.parametrize(
+    ("ours", "scripts"),
+    [
+        ({"scripts": True, "declared": True}, True),
+        ({"scripts": False, "declared": True}, False),
+        ({"scripts": False, "declared": False, "older_guards": True}, False),
+        ({"scripts": False, "declared": False}, True),
+    ],
+    ids=["both", "guards", "older guards", "neither"],
+)
+def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
+    # given: a list no process of which runs any more
+    home = replace(CODEX, **ours, **held)
+    awaited = listed()
+    decision = policy.gate(home, awaited, True, frozenset())
+
+    # then: the scripts go only where nothing of ours is registered
+    assert decision.scripts is scripts
+    assert not decision.deletes_files
+    assert decision.awaited == awaited
+    assert policy.ending(home, awaited, False) == policy.Ending(awaited, "", "")
+
+
+@pytest.mark.parametrize(
+    ("change", "awaited", "trusted", "expected"),
+    [
+        ({}, None, True, (None, GUARDS, "")),
+        ({}, listed(OLD), True, (listed(OLD), "", "")),
+        ({}, listed(OLD), None, (listed(OLD), "", "")),
+        ({}, listed(OLD, guard="x"), None, (None, "", "")),
+        ({}, listed(OLD), False, (None, "", "")),
+        ({"scripts": False}, None, True, (None, FILES, "")),
+        ({"scripts": False}, None, False, (None, "", "no guard of this home runs")),
+        ({"scripts": False, "older_guards": True}, None, False, (None, "", "")),
+        ({"scripts": False, "files": False}, listed(), True, (None, "", "")),
+    ],
+    ids=[
+        "lists for the guards",
+        "keeps the list",
+        "keeps the list without an answer",
+        "drops another list without an answer",
+        "guards off",
+        "lists for the files",
+        "nothing guards the home",
+        "the older guards still do",
+        "done",
+    ],
+)
+def test_a_sync_ends_with_a_list_only_for_guards_that_run(
+    change, awaited, trusted, expected
+):
+    ending = policy.ending(replace(CODEX, **change), awaited, trusted)
+
+    assert (ending.awaited, ending.lists, ending.problem) == expected
