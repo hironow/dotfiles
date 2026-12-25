@@ -67,7 +67,16 @@ func (w World) proxyPort(started func(port int)) int {
 // proxyPlan looks at the record and at the port it names.
 func (w World) proxyPlan(exe string) proxy.Plan {
 	recorded := w.recordedProxy()
-	return proxy.Choose(exe, recorded, w.Proxy.Health(recorded.Port), w.Clock.Now(), readyWait)
+	return proxy.Choose(exe, recorded, w.health(recorded.Port), w.Clock.Now(), readyWait)
+}
+
+// health asks a port for a proxy. Port 0 is a record without one: nobody is
+// there to ask, and some systems let such a connection hang until it times out.
+func (w World) health(port int) proxy.Health {
+	if port == 0 {
+		return proxy.Health{}
+	}
+	return w.Proxy.Health(port)
 }
 
 func (w World) recordedProxy() proxy.Record {
@@ -127,7 +136,7 @@ func (w World) forgetProxy() {
 // is up. The answer is asked for before anything else is looked at.
 func (w World) awaitProxy(port int, alive func() bool, until time.Time) bool {
 	for {
-		health := w.Proxy.Health(port)
+		health := w.health(port)
 		switch proxy.Look(health, alive(), w.Clock.Now(), until) {
 		case proxy.Ready:
 			return true
@@ -157,7 +166,7 @@ func (w World) headroomEnv(host string, env map[string]string) map[string]string
 func (w World) dashboard() int {
 	exe, _ := w.Host.Look("headroom")
 	recorded := w.recordedProxy().Port
-	command, err := proxy.DashboardPlan(exe, recorded, w.Proxy.Health(recorded))
+	command, err := proxy.DashboardPlan(exe, recorded, w.health(recorded))
 	if err != nil {
 		w.tell(err.Error())
 		return 1

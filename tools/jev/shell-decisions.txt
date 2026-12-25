@@ -11,6 +11,7 @@ files.go	files.Placed	!info.Mode().IsRegular()	branch	Translates what the file s
 files.go	files.Placed	info.Mode()&os.ModeSymlink != 0	branch	Translates what the file system says into the core's Placed; the core decides what it means.
 files.go	files.Placed	target == filepath.Clean(source)	branch	Translates what the file system says into the core's Placed; the core decides what it means.
 headroom.go	World.awaitProxy	proxy.Look(health, alive(), w.Clock.Now(), until)	pingpong	Each answer of the port is put to the core, which says whether to ask again.
+headroom.go	World.health	port == 0	branch	A record without a port names nobody; the system may let a connection to port 0 hang.
 headroom.go	World.proxyPort	!taken	branch	The system says whether another launch holds the lock; that one is starting the proxy.
 headroom.go	World.proxyPort	if w.awaitProxy(plan.Port, func() bool {\n\treturn true\n}, plan.Until)	nesting	Whether the proxy came up is seen from outside; one that did not is replaced, which is the plan's other half.
 headroom.go	World.proxyPort	switch plan.Action	switch	Carries out the plan the core chose.

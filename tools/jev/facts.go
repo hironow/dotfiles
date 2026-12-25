@@ -50,7 +50,7 @@ func (w World) runFacts(source string) int {
 	_, key := w.jevKey()
 	exe, found := w.Host.Look("headroom")
 	port := w.recordedProxy().Port
-	health := w.Proxy.Health(port)
+	health := w.health(port)
 	facts := Facts{
 		BuildCurrent:     sourceMatches(source),
 		KeySource:        key.From,

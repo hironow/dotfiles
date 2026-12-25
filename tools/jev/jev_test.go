@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -276,14 +277,26 @@ func TestTheRecordIsLookedAtAgainOnceTheLockIsHeld(t *testing.T) {
 func TestAProxyThatAnswersAsItsTimeRunsOutIsKept(t *testing.T) {
 	m := withHeadroom()
 	m.proxy.Port, m.proxy.Healthy = 4321, 4321
-	// Two looks at the empty record, then one look every half second.
-	m.proxy.HealthyAfter = 2 + int(readyWait/readyPoll)
+	// One look every half second.
+	m.proxy.HealthyAfter = int(readyWait / readyPoll)
 
 	if port := m.proxyPort(func(int) {}); port != 4321 {
 		t.Fatalf("port = %d, want the proxy that just made it", port)
 	}
 	if m.proxy.Running.Stopped || !m.proxy.Running.Let {
 		t.Fatal("a proxy that answers was stopped")
+	}
+}
+
+// Some systems let a connection to port 0 hang until it times out.
+func TestARecordWithoutAPortIsNotAskedForAProxy(t *testing.T) {
+	m := withHeadroom()
+	m.proxy.Port, m.proxy.Healthy = 4321, 4321
+	if port := m.proxyPort(func(int) {}); port != 4321 {
+		t.Fatalf("port = %d, want the proxy it started", port)
+	}
+	if want := []int{4321}; !slices.Equal(m.proxy.Asked, want) {
+		t.Errorf("asked the ports %v, want %v", m.proxy.Asked, want)
 	}
 }
 
