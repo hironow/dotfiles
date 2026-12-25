@@ -1057,6 +1057,8 @@ commit でいうと、1 から 5 と 7、8、10 は Jev を待たない。6 は 
 
 **MCP の remove してから add。** 2 つの間で止まると server は消えるが、次の回は registry を読み、`drift()` が「無い」と見て `plan()` が add だけを返すので、自分で直る(`scripts/agent_mcp.py:195,215`)。だから用語集は作らず、Go のテスト 1 件で押さえる: `TestReconcileAddsBackAfterAnInterruptedReplace`(remove まで実行した registry を fake に入れ、次の reconcile が add を 1 回だけ出し、読み直して問題なしになること)。
 
+**入れ替えの途中の失敗(#844 のレビュー)。** marketplace、plugin、MCP server の入れ替えは、どれも「削除してから追加」である。step は、直す理由の文ではなく、対象の名前で見分ける。削除だけが効くと文が「古い」から「無い」に変わるので、文で見分けると、消えたものを「直した」と数えてしまう。追加が失敗したら、その home では残りの入れ替えに進まない。通信が切れたときに失うのは 1 つで済む。足すだけの step は続ける。
+
 #### 本 1: skill の配置
 
 | 言葉 | 意味 |

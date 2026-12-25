@@ -130,23 +130,28 @@ func ReadCodexPlugins(listing []string, answer machine.Answer) ([]CodexPlugin, e
 func (r Release) CodexSteps(head string, installed []CodexPlugin) []reconcile.Step {
 	codex := func(words ...string) []string { return append([]string{"codex", "plugin"}, words...) }
 	var steps []reconcile.Step
-	say := func(why string, commands ...[]string) {
-		steps = append(steps, reconcile.Step{Why: why, Commands: commands})
+	say := func(thing, why string, commands ...[]string) {
+		steps = append(steps, reconcile.Step{Thing: thing, Why: why, Commands: commands})
 	}
 	addMarketplace := codex("marketplace", "add", egmMarketplace, "--ref", r.Tag, "--json")
 	add := codex("add", egmPlugin, "--json")
 	current := slices.Contains(installed, CodexPlugin{ID: egmPlugin, Version: r.version(), Enabled: true})
 	switch {
 	case head == "":
-		say("codex has no EGM marketplace", addMarketplace, add)
+		say(egmPlugin, "codex has no EGM marketplace", addMarketplace, add)
 	case head != r.Commit:
-		say("codex's EGM marketplace is not at "+r.Tag, codex("marketplace", "remove", egmName, "--json"), addMarketplace, add)
+		steps = append(steps, reconcile.Step{
+			Thing:    egmPlugin,
+			Why:      "codex's EGM marketplace is not at " + r.Tag,
+			Replaces: true,
+			Commands: [][]string{codex("marketplace", "remove", egmName, "--json"), addMarketplace, add},
+		})
 	case !current:
-		say("codex has no enabled "+egmPlugin+" "+r.version(), add)
+		say(egmPlugin, "codex has no enabled "+egmPlugin+" "+r.version(), add)
 	}
 	for _, plugin := range codexBanned() {
 		if slices.ContainsFunc(installed, func(p CodexPlugin) bool { return p.ID == plugin }) {
-			say("codex keeps "+plugin+", whose hooks open a window on Windows", codex("remove", plugin))
+			say(plugin, "codex keeps "+plugin+", whose hooks open a window on Windows", codex("remove", plugin))
 		}
 	}
 	return steps
@@ -165,20 +170,23 @@ func (r Release) AntigravitySteps(name, bundle string, answer machine.Answer) []
 		Version string `json:"version"`
 		Enabled bool   `json:"enabled"`
 	}
+	one := func(why string, commands ...[]string) []reconcile.Step {
+		return []reconcile.Step{{Thing: egmName, Why: why, Commands: commands}}
+	}
 	install := [][]string{{"jev", "pi", "verify-egm", bundle}, {name, "plugin", "install", bundle}}
 	listed, err := reconcile.List[plugin](AntigravityListing(name), answer)
 	if err != nil {
 		// Without the reason: it may differ when the list is read again.
-		return []reconcile.Step{{Why: "cannot read `" + command(AntigravityListing(name)) + "`", Commands: install}}
+		return one("cannot read `"+command(AntigravityListing(name))+"`", install...)
 	}
 	i := slices.IndexFunc(listed, func(p plugin) bool { return p.Name == egmName })
 	switch {
 	case i < 0:
-		return []reconcile.Step{{Why: name + " has no EGM", Commands: install}}
+		return one(name+" has no EGM", install...)
 	case listed[i].Version != r.version():
-		return []reconcile.Step{{Why: name + " has EGM " + listed[i].Version + ", not " + r.version(), Commands: install}}
+		return one(name+" has EGM "+listed[i].Version+", not "+r.version(), install...)
 	case !listed[i].Enabled:
-		return []reconcile.Step{{Why: name + "'s EGM is disabled", Commands: [][]string{{name, "plugin", "enable", egmName}}}}
+		return one(name+"'s EGM is disabled", []string{name, "plugin", "enable", egmName})
 	}
 	return nil
 }

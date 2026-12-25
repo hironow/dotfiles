@@ -51,7 +51,7 @@ cmd/agent-plugins/main.go	seat.settle	answer.Worked()	pingpong	The commands of o
 cmd/agent-plugins/main.go	seat.settle	check || len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
 cmd/agent-plugins/main.go	seat.settle	len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
 cmd/agent-plugins/main.go	seat.settle	range step.Commands	nesting	The commands of one step depend on each other: after one that failed the next is not run, and the core is told which it was.
-cmd/agent-plugins/main.go	thisMachine	user == ""	branch	AGENT_PLUGINS_HOME names the home of a rehearsal; without it, it is the person's own.
+cmd/agent-plugins/main.go	thisMachine	rehearsal != ""	branch	AGENT_PLUGINS_HOME names the home of a rehearsal, and a child needs its full path; without it, it is the person's own.
 cmd/agent-plugins/main.go	tool.claudeFolders	err == nil && info.IsDir	branch	Visits only the homes that exist; only the file system knows them.
 cmd/agent-plugins/main.go	tool.claudeFolders	if err == nil && info.IsDir	nesting	Visits only the homes that exist; only the file system knows them.
 cmd/agent-plugins/main.go	tool.do	command.Check	branch	Only a check has a time limit as a whole: the doctor waits for it. An install that is cut off would leave a home half done.

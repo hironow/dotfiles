@@ -40,6 +40,45 @@ func TestARegistrationThatDidNotTakeIsNoFix(t *testing.T) {
 	b.wantCalls()
 }
 
+func TestARegistrationThatWasOnlyRemovedIsNoFix(t *testing.T) {
+	b := newBench(t)
+	b.file(b.home, ".claude/.claude.json", `{"mcpServers": {
+		"headroom": {"command": "headroom"}, "docs": {"url": "https://old.example"}, "private": {"url": "https://old.example"}}}`)
+	b.agents.Fail(registerHeadroom, "disk full")
+	b.want("headroom-mcp", 1, "WARN headroom-mcp - ~/.claude: no headroom MCP server (`"+registerHeadroom+"` failed: exit 1: disk full)")
+	addDocs := "claude mcp add --scope user --transport http docs https://docs.example/mcp"
+	b.agents.Fail(addDocs, "disk full")
+	if exit := b.run("mcp"); exit != 1 || strings.Contains(b.out.String(), "fixed: ") ||
+		!strings.Contains(b.out.String(), "WARN agent-mcp - claude ~/.claude: docs is missing (`"+addDocs+"` failed: exit 1: disk full)\n"+
+			"WARN agent-mcp - claude ~/.claude: private is at another URL (left as it is, because the new docs did not come)\n") {
+		t.Errorf("exit %d: %s", exit, b.out.String())
+	}
+}
+
+// The settings of the folder in which it runs count for `claude`.
+func TestClaudeRunsInTheHomeWhoseRegistryItChanges(t *testing.T) {
+	b := newBench(t)
+	b.file(b.home, ".claude.json", "{}")
+	b.run("headroom-mcp")
+	b.run("mcp")
+	homes := map[string]int{}
+	for _, call := range b.agents.Calls() {
+		if call.Program != "claude" {
+			continue
+		}
+		want := call.Value("CLAUDE_CONFIG_DIR")
+		if want == "" {
+			want = b.home // a plain `claude`
+		}
+		if homes[want]++; call.Folder != want {
+			t.Errorf("%s ran in %s, want %s", call, call.Folder, want)
+		}
+	}
+	if len(homes) != 2 {
+		t.Errorf("claude was asked for %v", homes)
+	}
+}
+
 // codexRegistry is `codex mcp add`, which writes TOML.
 func codexRegistry(file string) func(fake.AgentCall) port.Output {
 	return func(call fake.AgentCall) port.Output {
