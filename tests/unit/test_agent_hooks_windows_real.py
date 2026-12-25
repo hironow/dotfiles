@@ -92,6 +92,8 @@ def machine(tmp_path_factory: pytest.TempPathFactory) -> Generator[Machine]:
     with pytest.MonkeyPatch.context() as patch:
         # Codex's own trust step asks an installed Codex.
         patch.setattr(sync, "_run_codex_steps", lambda agent: None)
+        # The checkout's own manifest records what the real homes were given.
+        patch.setattr(sync, "MANIFEST_FILE", str(base / sync.MANIFEST_FILE))
         machine.run_sync()
         yield machine
 
