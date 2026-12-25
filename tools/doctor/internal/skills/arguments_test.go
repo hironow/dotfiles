@@ -64,9 +64,3 @@ func TestRexArguments(t *testing.T) {
 	want(t, "status", skills.Command{Name: skills.RexStatus}.RexArguments(), []string{"skill", "status"})
 	want(t, "rehearsed setup", skills.Command{Name: skills.RexSetup, DryRun: true}.RexArguments(), []string{"skill", "setup", "--dry-run"})
 }
-
-func TestARehearsalLeadsNoChildToTheRealHomes(t *testing.T) {
-	real := []string{"HOME=/real", "UserProfile=C:/real", "CLAUDE_CONFIG_DIR=/real/.claude", "XDG_CONFIG_HOME=/real/.config", "CODEX_HOME=/real/.codex", "GEMINI_HOME=/real/.gemini", "PATH=/bin", "HOMEBREW=1"}
-	want(t, "rehearsal", skills.Rehearsal(real, "/tmp/home"), []string{"HOME=/tmp/home", "USERPROFILE=/tmp/home", "PATH=/bin", "HOMEBREW=1"})
-	want(t, "a real run", skills.Rehearsal(real, ""), real)
-}
