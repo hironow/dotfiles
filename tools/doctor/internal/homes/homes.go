@@ -44,7 +44,7 @@ func Parse(raw []byte) ([]Home, error) {
 			return nil, fmt.Errorf("homes[%d] needs a key, a folder, a kind and skills", i)
 		case !strings.HasPrefix(home.Folder, ".") || strings.Trim(home.Folder, ".") == "" || strings.ContainsAny(home.Folder, `/\:`):
 			return nil, fmt.Errorf("homes[%d] needs a hidden folder directly under the user's home", i)
-		case home.Kind != "claude" && home.Kind != "codex" && home.Kind != "gemini":
+		case home.Kind != Claude && home.Kind != Codex && home.Kind != Gemini:
 			return nil, fmt.Errorf("homes[%d] has an unknown kind %q", i, home.Kind)
 		case seen[home.Key]:
 			return nil, fmt.Errorf("homes[%d] declares %q again", i, home.Key)
@@ -52,6 +52,24 @@ func Parse(raw []byte) ([]Home, error) {
 		seen[home.Key] = true
 	}
 	return declared.Homes, nil
+}
+
+// Kinds of homes.
+const (
+	Claude = "claude"
+	Codex  = "codex"
+	Gemini = "gemini"
+)
+
+// Of lists the folders of one kind of home, in the declared order.
+func Of(declared []Home, kind string) []string {
+	var folders []string
+	for _, home := range declared {
+		if home.Kind == kind {
+			folders = append(folders, home.Folder)
+		}
+	}
+	return folders
 }
 
 // WithSkills lists the folders that carry skills.

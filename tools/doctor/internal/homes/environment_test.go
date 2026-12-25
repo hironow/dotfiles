@@ -15,7 +15,31 @@ func wantList(t *testing.T, what string, got, want []string) {
 }
 
 func TestARehearsalLeadsNoChildToTheRealHomes(t *testing.T) {
-	real := []string{"HOME=/real", "UserProfile=C:/real", "CLAUDE_CONFIG_DIR=/real/.claude", "XDG_CONFIG_HOME=/real/.config", "CODEX_HOME=/real/.codex", "GEMINI_HOME=/real/.gemini", "PATH=/bin", "HOMEBREW=1"}
+	real := []string{"HOME=/real", "UserProfile=C:/real", "CLAUDE_CONFIG_DIR=/real/.claude", "XDG_CONFIG_HOME=/real/.config", "CODEX_HOME=/real/.codex", "GEMINI_HOME=/real/.gemini", "PI_CODING_AGENT_DIR=/real/.pi/agent", "PATH=/bin", "HOMEBREW=1"}
 	wantList(t, "a rehearsal", homes.Rehearsal(real, "/tmp/home"), []string{"HOME=/tmp/home", "USERPROFILE=/tmp/home", "PATH=/bin", "HOMEBREW=1"})
 	wantList(t, "a real run", homes.Rehearsal(real, ""), real)
+}
+
+func TestTheEnvironmentOfAClaudeNamesItsHomeOrNone(t *testing.T) {
+	started := []string{"PATH=/bin", "claude_config_dir=/home/me/.claude", "TERM=dumb"}
+	wantList(t, "a plain claude", homes.PlainClaude(started), []string{"PATH=/bin", "TERM=dumb"})
+	wantList(t, "the claude of a home", homes.ClaudeAt(started, "/home/me/.claude-work"),
+		[]string{"PATH=/bin", "TERM=dumb", "CLAUDE_CONFIG_DIR=/home/me/.claude-work"})
+}
+
+func TestPiKeepsItsPackagesInTheHomeUnlessTold(t *testing.T) {
+	for set, want := range map[string]string{"PATH=/bin": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=": "/home/me/.pi/agent", "PI_CODING_AGENT_DIR=/pi": "/pi"} {
+		if got := homes.PiAgent([]string{set}, "/home/me"); got != want {
+			t.Errorf("with %s: %s, want %s", set, got, want)
+		}
+	}
+}
+
+func TestAnEmptyVariableIsAnUnsetOne(t *testing.T) {
+	environment := []string{"PATH=/bin", "Codex_Home=/elsewhere=x", "PI_CODING_AGENT_DIR="}
+	for name, want := range map[string]string{"CODEX_HOME": "/elsewhere=x", "PI_CODING_AGENT_DIR": "", "HOME": "", "PAT": ""} {
+		if got := homes.Value(environment, name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
 }
