@@ -62,16 +62,20 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
   宣言の hash、process ごとの印を持つ。command line、path、環境変数は書かない。
 - 印は、OS が出す値をそのまま使い、等しいかだけを見る。Windows は `(pid, 作成の FILETIME)`、Linux は
   `(boot_id, pid, 始まりの tick)`、macOS は `(pid, 始まりの時刻)`。時刻の前後は比べない。
-- G の hash か段の名前が合わない一覧は、無いものとする。読めない一覧、数えられない process、答えない
-  `codex app-server`、壊れた `config.toml` では、home を**いまの段に置く**。どれも、G が動くかと、だれを待つかを
-  決める入力である。
+- G の hash か段の名前が合わない一覧と、読めない一覧は、無いものとする。待つのを、始めからやり直す。
+- 数えられない process、答えない `codex app-server`、壊れた `config.toml` では、home を**いまの段に置く**。一覧も
+  そのまま残す。どれも、G が動くかと、だれを待つかを決める入力である。
 - 書き方は、ほかの状態のファイルと同じで、途中で止まっても半分のファイルを残さない。
 
 ### process の見分け方
 
-- 実行ファイルの名前が `claude`、`claude.exe` なら Claude Code、`codex`、`codex.exe` なら Codex。
+- 実行ファイルの名前が `claude`、`claude.exe` なら Claude Code、`codex`、`codex.exe` なら Codex。Claude Code の
+  公式の installer は、本体に `claude/versions/2.1.322` のような版の名前を付けるので、その置き場所も見る。Windows でも
+  同じにする。
 - `node` と `bun` は、引数に Claude Code か Codex の入り口の script が在るときだけ数える。引数を
   読めなければ、両方に数える。
+- 途中までしか読めない一覧は、短い一覧とはみなさず、数えられなかったことにする。終わったと取り違えるからである。
+- Windows には、4 つの名前(`claude.exe`、`codex.exe`、`node.exe`、`bun.exe`)と、その置き場所だけを聞く。
 - どの home の process かは、外から分からない。だから、その harness の process は全部数える。
 - 待ちすぎる側に倒している。Windows の Claude の desktop app も `claude.exe` なので、app を終えるまで待つ。
 - WSL の中の Codex は、Windows の sync からは見えない。WSL の `CODEX_HOME` を Windows の `.codex` に向ける
@@ -84,7 +88,8 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 - いまの sync は、repo に元の無い `hooks/` のファイルを、すぐ消す(`_detect_managed_dir_orphans`)。一式は、
   この掃除の対象から外し、4 の段だけが消す。
 - 消すのは、その home の登録を書き終えた後である。登録で止まった home では、何も消さない(いまと同じ)。
-- 一式を消した home に、sync は script をまた置かない。
+- 一式を消した home に、sync は script をまた置かない。例外は 1 つで、守りが 1 つも登録に無く、agent-hook も
+  登録できない home である。新しい home と同じに、一式を置き、登録する。何も無いよりよいからである。
 
 ### 取り外しと、つなげない home
 
@@ -92,7 +97,8 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 - 外した印の在る home は、いまの姿のまま残す。script の登録が在るので、一式も残る。
 - release を作れない、Codex の shell が合わない、Windows で Developer Mode が無い、のどれかで G を登録
   できない home は、script のまま残り、sync は 0 でない終わり方をして、直し方を言う。
-- script の登録が無い home には、release が用意できる限り、script を足さない。
+- script の登録が無い home には、release が用意できる限り、script を足さない。そこでは、段によらず、agent-hook の
+  rtk と整形も登録する。
 - 5 の後は、新しい machine に置ける script が無い。release を用意できなければ、その home には守りが無い。
   sync は 0 でない終わり方をし、doctor は ERR を出す。Windows の `bootstrap.ps1` は、配る前に
   Developer Mode を確かめる(もう在る)。
@@ -128,7 +134,7 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 | | 中身 | 触る所 | 承認 | いつ |
 | --- | --- | --- | --- | --- |
 | 1 | この計画、用語、モデル | `docs/plan/`、`glossary/` | 要らない | いま |
-| 2 | 関門の判定、process の印、一覧の読み書き。まだだれも呼ばない | `scripts/` の新しい module と test | 要らない | 1 の後 |
+| 2 | 関門の判定、process の印、一覧の読み書き。まだだれも呼ばない | `scripts/agent_hook_retirement_policy.py`、`agent_hook_retirement_list.py`、`agent_processes.py` | 要らない | 1 の後 |
 | 3 | 登録の作り方に、2 つの指定を足す。既定は、いまと同じ | `scripts/agent_hook_codex_*.py`、`tools/agent-hooks` | **1 回目** | 2 の後 |
 | 4 | つなぐ。sync、信頼の手順、doctor、取り外しの断り、指示書の文 | `scripts/`、`tools/doctor`、guide | 要らない | **所有者の確認の後** |
 | 5 | repo から消す | 下の一覧 | **2 回目** | 4 が main に入り、この PC と Mac の全部の home が「済み」になった後 |
@@ -138,11 +144,13 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 - 純粋な core が、値から値を決める。入力は、登録に在る組の種類、G が動くか(分からない、も在る)、release と
   shell の用意、一覧、いま走っている印、一式が在るか。答えは、script と前の守りを残すか、登録する範囲
   (G だけか、全部か)、一式を消すか、一覧を捨てるか、終わりに数えるか、人に言う 1 行。
-- モデルの反例の筋書きを、そのまま test にする。ほかに、時計を前後に動かす、番号の再利用、別の
-  `boot_id`、読めない一覧、切られた G、async の G、`.py` だけが消える入力、外した直後の回を入れる。
+- **test は、モデルと同じ世界を、本物の判定で全部歩く。** 反例の筋書きを 1 つずつ写す代わりである。着いた状態の数も、
+  モデルと同じになる(Codex は 37,731、Claude は 1,511)。モデルに無い、番号の再利用、数えられない process、読めない
+  一覧、外した印は、別に押さえる。
 - commit は 400 行以下に分ける。超えると、大きさで承認が要る。4 も同じ。
 - process は、標準ライブラリと OS の道具だけで数える。Linux は `/proc`、macOS は `ps`、Windows は
-  PowerShell の `Win32_Process`。test は偽物を使い、本物は自分が起こした process だけで確かめる。
+  PowerShell の `Win32_Process`。test は偽物を使い、本物は自分が起こした process だけで確かめる。**macOS の `ps` は、
+  Mac の上ではまだ走らせていない。** 4 の前に、Mac で test を走らせる。
 
 ### 3. 登録の作り方
 
@@ -156,6 +164,7 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 
 ### 4. つなぐ
 
+- 登録とファイルから、判定の入力を作る。切られた G、async の G、`.py` だけが消えた一式の test は、ここに要る。
 - `codex_hooks_trust.py` は、G が動くかを機械が読める形でも答える。一覧に数えないように、自分が起こした
   `codex app-server` が終わってから process を数える。
 - 同じ手順は、`hooks/` のファイルが repo と違うと、信頼せずに止まる。一式を消した home では、これを見ない。
@@ -186,7 +195,7 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 | A6 Claude Code が、release の無い、答えない、壊れた答えの hook を、止める側に倒す | まだ |
 | A1、A2、A3 Codex の実際の session が、禁止の command を止める | まだ。Codex の credit が要る |
 | A7 どの hook も、この PC で動く。A8 WSL | まだ |
-| Mac の home が、いまの main で同期済み | まだ確かめていない |
+| Mac の home が、いまの main で同期済みで、Mac の `just test-unit -k agent_processes` が通る | まだ確かめていない |
 
 ## レビュー
 

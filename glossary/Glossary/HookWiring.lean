@@ -156,13 +156,17 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [scriptHooks, guards, release] },
   { id := scriptRetirement, label := "script の撤去", context := .retirement,
     gloss := "home から前の守りを外し、その後で script の一式を消すこと。1 回の sync ではどちらか一方しかしない。消すのは、外したときに走っていた process が全部終わってからである",
-    defDeps := [formerGuard, scriptSet, sync] },
+    defDeps := [formerGuard, scriptSet, sync],
+    anchors := ["scripts/agent_hook_retirement_policy.py#def _next_step("] },
   { id := awaitedProcesses, label := "待つ process の一覧", context := .retirement,
     gloss := "撤去の次の段が、終わりを待つ process の一覧。home ごとに 1 つ。どちらの段のものか、いまの守りの宣言の hash、process ごとの印を持つ。印は、番号と、OS が出す始まりの値の組で、時刻としては比べない。agent-hook の守りが動くと確かめた後に作る。守りが動いていないと分かったとき、守りを足すか信頼するとき、関門を通ったときに捨てる",
-    defDeps := [scriptRetirement, guards, trust] },
+    defDeps := [scriptRetirement, guards, trust],
+    anchors := ["scripts/agent_hook_retirement_policy.py#class AwaitedProcesses:",
+                "scripts/agent_hook_wiring.py#return self.state / f\"retirement-{_home_key(key)}.json\""] },
   { id := retirementGate, label := "撤去の関門", context := .retirement,
     gloss := "撤去を次の段に進めてよいかの判定。sync の始めに行う。待つ process の一覧が在り、agent-hook の守りが動いていて、一覧の process が全部終わっていれば、開く。一覧に無い process は、agent-hook の守りが動き始めてから始まったので、待たない",
-    defDeps := [scriptRetirement, awaitedProcesses] }
+    defDeps := [scriptRetirement, awaitedProcesses],
+    anchors := ["scripts/agent_hook_retirement_policy.py#def gate("] }
 ]
 
 theorem terms_wellFormed : WellFormed terms := check_sound _ (by decide)

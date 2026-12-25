@@ -168,4 +168,8 @@
 | 切り替えの鍵 | `switchLock` | `tools/agent-hooks/internal/releasestore/switchlock_windows.go` | `func takeSwitchLock(` |
 | release の掃除 | `releaseCleanup` | `scripts/agent_hook_sync.py` | `def release_references(` |
 | release の掃除 | `releaseCleanup` | `tools/agent-hooks/internal/releasecleanup/releasecleanup.go` | `func Unreferenced(` |
+| script の撤去 | `scriptRetirement` | `scripts/agent_hook_retirement_policy.py` | `def _next_step(` |
+| 待つ process の一覧 | `awaitedProcesses` | `scripts/agent_hook_retirement_policy.py` | `class AwaitedProcesses:` |
+| 待つ process の一覧 | `awaitedProcesses` | `scripts/agent_hook_wiring.py` | `return self.state / f"retirement-{_home_key(key)}.json"` |
+| 撤去の関門 | `retirementGate` | `scripts/agent_hook_retirement_policy.py` | `def gate(` |
 
