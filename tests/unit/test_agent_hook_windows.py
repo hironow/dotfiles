@@ -170,3 +170,26 @@ def test_a_child_that_does_not_answer_is_not_waited_for(tmp_path: Path) -> None:
         with pytest.raises(hooks.SyncStopped, match="no answer within 0.5 s"):
             child.ask({}, 30)
     assert time.monotonic() - began < 20
+
+
+def test_a_child_that_only_closes_its_output_is_named_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(windows, "END_TIMEOUT", 0.2)
+    argv = _child(tmp_path, "import os; os.close(1); time.sleep(60)")
+    if sys.platform == "win32":
+        # A venv's python.exe starts this one, and holds the output open.
+        argv[0] = str(Path(sys.base_prefix) / "python.exe")
+    with (
+        windows.talk(argv, cwd=tmp_path, env=os.environ) as child,
+        pytest.raises(hooks.SyncStopped, match="closed its output before it answered"),
+    ):
+        child.ask({}, 30)
+
+
+def test_no_go_stops_the_run_before_it_begins(tmp_path: Path) -> None:
+    with (
+        pytest.raises(hooks.SyncStopped, match="homesync: missing Go on PATH"),
+        windows.start_homesync({"PATH": str(tmp_path)}),
+    ):
+        pytest.fail("it started")

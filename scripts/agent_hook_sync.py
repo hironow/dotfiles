@@ -1,4 +1,8 @@
-"""POSIX shell for Claude hook planning, checked writes, and journal recovery."""
+"""POSIX shell for Claude hook planning, checked writes, and journal recovery.
+
+The hook commands (install, uninstall, gc) start here on every OS. On native
+Windows homesync does the wiring (agent_hook_windows).
+"""
 
 from __future__ import annotations
 
@@ -283,6 +287,11 @@ class HookSession(Protocol):
     def apply_home(self, key: str) -> AppliedWiring: ...
 
 
+# homesync's session for an operation on the homes with these keys; the last
+# argument is gc's --delete.
+OpenHomesync = Callable[[str, list[str], bool], AbstractContextManager[HookSession]]
+
+
 class PosixDisk(wiring.RealDisk):
     """The filesystem adapter used by sync; all paths come from its caller."""
 
@@ -329,6 +338,7 @@ class HookConfiguration:
     # Codex's trust and sandbox steps, run after an install or an uninstall
     # that names the Codex home, as sync runs them.
     codex_steps: Callable[[], None] = lambda: None
+    homesync: OpenHomesync | None = None  # on native Windows
 
 
 def _read_optional(disk: wiring.Disk, path: Path) -> bytes | None:
@@ -904,10 +914,6 @@ def run_command(
 ) -> int:
     disk = PosixDisk() if disk is None else disk
     try:
-        if config.system == "Windows":
-            raise SyncStopped(
-                "native Windows keeps today's scripts; wiring commands require POSIX"
-            )
         if operation not in {"install", "uninstall", "gc"}:
             raise ValueError(f"unknown operation: {operation}")
         if operation == "gc":
@@ -923,18 +929,25 @@ def run_command(
                 if key not in homes:
                     raise ValueError(f"{key} is not a Claude or Codex home")
             selected = [home for home in config.homes if home.key in keys]
-        with open_session(
-            operation,
-            selected,
-            config.roots,
-            config.source,
-            disk=disk,
-            steps=steps,
-            system=config.system,
-            validate=lambda: config.validate([home.key for home in selected]),
-        ) as session:
+        names = [home.key for home in selected]
+        if config.homesync is not None:
+            config.validate(names)
+            opened = config.homesync(operation, names, delete)
+        else:
+            opened = open_session(
+                operation,
+                selected,
+                config.roots,
+                config.source,
+                disk=disk,
+                steps=steps,
+                system=config.system,
+                validate=lambda: config.validate(names),
+            )
+        with opened as session:
             if operation == "gc":
-                collect_releases(config, disk, delete=delete)
+                if config.homesync is None:
+                    collect_releases(config, disk, delete=delete)
                 return 0
             for home in selected:
                 result = session.apply_home(home.key)

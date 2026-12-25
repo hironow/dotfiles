@@ -16,6 +16,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
 from typing import IO, Protocol
 
@@ -169,13 +170,31 @@ class _Lines:
             return f"gave no answer within {limit:g} s"
         if line is None:
             with suppress(subprocess.TimeoutExpired):
-                self._child.wait(timeout=END_TIMEOUT)
-            return f"ended with exit {self._child.returncode} before it answered"
+                code = self._child.wait(timeout=END_TIMEOUT)
+                return f"ended with exit {code} before it answered"
+            return "closed its output before it answered"
         try:
             answer = json.loads(line)
         except ValueError:
             answer = None
         return answer if isinstance(answer, dict) else "answered no JSON object"
+
+
+@contextmanager
+def start_homesync(env: Mapping[str, str]) -> Generator[Conversation]:
+    """Build homesync from this checkout, and run it."""
+    selected, found = release_tools.go_environment(env)
+    if not found.ok:
+        raise SyncStopped(f"homesync: {found.reason}")
+    # A virus scanner may hold the program for a moment after it ended.
+    with TemporaryDirectory(prefix="homesync-", ignore_cleanup_errors=True) as folder:
+        program, built = release_tools.build_program("homesync", Path(folder), selected)
+        if not built.ok:
+            raise SyncStopped(f"homesync: build: {built.reason}")
+        with talk(
+            [program, "hooks", "session"], cwd=release_tools.MODULE, env=selected
+        ) as conversation:
+            yield conversation
 
 
 @contextmanager
@@ -186,7 +205,7 @@ def open_session(
     *,
     registrations: Sequence[Path] = (),
     delete: bool = False,
-    start: Start,
+    start: Start = start_homesync,
 ) -> Generator[Session]:
     """A run for these homes. registrations and delete are for gc, which is
     over with the first answer."""

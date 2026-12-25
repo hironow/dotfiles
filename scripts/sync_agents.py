@@ -32,21 +32,19 @@ import re
 import shutil
 import sys
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import agent_homes
 import agent_hook_codex_plan as codex_plan
 import agent_hook_release as release_tools
+import agent_hook_sync as hook_sync
+import agent_hook_windows as homesync
+import agent_hook_wiring as hook_wiring
 import codex_shells
-
-# POSIX only at run time. The type checker reads them on every platform,
-# so the hook code stays checked when it checks for Windows.
-if TYPE_CHECKING or os.name != "nt":
-    import agent_hook_sync as hook_sync
-    import agent_hook_wiring as hook_wiring
 
 # --- Configuration ---
 
@@ -1250,6 +1248,20 @@ def session_home(
     return hook_home(dotfiles_dir, agent, roots, system)
 
 
+def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesync.Home:
+    """The same home for homesync: F, and the hook files that are not ours."""
+    fragment = hook_fragment(dotfiles_dir, agent)
+    return homesync.Home(
+        agent.key,
+        agent.directory,
+        "codex" if agent.receives_codex_hooks else "claude",
+        None
+        if fragment is None
+        else render_hook_values(fragment, agent, system)["hooks"],
+        tuple(sorted(_third_party_hooks(agent))),
+    )
+
+
 def _wired(agents: list[AgentTarget]) -> list[AgentTarget]:
     """The agents sync wires to agent-hook: the Claude homes and Codex."""
     return [a for a in agents if a.receives_hooks or a.receives_codex_hooks]
@@ -1262,12 +1274,13 @@ def hook_configuration(
     source: hook_sync.ReleaseSource | None = None,
     all_agents: list[AgentTarget] | None = None,
     system: str | None = None,
+    start: homesync.Start = homesync.start_homesync,
 ) -> hook_sync.HookConfiguration:
     """Connect the hook commands to the same targets, aliases, and value merges."""
-    dotfiles_dir = DOTFILES_DIR if dotfiles_dir is None else dotfiles_dir
+    checkout = DOTFILES_DIR if dotfiles_dir is None else dotfiles_dir
     env = dict(os.environ if env is None else env)
     agents = AGENTS if all_agents is None else all_agents
-    system = system or platform.system()
+    os_name = system or platform.system()
     roots = hook_wiring.Roots.from_env(env)
 
     def codex_steps() -> None:
@@ -1275,25 +1288,43 @@ def hook_configuration(
             if agent.receives_codex_hooks:
                 _run_codex_steps(agent)
 
+    registrations = tuple(
+        agent.directory
+        / ("hooks.json" if agent.receives_codex_hooks else "settings.json")
+        for agent in _wired(agents)
+    )
+
+    def open_homesync(
+        operation: str, keys: list[str], delete: bool
+    ) -> AbstractContextManager[hook_sync.HookSession]:
+        return homesync.open_session(
+            operation,
+            [
+                homesync_home(checkout, agent, os_name)
+                for agent in _wired(agents)
+                if agent.key in keys
+            ],
+            env,
+            registrations=registrations,
+            delete=delete,
+            start=start,
+        )
+
     return hook_sync.HookConfiguration(
         roots=roots,
         homes=tuple(
-            session_home(dotfiles_dir, agent, roots, system, env)
+            session_home(checkout, agent, roots, os_name, env)
             for agent in _wired(agents)
         ),
-        registrations=tuple(
-            agent.directory
-            / ("hooks.json" if agent.receives_codex_hooks else "settings.json")
-            for agent in agents
-            if agent.receives_hooks or agent.receives_codex_hooks
-        ),
+        registrations=registrations,
         source=hook_sync.GoReleaseSource(env) if source is None else source,
         resolve=_resolve_targets,
         validate=lambda keys: validate_hook_layers(
-            dotfiles_dir, [agent for agent in agents if agent.key in keys], system
+            checkout, [agent for agent in agents if agent.key in keys], os_name
         ),
-        system=system,
+        system=os_name,
         codex_steps=codex_steps,
+        homesync=open_homesync if os_name == "Windows" else None,
     )
 
 
