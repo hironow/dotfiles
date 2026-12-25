@@ -1,31 +1,7 @@
 name: Test Emulators
 
+# tbd-queue.yaml calls it, and chooses the changes that need it (changed-paths).
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'emulator/**'
-      - '!emulator/**/*.md'
-      - '!emulator/**/*.MD'
-      # The isolated run also starts telemetry/compose.yaml (`--telemetry`).
-      - 'telemetry/**'
-      - '!telemetry/**/*.md'
-      - '.devcontainer/ci-bootstrap.sh'
-      - '.devcontainer/allow-podman-stop-pasta.sh'
-      - '.github/workflows/test-emulators.yaml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'emulator/**'
-      - '!emulator/**/*.md'
-      - '!emulator/**/*.MD'
-      # The isolated run also starts telemetry/compose.yaml (`--telemetry`).
-      - 'telemetry/**'
-      - '!telemetry/**/*.md'
-      - '.devcontainer/ci-bootstrap.sh'
-      - '.devcontainer/allow-podman-stop-pasta.sh'
-      - '.github/workflows/test-emulators.yaml'
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 
 permissions:
@@ -37,7 +13,6 @@ concurrency:
 
 jobs:
   unit-integration-e2e:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
@@ -57,7 +32,7 @@ jobs:
         run: bash .devcontainer/ci-bootstrap.sh
       - name: Install dependencies from the committed lock
         run: uv sync --all-extras --frozen --group lint
-      # test-just runs on no pull request; these PRs still need the context guard.
+      # test-just runs only after the land, and the context guard has to pass before it.
       - name: Run the health context confidentiality guard
         working-directory: ${{ github.workspace }}
         run: |

@@ -63,7 +63,7 @@ jobs:
           base=$(git merge-base origin/main HEAD)
           not_needed=()
           # Exit 0 means "no change here". A change and a git error both keep the check.
-          # The same files as in test-emulators.yaml, upper and lower case included.
+          # The emulator check also starts telemetry/compose.yaml.
           git diff --quiet "$base" HEAD -- emulator telemetry \
             ':(exclude)emulator/*.md' ':(exclude)emulator/*.MD' ':(exclude)telemetry/*.md' \
             .devcontainer/ci-bootstrap.sh .devcontainer/allow-podman-stop-pasta.sh \
