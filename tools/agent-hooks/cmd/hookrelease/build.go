@@ -235,7 +235,13 @@ func (p releasePlan) compile(path string) error {
 	return err
 }
 
-// binaryName is the release binary's file name on target.
+// binaryName is the release binary's file name on target, and the one
+// place that spells it. The switch, the ownership rule, gc, doctor and the
+// rendered launchers all derive their name from here (the Python side from
+// agent_hook_wiring.RELEASE_BINARY), so none of them can drift apart.
+//
+// Windows keeps the .exe suffix because of who starts the hook: Bun and Node
+// find a program by appending .com and .exe, and run no name without a suffix.
 func binaryName(target buildTarget) string {
 	if target.OS == "windows" {
 		return "agent-hook.exe"

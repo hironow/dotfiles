@@ -1,5 +1,3 @@
-//go:build unix
-
 package logsink
 
 import (
@@ -7,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"syscall"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/osrand"
@@ -17,13 +14,13 @@ import (
 type FileSink struct {
 	hooks  *os.Root
 	logs   *os.Root
-	uid    int
+	owner  Owner
 	random func([]byte) error
 }
 
-// OpenFileSink opens base/dotfiles/agent-hooks/logs and checks the owned levels.
-// The base is made when missing and is not checked. uid is the required owner.
-func OpenFileSink(base string, uid int) (*FileSink, error) {
+// OpenFileSink opens the logs under Dir(base) and checks the owned levels.
+// The base is made when missing and is not checked. owner is the required owner.
+func OpenFileSink(base string, owner Owner) (*FileSink, error) {
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return nil, err
 	}
@@ -32,20 +29,20 @@ func OpenFileSink(base string, uid int) (*FileSink, error) {
 		return nil, err
 	}
 	defer root.Close()
-	dotfiles, err := openDirectory(root, "dotfiles", uid, false)
+	dotfiles, err := openDirectory(root, "dotfiles", owner, false)
 	if err != nil {
 		return nil, err
 	}
 	defer dotfiles.Close()
-	hooks, err := openDirectory(dotfiles, "agent-hooks", uid, true)
+	hooks, err := openDirectory(dotfiles, PrivateDir, owner, true)
 	if err != nil {
 		return nil, err
 	}
-	logs, err := openDirectory(hooks, "logs", uid, true)
+	logs, err := openDirectory(hooks, "logs", owner, true)
 	if err != nil {
 		return nil, errors.Join(err, hooks.Close())
 	}
-	return &FileSink{hooks: hooks, logs: logs, uid: uid, random: osrand.Read}, nil
+	return &FileSink{hooks: hooks, logs: logs, owner: owner, random: osrand.Read}, nil
 }
 
 // Close releases both directory handles.
@@ -53,7 +50,7 @@ func (s *FileSink) Close() error {
 	return errors.Join(s.logs.Close(), s.hooks.Close())
 }
 
-func openDirectory(parent *os.Root, name string, uid int, private bool) (*os.Root, error) {
+func openDirectory(parent *os.Root, name string, owner Owner, private bool) (*os.Root, error) {
 	if err := parent.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
@@ -61,13 +58,13 @@ func openDirectory(parent *os.Root, name string, uid int, private bool) (*os.Roo
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDirectory(parent, root, name, uid, private); err != nil {
+	if err := checkDirectory(parent, root, name, owner, private); err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
 	return root, nil
 }
 
-func checkDirectory(parent, root *os.Root, name string, uid int, private bool) error {
+func checkDirectory(parent, root *os.Root, name string, owner Owner, private bool) error {
 	dir, err := root.Open(".")
 	if err != nil {
 		return err
@@ -83,16 +80,7 @@ func checkDirectory(parent, root *os.Root, name string, uid int, private bool) e
 	if !private {
 		return nil
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || int64(stat.Uid) != int64(uid) {
-		return fmt.Errorf("%s: directory owner or type is unsafe", name)
-	}
-	// On macOS an ACL could reach past the mode bits, and its inheritable
-	// entries would pass to every file made in the directory (restrict).
-	if err := restrict(dir, info.Mode(), 0o700); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	return nil
+	return checkDirectoryOwner(dir, info, root.Name(), name, owner)
 }
 
 func checkName(parent *os.Root, name string, opened os.FileInfo) error {
@@ -106,42 +94,35 @@ func checkName(parent *os.Root, name string, opened os.FileInfo) error {
 	return nil
 }
 
-func openFile(root *os.Root, name string, flags, uid int, create bool) (*os.File, error) {
-	file, err := root.OpenFile(name, flags|syscall.O_NONBLOCK, 0)
+func openFile(root *os.Root, name string, flags int, owner Owner, create bool) (*os.File, error) {
+	file, err := root.OpenFile(name, openFlags(flags), 0)
 	if create && errors.Is(err, os.ErrNotExist) {
-		file, err = root.OpenFile(name, flags|syscall.O_NONBLOCK|os.O_CREATE|os.O_EXCL, 0o600)
+		file, err = root.OpenFile(name, openFlags(flags|os.O_CREATE|os.O_EXCL), 0o600)
 		if errors.Is(err, os.ErrExist) {
-			file, err = root.OpenFile(name, flags|syscall.O_NONBLOCK, 0)
+			file, err = root.OpenFile(name, openFlags(flags), 0)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := checkFile(root, file, name, uid); err != nil {
+	if err := checkFile(root, file, name, owner); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
 	return file, nil
 }
 
-func checkFile(root *os.Root, file *os.File, name string, uid int) error {
+func checkFile(root *os.Root, file *os.File, name string, owner Owner) error {
 	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || int64(stat.Uid) != int64(uid) {
-		return fmt.Errorf("%s: file owner or type is unsafe", name)
+	if err := checkFileOwner(file, info, name, owner); err != nil {
+		return err
 	}
 	if err := checkName(root, name, info); err != nil {
 		return err
 	}
-	if stat.Nlink != 1 {
-		return extraLinks
-	}
-	if err := restrict(file, info.Mode(), 0o600); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	return nil
+	return checkFileLinks(file, info, name)
 }
 
 type fileProblem string
@@ -158,7 +139,7 @@ func (s *FileSink) Write(now time.Time, line []byte) error {
 	if len(line) == 0 || len(line) >= MaxLine || line[len(line)-1] != '\n' {
 		return fmt.Errorf("log line must end in a newline and contain 1 to %d bytes", MaxLine-1)
 	}
-	file, err := openFile(s.logs, now.UTC().Format("2006-01-02")+".jsonl", os.O_APPEND|os.O_WRONLY, s.uid, true)
+	file, err := openFile(s.logs, now.UTC().Format("2006-01-02")+".jsonl", os.O_APPEND|os.O_WRONLY, s.owner, true)
 	if err != nil {
 		return err
 	}

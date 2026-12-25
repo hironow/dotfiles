@@ -66,7 +66,11 @@ func execute(config options, cases []latency.Case) ([]latency.Row, error) {
 // it past the logging deadline; making these on its first run can pass that
 // deadline. With them ready, every run only appends its line.
 func prepareFileLog(state string) error {
-	sink, err := logsink.OpenFileSink(state, os.Getuid())
+	owner, err := logsink.CurrentOwner()
+	if err != nil {
+		return fmt.Errorf("prepare the binary's file log: %w", err)
+	}
+	sink, err := logsink.OpenFileSink(state, owner)
 	if err != nil {
 		return fmt.Errorf("prepare the binary's file log: %w", err)
 	}
@@ -237,7 +241,7 @@ func (m measurement) sample(p preparedCase, binary bool) (answer, string, time.D
 }
 
 func countLogLines(state string) (int, error) {
-	paths, err := filepath.Glob(filepath.Join(state, "dotfiles", "agent-hooks", "logs", "*.jsonl"))
+	paths, err := filepath.Glob(filepath.Join(logsink.LogsDir(state), "*.jsonl"))
 	if err != nil {
 		return 0, err
 	}

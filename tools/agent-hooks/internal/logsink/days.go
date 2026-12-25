@@ -1,5 +1,3 @@
-//go:build unix
-
 package logsink
 
 import (
@@ -32,7 +30,7 @@ func (s *FileSink) Read(now time.Time, days int) ([]byte, error) {
 }
 
 func (s *FileSink) readDay(name string) ([]byte, error) {
-	file, err := openFile(s.logs, name, os.O_RDONLY, s.uid, false)
+	file, err := openFile(s.logs, name, os.O_RDONLY, s.owner, false)
 	if err != nil {
 		return nil, err
 	}

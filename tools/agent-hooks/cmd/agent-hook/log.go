@@ -8,8 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,8 +26,7 @@ const exitUsage = 64
 // fileLog is the log a run writes to: the FileSink under the state directory
 // (logsink.Base), opened on first use. The run uses it only after the answer
 // is written, within its logging deadline, so opening it never delays the
-// answer. With no state directory, or on Windows (no file log yet), it logs
-// nothing.
+// answer. With no state directory it logs nothing.
 type fileLog struct {
 	once sync.Once
 	sink *logsink.FileSink
@@ -44,7 +41,11 @@ func (f *fileLog) open() *logsink.FileSink {
 		if !ok {
 			return
 		}
-		if sink, err := logsink.OpenFileSink(base, os.Getuid()); err == nil {
+		owner, err := logsink.CurrentOwner()
+		if err != nil {
+			return
+		}
+		if sink, err := logsink.OpenFileSink(base, owner); err == nil {
 			f.sink = sink
 		}
 	})
@@ -82,25 +83,26 @@ func printLog(args []string, stdout, stderr io.Writer, lookupEnv func(string) (s
 		_, _ = fmt.Fprintf(stderr, "usage: agent-hook log [--days N] [--summary], with N from 1 to %d\n", logsink.KeepDays+1)
 		return exitUsage
 	}
-	if *summary && runtime.GOOS == "windows" {
-		return printSummary(stdout, logline.Summarize(*days, nil, 0)) // no file log on Windows yet
-	}
 	base, ok := logsink.Base(lookupEnv)
 	if !ok {
-		_, _ = fmt.Fprintln(stderr, "agent-hook log: no state directory: XDG_STATE_HOME or HOME must be an absolute path")
+		_, _ = fmt.Fprintf(stderr, "agent-hook log: no state directory: %s must be an absolute path\n", logsink.BaseVariables())
 		return 1
 	}
-	// OpenFileSink makes what is missing; a reader should not. (On Windows it
-	// makes nothing: it only says that there is no file log there yet.)
-	logs := filepath.Join(base, "dotfiles", "agent-hooks", "logs")
-	if _, err := os.Lstat(logs); runtime.GOOS != "windows" && errors.Is(err, fs.ErrNotExist) {
+	// OpenFileSink makes what is missing; a reader should not.
+	logs := logsink.LogsDir(base)
+	if _, err := os.Lstat(logs); errors.Is(err, fs.ErrNotExist) {
 		if *summary {
 			return printSummary(stdout, logline.Summarize(*days, nil, 0))
 		}
 		_, _ = fmt.Fprintln(stdout, "No log yet: no hook run has written one.")
 		return 0
 	}
-	sink, err := logsink.OpenFileSink(base, os.Getuid())
+	owner, err := logsink.CurrentOwner()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "agent-hook log: %v\n", err)
+		return 1
+	}
+	sink, err := logsink.OpenFileSink(base, owner)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "agent-hook log: %v\n", err)
 		return 1

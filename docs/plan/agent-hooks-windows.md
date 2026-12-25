@@ -15,7 +15,7 @@ This plan is for the operator, or the agent session, on the native Windows host.
 - If you run the agent-hook binary by hand, set `LOCALAPPDATA` to a temporary directory (and `XDG_STATE_HOME` under Git Bash). Each run logs where it can, and the real state directory must stay empty until the wiring.
 - Report each item of part A with the commands you ran and their output pasted, and the versions: Windows build, Codex, Claude Code, pwsh and Windows PowerShell, Git for Windows, and Go. Put the results in the "Results" section of this file, by PR.
 
-## What exists on Windows today (main, PR 3c)
+## What existed on Windows before W1 (main, PR 3c)
 
 - **The binary** answers Claude's and Codex's payloads on Windows as on POSIX. Its stage watchdog kills only the direct child at the deadline (no job object yet).
 - **No file log on Windows:** the standard library cannot check a file's owner and DACL.
@@ -96,9 +96,376 @@ For each item, record what you ran, what happened, and whether it matches the ex
 - Live tests on the host:
     - Claude and Codex sessions block `npm --version` and a `.yml` write, and rtk rewrites `git status`;
     - each firing logs one line.
-- The old subprocess tests pass against the installed release.
+- The old subprocess tests pass against the installed release. `just agent-hooks-test-installed` is a `[unix]` recipe that spells the path of the link itself. W2 opens it on Windows, and `hookrelease` then answers where the link is, so the name stays in one place (B5b).
 - `just ci` passes on the host, and PR CI is green.
+
+## Where the whole hooks plan stands (checked 2026-12-24, against main `eb723173`)
+
+Read from the history and the code, not from the status line.
+
+| PR | On main | Evidence |
+| --- | --- | --- |
+| 0, 1, 2a, 2b, 2c, 2d, 2e, 2e.2 | yes | `504987fd`, `bb31c903`, `9b4af10b`, `0c225828`, `66b75132`, `f93b7735`, `7a6f70fd`, `c7baaa6c` and `e82e7dae` |
+| 2e.3 (the command guard reads bash) | **no** | `cc3c5114` took the work in progress `cc5619c5` off main. On hold (owner, 2026-11-05) |
+| 2e.4 (PowerShell grammar) | **no** | never started; the plan's item B9 holds it |
+| 2f, 2g (Pi paths, shim, rtk) | yes | `d632ceec`, `159a5495`, `3a5769ec`, `184679a4` |
+| 2h.1, 2h.2 (log, latency) | yes | `7949ea5e`, `43329b1d` |
+| 3a, 3b, 3c, 3d.1, 3d.2 | yes | `f316d1c6`, `39ed93b6`, `0327890c`, `324ec1be`, `61f56995` |
+| ADR-0095 (the formatter is not registered) | yes | `bc244452` |
+| **4 (the agy plugin and the Pi shim installed)** | **no** | `config/pi/extensions/` holds only `jev-sonnet-fallback.ts` and the vendored `rtk.ts`; `install_pi_extensions.py` names neither a shim nor agent-hook; `codex_agy_plugins.py` names no agent-hook plugin |
+| **this Windows PR** | W1 is this branch, W2 is **not started** | see "W1, as it is being built" below |
+| **5 (remove the old scripts)** | **no** | `ROOT_AGENTS_hooks_*` are still distributed, and sync still renders them |
+
+**Does PR 5 need PR 4? No.** PR 5 removes `ROOT_AGENTS_hooks_*`, which only Claude and Codex ever receive (`sync_agents._wants_hook`). agy receives no hook file from dotfiles, and Pi's only dotfiles-placed extension is the vendored `rtk.ts`, which PR 4 retires on its own account. PR 5 also adds agent-hook's rtk and formatter **for Codex**, which does not touch agy or Pi. So the order can be: **this Windows PR, then PR 5, then PR 4.**
+
+**PR 4 collides with the Jev port, which is in flight now.** The Jev design (`docs/plan/go-cli-migration.md`, 段階 3 の 3 つ目) moves `install_pi_extensions.py` to `jev pi install` and `rtk_pi_refresh.py` to `jev pi refresh-rtk`, and keeps `config/pi/extensions/rtk.ts` in the repository. PR 4 retires that file and makes the installer place the Pi shim instead. Both cannot be written against the Python.
+
+- **What follows:** let the Jev port land first, and write PR 4 against `tools/jev` (Go), not against `install_pi_extensions.py`. Nothing in PR 4 is urgent, and splitting one Python file between two ports in flight is the worse risk.
+- The Jev port should therefore **not** be asked to drop `rtk.ts` or `refresh-rtk`: it carries them over as they are, and PR 4 removes them afterwards, in Go.
+- Neither this Windows PR nor PR 5 touches `install_pi_extensions.py` or `rtk.ts`, so neither collides with Jev.
 
 ## Results
 
-(Empty. The Windows host fills this in, item by item, with the date, the versions, and the output.)
+### A. Confirmed on the host, 2026-12-24
+
+**Versions.** Windows 10.0.26300.10251 (ja-JP), pwsh 7.6.11, Windows PowerShell 5.1.26100.10248, Git for Windows 2.42.0.windows.2, Go 1.27.5 windows/amd64, codex-cli **0.179.0**, Claude Code 2.1.354.
+
+> The plan's contracts were taken from Codex 0.166.0. The installed Codex is 0.179.0. Nothing below depends on Codex's own code, but every item marked "needs the owner" must be read against 0.179.0, not 0.166.0.
+
+**How these were run.** A Go driver spawned every child itself, so no shell between it and the case could change the argv (`scratchpad/winprobe/`). A stand-in binary played agent-hook, with one mode per case; the real guards never ran. Temporary folders only: no agent home, no real state folder and no credential was read, written or copied. The registry was only read.
+
+| Item | Result |
+| --- | --- |
+| **A4 cmd's AutoRun** | **Neither hive holds one.** `HKCU\Software\Microsoft\Command Processor` does not exist; `HKLM\...\Command Processor` holds only `CompletionChar`, `DefaultColor`, `EnableExtensions`, `InteractiveExtensionLevel`, `PathCompletionChar`, `LockBatchFilesWhenInUse`. Nothing runs before a hook, and nothing prints. |
+| **A4 PowerShell profile** | `pwsh -Command '[Console]::Out.Write(''ok'')'` printed exactly `ok`, with and without `-NoProfile`. No profile output reaches a hook on this host. |
+| **A5 encoding** | The console is **cp932** (`[Console]::OutputEncoding` and `InputEncoding` are both `shift_jis`, culture `ja-JP`), with stdout redirected as well. Even so, **a child's own UTF-8 bytes pass through both shells unchanged**: a deny reason holding `は禁止 ✓` arrived as valid UTF-8 through pwsh and through cmd. What the *shell itself* writes is another matter, so the launcher's fallback string must stay ASCII; the rendered one (`agent-hook failed`) is. |
+| **A2 PowerShell form** | Ran through `pwsh -NoProfile -Command` with a binary path holding `'`, `$`, a backtick, a space and non-ASCII (``a'$ `日本``), quoted as render writes it (`'` doubled). Pass → exit 0, no output. Deny (exit 0 with the decision on stdout) → exactly **one** deny JSON, with the guard's own reason intact in UTF-8. Failure (exit 7) → the fallback deny JSON **and** exit 0 at the shell, so Codex sees a deny. Binary missing, and a missing path holding `[ ]` → the fallback deny JSON, exit 0, and **no other program ran**; `&` reports the error on stderr (in cp932) without setting `$LASTEXITCODE` from a program, and the `-ne 0` test still fired. Exit 0 with malformed stdout → no fallback, so **Codex fails open**; this is the known case. argv arrived as `[codex][pre][--hook][command-guard]`. |
+| **A3 cmd form** | Ran as the exact command line `cmd.exe /C "<command>"`, written raw (`SysProcAttr.CmdLine`), which is what the plan says Codex writes. Every case matched the PowerShell results: pass, one deny JSON with the reason in UTF-8, the fallback on exit 7, the fallback when the binary is missing, fail-open on malformed stdout, argv intact. **A forward-slash path works in cmd** too. A path holding `%FOO%` expanded, the binary was then not found, and the fallback fired — which is why render refuses `%` and `!`. |
+| **A3, a trap found on the way** | Building that command line with ordinary argv quoting (Go's `exec.Command("cmd.exe", "/C", command)`) **fails every case** with `ファイル名、ディレクトリ名、またはボリューム ラベルの構文が間違っています` or `ネットワーク パスが見つかりません`. Go escapes the inner `"` as `\"`, which cmd does not read back. This is about a Go parent, not about Codex (Rust), but it binds us: **anything of ours that runs the cmd form must write the command line raw.** |
+| **A6 Claude exec form (mechanics), first run** | Through a **Go** parent, which is not Claude's starter, so this run does not stand for Claude's launcher. The `.exe` ran with no shell from the nasty path. Pass → 0. Block → exit 2 with the reason on stderr, in UTF-8. Failure → exit 7. Malformed stdout → exit 0. Missing binary → the process does not start (`The system cannot find the path specified`). |
+| **A6 rerun through Bun** (2026-12-24, `winprobe/a6bun.mjs`, bun 1.5.0, stand-in binary, no session) | `child_process.spawnSync` with the hook payload on stdin, which is the shape Claude Code uses. Pass → status 0, nothing written. Block → **status 2, the reason on stderr in UTF-8** (`BLOCKED: npm は禁止 ✓` arrived intact). Failure → status 7 with its stderr. Malformed stdout → status 0 with the garbage on stdout, so it is the harness that decides. Missing binary → `status null`, `error.code = ENOENT`, which is **the same answer as an extensionless name**. Whether Claude's `onFailure: "block"` turns the last three into a block still **needs the owner**: that is a decision inside Claude Code, not a property of the child. |
+| **The stable path, three candidates** | Measured with a running `.exe` underneath (below). |
+
+**The stable path on Windows (item B2), measured.**
+
+| Candidate | Create without elevation | Replace in one step while the `.exe` runs | Verdict |
+| --- | --- | --- | --- |
+| File symlink | **yes** (Developer Mode is on here: `HKLM\…\AppModelUnlock\AllowDevelopmentWithoutDevLicense = 0x1`) | **yes.** A spare link renamed over the live one succeeded, and `Readlink` then named the new release. The link can also be deleted while the `.exe` it names runs | **chosen** |
+| Junction `current\<home>` → `releases\<id>` | yes, `mklink /J`, no elevation | **no.** Renaming a spare junction over the live one is `Access is denied`. Only remove-then-create, which leaves a window with no path | **rejected** (it breaks recovery and gc: B2) |
+| Versioned copy at the stable path | yes | **no.** Overwriting or deleting a running `.exe` is denied, and renaming a new one over it is denied. Only rename-aside then write, which is two steps, and the renamed-aside file cannot be deleted until the process exits | rejected |
+
+So Windows can keep **exactly the POSIX design**: a per-home file symlink, replaced by renaming a spare link over it. The one new condition is Developer Mode.
+
+### A. Needs the owner
+
+Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run.
+
+1. **A1 which shell Codex runs hooks with.** pwsh 7.6.11 is on PATH, so by Codex's source it should pick PowerShell, but that was not seen.
+2. **A2, A3 through Codex's own runner**: that Codex denies on the deny JSON, fails open on malformed stdout, and what it does when a hook hangs past 10 s and past 30 s.
+3. **A6 Claude Code**: that `onFailure: "block"` blocks a missing binary, a timeout and malformed output; with and without Git Bash; and whether Claude's hooks see a PowerShell tool there.
+4. **A7 each hook's real level** on this host, and **A8 WSL**.
+
+To run 1, in a terminal of your own. Two things changed after review round 1:
+
+- **The old block could not answer the question it asked.** `$PSVersionTable` belongs to whatever PowerShell interprets `probe.ps1`, which says nothing about the shell *Codex* started — the registered command may have gone through `cmd` and `cmd` may have called `powershell`. What answers it is the image name of the probe's **parent and grandparent**, so the probe is a small Go stand-in, registered exactly as render writes the command.
+- **No step of ours copies a credential, not even as "your call".** Sign in inside the throwaway home instead, and remove the home at the end so no login is left behind. If you would rather not sign in twice, skip this block: the same fact falls out of the live checks after W2, where a real home is already signed in.
+
+```sh
+# 0. build the stand-in (prints its own argv and its parent and grandparent image names)
+just agent-hooks-shell-probe          # W1 adds this recipe; it writes probe.exe into the build dir
+
+# 1. a throwaway Codex home. No credential is copied into it: you sign in inside it.
+export CODEX_HOME="$(mktemp -d)/codex"
+mkdir -p "$CODEX_HOME/hooks"
+codex login                            # signs in THIS home only
+
+# 2. register the stand-in exactly as render writes it, run one tool call in Codex,
+#    trust the declaration when Codex asks, then read:
+cat "$CODEX_HOME/shell-probe.txt"      # parent= grandparent= argv=
+
+# 3. remove the throwaway home, login and all
+codex logout 2>/dev/null; rm -rf "$(dirname "$CODEX_HOME")"
+unset CODEX_HOME
+```
+
+Items 2, 3, 4 are the live checks of section C, and belong with the build.
+
+## B. The design
+
+### The rule that shapes every choice: write it in Go, not in Python
+
+`scripts/sync_agents.py`, `agent_hook_sync.py`, `agent_hook_wiring.py` and `codex_shells.py` are all being ported to one Go CLI (`docs/plan/go-cli-migration.md`, 段階 3 の 4 つ目), and the owner decided on 2026-12-24 that **this PR and PR 5 land before that port starts**. So every line of Python written here is thrown away within weeks.
+
+Today Windows has **no** wiring at all: `sync_agents.sync_mode` takes the `system == "Windows"` branch, never opens a session, never takes a lock, and only merges the script fragment. So putting the Windows wiring in Go adds one implementation for an OS that has none; it does not put two implementations of one job on main (ADR-0106 D3, and the same reading the disk-gc port used for its per-OS PRs).
+
+| Work | Where it goes now | What the sync port does with it later |
+| --- | --- | --- |
+| The lock, the link, the journal, the per-home plan, the registration write, on Windows | **Go**, in `tools/agent-hooks` | keeps it; the port calls the same packages |
+| Codex trust on Windows | **Go** | keeps it |
+| The sandbox grant (`scripts/codex_sandbox_tools.py`) | **untouched Python** (B7) | ported once, by the sync port, as `homesync codex sandbox-tools` |
+| Deciding which homes to wire, reading the fragments, composing settings | stays Python for now | replaced by `homesync` |
+| Calling the Go wiring once per sync run | **a thin Python call** in `sync_agents.py`, about 20 lines | deleted |
+| Doctor's Windows lines | Go emits the facts as JSON; `agent_hook_doctor.py` formats them | doctor's own port keeps the JSON boundary |
+
+**So the Python written in this PR is about 20 lines plus their tests.** Everything else is Go that the port keeps.
+
+### B1. The lock
+
+An exclusive open, in the shape `tools/disk-gc/internal/folders/lock_windows.go` already uses on this repository's Windows hosts: `CreateFile`, `OPEN_ALWAYS`, and `ERROR_SHARING_VIOLATION` (32) read as "busy". The handle dies with the process, so a killed sync leaves no stale lock — the property `flock` gives on POSIX. Waiting and the holder record stay as they are (`switch.lock` holds the holder's JSON; wait up to 30 s, then name the holder).
+
+**The share mode is not `0`** (corrected after review round 1). With `dwShareMode = 0` nobody can open the file at all while it is held, so "wait 30 s, then name the holder" could never read the holder's JSON. Three distinct opens:
+
+| Who | Access | Share mode | What it gets |
+| --- | --- | --- | --- |
+| The holder | `GENERIC_READ \| GENERIC_WRITE` | `FILE_SHARE_READ` | the lock, and may write its JSON |
+| Another sync | `GENERIC_READ \| GENERIC_WRITE` | `FILE_SHARE_READ` | `ERROR_SHARING_VIOLATION`, because it asks for write access the holder does not share |
+| A reporter (doctor, the waiting message) | `GENERIC_READ` | `FILE_SHARE_READ \| FILE_SHARE_WRITE` | the holder's JSON, and never takes the lock |
+
+Tests, with real processes, not with fakes (W1):
+
+- two holders at once: the second is refused;
+- a reporter reads the JSON while the lock is held;
+- **a reporter never makes a lock attempt fail**: with one or more readers open and no holder, a lock attempt must succeed. A sharing violation caused by a reader must never be reported as "someone holds the lock";
+- a killed holder leaves the lock free at once.
+
+Beyond that:
+
+- `lock_other.go`'s `errors.ErrUnsupported` goes away; `lock_windows.go` takes its place, and `hookrelease build`'s refusal is lifted. `switchlock_other.go` goes too: no system other than Unix and Windows builds this module.
+- **The lock file stays** (measured 2026-12-25). A first version removed it after each build. While Windows deletes a file, it answers an open of the same name with "access denied", so a waiting build failed: four goroutines that take and remove it without a pause gave 13,332 such answers in 71,000 tries, and none when the file stays. So the first build that fails leaves the empty `releases` directory and the lock file, which harm nothing.
+- Copy the 25 lines rather than depend on `tools/disk-gc`: the two modules are separate, and a cross-module `require` would change `go.mod`, which changes **every release ID** (see B4).
+
+### B2. The stable path: a file symlink, and nothing else
+
+The measurement above decides it. A per-home file symlink `current\<home>\agent-hook.exe` (B5b), replaced by creating a spare link beside it and renaming the spare over the live one. That is the POSIX design unchanged, so `switch.go`, the journal's `link` component and the ownership rule need no Windows branch at all.
+
+- **Condition: Developer Mode.** `os.Symlink` succeeded here because `HKLM\…\AppModelUnlock\AllowDevelopmentWithoutDevLicense` is `0x1`. On a host where it is off, `os.Symlink` fails with a privilege error.
+- **No junction fallback** (decided after review round 1, 2026-12-24). A junction would put a directory where everything else expects a link to a file, and two things then break for good:
+    - **Recovery.** `_guard_components` (`scripts/agent_hook_wiring.py:674-678`) compares the link's target against the old and the new release. With a junction there is no link at `current\<home>\agent-hook.exe`, so "no link" matches neither, and the home is a `_StateMismatch` from then on.
+    - **gc.** `release_references` (`scripts/agent_hook_sync.py:749-758`) reads the link at `current\<home>\agent-hook.exe`, not at `current\<home>`. A junction leaves no reference, so gc would delete the release that is in use.
+  A second design for a host we do not have is not worth that.
+- **When a symlink cannot be made, the machine is simply not wired.** That home keeps its script registrations and its script files exactly as they are, nothing is written, `sync` exits non-zero, and doctor reports ERR with the one-line fix: **turn on Developer Mode**. Not "run the sync elevated once": every new release needs a new symlink, so the next sync would stop again. Never a silent half-state.
+- **PR 5's gate counts "not wired" as closed** (see "PR 5's gate" below): a home that could not be wired keeps its scripts, so it always has one set of guards.
+- A running `.exe` is never replaced: the release file itself is only ever created once, under its own ID.
+
+#### The hole this leaves, and what catches it
+
+After PR 5 the scripts are gone from the repository. A **new** Windows machine without Developer Mode would then have neither scripts to keep nor wiring to use, so it would run no guard at all. Three things catch it, and the PR adds all three:
+
+1. `sync` exits non-zero and says which homes it could not wire. `just sync-agents` therefore fails, loudly.
+2. Doctor reports ERR per home, with the fix.
+3. `bootstrap.ps1` (at the repository root) checks `AllowDevelopmentWithoutDevLicense` **before** it deploys anything, and stops with the same one line. It reads the registry value rather than trying a symlink: run elevated, a trial symlink succeeds and the later unelevated sync fails anyway. (`tests/unit/_symlinks.py` only tries to make one, so it is not a model for this.) A machine that cannot be wired is never half-set-up.
+
+None of the three may be downgraded to a warning.
+
+### B3. The watchdog: a job object
+
+`CreateJobObject`, `SetInformationJobObject` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and `AssignProcessToJobObject`, all through `syscall.NewLazyDLL("kernel32.dll")`. Closing the job handle at the deadline kills the whole tree, which is what the POSIX process group gives today. Doctor's own `_run` gets the same treatment when it moves to Go.
+
+As built (`internal/launch/job_windows.go`, `machine_windows.go`):
+
+- `Run` makes the job before it starts anything, sets `cmd.Cancel` to close the job (the default would terminate the child alone), starts the child, and assigns it. The job is closed again at the end of `Run`, so a descendant that outlives a child which exited normally goes too — the same cleanup the POSIX side does with a last signal to the group.
+- **The assignment follows the start, and that window is left open on purpose.** `os/exec` gives out no handle to the child's main thread, so a suspended start cannot be resumed; a toolhelp snapshot that hunts for the thread would be more code and a worse failure (a child left suspended for good). What escapes is only what the child starts in the few microseconds before the assignment. Anything it starts afterwards is in the job already, because a job holds every descendant.
+- **A child that finishes inside that window is not an error.** `AssignProcessToJobObject` then fails with access denied, so the code asks `GetExitCodeProcess` whether the process has ended and treats that as nothing to do. The PID cannot be another process by then: `os/exec` holds the child's own handle until `Wait`.
+- Test (`process_tree_windows_test.go`, Windows only): the fixture is the test binary itself in two modes; the child starts a descendant that keeps appending to a file, then sleeps past the deadline. After `Run` returns the deadline, the file must stop growing. **Nothing lists this machine's processes**, and the fixture has its own brakes (a stop file and a one-minute limit) so that a Red run leaves nothing behind.
+
+### B4. The file log, with the owner and the DACL
+
+`GetNamedSecurityInfo` and `GetSecurityDescriptorDacl` through `syscall.NewLazyDLL("advapi32.dll")`, plus `syscall.GetCurrentProcessToken` for the user's SID. The check: the log directory's owner is this user, and its DACL holds no entry for anyone else.
+
+**Four cases, not two** (corrected after review round 1). "No foreign entry" is not enough: a directory with a NULL DACL grants everyone full access and has no entries at all, so it would pass the naive rule. `GetSecurityDescriptorDacl` returns two booleans, and they must be read apart:
+
+| `daclPresent` | `dacl == nil` | Meaning | Verdict |
+| --- | --- | --- | --- |
+| false | — | no DACL in the descriptor | **not safe** (report and refuse) |
+| true | yes | **NULL DACL**: everyone has full access | **not safe** |
+| true | no, zero ACEs | empty DACL: nobody has access | safe (and the log then fails to open, which is reported as itself) |
+| true | no, some ACEs | entries | safe only when every entry's SID is this user or a system account on the allowed list |
+
+**What this machine showed, and what changed because of it.** `%LOCALAPPDATA%` here grants a local group that Codex's sandbox made (`CodexSandboxUsers`) read and execute, and every directory made under it inherits that. A check that only reports and refuses would have turned the file log off on this machine for good. So the rule follows the POSIX side, which does not refuse a wide mode either — it narrows it:
+
+- **The owner is checked and never rewritten.** A directory somebody else owns is not this user's log: that is refused, and no rewrite is tried.
+- **An access list that reaches further is narrowed**, to this user, SYSTEM and the local Administrators group, with inheritance from above cut off (`PROTECTED_DACL_SECURITY_INFORMATION`). This is what `restrict` is on POSIX (`acl_other.go`, `acl_darwin.go`). The list is then read back, and only a list that now passes opens the log. The two allowed accounts already reach every file on the machine, so naming them takes nothing away.
+- **Files inherit the narrowed list** from the directory they are made in, so only the two private directories are rewritten. A file whose list is wider is refused rather than rewritten; on Windows there are no log files older than this PR for that to happen to.
+- **The rewrite goes by name, the check by handle.** `ReOpenFile` refuses a directory handle (measured on this machine: access denied for `READ_CONTROL` as well as `WRITE_DAC`, with and without `FILE_FLAG_BACKUP_SEMANTICS`), so the new list is written with `SetNamedSecurityInfoW`. The check right after reads it back through the handle the sink holds, so a directory swapped under the name in between does not pass.
+- **Never hand `SetNamedSecurityInfo` a null list.** It means "everyone, in full", not "nobody" — the second case of the table above. The code refuses to call it with an empty list.
+- **The sink narrows only the directory it alone uses** (corrected after review round 2). On Windows both `logsink` and `cmd/hookrelease` start at `%LOCALAPPDATA%`, so both resolved to `…\dotfiles\agent-hooks`, and the narrowed list is inheritable: the sink would have rewritten the access list of every release binary under it. The sink's own directory is therefore `…\dotfiles\agent-hook-log` on Windows (`logsink.PrivateDir`, with `logsink.Dir` and `logsink.LogsDir` as the only way to build the path). POSIX keeps `agent-hooks`, where the sink's directory was never shared. `TestTheSinkLeavesTheReleasesAlone` puts a release tree beside the log, grants `*S-1-1-0` on the base, opens the sink and requires the release's list to be untouched.
+- **An allowed account may also be the owner.** An elevated run creates a directory owned by the local Administrators group, not by the user. The owner check accepts this user or an account on the same allowed list the DACL uses (`ownerAllowed`), so an elevated first run does not lock the log out of every later unelevated run.
+
+The Jev port applies the same rule to its key file. Same wording there, **copied code, not a shared module**: the modules are separate and a cross-module `require` would change `go.mod`, which re-IDs every release.
+
+**No new dependency.** `golang.org/x/sys/windows` would be the comfortable way, but `go.mod` and `go.sum` are inputs of the release ID (`cmd/hookrelease/build.go`, `inputs()`), so adding it re-IDs every release on every machine and forces a switch everywhere. The lazy-DLL route costs more code and no churn. If the dependency is wanted anyway, it belongs in its own PR, so the re-ID is a decision of its own.
+
+### B5. `just agent-hooks-build` on native Windows
+
+The `[windows]` recipe pastes its arguments into the line, so a path with a space or a quote splits. Make the `windows-shell` pass `"$@"`, as the `[unix]` recipe does, then delete the `[windows]` copy. That changes a contract `tests/unit/test_windows_shell_usr_bin_path.py` pins, so that test changes with it, and `tests/unit/test_agent_hooks_build_recipe.py` then runs on Windows too. Read `docs/runbook/windows-host.md` first.
+
+As built:
+
+- The `[windows]` `set shell` ends in `exec /usr/bin/sh -eu -o pipefail -c "$0" "$@"`. The Jev port brought this line to main first, with the same contract and a test of its own, so this branch keeps main's. just appends the recipe's name and then its arguments after the recipe text, exactly as it does for the POSIX shell, so `[positional-arguments]` now means the same thing on both. With no arguments `$@` is empty and `$0` is still the shell, which is the contract the guard test already pinned.
+- `agent-hooks-build` is **one recipe** again, with no `[unix]`. The `[windows]` copy and its separate `--list` text are gone.
+- The guard is `test_mechanism_passes_positional_arguments`: it runs the shell array with a recipe name and two arguments, and requires each to arrive whole.
+- `test_a_path_with_a_space_quote_and_dollar_stays_one_argument` no longer skips on Windows, and both `--list` texts are one again.
+
+### B5b. The release binary's name: `.exe` on Windows, spelled in one place
+
+`cmd/hookrelease/build.go`'s `binaryName` writes `agent-hook.exe` when the target OS is `windows`, while several other places require exactly `agent-hook`. **The suffix is not handled anywhere yet**; `switch.go:25` refuses to run on Windows at all, so nothing has ever reached the mismatch. W1 must settle it, or the whole wiring is dead on arrival.
+
+Every place the name appears today, from reading the code:
+
+| Side | Place | What it does |
+| --- | --- | --- |
+| Go | `build.go:239` `binaryName` | the only producer; `:278` and `:370` already use it |
+| Go | `check.go:67` | builds the name for the rebuild, with its own `+= ".exe"` branch |
+| Go | `switch.go:101` | the stable link's own name, fixed to `agent-hook` |
+| Go | `switch.go:157` `isRelease` | refuses any base name but `agent-hook` |
+| Go | `cmd/hookrelease/testdata/link-cases.json`, `paths_test.go`, `sync_linux_test.go` | the name as test data |
+| Python | `agent_hook_wiring.py:233` `release_target` | the same refusal |
+| Python | `agent_hook_sync.py:101` | the preview path, hand-built |
+| Python | `agent_hook_sync.py:782`, `:793`, `:802`, `:839` | gc's `release_references` and the link reader |
+| Python | `agent_hook_doctor.py:511` | the message text |
+| Go | `tools/doctor/internal/aitools/claude.go`, `runsRtk` | reads the registration of a home. It was `ai_tools_check.py:317`, whose `command.endswith("/agent-hook")` never matched the Windows form (backslashes and `.exe`). The port of the doctor to Go takes both spellings, with a test for each |
+| just | `justfile`, `agent-hooks-test-installed` | writes `current/$key/agent-hook`. `[unix]` only, so the name is right there today; W2 replaces it (section C) |
+| Go | `cmd/hooklatency/measure.go:52` | builds its own stand-in at `<root>/agent-hook`. Unreachable on Windows today: `cmd/hooklatency/main.go:36` refuses the OS. **B4 took the file log out of that refusal but left the refusal standing**, because every sample still runs through `/bin/sh` (`cmd/hooklatency/process.go:37`), which native Windows has not. The message now says that. The stand-in name is already built from `binaryName`, so nothing else moves |
+
+**The hard reason the suffix stays: the starter.** Claude Code is a Bun program, and Bun and Node start a child through libuv, which resolves a name **by appending `.com` and `.exe`**. It does not run a file whose name has no extension. Measured here (2026-12-24, temp folder, stand-in binary, `winprobe/ab.mjs` and the lead's `extprobe/probe.mjs`), one directory, the same bytes under several names:
+
+| What is started through `child_process.spawnSync` and `Bun.spawnSync` | Result |
+| --- | --- |
+| the real file `agent-hook.exe` | runs |
+| the same bytes as `agent-hook-copy` (no sibling `.exe`) | **ENOENT** |
+| a symlink `link.exe` → the release | runs |
+| a symlink `link-noext` → the release | **ENOENT** |
+| a missing path | ENOENT (the same error, so the two cannot be told apart) |
+
+So without the suffix every guard of Claude on Windows would be "program not found", for the release file and for the stable link alike.
+
+**Correction of my own earlier measurement.** I reported that an extensionless PE "starts on all three routes" and that the choice was free. Two things were wrong. The six runs went through Go's `exec.Command`, `cmd /C` and pwsh, which call `CreateProcess` with the exact name — they could not see the starter Claude really uses. And the one Bun run that seemed to pass only passed because a **sibling `agent-hook.exe` existed in the same directory**: libuv appended `.exe` and started that one instead. A copy under a name with no `.exe` sibling is ENOENT every time. I built the wrong decision (`be727094`) before reversing it (`2e9ff56b`).
+
+- **Keep `.exe` on Windows**, for the release file and for the stable link. Besides the starter, the renderer refuses a Windows path without the suffix (`internal/registration/path.go:42`), the render corpus (`internal/rendercorpus/render.jsonl`, about 200 Windows cases) is written to it, and so is sync's ownership rule (`WINDOWS_STABLE`, `sync_agents.py:83`).
+- **A test on Windows CI starts the rendered exec form through Bun**, once for the release file and once for the stable link, so that nobody shortens the name again. The failure it must catch looks like a missing program, which is why it has to be a test and not a comment.
+- **One source per side, and nothing else.** Go: `binaryName` is the only producer; `check.go` loses its own `.exe` branch and calls it, and so do the stable link's name and `isRelease`. Python: `agent_hook_wiring.RELEASE_BINARY`, which `release_target`, `agent_hook_sync.py` and `agent_hook_doctor.py` all read. Tests hold `isRelease` to the name the build produces, and the link's name to the binary's.
+- **Two ways to the path, because preview builds nothing.** A real run reads the path `hookrelease build --into` prints on stdout (`agent_hook_sync.py:87`). A preview never calls `build`, so it assembles `releases/<ID>/<RELEASE_BINARY>` from the ID that `hookrelease id` printed (`:101`) and reports "not built yet" when that file is missing. The code stays as it is; only the name comes from one place.
+- **This changes no release ID.** `cmd/hookrelease` is not in `go list -deps ./cmd/agent-hook`, so the ID's inputs do not see it.
+- Searched again for `"agent-hook"` and `/agent-hook` across `scripts/`, `tools/` and the `justfile`: what is left is this table's rows, the comments, and test data that the tests now rewrite for the host (`hostName` in `switch_test.go`).
+
+### B6. Sync and doctor on Windows
+
+- Sync renders the form for the shell Codex actually uses (A1). Until A1 is confirmed, render for PowerShell, because pwsh is on PATH and Codex's source picks it; doctor names the shell it found and says when the render would not match it.
+- `codex_shells.gather_shells` returns `()` on Windows today, so the Codex readiness check has nothing to say there. The Go `shellchoice` gains the Windows derivation (PowerShell when found, else `%COMSPEC%`), and probes it the same way: a token in, the same token out, nothing else.
+- Doctor's Windows lines: the shell Codex would use, cmd's `AutoRun` in both hives (empty here), the stable path (a symlink, its target, or "not wired" with the reason), leftover journals, and the log directory's owner and DACL.
+- **Anything of ours that runs the cmd form writes the command line raw** (A3's trap). That is one helper in Go, used by the probe and by doctor.
+
+### B7. Trust, rollback, uninstall, gc
+
+- **Trust** is unchanged in shape: Codex's app-server, `hooks/list` and `config/batchWrite`. On Windows it runs after the registration write, as on POSIX. `scripts/codex_sandbox_tools.py` already runs there and **stays untouched in this PR**: the sync port owns it and ports it once, as `homesync codex sandbox-tools` (settled between the two designs, 2026-12-24). The table above says the same.
+    - Known fault, not to be copied by that port: a failed `icacls` or `net localgroup` is read as an empty answer today, so `~/.env` is reported "not readable from the sandbox" and a missing group as "sandbox not set up" — false OKs both. Recorded in the sync design's list of faults; the doctor agent is sending the wording.
+- **Rollback** is the journal's restore, unchanged. The `link` restore writes a link, the `file` restore writes `settings.json` or `hooks.json` back, and the mark is a file either way.
+- **Uninstall and install** keep their shape; the only Windows difference is the link adapter.
+- **gc** must skip and report a release whose `.exe` is in use. It gets that for free: deleting a running `.exe` is `Access is denied` (measured). gc catches the error, keeps the release, and prints one line naming it. It must not treat that as a failure of the run.
+- A reparse point (a symlink or a junction someone else left) must never be followed when deleting: use the same reparse-point-aware walk `tools/disk-gc/internal/folders` already has, copied rather than depended on.
+
+### B8. CI
+
+A Windows job for the Go tests of `tools/agent-hooks` (today Windows code is only vetted, in the Linux job). It runs `go test ./...` on `windows-latest` or the self-hosted Windows runner, plus the new Windows-only tests: the lock, the symlink switch under a running `.exe`, the refusal to wire when a symlink cannot be made, the job object, the DACL check, the raw cmd command line, and **the rendered exec form started through Bun**, for the release file and for the stable link (B5b).
+
+As built: the job already exists. `windows-go` in `.github/workflows/unit-test.yaml` runs `just go-test go`, which is `go test -short ./...` in every `tools/` module, so every new Windows test of this PR runs there without a new job. What it lacked was **Bun**, without which the exec-form test skips and a shortened binary name would pass CI, so `oven-sh/setup-bun` is now one of its steps. Its timeout goes from 10 to 15 minutes for the added tests.
+
+The exec-form test (`internal/registration/exec_form_windows_test.go`):
+
+- A copy of the test binary stands in for a release at `releases/<id>/agent-hook.exe`, with a symlink `current/claude/agent-hook.exe` to it. The test skips where a symlink is refused.
+- Claude's Windows registration is rendered for the link, and the `command` and `args` out of that JSON are started **through Bun**, which is what Claude itself uses. `Bun.spawnSync` throws for a program it cannot find, and the script reports that apart from a program that ran.
+- The release file is started with the same arguments. Claude's registration may name only a home's stable link, so the renderer never produces a release path; the link resolves to the release, and a release Bun cannot start would be just as dead.
+- The fixture passes a mark in the child's environment, because the stand-in is this test binary and would otherwise start itself for ever.
+- Checked that the test can fail: the same script against a copy with no `.exe` reports `not started ENOENT` (2026-12-25).
+
+### B9. The command guard's Windows gap
+
+2e.3 and 2e.4 are still not on main (see the state table). The gap stays held until the owner decides. The loss report names it, and nothing here depends on it.
+
+### PR 5's gate, as it touches Windows
+
+PR 5's condition is decided **per machine**, not by what is on main, so the gate lives in the sync itself and the Go sync port carries it over (`docs/plan/go-cli-migration.md`, 段階 3 の 4 つ目). What this PR has to make true:
+
+- A Windows home that **could not be wired** (no symlink, B2) counts as a **closed** gate. Its script registrations and its script files stay untouched, so it always holds one set of guards.
+- A Windows home that **is** wired reports the same facts as POSIX (whether G runs, the link's target, the mark, the journal), so the gate can be evaluated there at all.
+- The gate stores a list of running processes. On Windows the mark of a process is its pid and its creation `FILETIME`, unchanged (`agent-hooks-go.md`, item 5).
+- When any input of the gate cannot be read, the gate is closed.
+
+### What W1 does to the release ID
+
+An input of the release ID is the file list of `go list -deps ./cmd/agent-hook` **for the build target**, plus `go.mod` and `go.sum` (`cmd/hookrelease/build.go`, `inputs()`, with `GOOS`/`GOARCH` set from the target). So:
+
+- A change confined to `_windows.go` files (`internal/logsink/filesink_windows.go` and a new `acl_windows.go`) re-IDs **only the Windows release**. macOS and Linux machines see the same ID as before and rebuild nothing.
+- A change to a file that every target compiles (`logsink.go`, `base.go`, anything else `cmd/agent-hook` imports) re-IDs **every release on every machine**: each machine builds and switches once at its next sync, through the journal and the lock, and keeps the old release until gc.
+- `cmd/hookrelease` itself, the recipes, the Python and the docs are not inputs.
+- W1 keeps its changes inside `_windows.go` files wherever it can. **The PR text states which of the two happened, and what each machine sees at its next sync.** No new dependency (B4), because `go.mod` would re-ID everything.
+- **As built, B4 re-IDs every release on every machine.** The file log turned out to be the same code on both sides apart from its security check, so its body moved into files with no build tag (`internal/logsink/filesink.go`, `days.go`, `salt.go`). Those are inputs for every target. Each machine therefore builds and switches once at its next sync, through the journal and the lock, and keeps the old release until gc. The alternative, a second copy of 350 lines under a `_windows.go` name to spare the re-ID, buys one build and costs two places to fix every later bug.
+
+### The PRs
+
+Two, so that each is reviewable and each leaves main working.
+
+| PR | Content |
+| --- | --- |
+| W1 | The foundations, nothing wired: the lock (B1), the stable path and `hookrelease switch` on Windows (B2), the job object (B3), the file log with owner and DACL (B4), the build recipe (B5), the release binary's name (B5b), the Windows CI job (B8). Doctor gains read-only Windows lines. No home's registration changes. |
+| W2 | The wiring in Go for Claude and Codex on Windows, called from `sync_agents.py` by about 20 lines (B6); trust, install, uninstall, rollback and gc on Windows (B7); the live checks of section C. |
+
+W1 can land and be verified without touching a single agent home, which is what makes it safe to go first.
+
+## Review record
+
+Round 1 of the part B design (2026-12-24, Codex through the lead). Seven findings, all adopted.
+
+| Finding | What changed |
+| --- | --- |
+| 1, 2. The junction fallback breaks recovery (`_guard_components`, `agent_hook_wiring.py:674-678`) and gc (`release_references`, `agent_hook_sync.py:749-758`) | Dropped it. A symlink or nothing: a machine that cannot make one is not wired, keeps its scripts, and sync exits non-zero while doctor reports ERR. PR 5's gate counts "not wired" as closed, and `bootstrap.ps1` checks Developer Mode before deploying, so a new machine after PR 5 cannot end up with no guard in silence (B2) |
+| 3. The sandbox grant was given to Go in the table and left in Python in B7 | B7 wins: `codex_sandbox_tools.py` is untouched here and ported once by the sync port. Table corrected |
+| 4. The `.exe` mismatch is not handled anywhere yet, and there are more places than two | Listed every one (`build.go:239`, `check.go:67`, `switch.go:101`, `:157`, the test data; `agent_hook_wiring.py:233`, `agent_hook_sync.py:101`, `:782`, `:793`, `:802`, `:839`, `agent_hook_doctor.py:511`), corrected the sentence, and made each side derive the name from one place (B5b) |
+| 5. With `dwShareMode = 0` the holder's JSON cannot be read, so "name the holder" cannot work | Three opens, each with its own access and share mode, in a table, plus the test that a reader never makes a lock attempt fail (B1) |
+| 6. A NULL DACL grants everyone full access and passes a "no foreign entry" rule | Four cases told apart (no DACL, NULL, empty, entries); NULL means not safe. Same rule as the Jev port's key file, copied, not shared (B4) |
+| 7. A1's paste block could not show which shell Codex used, and it copied a credential | Replaced by a Go stand-in that reports its parent and grandparent image names, registered as render writes it. The owner signs in inside the throwaway home instead of copying `auth.json`, and the block ends by removing the home |
+
+Added in the same commit: PR 5's gate as a per-machine gate inside the sync (and the matching text in `agent-hooks-go.md` item 5), and what W1 does to the release ID.
+
+Round 2 (2026-12-24, a fresh subagent, since Codex was out of credits). Seven findings, all adopted: the gate must not wait before G is registered; the script files of a home go as one set; the moment G was trusted must be stored; the name of the link in B2; one more place that spelled the name; how a preview finds the path; and Developer Mode as the only fix.
+
+Round 3, the last one (2026-12-24). Four findings, all adopted:
+
+| Finding | What changed |
+| --- | --- |
+| 1. G can be trusted and disabled, and then no guard runs once the scripts are gone | The gate asks whether G **runs**, and asks again in the run that empties the script registrations |
+| 2. Nothing said where Codex's rtk and formatter move | In the one write that empties the script registrations (S4); the files go one stage later (S5) |
+| 3. A stored time and the start time of a process drift apart when the clock is corrected | The record holds a list of running processes instead, and no time is compared |
+| 4. "Nothing else spells the name" was wrong: `agent-hooks-test-installed` does | The table of B5b names it, and section C says how W2 opens the recipe on Windows |
+
+1 to 3 are in `agent-hooks-go.md`, item 5. No round is left, so PR 5 checks the gate with a Quint model and tests.
+
+## W1, as it is being built
+
+Done and green on this host (`go test ./cmd/hookrelease/`, plus `go vet` for linux and darwin):
+
+| Piece | Commits | Note |
+| --- | --- | --- |
+| The lock helpers in one file, and one place per side for the binary's name | `a4c6053d`, `2e9ff56b` | structural, then the fix |
+| The release binary's name (B5b) | `be727094`, reversed by `2e9ff56b` | `.exe` stays on Windows; everything derives it |
+| The build lock on Windows (B1) | `1b8bfbfe` | `.build.lock` inside releases, holder shares read, reporter read-only; tests with a real child process |
+| The switch on Windows, and the switch lock (B2) | `d88b5961` | the refusal is lifted; a test replaces the link while the binary it names is running; a machine that cannot make a symlink is not wired and says so |
+| The watchdog's job object (B3) | `47f8af26` | `ExecMachine.Run` starts the child, puts it in a kill-on-close job, and closes the job at the deadline; the test lets a child start a descendant and checks that the descendant stops touching its file. A deadline that passes during the start is answered as the deadline too, not as a failed assignment |
+| The file log, with the owner and the access list (B4) | `3174f7fd`, `675289ba` | the sink is one body with a per-OS security seam; Windows checks the owner and narrows a wide access list; `agent-hook log` and the four log tests of the binary now run on Windows. The second commit gives the Windows sink its own directory (`agent-hook-log`), so narrowing never reaches the releases, and accepts an allowed account as the owner |
+| The build recipe (B5) | `cb9779c6` | one `agent-hooks-build` serves both OSes; the shell line that passes the arguments on is main's |
+| The Windows CI job (B8) | `da9395e4` | `windows-go` gains Bun, so the exec-form test runs instead of skipping |
+| Doctor's read-only Windows lines | `da9395e4` | Developer Mode, cmd's `AutoRun` in both hives, and the PowerShell found |
+
+W1's parts are all in. The boundary gate now lists every decision of the module, 17 older ones included, which the tool learned to see later. W1 touches no core that a mutation sweep covers.
+
+**Doctor's Windows lines.** A `Windows` fact (`agent_hook_doctor.py`) holds three answers the machine gives about itself, read through `winreg` and `shutil.which`, with nothing written:
+
+- `AllowDevelopmentWithoutDevLicense` under `AppModelUnlock`: ERR with the Developer Mode fix when it is off, or not there (Windows writes it at the switch's first use), WARN when it cannot be read. The line never offers an elevated run (B2).
+- `AutoRun` under `Command Processor`, in HKCU and HKLM: a WARN naming the command, because the cmd launcher form runs through cmd and whatever it prints reaches a hook's output.
+- `pwsh` or `powershell` on PATH: INFO naming it, WARN when neither is there, because the registration renders for PowerShell.
+
+These lines do not need an agent home, so they come before the "no agent home" answer. On this machine they report Developer Mode on, no `AutoRun` in either hive (which matches part A), and pwsh 7.
+
+Found on the way, and fixed inside W1:
+
+- `agent_hook_release.RELEASE_FILE` was `/(?:[^/]+/)*dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook` and doctor `fullmatch`es a resolved path against it. On Windows that path is `C:/Users/...`, so it could never match: doctor would have reported "no release" for a healthy release. The pattern now takes the drive prefix and the OS's binary name, as `WINDOWS_STABLE` does.

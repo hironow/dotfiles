@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/agent-hooks/internal/logsink"
@@ -21,9 +20,6 @@ var (
 )
 
 func switchCommand(args []string) (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", errors.New("switch is not wired on Windows in PR 3")
-	}
 	flags := flag.NewFlagSet("switch", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var root, home string
@@ -72,9 +68,16 @@ func switchCommand(args []string) (string, error) {
 func switchState() (string, error) {
 	base, ok := logsink.Base(os.LookupEnv)
 	if !ok {
-		return "", errors.New("no state directory: XDG_STATE_HOME or HOME must be an absolute path")
+		return "", errors.New("no state directory: " + logsink.BaseVariables() + " must be an absolute path")
 	}
 	return filepath.Join(base, "dotfiles", "agent-hooks"), nil
+}
+
+// linkName is the name of the stable link a home's registrations run. It
+// is the release binary's own name, so one spelling runs through the
+// switch, the ownership rule, gc and doctor.
+func linkName() string {
+	return binaryName(hostTarget())
 }
 
 // switchLink points root's current/<home>/agent-hook at the release target
@@ -98,14 +101,14 @@ func switchLink(disk releaseDisk, root, home, target string) (string, error) {
 	if err := makeDirectories(disk, dir, 0o755); err != nil {
 		return "", err
 	}
-	link := filepath.Join(dir, "agent-hook")
+	link := filepath.Join(dir, linkName())
 	previous, err := os.Readlink(link)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	tmp := filepath.Join(dir, ".agent-hook-"+rand.Text())
+	tmp := filepath.Join(dir, "."+linkName()+"-"+rand.Text())
 	if err := os.Symlink(target, tmp); err != nil {
-		return "", err
+		return "", symlinkRefusal(err)
 	}
 	defer os.Remove(tmp)
 	if err := disk.Rename(tmp, link); err != nil {
@@ -154,7 +157,7 @@ func isRelease(root, target string) error {
 	if err != nil {
 		return err
 	}
-	if !stat.Mode().IsRegular() || filepath.Base(target) != "agent-hook" {
+	if !stat.Mode().IsRegular() || filepath.Base(target) != linkName() {
 		return fmt.Errorf("not a release binary: %s", target)
 	}
 	dir := filepath.Dir(target)

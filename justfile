@@ -1306,20 +1306,8 @@ agent-hooks-latency *args:
 [doc('Build a host release; also: id [--goos OS --goarch ARCH], check PATH, switch --home KEY [--root DIR] PATH.')]
 [group('agents')]
 [positional-arguments]
-[unix]
 agent-hooks-build *args:
     cd tools/agent-hooks && mise x -- go run ./cmd/hookrelease "${@:-build}"
-
-# Native Windows: the arguments are pasted into the line, because the Windows
-# shell used to hand a recipe no positional arguments. It hands them on now, so
-# this recipe could become the Unix one. `id` and a `check` path with no space
-# or quote pass through (docs/plan/agent-hooks-windows.md, B5).
-# Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).
-[doc('Windows: id [--goos OS --goarch ARCH] and check PATH (build and switch wait for the Windows PR).')]
-[group('agents')]
-[windows]
-agent-hooks-build *args:
-    cd tools/agent-hooks && mise x -- go run ./cmd/hookrelease {{ if args == "" { "build" } else { args } }}
 
 # Wire named Claude homes, or Codex (x), to the checked release.
 [group('agents')]

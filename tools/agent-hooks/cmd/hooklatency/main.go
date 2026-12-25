@@ -33,8 +33,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	config, cases, err := parse(args)
+	// The file log works on Windows now, but every sample still goes
+	// through /bin/sh (process.go), which native Windows has not.
 	if err == nil && runtime.GOOS == "windows" {
-		err = errors.New("there is no file log on Windows yet, so the log check cannot run")
+		err = errors.New("hooklatency measures through /bin/sh, which native Windows has not: run it in WSL")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "hooklatency:", err)

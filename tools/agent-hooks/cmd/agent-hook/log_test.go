@@ -36,7 +36,13 @@ func runBinaryIn(t *testing.T, bin, state string, stdin []byte, args ...string) 
 	command.Dir = t.TempDir()
 	command.Env = []string{"PATH=" + os.Getenv("PATH")}
 	if state != "" {
-		command.Env = append(command.Env, "XDG_STATE_HOME="+state, "HOME="+t.TempDir())
+		// LOCALAPPDATA is where logsink.Base looks on Windows, and
+		// XDG_STATE_HOME everywhere else.
+		command.Env = append(command.Env,
+			"XDG_STATE_HOME="+state, "LOCALAPPDATA="+state, "HOME="+t.TempDir())
+		if root, ok := os.LookupEnv("SystemRoot"); ok {
+			command.Env = append(command.Env, "SystemRoot="+root)
+		}
 	}
 	command.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
@@ -66,7 +72,7 @@ func preparedState(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
 	base, ok := logsink.Base(func(key string) (string, bool) {
-		if key == "XDG_STATE_HOME" {
+		if key == "XDG_STATE_HOME" || key == "LOCALAPPDATA" {
 			return state, true
 		}
 		return "", false
@@ -74,7 +80,11 @@ func preparedState(t *testing.T) string {
 	if !ok {
 		t.Fatal("no state directory")
 	}
-	sink, err := logsink.OpenFileSink(base, os.Getuid())
+	owner, err := logsink.CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink, err := logsink.OpenFileSink(base, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,15 +95,7 @@ func preparedState(t *testing.T) string {
 	return state
 }
 
-func skipOnWindows(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("there is no file log on Windows yet")
-	}
-}
-
 func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
-	skipOnWindows(t)
 	state := preparedState(t)
 	payload, err := harnesses.FS.ReadFile("claude/fixtures/pre-bash.json")
 	if err != nil {
@@ -105,7 +107,7 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q; want the pass", exit, stdout)
 	}
 	// then its line is in today's file there, private to the user
-	day := filepath.Join(state, "dotfiles", "agent-hooks", "logs", time.Now().UTC().Format("2006-01-02")+".jsonl")
+	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
 	data, err := os.ReadFile(day)
 	if err != nil {
 		t.Fatal(err)
@@ -120,12 +122,14 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 	if line.Harness != "claude" || line.Hook != "command-guard" || line.Outcome != "pass" || len(line.Project) != 16 {
 		t.Errorf("line %+v; want claude's command guard passing, with the project hashed", line)
 	}
-	for _, path := range []string{day, filepath.Join(state, "dotfiles", "agent-hooks", "salt")} {
+	for _, path := range []string{day, filepath.Join(logsink.Dir(state), "salt")} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		// Windows has no mode bits; there the access list is what keeps
+		// the file private, and logsink's own tests check it.
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("%s has mode %v, want 0600", path, info.Mode().Perm())
 		}
 	}
@@ -137,7 +141,6 @@ func TestEachRunLogsOneLineInTheStateDirectory(t *testing.T) {
 }
 
 func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
-	skipOnWindows(t)
 	state := preparedState(t)
 	payload, err := harnesses.FS.ReadFile("claude/fixtures/pre-bash.json")
 	if err != nil {
@@ -147,7 +150,7 @@ func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
 	if exit, _, _ := runIn(t, state, payload, "claude", "pre", "--hook", "command-guard"); exit != 0 {
 		t.Fatalf("hook run exit %d", exit)
 	}
-	day := filepath.Join(state, "dotfiles", "agent-hooks", "logs", time.Now().UTC().Format("2006-01-02")+".jsonl")
+	day := filepath.Join(logsink.LogsDir(state), time.Now().UTC().Format("2006-01-02")+".jsonl")
 	real, err := os.ReadFile(day)
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +195,6 @@ func TestAgentHookLogSummaryCountsTheDaysLines(t *testing.T) {
 }
 
 func TestAgentHookLogSummaryOfNoLogMakesNothing(t *testing.T) {
-	skipOnWindows(t)
 	state := t.TempDir()
 	// given no log yet, when the summary is asked for
 	exit, stdout, stderr := runIn(t, state, nil, "log", "--summary", "--days", "2")
@@ -217,7 +219,6 @@ func TestAgentHookLogRefusesArgumentsItDoesNotKnow(t *testing.T) {
 }
 
 func TestAgentHookLogMakesNothingWhenThereIsNoLog(t *testing.T) {
-	skipOnWindows(t)
 	state := t.TempDir()
 	// given a state directory no run has logged to, when the log is asked for
 	exit, stdout, stderr := runIn(t, state, nil, "log")
@@ -231,11 +232,10 @@ func TestAgentHookLogMakesNothingWhenThereIsNoLog(t *testing.T) {
 }
 
 func TestAgentHookLogNeedsAStateDirectory(t *testing.T) {
-	skipOnWindows(t)
 	// given neither XDG_STATE_HOME nor HOME, when the log is asked for
 	exit, stdout, stderr := runIn(t, "", nil, "log")
 	// then it says why there is none
-	if exit != 1 || stdout != "" || !strings.Contains(stderr, "no state directory") {
+	if exit != 1 || stdout != "" || !strings.Contains(stderr, "no state directory: "+logsink.BaseVariables()+" must be") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit 1 and why", exit, stdout, stderr)
 	}
 }

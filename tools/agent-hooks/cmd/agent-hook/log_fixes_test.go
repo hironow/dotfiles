@@ -14,7 +14,7 @@ import (
 
 func writeLogDay(t *testing.T, state string, day time.Time, content []byte) {
 	t.Helper()
-	logs := filepath.Join(state, "dotfiles", "agent-hooks", "logs")
+	logs := logsink.LogsDir(state)
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,6 @@ func usageLine(t *testing.T, now time.Time, harness string) []byte {
 }
 
 func TestAgentHookLogKeepsAGoodDayAfterAPartialDay(t *testing.T) {
-	skipOnWindows(t)
 	state := t.TempDir()
 	now := time.Now().UTC()
 	writeLogDay(t, state, now.AddDate(0, 0, -1), []byte("{"))
@@ -46,7 +45,6 @@ func TestAgentHookLogKeepsAGoodDayAfterAPartialDay(t *testing.T) {
 }
 
 func TestAgentHookLogSortsByTimeAndKeepsTiesInAppendOrder(t *testing.T) {
-	skipOnWindows(t)
 	state := t.TempDir()
 	now := time.Now().UTC()
 	first := time.Date(now.Year(), now.Month(), now.Day(), 1, 0, 0, 0, time.UTC)
@@ -69,7 +67,6 @@ func TestAgentHookLogSortsByTimeAndKeepsTiesInAppendOrder(t *testing.T) {
 }
 
 func TestAgentHookLogBoundsTheDayCount(t *testing.T) {
-	skipOnWindows(t)
 	for _, days := range []int{-1, 0, 1, logsink.KeepDays + 1, logsink.KeepDays + 2, 2000000000} {
 		t.Run(strconv.Itoa(days), func(t *testing.T) {
 			state := t.TempDir()

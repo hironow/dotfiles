@@ -96,6 +96,22 @@ class Log:
 
 
 @dataclass(frozen=True)
+class Windows:
+    """What a native Windows machine says about itself, read and not changed.
+
+    symlinks is whether this user may make a file symlink, which the stable
+    link needs; None when the setting could not be read. autorun holds the
+    commands cmd runs at every start, by hive, because the cmd launcher form
+    runs through one. powershell is the executable the registration renders
+    for, when it is on PATH.
+    """
+
+    symlinks: bool | None = None
+    autorun: tuple[str, ...] = ()
+    powershell: str | None = None
+
+
+@dataclass(frozen=True)
 class Facts:
     homes: tuple[Home, ...] = ()
     releases: tuple[Release, ...] = ()
@@ -107,6 +123,58 @@ class Facts:
     # registration changes sync left unfinished, by journal name.
     marks: frozenset[str] = frozenset()
     journals: tuple[str, ...] = ()
+    windows: Windows | None = None
+
+
+def _windows_lines(windows: Windows) -> list[Line]:
+    key = "agent-hook-windows"
+    lines: list[Line] = []
+    if windows.symlinks is None:
+        lines.append(
+            (
+                "WARN",
+                key,
+                (
+                    "could not read whether this machine may create a file "
+                    "symlink: turn on Developer Mode (Settings, For "
+                    "developers) before wiring"
+                ),
+            )
+        )
+    elif not windows.symlinks:
+        lines.append(
+            (
+                "ERR",
+                key,
+                (
+                    "this machine cannot create a file symlink, so agent-hook "
+                    "cannot be wired: turn on Developer Mode (Settings, For "
+                    "developers)"
+                ),
+            )
+        )
+    for command in windows.autorun:
+        lines.append(
+            (
+                "WARN",
+                key,
+                (
+                    f"cmd runs a command at every start ({command}): its "
+                    "output reaches a hook that runs through cmd"
+                ),
+            )
+        )
+    if windows.powershell is None:
+        lines.append(
+            (
+                "WARN",
+                key,
+                "no PowerShell on PATH: the registration renders for PowerShell",
+            )
+        )
+    else:
+        lines.append(("INFO", key, f"PowerShell: {windows.powershell}"))
+    return lines
 
 
 def _shell_lines(shell: Shell, *, wired: bool, guard: bool) -> list[Line]:
@@ -311,12 +379,17 @@ def _log_lines(log: Log, homes: tuple[str, ...]) -> list[Line]:
 
 
 def report(facts: Facts) -> list[Line]:
+    # The machine's own lines do not need an agent home to be true.
+    machine: list[Line] = []
+    if facts.system == "windows" and facts.windows is not None:
+        machine = _windows_lines(facts.windows)
     if not (
         facts.homes or facts.releases or facts.logs or facts.shells or facts.journals
     ):
-        # No fact at all, which gather() finds only with no agent home.
-        # doctor.sh reads exit 0 with no line as a run that failed.
-        return [
+        # No home, release, log, shell or journal, which gather() finds
+        # only with no agent home. doctor.sh reads exit 0 with no line as a
+        # run that failed.
+        return machine + [
             (
                 "INFO",
                 "agent-hook-wiring",
@@ -437,6 +510,7 @@ def report(facts: Facts) -> list[Line]:
                 if any(binary.path == log.binary for binary in home.binaries)
             )
             lines.extend(_log_lines(log, homes))
+    lines.extend(machine)
     if facts.system != "windows":
         codex = [home for home in facts.homes if home.harness == "codex"]
         for shell in facts.shells:
@@ -753,7 +827,51 @@ def gather(home: Path) -> Facts:
         system,
         marks,
         journals,
+        _gather_windows() if system == "windows" else None,
     )
+
+
+# Developer Mode's switch. Windows lets an unelevated user create a file
+# symlink only while it is on, and the stable link is a symlink.
+_DEVELOPER_MODE = (
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock",
+    "AllowDevelopmentWithoutDevLicense",
+)
+# cmd runs this at every start, in either hive. The cmd launcher form runs
+# through cmd, so whatever it prints reaches a hook's output.
+_COMMAND_PROCESSOR = r"SOFTWARE\Microsoft\Command Processor"
+
+
+def _gather_windows() -> Windows:
+    """Read what this Windows machine says about itself. Nothing is written."""
+    if sys.platform != "win32":  # for the type checker: winreg is Windows'
+        return Windows()
+    import winreg
+
+    symlinks: bool | None
+    path, name = _DEVELOPER_MODE
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+            value, _ = winreg.QueryValueEx(key, name)
+        symlinks = bool(value)
+    except FileNotFoundError:
+        symlinks = False  # Windows writes the value at the switch's first use.
+    except OSError:
+        symlinks = None
+    autorun = []
+    for hive, label in (
+        (winreg.HKEY_CURRENT_USER, "HKCU"),
+        (winreg.HKEY_LOCAL_MACHINE, "HKLM"),
+    ):
+        try:
+            with winreg.OpenKey(hive, _COMMAND_PROCESSOR) as key:
+                value, _ = winreg.QueryValueEx(key, "AutoRun")
+        except OSError:
+            continue
+        if isinstance(value, str) and value.strip():
+            autorun.append(f"{label}: {value.strip()}")
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    return Windows(symlinks=symlinks, autorun=tuple(autorun), powershell=powershell)
 
 
 def _marks_and_journals(

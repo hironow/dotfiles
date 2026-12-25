@@ -1,12 +1,11 @@
 """`just agent-hooks-build` hands its arguments to hookrelease.
 
 The recipe once pasted its arguments into the command line unquoted, so a
-release path holding a space split in two (PR 3c's design review). On Unix it
-now takes them as positional arguments. Native Windows keeps the pasted form
-in a `[windows]` recipe of the same name, written when the Windows `set shell`
-handed a recipe no positional arguments (it hands them on now); there `id` and
-a plain `check` path must still pass through (PR 3c's code review). The unit-test workflow's
-windows-jev job runs this file on Windows.
+release path holding a space split in two (PR 3c's design review). It now
+takes them as positional arguments on every OS: the Windows `set shell`
+hands on what just appends after the recipe text (Windows plan, B5), so one
+recipe serves both. The unit-test workflow's windows-jev job runs this file
+on Windows.
 
 A stub `mise` first on PATH, a POSIX sh script that Git's sh also runs,
 records the argv the recipe gives it, so no Go and no build run here.
@@ -15,7 +14,6 @@ records the argv the recipe gives it, so no Go and no build run here.
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -61,10 +59,6 @@ def _recipe_argv(tmp_path: Path, *args: str) -> list[str]:
     return record.read_text(encoding="utf-8").splitlines()
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the Windows recipe pastes its arguments into the line (Windows plan, B5)",
-)
 def test_a_path_with_a_space_quote_and_dollar_stays_one_argument(
     tmp_path: Path,
 ) -> None:
@@ -91,6 +85,6 @@ def test_the_list_describes_the_recipe(tmp_path: Path) -> None:
     done, _ = _just(tmp_path, "--list")
     assert done.returncode == 0, done.stderr
     listed = [line for line in done.stdout.splitlines() if "agent-hooks-build" in line]
-    usage = "# Windows: id" if sys.platform == "win32" else "# Build a host release"
+    usage = "# Build a host release"
     assert len(listed) == 1, listed
     assert usage in listed[0], listed

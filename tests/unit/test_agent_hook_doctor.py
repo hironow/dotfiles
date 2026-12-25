@@ -9,6 +9,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1517,3 +1518,61 @@ def test_gather_reads_the_codex_mark(isolated: Path) -> None:
     (isolated / "custom-codex").mkdir()
     facts = check.gather(isolated)
     assert facts.marks == frozenset({"codex"})
+
+
+def test_windows_lines_are_only_on_windows() -> None:
+    facts = check.Facts(windows=check.Windows(symlinks=True))
+    assert _lines(facts, "windows") == []
+
+
+def test_a_machine_without_symlinks_cannot_be_wired() -> None:
+    facts = check.Facts(system="windows", windows=check.Windows(symlinks=False))
+    level, detail = _lines(facts, "windows")[0]
+    assert level == "ERR"
+    assert "Developer Mode" in detail
+    assert "elevated" not in detail
+
+
+def test_an_unreadable_symlink_setting_is_a_warning() -> None:
+    facts = check.Facts(system="windows", windows=check.Windows(symlinks=None))
+    assert _lines(facts, "windows")[0][0] == "WARN"
+
+
+def test_a_cmd_autorun_command_is_a_warning_naming_it() -> None:
+    facts = check.Facts(
+        system="windows",
+        windows=check.Windows(symlinks=True, autorun=("HKCU: chcp 65001",)),
+    )
+    levels = [line for line in _lines(facts, "windows") if line[0] == "WARN"]
+    assert levels and "chcp 65001" in levels[0][1]
+
+
+def test_the_powershell_found_is_reported_and_its_absence_warned() -> None:
+    found = check.Facts(
+        system="windows",
+        windows=check.Windows(symlinks=True, powershell="C:/pwsh.exe"),
+    )
+    assert ("INFO", "PowerShell: C:/pwsh.exe") in _lines(found, "windows")
+    missing = check.Facts(system="windows", windows=check.Windows(symlinks=True))
+    assert [line for line in _lines(missing, "windows") if line[0] == "WARN"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows registry")
+@pytest.mark.parametrize(
+    ("problem", "symlinks"), [(FileNotFoundError, False), (PermissionError, None)]
+)
+def test_a_missing_developer_mode_value_means_it_is_off(
+    monkeypatch: pytest.MonkeyPatch, problem: type[OSError], symlinks: bool | None
+) -> None:
+    """Windows writes the value when a person first uses the switch, so a
+    machine without the value has Developer Mode off. Only a value that
+    cannot be read is unknown."""
+
+    def open_key(*_args: object) -> None:
+        raise problem
+
+    registry = SimpleNamespace(
+        OpenKey=open_key, HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2
+    )
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    assert check._gather_windows().symlinks is symlinks
