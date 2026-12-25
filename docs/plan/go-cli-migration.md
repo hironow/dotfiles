@@ -1090,6 +1090,12 @@ commit でいうと、1 から 5 と 7、8、10 は Jev を待たない。6 は 
 | 鍵があると、上の全部が成り立つ | 全状態の検査(209,952 状態) |
 | `next` を store から計算するか、復旧で `next` を `fingerprint` にしないと、自分の複製を人のものと取り違える | 反例(2026-12-25、commit 5 のモデルで見つけ、設計に足した) |
 
+**実装の後に足したこと**(2026-12-25、#841 のレビュー)。
+
+- **何も無い consumer に link を置くときは、置き換えをしない。** 1 回の操作で済み、link は先を見れば自分のものと分かるので、記録も要らない。初回の配置が速くなる(前は skill ごとに記録を書いて、disk に届くのを待っていた)。
+- **書きかけを消す。** 落ちた回は、記録の下書き(`.skills-lock-state.json.<数字>.new`)と、link を試した名前(`.skills-lock-probe-<16 桁>`)を残す。鍵を取って記録を読んだ後に、名前の形と種類(下書きはファイル、試した名前は link)の両方が合うものだけを消す。
+- **store と home は、link の先で見る。** 先が無い link や、ファイルへの link は、skill でも home でもない。`restore` が入れ直せる。
+
 #### 本 2: plugin の移行の記録
 
 `visit_home`(`scripts/claude_plugins.py:468`)は、「移行の plugin を全部止めた」と確かめた後に、`claude-plugins.sync-state.json` を `write_text` で直接書く。

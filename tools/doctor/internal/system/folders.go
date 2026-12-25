@@ -30,6 +30,9 @@ func (Folders) WriteFile(path string, text []byte) error {
 		return err
 	}
 	_, err = draft.Write(text)
+	if old, errOld := os.Stat(path); errOld == nil {
+		err = errors.Join(err, draft.Chmod(old.Mode().Perm()))
+	}
 	// The rename must not reach the disk before the text does.
 	err = errors.Join(err, draft.Sync(), draft.Close())
 	if err == nil {
@@ -67,10 +70,25 @@ func (Folders) KindOf(path string) (skills.Kind, error) {
 	if info, err = os.Stat(path); err != nil {
 		return skills.File, nil //nolint:nilerr // something stands there, and it is no folder.
 	}
-	if info.IsDir() {
-		return skills.Folder, nil
+	return folderOrFile(info), nil
+}
+
+func (Folders) LeadsTo(path string) (skills.Kind, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return skills.Nothing, nil
 	}
-	return skills.File, nil
+	if err != nil {
+		return skills.Nothing, err
+	}
+	return folderOrFile(info), nil
+}
+
+func folderOrFile(info fs.FileInfo) skills.Kind {
+	if info.IsDir() {
+		return skills.Folder
+	}
+	return skills.File
 }
 
 func (Folders) SameFolder(a, b string) bool {

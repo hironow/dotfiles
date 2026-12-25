@@ -7,6 +7,27 @@ import (
 	"github.com/hironow/dotfiles/tools/doctor/internal/skills"
 )
 
+// Only dump can do without the declaration: it writes it.
+func TestDumpMayStartWithoutADeclaration(t *testing.T) {
+	if records, err := (skills.Command{Name: skills.Dump}).Declared(nil); records != nil || err != nil {
+		t.Errorf("dump declares %+v (%v)", records, err)
+	}
+	for _, name := range []string{skills.Restore, skills.Place, skills.Update, skills.Check} {
+		if _, err := (skills.Command{Name: name}).Declared(nil); err == nil || err.Error() != "there is no such file, or nothing in it" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{skills.Dump, skills.Check} {
+		if _, err := (skills.Command{Name: name}).Declared([]byte("{")); err == nil {
+			t.Errorf("%s took half a declaration", name)
+		}
+		records, err := (skills.Command{Name: name}).Declared([]byte(`{"skills": []}`))
+		if records == nil || err != nil {
+			t.Errorf("%s: %+v (%v)", name, records, err)
+		}
+	}
+}
+
 func TestParseArguments(t *testing.T) {
 	for line, wanted := range map[string]skills.Command{
 		"place":                           {Name: skills.Place, Root: "."},

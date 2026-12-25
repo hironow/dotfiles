@@ -109,7 +109,12 @@ func (t *tool) do(command skills.Command) int {
 	if command.Rex() {
 		return t.rex(command.RexArguments(), false)
 	}
-	declared, err := t.declared()
+	raw, err := t.disk.ReadFile(t.inRoot(skills.Declaration))
+	if err != nil {
+		t.warn("❌ cannot read %s: %v", skills.Declaration, err)
+		return 1
+	}
+	declared, err := command.Declared(raw)
 	if err != nil {
 		t.warn("❌ cannot read %s: %v", skills.Declaration, err)
 		return 1
@@ -136,14 +141,6 @@ func (t *tool) inRoot(name string) string { return filepath.Join(t.root, filepat
 
 func (t *tool) inHome(name string) string { return filepath.Join(t.user, filepath.FromSlash(name)) }
 
-func (t *tool) declared() ([]skills.Record, error) {
-	raw, err := t.disk.ReadFile(t.inRoot(skills.Declaration))
-	if err != nil {
-		return nil, err
-	}
-	return skills.ParseDeclaration(raw)
-}
-
 // installed reads the skills CLI's lock.
 func (t *tool) installed() ([]skills.Installed, error) {
 	raw, err := t.disk.ReadFile(t.inHome(skills.MachineLock))
@@ -158,7 +155,7 @@ func (t *tool) stored() (map[string]bool, error) {
 	folders := map[string]bool{}
 	names, err := t.disk.List(t.inHome(skills.Store))
 	for _, name := range names {
-		kind, errKind := t.disk.KindOf(filepath.Join(t.inHome(skills.Store), name))
+		kind, errKind := t.disk.LeadsTo(filepath.Join(t.inHome(skills.Store), name))
 		if errKind == nil && kind.HoldsSkill(name) {
 			folders[name] = true
 		}

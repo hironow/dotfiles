@@ -77,6 +77,18 @@ func ParseArguments(args []string) (Command, error) {
 // Rex says whether the command goes to Rex's own CLI.
 func (c Command) Rex() bool { return strings.HasPrefix(c.Name, "rex-") }
 
+// Declared reads the declaration for this command. Only dump can do without
+// the file: it writes it.
+func (c Command) Declared(raw []byte) ([]Record, error) {
+	switch {
+	case len(raw) > 0:
+		return ParseDeclaration(raw)
+	case c.Name == Dump:
+		return nil, nil
+	}
+	return nil, errors.New("there is no such file, or nothing in it")
+}
+
 // One says whether the command is about one declared skill.
 func (c Command) One() bool { return c.Only != "" }
 

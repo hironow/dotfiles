@@ -76,6 +76,7 @@ cmd/skills-lock/main.go	tool.attach	err == nil && code == 0	branch	A child worke
 cmd/skills-lock/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
 cmd/skills-lock/main.go	tool.place	report.ExitCode()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
 cmd/skills-lock/main.go	tool.place	report.Messages()	pingpong	Prints the report that the core wrote after every home was done, and returns its exit code.
+cmd/skills-lock/place.go	home.dropScraps	h.report.Failed(h.folder+"/"+name, err)	pingpong	The core knew the leftover of a killed run by its name and kind; one that cannot be removed is reported.
 cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
 cmd/skills-lock/place.go	home.find	err != nil || kind != skills.Folder || found.ShowsStore	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
 cmd/skills-lock/place.go	home.find	kind != skills.Folder	branch	Only a folder of the home itself has a mark to take: a link shows what it leads to, and the store is not compared with itself.
@@ -145,12 +146,12 @@ gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; 
 integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
 internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
 internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.
-internal/system/folders.go	Folders.KindOf	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/system/folders.go	Folders.KindOf	info.Mode()&fs.ModeSymlink != 0	branch	Translates what the file system says into the core's words.
 internal/system/folders.go	Folders.SameFolder	errA == nil && errB == nil && os.SameFile(one, other)	branch	Only the file system knows whether two paths lead to one folder.
 internal/system/folders.go	filesUnder	!info.IsDir()	branch	Walks into folders and lists files; the core picks among them and sorts them.
 internal/system/folders.go	filesUnder	if !info.IsDir()	nesting	Walks into folders and lists files; the core picks among them and sorts them.
 internal/system/folders.go	filesUnder	range below	nesting	Walks into folders and lists files; the core picks among them and sorts them.
+internal/system/folders.go	folderOrFile	info.IsDir()	branch	Translates what the file system says into the core's words.
 internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0)	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.

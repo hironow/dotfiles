@@ -85,6 +85,7 @@
 | 片付け | `recovery` | `tools/doctor/internal/skills/placement.go` | `) RepairOf(seen Leftovers) Repair` |
 | 配置の鍵 | `placeLock` | `tools/doctor/internal/skills/placement.go` | `= ".skills-lock.lock"` |
 | 配置の停止 | `placeInterruption` | `tools/doctor/cmd/skills-lock/place_test.go` | `func TestAPlaceStoppedAnywhereIsPutRightByTheNextRun(` |
+| 書きかけ | `scrap` | `tools/doctor/internal/skills/placement.go` | `func Scrap(` |
 | 移行 | `migration` | `tools/doctor/internal/plugins/declaration.go` | `type Migration struct` |
 | 確認 | `confirmation` | `tools/doctor/internal/plugins/record.go` | `stillOn := slices.ContainsFunc(migration.Plugins` |
 | 移行の記録 | `migrationRecord` | `tools/doctor/internal/plugins/record.go` | `func ParseRecord(` |

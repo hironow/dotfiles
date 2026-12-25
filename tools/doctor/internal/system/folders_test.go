@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/skills"
@@ -115,10 +116,18 @@ func TestKindOfDoesNotFollowALink(t *testing.T) {
 		}
 	}
 	link(t, "folder", filepath.Join(root, "to-folder"))
+	link(t, "file", filepath.Join(root, "to-file"))
 	link(t, "gone", filepath.Join(root, "to-nothing"))
-	for _, name := range []string{"to-folder", "to-nothing"} {
-		if got, err := disk.KindOf(filepath.Join(root, name)); got != skills.Link || err != nil {
+	for name, behind := range map[string]skills.Kind{
+		"to-folder": skills.Folder, "to-file": skills.File, "to-nothing": skills.Nothing,
+		"folder": skills.Folder, "file": skills.File, "gone": skills.Nothing,
+	} {
+		path := filepath.Join(root, name)
+		if got, err := disk.KindOf(path); strings.HasPrefix(name, "to-") && (got != skills.Link || err != nil) {
 			t.Errorf("%s is a %v (%v)", name, got, err)
+		}
+		if got, err := disk.LeadsTo(path); got != behind || err != nil {
+			t.Errorf("%s leads to a %v (%v), want %v", name, got, err, behind)
 		}
 	}
 	if !disk.SameFolder(filepath.Join(root, "folder"), filepath.Join(root, "to-folder")) {
@@ -186,6 +195,27 @@ func TestReadFileAndWriteFile(t *testing.T) {
 	}
 	if names, err := disk.List(filepath.Join(root, "gone")); names != nil || err != nil {
 		t.Errorf("no folder lists %q (%v)", names, err)
+	}
+}
+
+func TestWriteFileKeepsTheModeOfTheFileItReplaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such modes")
+	}
+	path := filepath.Join(t.TempDir(), "declaration.json")
+	mode := func() os.FileMode {
+		info, err := os.Stat(path)
+		must(t, err)
+		return info.Mode().Perm()
+	}
+	must(t, disk.WriteFile(path, []byte("one")))
+	if got := mode(); got != 0o600 {
+		t.Errorf("a new file has the mode %v", got)
+	}
+	must(t, os.Chmod(path, 0o644))
+	must(t, disk.WriteFile(path, []byte("two")))
+	if got := mode(); got != 0o644 {
+		t.Errorf("the file that was there has the mode %v now", got)
 	}
 }
 
