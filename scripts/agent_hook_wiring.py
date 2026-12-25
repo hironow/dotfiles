@@ -209,6 +209,7 @@ def write_whole(disk: Disk, path: Path, data: bytes) -> None:
 STATE_MODE = 0o700
 LINK_MODE = 0o755
 
+
 def ensure_directories(disk: Disk, path: Path, *, mode: int) -> None:
     """Create each missing directory, with mode (less the umask), and durably
     publish it in its parent."""
