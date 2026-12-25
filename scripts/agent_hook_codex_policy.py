@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 type Hooks = dict[str, list[dict]]
 
-_GUARD = re.compile(r"--hook (files-guard|secrets-guard|command-guard)(\s|$)")
+# after the name comes ` ||` in the sh form, and `;` in the PowerShell form
+_GUARD = re.compile(r"--hook (files-guard|secrets-guard|command-guard)([\s;]|$)")
 # G is whole when it runs each of these once (PR 5 removes the scripts on it)
 GUARDS = ("files-guard", "secrets-guard", "command-guard")
 SCRIPT, BINARY = "script", "binary"

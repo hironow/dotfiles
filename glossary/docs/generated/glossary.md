@@ -217,3 +217,48 @@
 | 証明済み | 一時ファイルに書いてから rename すれば、書きかけのものは残らない | deploy, 中断 | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.noTornWrite` |
 | 証明済み | 一時ファイルに書いてから rename すれば、どこで中断しても、もう一度動かせば直る | deploy, 中断, 人のファイル | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.rerunRecovers` |
 
+## hooks の切り替え
+
+### 用語
+
+| 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
+|---|---|---|---|---|---|
+| release | `release` | home | source から作った agent-hook の 1 版。`releases/<ID>/agent-hook`(Windows では `.exe` が付く)。ID は source から決まり、作った後は書き換えない |  |  |
+| 固定の link | `stableLink` | home | home ごとに 1 つの symlink。`current/<home>/agent-hook`。指す先は release だけである。新しい release に替えるとき、変わるのはこの link で、登録は変わらない | release |  |
+| 登録 | `registration` | home | その home の harness が、いつ何を動かすかの宣言。Claude では `settings.json`、Codex では `hooks.json` の、`hooks` の値。この仕事が書くのは、この値だけである |  |  |
+| hook の組 | `hookGroup` | home | 登録の中の 1 件。どの道具に当てるか(matcher)と、動かす command の並び。だれのものかは、この単位で決める | 登録 |  |
+| script の hook | `scriptHooks` | home | home の `hooks/` に置いた script を動かす、我々の組。計画では F と書く | hook の組 |  |
+| agent-hook の hook | `guards` | home | 固定の link を通して agent-hook を動かす、我々の組。Codex では、いまは守りの 3 つ(files、secrets、command)だけで、計画では G と書く | hook の組, 固定の link |  |
+| 人の組 | `personsGroup` | home | 我々のものでない組。人や、ほかの道具の installer が書いた。我々の command と別の command が混ざった組も、我々が書かない項目の在る組も、人のものとする。位置も中身も変えない | hook の組, script の hook, agent-hook の hook |  |
+| rtk 自身の組 | `retiredGroup` | home | `rtk init` が書く組。我々の hook が代わりをするので、見つけたら外す | hook の組 |  |
+| つないだ home | `wired` | home | 登録に agent-hook の hook が在る home | agent-hook の hook |  |
+| 信頼 | `trust` | home | Codex が、組の位置と中身の hash ごとに持つ許し。許しの無い組は動かない。始まった thread は、始まったときの許しを使い続ける。だから Codex では、残す組の位置を変えない | hook の組 |  |
+| sync | `sync` | home | `just sync-agents` の 1 回。home ごとに、いまの姿と release の有無から、することを決める。前に取り外した home は、つながない | つないだ home, release |  |
+| 取り付け | `install` | home | `just agent-hooks-install`。取り外した home も、つなぐ。release が無ければ、何もせずに止まる | つないだ home, release |  |
+| 取り外し | `uninstall` | home | `just agent-hooks-uninstall`。登録を script の hook に戻し、外した印を付ける。release は要らない | script の hook, つないだ home |  |
+| 外した印 | `uninstallMark` | home | 取り外した home に付ける、空のファイル。`uninstalled/<home>`。在る間、sync はその home をつながない。取り付けが消す | 取り外し, 取り付け |  |
+| 据え置き | `keep` | home | release を用意できないとき、つないだ home の登録をそのまま残すこと。つないでいない home には、script の hook を置く。どちらでも、守りの無い home にはならない | つないだ home, release, script の hook |  |
+| 切り替え | `switch` | switching | 1 つの home の、固定の link、登録、外した印を、新しい姿にそろえること。3 つは 1 度には変えられないので、段に分ける | 固定の link, 登録, 外した印 |  |
+| 段 | `stage` | switching | 切り替えの 1 歩。link、登録(file)、外した印(mark)、確かめる(verify)の順に進む。link が先なのは、登録が agent-hook を指すときに、link の先が必ず在るようにするためである | 切り替え |  |
+| 切り替えの記録 | `journal` | switching | `switch-<home>.json`。3 つのものの前の値と後の値、使う release、いまの段を持つ。段ごとに、変える前に書く。切り替えが終わると消す。在ることが、終わっていない切り替えの在る証拠である | 切り替え, 段, release |  |
+| 復元 | `restore` | switching | 切り替えを、進んだのと逆の順に、前の値へ戻すこと。登録では `hooks` の値だけを戻し、同じファイルのほかの項目は、いまのまま残す。登録がもう前の値でも後の値でもなければ、人が直したものなので、書かずに止まる | 切り替えの記録, 段 |  |
+| 決着 | `settlement` | switching | 残っている切り替えの記録を、次の回が、ほかの何よりも先に終わらせること。確かめる段まで進み、確かめられれば、進めて記録を消す。そうでなければ復元する。決められなければ、記録を残して止まり、人に知らせる | 切り替えの記録, 復元 |  |
+| 切り替えの停止 | `switchInterruption` | switching | 切り替えが、どこかの段で止まること。process が落ちる、machine が落ちる、人が止める、書き込みが失敗する、のどれでも起きる。harness は止まらず、そのときの登録で動き続ける | 切り替え, 段 |  |
+| 切り替えの鍵 | `switchLock` | switching | 切り替えと release の掃除を、machine で同時に 1 つに限るもの。`switch.lock`。決着の前に取り、sync が記録を書き終えるまで持つ。process が終わるか落ちると、OS が外す | 決着 |  |
+| release の掃除 | `releaseCleanup` | switching | `just agent-hooks-gc`。どの固定の link も、登録も、切り替えの記録も名指さない release を消すこと。ID がどこかに書いてあれば、残す | release, 固定の link, 登録, 切り替えの記録 |  |
+
+### 主張
+
+| 判定 | 主張 | 用語 | 証拠 |
+|---|---|---|---|
+| 証明済み | 用語集に、ID の重なり、無い語への参照、循環する定義は無い | release, 登録, 切り替え | Lean: `Glossary.HookWiring.terms_wellFormed` |
+| 証明済み | 外した印の在る home を、sync はつながない(コードから写した判定で確かめた) | sync, 外した印, つないだ home | Lean: `Glossary.HookWiring.sync_never_wires_a_marked_home` |
+| 証明済み | release を用意できない sync は、印の無い、つないだ home を据え置く(コードから写した判定で確かめた) | sync, 据え置き, つないだ home, release | Lean: `Glossary.HookWiring.a_wired_home_is_kept_without_a_release` |
+| 証明済み | 取り外しがすることは、release が在るかどうかで変わらない(コードから写した判定で確かめた) | 取り外し, release | Lean: `Glossary.HookWiring.uninstall_needs_no_release` |
+| 証明済み | 段ごとに切り替えの記録を先に書けば、どこで止まっても、決着の後の home は、前の姿か後の姿のどちらかである。間の姿は残らない | 切り替え, 切り替えの記録, 決着, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.oldOrNew` |
+| 証明済み | link を登録より先に変えれば、どこで止まっても、agent-hook を指す登録の先には、必ず release が在る | 段, 固定の link, agent-hook の hook, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.guardsNameARelease` |
+| 証明済み | 登録を書く前に、いまの値が記録にある値かを確かめれば、人がいつ登録を直しても、その直しは消えない(確かめることと書くことの間は、無いものとみなす) | 登録, 復元, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.personsEditKept` |
+| 反例あり | 記録を書かない切り替えでも、止まった後の home は、前の姿か後の姿のどちらかである | 切り替え, 切り替えの記録, 切り替えの停止 | Quint 反例: `Spec/hook_switch.qnt` `switch_without_journal.oldOrNew` |
+| 反例あり | 登録を link より先に変えても、agent-hook を指す登録の先には、必ず release が在る | 段, 固定の link, agent-hook の hook | Quint 反例: `Spec/hook_switch.qnt` `switch_registers_first.guardsNameARelease` |
+| 反例あり | 登録を確かめずに書いても、人の直しは消えない | 登録, 復元 | Quint 反例: `Spec/hook_switch.qnt` `switch_writes_blindly.personsEditKept` |
+

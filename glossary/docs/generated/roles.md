@@ -116,3 +116,32 @@
 | 証明済み | 一時ファイルに書いてから rename すれば、書きかけのものは残らない | deploy, 中断 | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.noTornWrite` |
 | 証明済み | 一時ファイルに書いてから rename すれば、どこで中断しても、もう一度動かせば直る | deploy, 中断, 人のファイル | Quint + TLC 全状態: `Spec/extension_placement.qnt` `owned.rerunRecovers` |
 
+## hooks の切り替え
+
+<!-- stop-scene: ok; modelled -->
+<!-- roles-tagged: 5 -->
+
+停止の場面: 検査モデルにした。支える主張を下に載せる。
+
+| 役割 | 用語 |
+|---|---|
+| 資源 (Resource) | 登録 |
+| 仮確保 (Hold) | 切り替えの鍵 |
+| 外部の確認 (External confirmation) | 信頼 |
+| 権利 (Entitlement) | なし |
+| 停止 (Stop) | 切り替えの停止 |
+| 計画停止 (Planned stop) | なし |
+| 期限 (Deadline) | なし |
+| 代わりの経路 (Fallback channel) | 据え置き |
+| 供給の取り消し (Supply cancellation) | なし |
+| 振替 (Reallocation) | なし |
+
+### 停止についての主張
+
+| 判定 | 主張 | 用語 | 証拠 |
+|---|---|---|---|
+| 証明済み | 段ごとに切り替えの記録を先に書けば、どこで止まっても、決着の後の home は、前の姿か後の姿のどちらかである。間の姿は残らない | 切り替え, 切り替えの記録, 決着, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.oldOrNew` |
+| 証明済み | link を登録より先に変えれば、どこで止まっても、agent-hook を指す登録の先には、必ず release が在る | 段, 固定の link, agent-hook の hook, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.guardsNameARelease` |
+| 証明済み | 登録を書く前に、いまの値が記録にある値かを確かめれば、人がいつ登録を直しても、その直しは消えない(確かめることと書くことの間は、無いものとみなす) | 登録, 復元, 切り替えの停止 | Quint + TLC 全状態: `Spec/hook_switch.qnt` `switch_journaled.personsEditKept` |
+| 反例あり | 記録を書かない切り替えでも、止まった後の home は、前の姿か後の姿のどちらかである | 切り替え, 切り替えの記録, 切り替えの停止 | Quint 反例: `Spec/hook_switch.qnt` `switch_without_journal.oldOrNew` |
+

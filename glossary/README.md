@@ -1,6 +1,6 @@
 # 用語集: machine に書き込む仕事
 
-この repo の道具のうち、途中で止まると困る仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。用語集は 2 つある。
+この repo の道具のうち、途中で止まると困る仕事の言葉と、その約束を集めたもの。言葉は Lean、動きのモデルは Quint で書き、機械で確かめる。用語集は 4 つある。次の 2 つは上から順に説明する。残りの 2 つ(Jev の起動、hooks の切り替え)は、下に節がある。
 
 - **runner と disk の掃除:** self-hosted の GitHub Actions runner がある machine で、たまったフォルダー、container、image を消す仕事。
 - **agent home への書き込み:** skill を各 agent home に置く仕事と、plugin の移行を済ませたと記録する仕事。
@@ -65,6 +65,28 @@ Pi の home への拡張の置き方をモデルにする。分かったこと�
 - 到達したのは段階 1。段階 2 と段階 3 は、していない。
 - **停止**(中断)は、この用語集の中でモデルにしている。
 
+## hooks の切り替え
+
+`Glossary/HookWiring.lean` は、1 つの home の hook を script から agent-hook に切り替え、また戻すときの
+言葉を集めたもの。`Spec/hook_switch.qnt` が、1 つの home の切り替えをモデルにする。どの段でも止まり、
+人はいつでも登録を直す。
+
+| 設計 | 決着の後は、前の姿か後の姿 | 登録の先に必ず release が在る | 人の直しは消えない |
+| --- | --- | --- | --- |
+| 段ごとに記録を先に書き、link を先に変え、登録は確かめてから書く(**いまの設計**) | 成り立つ | 成り立つ | 成り立つ |
+| 記録を書かない | 反例 | — | — |
+| 登録を link より先に変える | — | 反例 | — |
+| 登録を確かめずに書く | — | — | 反例 |
+
+「—」は、その設計では確かめていない。限界は 2 つある。
+
+- 確かめることと書くことの間は、無いものとみなした。その一瞬に人が書いた直しは、消えうる。
+- 1 つの home の切り替えだけを見た。script を消してよいかを決める gate は、まだ入っていない
+  ([計画](../docs/plan/agent-hooks-go.md)の PR 5 で足す)。
+
+始点は「コードはあるが、用語集が無い」(B)。`scripts/agent_hook_*.py` と `scripts/sync_agents.py` を
+`main` の `26f9fe1e` で読んだ。到達したのは段階 1。
+
 ## 使い方
 
 repo の root で動かす。Lean 4(version は `lean-toolchain`)、Java、Quint(version は `quint-version`)、Apalache、ripgrep が要る。
@@ -81,7 +103,7 @@ just glossary anchor-check  # 用語が指すコードが、まだ在るかだ�
 
 | 種類 | 場所 | 書く人 |
 | --- | --- | --- |
-| 用語、主張、証明 | `Glossary/DiskCleanup.lean`、`Glossary/AgentHomeWrites.lean`、`Glossary/JevLaunch.lean` | 人か agent |
+| 用語、主張、証明 | `Glossary/DiskCleanup.lean`、`Glossary/AgentHomeWrites.lean`、`Glossary/JevLaunch.lean`、`Glossary/HookWiring.lean` | 人か agent |
 | モデル | `Spec/*.qnt`、`Spec/tests.txt` | 人か agent |
 | この文書と `docs/findings*.md` | `README.md`、`docs/` | 人か agent |
 | 一覧の文書 | `docs/generated/` | `just glossary generate` だけ |

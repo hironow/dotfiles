@@ -29,7 +29,9 @@ func ownedPath(layouts []string) string {
 	return `/(?:[^/]+/)*dotfiles/agent-hooks/(?:` + strings.Join(alternatives, "|") + `)/agent-hook`
 }
 
-var drivePath = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+// OnDrive reports whether path starts at a drive's root, as an absolute path
+// on Windows does. A share is not on a drive.
+func OnDrive(path string) bool { return regexp.MustCompile(`^[A-Za-z]:[/\\]`).MatchString(path) }
 
 // Check says why a registration may not name binary, or nil. os is the
 // target's name (linux, darwin, windows), shell is how the harness runs the
@@ -44,7 +46,7 @@ func Check(binary, os, shell string, layouts []string) error {
 	owned := ownedPath(layouts)
 	path, layout := binary, regexp.MustCompile(`^`+owned+`$`)
 	if os == "windows" {
-		if !drivePath.MatchString(path) {
+		if !OnDrive(path) {
 			return errors.New("windows binary path must be absolute with a drive letter; UNC paths are refused")
 		}
 		if !strings.HasSuffix(path, ".exe") {

@@ -120,3 +120,35 @@
 | 鍵の受け渡し | `keyHandoff` | `tools/jev/launch.go` | `func (w World) extensionReady() bool {` |
 | effort の決め方 | `effortChoice` | `tools/jev/internal/effort/effort.go` | `func FromAnswers(` |
 
+## hooks の切り替え
+
+| 用語 | ID | ファイル | そこにあるべき文字列 |
+|---|---|---|---|
+| release | `release` | `tools/agent-hooks/internal/releasestore/switch.go` | `func isRelease(` |
+| release | `release` | `scripts/agent_hook_wiring.py` | `def release_target(` |
+| 固定の link | `stableLink` | `tools/agent-hooks/internal/binarypath/binarypath.go` | ``current/[a-z0-9-]+`` |
+| 固定の link | `stableLink` | `scripts/agent_hook_wiring.py` | `def link(self, key: str) -> Path:` |
+| 登録 | `registration` | `scripts/agent_hook_sync.py` | `registration: str = "settings.json"` |
+| 登録 | `registration` | `scripts/sync_agents.py` | `registration="hooks.json"` |
+| hook の組 | `hookGroup` | `scripts/sync_agents.py` | `def _is_managed_hook_block(` |
+| script の hook | `scriptHooks` | `scripts/sync_agents.py` | `marker = f"{agent.directory.as_posix()}/hooks/"` |
+| agent-hook の hook | `guards` | `scripts/sync_agents.py` | `def _runs_agent_hook_release(` |
+| agent-hook の hook | `guards` | `scripts/agent_hook_codex_policy.py` | `GUARDS = ("files-guard", "secrets-guard", "command-guard")` |
+| 人の組 | `personsGroup` | `scripts/agent_hook_codex_policy.py` | `raise PlacementInvalid(f"user group {event}[{index}] moved or changed")` |
+| rtk 自身の組 | `retiredGroup` | `scripts/sync_agents.py` | `def _is_retired_hook_block(` |
+| つないだ home | `wired` | `scripts/sync_agents.py` | `def wired_from(settings: dict) -> bool:` |
+| 信頼 | `trust` | `scripts/codex_hooks_trust.py` | `def problems(` |
+| sync | `sync` | `scripts/agent_hook_policy.py` | `def _decision(` |
+| 取り付け | `install` | `scripts/agent_hook_policy.py` | `if operation == "install":` |
+| 取り外し | `uninstall` | `scripts/agent_hook_policy.py` | `if operation == "uninstall":` |
+| 外した印 | `uninstallMark` | `scripts/agent_hook_wiring.py` | `return self.state / "uninstalled" / _home_key(key)` |
+| 据え置き | `keep` | `scripts/agent_hook_policy.py` | `return "keep", reason` |
+| 切り替え | `switch` | `scripts/agent_hook_wiring.py` | `def apply_change(` |
+| 段 | `stage` | `scripts/agent_hook_wiring.py` | `"install": ("link", "file", "mark", "verify"),` |
+| 切り替えの記録 | `journal` | `scripts/agent_hook_wiring.py` | `return self.state / f"switch-{_home_key(key)}.json"` |
+| 復元 | `restore` | `scripts/agent_hook_wiring.py` | `def _restore_file(` |
+| 決着 | `settlement` | `scripts/agent_hook_wiring.py` | `def recover(` |
+| 切り替えの鍵 | `switchLock` | `scripts/agent_hook_wiring.py` | `def switch_lock(` |
+| 切り替えの鍵 | `switchLock` | `tools/agent-hooks/internal/releasestore/switchlock_windows.go` | `func takeSwitchLock(` |
+| release の掃除 | `releaseCleanup` | `scripts/agent_hook_sync.py` | `def release_references(` |
+

@@ -466,6 +466,8 @@ Round 1 of the W2 design (2026-12-26, a fresh subagent, since Codex is out of cr
 | 2. The shared settings are merged only when there is no session, so a session on Windows would end them | Confirmed in `sync_agents.py` (both places). W2b changes the question, with a test ("Who does what") |
 | 3. Nothing says where PR 5's gate lives once Go plans the Windows homes | It stays in Python. Go registers the F and the part of the render it is given ("The plan of a home") |
 
+Round 2 (the same day, the same subagent, only what changed): no findings.
+
 ## W2, the design
 
 ### What decides the Codex form: the source of the installed version
@@ -571,7 +573,7 @@ The names are the ones the sync design uses, so the port finds them (`docs/plan/
 | Codex takes the registration | On this host: `codex app-server` with a temporary `CODEX_HOME` and no sign-in lists the hooks of the written `hooks.json` and trusts them |
 | Claude and Codex really block | The owner's live check (section C) |
 
-The new words go into the glossary first, as a domain of their own (stable link, registration, mark, journal, stage, restore, G and the scripts). The Quint model comes with PR 5, whose gate it has to check.
+The new words go into the glossary first, as a domain of their own (`glossary/Glossary/HookWiring.lean`), with a small Quint model of one switch (`glossary/Spec/hook_switch.qnt`): a cut at any stage, and a person's edit at any moment. The model of the gate comes with PR 5.
 
 ### The two changes, and what goes live
 

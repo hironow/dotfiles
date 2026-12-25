@@ -24,3 +24,7 @@ Spec/extension_placement.qnt replaces_anything
 Spec/extension_placement.qnt owned
 Spec/podman_image.qnt one_image
 Spec/podman_image.qnt one_image_untag_fails
+Spec/hook_switch.qnt switch_journaled
+Spec/hook_switch.qnt switch_without_journal
+Spec/hook_switch.qnt switch_registers_first
+Spec/hook_switch.qnt switch_writes_blindly
