@@ -3,6 +3,7 @@
 package logsink
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -180,6 +182,95 @@ func TestRestrictSecurityTakesTheAccessListBack(t *testing.T) {
 	defer file.Close()
 	if err := checkSecurity(file, owner); err != nil {
 		t.Fatalf("the day file's access list = %v", err)
+	}
+}
+
+// widen lets Everyone read path, as a person or a program could by hand.
+func widen(t *testing.T, path string) {
+	t.Helper()
+	grant := exec.Command("icacls.exe", path, "/grant", "*"+everyone+":(R)") //nolint:gosec // a file this test made
+	if out, err := grant.CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+}
+
+// accessOf is what checkSecurity says about the file at path.
+func accessOf(t *testing.T, path string, owner Owner) error {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	return checkSecurity(file, owner)
+}
+
+// A log file that others can read is taken back to this user and used on,
+// as POSIX takes a mode back to 0600. Refusing it would end the log of that
+// day, or the salt for good, without a word.
+func TestTheSinkTakesItsFilesBack(t *testing.T) {
+	owner, err := CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink, err := OpenFileSink(t.TempDir(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if err := sink.Write(now, []byte("{}\n")); err != nil {
+		t.Fatal(err)
+	}
+	salt, ok := sink.Salt()
+	if !ok {
+		t.Fatal("no salt")
+	}
+	day := filepath.Join(sink.logs.Name(), "2026-12-25.jsonl")
+	saltFile := filepath.Join(sink.hooks.Name(), "salt")
+	widen(t, day)
+	widen(t, saltFile)
+
+	if err := sink.Write(now, []byte("{}\n")); err != nil {
+		t.Errorf("the second line of the day: %v", err)
+	}
+	if again, ok := sink.Salt(); !ok || string(again) != string(salt) {
+		t.Errorf("Salt = %x, %v, want the same salt", again, ok)
+	}
+	for _, path := range []string{day, saltFile} {
+		if err := accessOf(t, path, owner); err != nil {
+			t.Errorf("%s: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+// A file with a second name is refused before its access list is touched:
+// the list belongs to the file, so it would change under the other name too.
+func TestAFileWithASecondNameKeepsItsAccessList(t *testing.T) {
+	owner, err := CurrentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	sink, err := OpenFileSink(base, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	other := filepath.Join(base, "other")
+	if err := os.WriteFile(other, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	widen(t, other)
+	if err := os.Link(other, filepath.Join(sink.logs.Name(), "2026-12-25.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	if err := sink.Write(now, []byte("{}\n")); !errors.Is(err, extraLinks) {
+		t.Errorf("Write = %v, want %v", err, extraLinks)
+	}
+	if err := accessOf(t, other, owner); err == nil || !strings.Contains(err.Error(), everyone) {
+		t.Errorf("the access list of the other name was rewritten: %v", err)
 	}
 }
 
