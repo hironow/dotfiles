@@ -69,6 +69,9 @@ class Roots:
     def journal(self, key: str) -> Path:
         return self.state / f"switch-{_home_key(key)}.json"
 
+    def retirement(self, key: str) -> Path:
+        return self.state / f"retirement-{_home_key(key)}.json"
+
     @property
     def lock(self) -> Path:
         return self.state / "switch.lock"
