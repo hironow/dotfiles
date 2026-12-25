@@ -230,6 +230,41 @@ func TestPlacePassesByAHomeThatLeadsNowhere(t *testing.T) {
 	u.wantReport(u.place(system.Folders{}, copies, "review"), 0, "copied    .claude/review", "copied 1", "failed 0")
 }
 
+// An agent home, or its skills folder, can be a link to a folder elsewhere.
+// What stands there then has another way to the store.
+func TestPlaceLinksAHomeThatStandsElsewhere(t *testing.T) {
+	needsLinks(t)
+	links := skills.Rules{Links: true}
+	for _, linked := range []string{".codex", ".codex/skills"} {
+		u := newUser(t)
+		u.store("v1")
+		u.must(os.MkdirAll(u.path("data/far/codex"), 0o755))
+		u.must(os.MkdirAll(filepath.Dir(u.path(linked)), 0o755))
+		u.must(os.Symlink(u.path("data/far/codex"), u.path(linked)))
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "linked 2, copied 0")
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "linked 0, copied 0, refreshed 0, replaced 0")
+		// An earlier run left links here that lead nowhere.
+		u.must(os.Remove(u.path(".codex/skills/review")))
+		u.must(os.Symlink("../../.agents/skills/review", u.path(".codex/skills/review")))
+		u.wantReport(u.place(system.Folders{}, links, "review"), 0, "replaced 1")
+		for _, home := range []string{".claude", ".codex"} {
+			if got := u.shows(home + "/skills/review"); got != "v1" {
+				t.Errorf("with %s elsewhere %s shows %s", linked, home, got)
+			}
+		}
+	}
+}
+
+func TestPlaceWithoutAStoreSaysOnlyThat(t *testing.T) {
+	needsLinks(t)
+	u := newUser(t)
+	report := u.place(system.Folders{}, skills.Rules{Links: true}, "review")
+	u.wantReport(report, 1, "not in the store (run restore): review", "linked 0, copied 0")
+	if got := text(report); strings.Contains(got, "symlinks") {
+		t.Errorf("it speaks of links:\n%s", got)
+	}
+}
+
 // unwritable is a disk that takes no file.
 type unwritable struct{ port.Folders }
 

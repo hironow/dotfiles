@@ -259,12 +259,6 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-func TestLinkTargetStaysInsideTheUsersHome(t *testing.T) {
-	if got := skills.LinkTarget("review"); got != "../../.agents/skills/review" {
-		t.Errorf("the link says %s", got)
-	}
-}
-
 func TestFingerprintOrder(t *testing.T) {
 	files := []string{"SKILL.md", "b/Z.md", "B.md", "a b/x", "b/.DS_Store", "b-c.md", ".DS_Store"}
 	want(t, "with case", skills.FingerprintOrder(files, false), []string{"B.md", "SKILL.md", "a b/x", "b/Z.md", "b-c.md"})

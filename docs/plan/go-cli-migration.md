@@ -888,7 +888,7 @@ skill の仕組みは 3 つの場所からなる。
 
 `place` の決まりは次のとおりで、これは変えない。
 
-- symlink が作れる machine では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。
+- symlink が作れる machine では、`<home>/skills/<name>` を `../../.agents/skills/<name>` への相対 symlink にする。home 自体が別の場所への link で、相対では store に届かないときは、絶対パスの symlink にする。
 - 作れない machine では複製を置き、`<home>/skills/.skills-lock-state.json` に `{"<name>": {"mode":"copy","fingerprint":"<sha256>"}}` を記録する。記録と中身が一致する間は、次の回が複製を更新する。
 - 実体が同じ(store そのものを link 越しに見ている)ときは、何もしない。
 - 人が直した複製は残し、`kept` として報告する。`--force` のときだけ置き換える。

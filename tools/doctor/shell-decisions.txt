@@ -91,6 +91,9 @@ cmd/skills-lock/place.go	home.swap	entry.Swapped()	pingpong	The last entry follo
 cmd/skills-lock/place.go	home.swap	h.rules.Links	branch	Makes the new one as the rules say: a link, or a copy whose mark is written before the first rename.
 cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
 cmd/skills-lock/place.go	home.swap	occupied	branch	The old one is moved aside, and removed at the end, only where there is one.
+cmd/skills-lock/place.go	home.takesLinks	if leads	nesting	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	leads	branch	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
+cmd/skills-lock/place.go	home.takesLinks	skills.ProbeName(h.token())	pingpong	The core names the probe; only the disk knows whether it takes a link and which way leads to the store.
 cmd/skills-lock/place.go	home.write	text == nil	branch	The core renders an empty record as no text, and that is no file.
 cmd/skills-lock/place.go	placer.place	if p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	nesting	A home whose skills folder is the store itself has nothing to place; only the file system knows that.
 cmd/skills-lock/place.go	placer.place	p.disk.SameFolder(filepath.Join(home, "skills"), p.store(""))	branch	A home whose skills folder is the store itself has nothing to place; only the file system knows that.

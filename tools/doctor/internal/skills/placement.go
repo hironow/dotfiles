@@ -333,10 +333,9 @@ func (e Entry) Decide(found Found, store string, rules Rules) Decision {
 // Ours is the entry of a copy that is there and equals the store.
 func Ours(store string) Entry { return Entry{Mode: modeCopy, Fingerprint: store} }
 
-// LinkTarget is what a home's link to a skill in the store says: a path from
-// the home's skills folder, so that the link holds when the user's home
-// moves.
-func LinkTarget(skill string) string { return path.Join("../..", Store, skill) }
+// WayToStore is how the links of a home lead to the store: a path from the
+// home's skills folder, so that they hold when the user's home moves.
+const WayToStore = "../../" + Store
 
 // FingerprintOrder sorts the files of a skill, given as slash paths, in the
 // order their mark is taken: folder by folder, and without case where the

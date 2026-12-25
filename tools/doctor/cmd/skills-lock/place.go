@@ -102,6 +102,8 @@ type home struct {
 	record skills.PlacementRecord
 	rules  skills.Rules
 	report *skills.Report
+	// way is how a link here leads to the store.
+	way string
 }
 
 func (h *home) at(name string) string { return filepath.Join(h.dir, name) }
@@ -202,13 +204,32 @@ func (h *home) find(skill string) (skills.Found, error) {
 	return found, err
 }
 
-// takesLinks tries once per home whether this process may make links there.
+// takesLinks tries once per home whether this process may make links there,
+// and finds the way to the store: a home that is itself a link stands in
+// another folder, and from there only the full path leads to the store. Where
+// neither leads to it, there is no store and so no skill to link.
 func (h *home) takesLinks() bool {
-	probe := h.at(skills.ProbeName(h.token()))
-	if err := h.disk.Link(".", probe); err != nil {
-		return false
+	store := h.store("")
+	for _, way := range []string{skills.WayToStore, store} {
+		h.way = way
+		probe := h.at(skills.ProbeName(h.token()))
+		if err := h.disk.Link(way, probe); err != nil {
+			return false
+		}
+		leads := h.disk.SameFolder(probe, store)
+		if err := h.disk.Remove(probe); err != nil {
+			return false
+		}
+		if leads {
+			return true
+		}
 	}
-	return h.disk.Remove(probe) == nil
+	return true
+}
+
+// link makes a link to a skill of the store.
+func (h *home) link(skill, name string) error {
+	return h.disk.Link(filepath.Join(h.way, skill), h.at(name))
 }
 
 // place makes one skill's name in this home what the core decides.
@@ -249,7 +270,7 @@ func (h *home) put(skill string, there skills.Kind) error {
 	if !h.rules.InOneStep(there) {
 		return h.swap(skill, there.Stands())
 	}
-	if err := h.disk.Link(skills.LinkTarget(skill), h.at(skill)); err != nil {
+	if err := h.link(skill, skill); err != nil {
 		return err
 	}
 	return h.write(skill, skills.Entry{})
@@ -266,7 +287,7 @@ func (h *home) swap(skill string, occupied bool) error {
 		return err
 	}
 	if h.rules.Links {
-		if err := h.disk.Link(skills.LinkTarget(skill), h.at(tmp)); err != nil {
+		if err := h.link(skill, tmp); err != nil {
 			return err
 		}
 	} else {
