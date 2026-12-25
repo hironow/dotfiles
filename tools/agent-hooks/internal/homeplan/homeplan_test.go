@@ -43,6 +43,8 @@ type planCase struct {
 	Scripts     string             `json:"scripts"`
 	Reason      string             `json:"reason"`
 	ShellReason string             `json:"shell_reason"`
+	OlderGuards bool               `json:"older_guards"`
+	Everything  bool               `json:"everything"`
 	Want        struct {
 		Action homeplan.Action `json:"action"`
 		Reason string          `json:"reason"`
@@ -121,6 +123,7 @@ func (tb table) check(t *testing.T, c planCase) {
 		File:   tb.file(t, c.File),
 		Absent: string(c.File) == "null", Target: c.Target, Marked: c.Marked,
 		Release: c.Release, Reason: c.Reason, ShellReason: c.ShellReason,
+		OlderGuards: c.OlderGuards, Everything: c.Everything,
 	}
 	facts.Rendered, _ = tb.registration(t, c.Rendered)
 	facts.Scripts, facts.HasScripts = tb.registration(t, c.Scripts)
@@ -170,6 +173,7 @@ func TestAPlanIsDoneOnce(t *testing.T) {
 				File: tb.file(t, c.File), Absent: string(c.File) == "null",
 				Target: c.Want.Target, Marked: c.Want.Marked,
 				Release: c.Release, Reason: c.Reason, ShellReason: c.ShellReason,
+				OlderGuards: c.OlderGuards, Everything: c.Everything,
 			}
 			facts.Rendered, _ = tb.registration(t, c.Rendered)
 			facts.Scripts, facts.HasScripts = tb.registration(t, c.Scripts)

@@ -22,6 +22,9 @@ type Order struct {
 	HasScripts bool
 	// ShellReason says why Codex's shell cannot run agent-hook, empty when it can.
 	ShellReason string
+	// OlderGuards and Everything are what Codex's home gets beside this
+	// release's guards (Facts).
+	OlderGuards, Everything bool
 	// Release and Rendered come from Offered. Without them, Reason says why.
 	Release  switchjournal.Release
 	Rendered registrationfile.Hooks
@@ -126,6 +129,7 @@ func (o Order) Decide(seen switchjournal.Seen, at switchjournal.Place) Decided {
 		Target: seen.Target, Marked: seen.Mark != switchjournal.Nothing,
 		Release: o.Release.Path, Rendered: o.Rendered, Reason: o.Reason,
 		Scripts: o.Scripts, HasScripts: o.HasScripts, ShellReason: o.ShellReason,
+		OlderGuards: o.OlderGuards, Everything: o.Everything,
 	}
 	plan := Of(facts)
 	return Decided{

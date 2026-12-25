@@ -37,6 +37,11 @@ type homeRequest struct {
 	Scripts jsontext.Value `json:"scripts"`
 	// ThirdParty are the file names of the hook scripts that are not ours.
 	ThirdParty []string `json:"third_party"`
+	// OlderGuards keeps Codex's guards of an earlier release beside this
+	// one's, and Everything registers more than the guards. A caller that
+	// names neither gets this release's guards alone.
+	OlderGuards bool `json:"older_guards"`
+	Everything  bool `json:"everything"`
 }
 
 // answer is the answer to the first line. When Stopped says why, the run is
@@ -231,6 +236,9 @@ func (s session) order(run homeplan.Run, home homeRequest, release *switchjourna
 		Home:      hookown.Home{Harness: home.Harness, Directory: filepath.ToSlash(home.Directory), ThirdParty: home.ThirdParty},
 		File:      s.switcher.Place.File(home.Directory, homeplan.FileName(home.Harness)),
 		Reason:    noRelease,
+
+		OlderGuards: home.OlderGuards,
+		Everything:  home.Everything,
 	}
 	order, err := order.WithScripts(home.Scripts)
 	if err != nil {

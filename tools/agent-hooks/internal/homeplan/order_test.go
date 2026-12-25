@@ -34,6 +34,7 @@ func (tb table) order(t *testing.T, c planCase) homeplan.Order {
 		Home:   hookown.Home{Harness: home.Harness, Directory: home.Directory, ThirdParty: home.ThirdParty},
 		File:   tb.at(c).File(home.Directory, homeplan.FileName(home.Harness)),
 		Reason: c.Reason, ShellReason: c.ShellReason,
+		OlderGuards: c.OlderGuards, Everything: c.Everything,
 	}
 	if c.Release != "" {
 		order.Release = switchjournal.Release{Path: c.Release, ID: path.Base(path.Dir(c.Release)), SHA256: strings.Repeat("a", 64)}

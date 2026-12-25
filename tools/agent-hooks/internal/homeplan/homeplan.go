@@ -66,6 +66,11 @@ type Facts struct {
 	HasScripts bool
 	// ShellReason says why Codex's shell cannot run agent-hook, empty when it can.
 	ShellReason string
+	// OlderGuards keeps Codex's registered guards with another declaration
+	// beside this release's, and Everything registers all of the render for
+	// Codex, not the guards alone. Claude has no trust to wait for: its home
+	// always gets the whole render, in place of an older one.
+	OlderGuards, Everything bool
 }
 
 // Plan is what to do to one home.
@@ -237,20 +242,27 @@ func codex(facts Facts) Plan {
 	}
 	before := facts.File.Hooks()
 	existing := codexpolicy.OwnedBy(facts.Home, before, hookown.AgentHook)
+	wanted := guards
+	if facts.Everything {
+		wanted = facts.Rendered
+	}
+	if facts.OlderGuards {
+		wanted = codexpolicy.WithOlderGuards(wanted, existing)
+	}
 	plan := Plan{Target: facts.Target, Marked: facts.Marked}
 	switch {
 	case facts.Operation == Uninstall || (facts.Marked && facts.Operation == Sync):
-		plan.Action, plan.Marked, guards = Unregister, true, nil
+		plan.Action, plan.Marked, wanted = Unregister, true, nil
 	case unready == "" && facts.Operation == Install:
 		plan.Action, plan.Marked, plan.Target = Installed, false, facts.Release
 	case unready == "":
 		plan.Action, plan.Target = Register, facts.Release
 	case len(existing) > 0:
-		plan.Action, plan.Reason, guards = Keep, unready, existing
+		plan.Action, plan.Reason, wanted = Keep, unready, existing
 	default:
-		plan.Action, plan.Reason, guards = Scripts, unready, nil
+		plan.Action, plan.Reason, wanted = Scripts, unready, nil
 	}
-	hooks, err := codexpolicy.Place(facts.Home, before, facts.Scripts, guards)
+	hooks, err := codexpolicy.Place(facts.Home, before, facts.Scripts, wanted)
 	if err != nil {
 		return facts.stop("placement: " + err.Error())
 	}

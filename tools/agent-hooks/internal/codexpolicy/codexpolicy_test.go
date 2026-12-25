@@ -108,6 +108,26 @@ func TestTheGuardsAreWholeWhenEachRunsOnce(t *testing.T) {
 	}
 }
 
+func TestOlderGuardsAreTheRegisteredOnesWithAnotherDeclaration(t *testing.T) {
+	const older = "command-guard+command-guard@Bash"
+	for name, c := range map[string]struct{ wanted, registered, want string }{
+		"one beside its new form":     {"Pre: " + command, "Pre: " + files + " " + older, "Pre: " + command + " " + files + " " + older},
+		"none for the same one":       {"Pre: " + files + " " + command, "Pre: " + command + " " + command, "Pre: " + files + " " + command},
+		"one that shares its group":   {"Pre: " + command, "Pre: command-guard+rtk@Bash", "Pre: " + command + " command-guard+rtk@Bash"},
+		"no rtk and no formatter":     {"Pre: rtk@Bash", "Pre: rtk+rtk@Bash; Post: formatter@Edit", "Pre: rtk@Bash; Post: "},
+		"one in an event of its own":  {"Pre: " + command, "Stop: " + command, "Pre: " + command + "; Stop: " + command},
+		"nothing where there is none": {"Pre: " + command, "", "Pre: " + command},
+	} {
+		wanted := layout(t, c.wanted)
+		if got, want := WithOlderGuards(wanted, layout(t, c.registered)), layout(t, c.want); !got.Equal(want) {
+			t.Errorf("%s: %s, want %s", name, show(got), show(want))
+		}
+		if !wanted.Equal(layout(t, c.wanted)) {
+			t.Errorf("%s: the groups it was given changed", name)
+		}
+	}
+}
+
 func TestOwnedByLeavesOutAnEventWithNoneOfThem(t *testing.T) {
 	hooks := layout(t, "Pre: u1 s1@Bash "+command+" s2@Bash; Post: u1; Stop: "+command)
 	for owner, want := range map[hookown.Owner]string{
@@ -222,14 +242,33 @@ func assertPlaced(t *testing.T, seed uint64, before, after, scripts, guards regi
 	}
 }
 
-func count(groups []registrationfile.Group, wanted registrationfile.Group) int {
-	n := 0
-	for _, g := range groups {
-		if g.Equal(wanted) {
-			n++
+// Codex trusts a guard where it stands, so the write that takes the scripts
+// away and registers rtk may not move one, though the groups of both change.
+func TestCheckRefusesToMoveWhatIsStillWanted(t *testing.T) {
+	both := map[hookown.Owner]bool{hookown.Scripts: true, hookown.AgentHook: true}
+	const moved = "a group of Pre that is still wanted moved"
+	for _, c := range []struct{ name, before, after, wanted, want string }{
+		{"in its place", "Pre: s1@Bash " + command, "Pre: rtk@Bash " + command, "Pre: rtk@Bash " + command, ""},
+		{"moved", "Pre: s1@Bash " + command, "Pre: " + command + " rtk@Bash", "Pre: rtk@Bash " + command, moved},
+		{"gone", "Pre: s1@Bash " + command, "Pre: e@Bash rtk@Bash", "Pre: rtk@Bash " + command, moved},
+		{"new", "Pre: s1@Bash", "Pre: e@Bash " + command, "Pre: " + command, ""},
+		{"no longer wanted", "Pre: s1@Bash " + command, "Pre: e@Bash e@Bash", "", ""},
+		{"registered twice, wanted once", "Pre: " + command + " " + command, "Pre: e@Bash " + command, "Pre: " + command, ""},
+		{"registered twice, one of two moved", "Pre: " + command + " " + command, "Pre: " + command + " e@Bash " + command, "Pre: " + command + " " + command, moved},
+		{"registered once, wanted twice", "Pre: " + command, "Pre: " + command + " " + command, "Pre: " + command + " " + command, ""},
+	} {
+		// The groups of the scripts come first, and agent-hook's after them.
+		wanted := layout(t, c.wanted)
+		for owner, asked := range map[hookown.Owner][]registrationfile.Hooks{hookown.Scripts: {wanted, nil}, hookown.AgentHook: {nil, wanted}} {
+			got := ""
+			if err := check(home, layout(t, c.before), layout(t, c.after), both, asked...); err != nil {
+				got = err.Error()
+			}
+			if got != c.want {
+				t.Errorf("%s, of %s: %q, want %q", c.name, owner, got, c.want)
+			}
 		}
 	}
-	return n
 }
 
 // Place never makes these, so the rule that would stop it is tested itself.

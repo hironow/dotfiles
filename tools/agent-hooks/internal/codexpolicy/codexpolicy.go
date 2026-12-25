@@ -21,8 +21,8 @@ func guard() *regexp.Regexp {
 }
 
 // Guards are the render's groups whose every handler runs one of the three
-// guards, in the render's order. The others (rtk, the formatter) are not
-// registered yet.
+// guards, in the render's order. A home that keeps its scripts gets no other
+// group (rtk, the formatter) of the render.
 func Guards(rendered registrationfile.Hooks) registrationfile.Hooks {
 	var guards registrationfile.Hooks
 	for _, event := range rendered {
@@ -64,6 +64,22 @@ func GuardsProblem(guards registrationfile.Hooks) string {
 	return "render: agent-hook's guards are " + found + ", not files-guard, secrets-guard, command-guard"
 }
 
+// WithOlderGuards adds the registered groups that run a guard with another
+// declaration than the wanted ones. A session that started before this
+// release trusts only those.
+func WithOlderGuards(wanted, registered registrationfile.Hooks) registrationfile.Hooks {
+	for _, event := range registered {
+		groups := slices.Clone(wanted.Of(event.Name))
+		for _, group := range event.Groups {
+			if len(guardsOf(group)) > 0 && !slices.ContainsFunc(wanted.Of(event.Name), group.Equal) {
+				groups = append(groups, group)
+			}
+		}
+		wanted = wanted.With(event.Name, groups)
+	}
+	return wanted
+}
+
 // OwnedBy are the groups of one owner, by event, in their order.
 func OwnedBy(home hookown.Home, hooks registrationfile.Hooks, owner hookown.Owner) registrationfile.Hooks {
 	var owned registrationfile.Hooks
@@ -76,18 +92,18 @@ func OwnedBy(home hookown.Home, hooks registrationfile.Hooks, owner hookown.Owne
 	return owned
 }
 
-// Place gives a home these script groups and these guards, and nothing else
-// of its own. It fails when a group that must stay would move or change,
-// which leaves the home as it is.
-func Place(home hookown.Home, hooks, scripts, guards registrationfile.Hooks) (registrationfile.Hooks, error) {
+// Place gives a home these groups of the scripts and of agent-hook, and
+// nothing else of its own. It fails when a group that must stay would move or
+// change, which leaves the home as it is.
+func Place(home hookown.Home, hooks, scripts, agentHook registrationfile.Hooks) (registrationfile.Hooks, error) {
 	retired := retire(home, hooks)
 	withScripts := reconcile(home, retired, hookown.Scripts, scripts)
-	placed := reconcile(home, withScripts, hookown.AgentHook, guards)
+	placed := reconcile(home, withScripts, hookown.AgentHook, agentHook)
 	changed := map[hookown.Owner]bool{
 		hookown.Scripts:   !OwnedBy(home, retired, hookown.Scripts).Equal(OwnedBy(home, withScripts, hookown.Scripts)),
 		hookown.AgentHook: !OwnedBy(home, withScripts, hookown.AgentHook).Equal(OwnedBy(home, placed, hookown.AgentHook)),
 	}
-	return placed, check(home, hooks, placed, changed)
+	return placed, check(home, hooks, placed, changed, scripts, agentHook)
 }
 
 func retire(home hookown.Home, hooks registrationfile.Hooks) registrationfile.Hooks {
@@ -161,9 +177,9 @@ func reconcileEvent(home hookown.Home, groups []registrationfile.Group, owner ho
 }
 
 // check says why the new hooks do not keep what a placement must keep:
-// every group's position, every group of the user, and every group of an
-// owner whose groups did not change.
-func check(home hookown.Home, before, after registrationfile.Hooks, changed map[hookown.Owner]bool) error {
+// every group's position, every group of the user, every group of an owner
+// whose groups did not change, and every group that is still wanted.
+func check(home hookown.Home, before, after registrationfile.Hooks, changed map[hookown.Owner]bool, wanted ...registrationfile.Hooks) error {
 	for _, event := range before {
 		groups := after.Of(event.Name)
 		if len(groups) < len(event.Groups) {
@@ -183,6 +199,28 @@ func check(home hookown.Home, before, after registrationfile.Hooks, changed map[
 				return fmt.Errorf("user group %s[%d] moved or changed", event.Name, i)
 			}
 		}
+		for _, hooks := range wanted {
+			for _, group := range hooks.Of(event.Name) {
+				if stayed(event.Groups, groups, group) < min(count(event.Groups, group), count(hooks.Of(event.Name), group)) {
+					return fmt.Errorf("a group of %s that is still wanted moved", event.Name)
+				}
+			}
+		}
 	}
 	return nil
+}
+
+// stayed is how many of the groups equal to one are where they were.
+func stayed(before, after []registrationfile.Group, wanted registrationfile.Group) int {
+	n := 0
+	for i, group := range before {
+		if group.Equal(wanted) && after[i].Equal(wanted) {
+			n++
+		}
+	}
+	return n
+}
+
+func count(groups []registrationfile.Group, wanted registrationfile.Group) int {
+	return stayed(groups, groups, wanted)
 }

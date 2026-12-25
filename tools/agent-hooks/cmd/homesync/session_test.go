@@ -236,6 +236,32 @@ func TestAHomeGoesBackToItsScriptsAndComesAgain(t *testing.T) {
 	}
 }
 
+// The first line may ask for Codex's older guards too, and then for all of
+// agent-hook's hooks in place of the scripts.
+func TestCodexGetsWhatTheFirstLineAsksForBesideTheGuards(t *testing.T) {
+	w := newWorld()
+	w.serve(t, start("sync", homeLine("codex")), apply("codex"))
+	const timeout = `"timeout": 30`
+	file := string(w.disk.Files[codexFile])
+	last := strings.LastIndex(file, timeout) // the guard of Bash
+	w.disk.Files[codexFile] = []byte(file[:last] + `"timeout": 10` + file[last+len(timeout):])
+
+	asking := func(scripts, more string) string {
+		return `{"key":"codex","directory":"/h/.codex","harness":"codex","scripts":` + scripts + `,"third_party":[],` + more + `}`
+	}
+	registered := func(home string) string {
+		w.serve(t, start("sync", home), apply("codex"))
+		file := string(w.disk.Files[codexFile])
+		return fmt.Sprintf("scripts %d, command guards %d, rtk %d", strings.Count(file, "block-commands.sh"), strings.Count(file, "--hook command-guard"), strings.Count(file, "--hook rtk"))
+	}
+	if got, want := registered(asking(scriptsOf("codex"), `"older_guards":true`)), "scripts 1, command guards 2, rtk 0"; got != want {
+		t.Errorf("older guards: %s, want %s", got, want)
+	}
+	if got, want := registered(asking("{}", `"everything":true`)), "scripts 0, command guards 1, rtk 1"; got != want {
+		t.Errorf("everything: %s, want %s", got, want)
+	}
+}
+
 func TestWithoutAReleaseTheScriptsStay(t *testing.T) {
 	w := newWorld()
 	w.releases.NoBuild = errors.New("no Go")
