@@ -19,6 +19,9 @@ func TestParseReadsTheHomesInOrder(t *testing.T) {
 	if got := homes.WithSkills(declared); !slices.Equal(got, []string{".claude-work", ".gemini", ".codex"}) {
 		t.Errorf("the homes with skills are %q", got)
 	}
+	wantList(t, "the Claude homes", homes.Of(declared, homes.Claude), []string{".claude-work", ".claude"})
+	wantList(t, "the Codex homes", homes.Of(declared, homes.Codex), []string{".codex"})
+	wantList(t, "the Gemini homes", homes.Of(declared, homes.Gemini), []string{".gemini"})
 }
 
 func TestParseRefusesWhatWouldBeNoHomeWithoutAWord(t *testing.T) {

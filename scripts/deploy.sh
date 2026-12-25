@@ -20,11 +20,12 @@ ensure_zprofile_login_path() {
 }
 
 # Share these steps with Windows, which exits before the Unix deploy tail.
-AGENT_STEPS='jev pi-extensions-install Installing Pi extensions
-codex_agy_plugins.py codex-agy-plugins-install Installing the Codex and Antigravity plugins
-claude_plugins.py claude-plugins-install Installing Claude Code plugins
-headroom_mcp.py headroom-mcp-register Registering headroom'"'"'s MCP server
-agent_mcp.py agent-mcp-install Registering the declared MCP servers'
+# The first word says whether a step needs the EGM release.
+AGENT_STEPS='release pi-extensions-install Installing Pi extensions
+release codex-agy-plugins-install Installing the Codex and Antigravity plugins
+release claude-plugins-install Installing Claude Code plugins
+always headroom-mcp-register Registering headroom'"'"'s MCP server
+always agent-mcp-install Registering the declared MCP servers'
 
 run_agent_steps() {
   local release DOTFILES_EGM_TAG DOTFILES_EGM_COMMIT
@@ -36,20 +37,12 @@ run_agent_steps() {
     release=''
     echo "==> WARN: cannot verify the latest EGM release; leaving agent plugins unchanged. Run just deploy again after resolving the error"
   fi
-  while read -r script recipe what; do
-    case "$script" in
-      jev|codex_agy_plugins.py|claude_plugins.py)
-        if [[ -z "$release" ]]; then continue; fi ;;
-    esac
+  while read -r needs recipe what; do
+    if [[ "$needs" == release && -z "$release" ]]; then continue; fi
     echo "==> $what..."
-    # The Jev step builds its own binary first, so it runs through its recipe.
-    if [[ "$script" == jev ]]; then
-      just --justfile "$HOME/dotfiles/justfile" "$recipe" ||
-        echo "==> WARN: $recipe failed; run 'just $recipe' after resolving the error"
-      continue
-    fi
-    mise -C / exec -- python ~/dotfiles/scripts/"$script" ||
-      echo "==> WARN: $script failed; run 'just $recipe' after resolving the error"
+    # Each recipe builds its binary first. mise puts the agents' tools on PATH.
+    mise -C / exec -- just --justfile "$HOME/dotfiles/justfile" "$recipe" </dev/null ||
+      echo "==> WARN: $recipe failed; run 'just $recipe' after resolving the error"
   done <<EOF
 $AGENT_STEPS
 EOF

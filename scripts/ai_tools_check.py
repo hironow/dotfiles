@@ -57,16 +57,24 @@ HEADROOM_CODEX_MARKERS = ("headroom-init-codex", "# --- Headroom init provider -
 CODEX_FILES = ("hooks.json", "config.toml")
 # Checkers by the tool they need on PATH, each printing doctor lines, and the
 # line shown when that tool is missing. A `.py` is a script in scripts/, run
-# with `--check`; any other name is a check inside the built doctor.
+# with `--check`; anything else is a command line of a binary that `just
+# doctor-build` makes.
 CHECKERS = {
     "codex": (
         "codex-hooks",
-        ("codex_hooks_trust.py", "codex_sandbox_tools.py", "codex-plugin-hooks"),
+        (
+            "codex_hooks_trust.py",
+            "codex_sandbox_tools.py",
+            "doctor --only codex-plugin-hooks",
+        ),
     ),
-    "claude": ("claude-plugins", ("claude_plugins.py", "headroom_mcp.py")),
+    "claude": (
+        "claude-plugins",
+        ("agent-plugins claude --check", "agent-plugins headroom-mcp --check"),
+    ),
 }
 
-# A checker may query several homes (claude_homes.CHECK_BUDGET stays below)
+# A checker may query several homes (checkBudget of agent-plugins stays below)
 CHECKER_TIMEOUT = 300
 
 
@@ -708,8 +716,9 @@ def report(facts: Facts) -> list[Line]:
 def checker_command(name: str) -> list[str]:
     if name.endswith(".py"):
         return [sys.executable, str(ROOT / "scripts" / name), "--check"]
-    doctor = "doctor.exe" if os.name == "nt" else "doctor"
-    return [str(ROOT / "output" / "doctor" / doctor), "--only", name]
+    program, *args = name.split()
+    binary = f"{program}.exe" if os.name == "nt" else program
+    return [str(ROOT / "output" / "doctor" / binary), *args, "--root", str(ROOT)]
 
 
 def _run(args: list[str], *, checker: bool = False) -> str | None:

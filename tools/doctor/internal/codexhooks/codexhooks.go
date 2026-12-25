@@ -109,7 +109,7 @@ func Report(host machine.Host, facts Facts) []machine.Finding {
 		named[plugin] = true
 		findings = append(findings, one(report.Warn, fmt.Sprintf(
 			"%s runs script files with no commandWindows (%s); Codex on Windows opens them in a window. "+
-				"Add it to CODEX_BANNED in scripts/codex_agy_plugins.py and run `just deploy`, "+
+				"Add it to codexBanned in tools/doctor/internal/plugins/egm.go and run `just deploy`, "+
 				"or ask its author for commandWindows",
 			plugin, strings.Join(events, ", ")))...)
 	}

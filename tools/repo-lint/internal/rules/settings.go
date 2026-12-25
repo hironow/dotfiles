@@ -169,7 +169,7 @@ func fragments(in Inputs) map[string]any {
 
 // settingsLeavePluginKeys: the plugin CLI owns enabledPlugins and
 // extraKnownMarketplaces (ADR 0037, ADR 0048); a fragment that set them would
-// replace what claude_plugins.py installed on every sync.
+// replace what agent-plugins installed on every sync.
 func settingsLeavePluginKeys() Rule {
 	const id = "claude-settings-leave-plugins-to-the-cli"
 	return Rule{
@@ -184,7 +184,7 @@ func settingsLeavePluginKeys() Rule {
 				for _, section := range []any{all[p], inner} {
 					for _, key := range []string{"enabledPlugins", "extraKnownMarketplaces"} {
 						if _, ok := at(section, key); ok {
-							r.addAt(p, "%s belongs to the plugin CLI; a fragment that sets it replaces what claude_plugins.py installed", key)
+							r.addAt(p, "%s belongs to the plugin CLI; a fragment that sets it replaces what agent-plugins installed", key)
 						}
 					}
 				}

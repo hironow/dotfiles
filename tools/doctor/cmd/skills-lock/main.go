@@ -93,7 +93,7 @@ func thisMachine(root string) (*tool, error) {
 	return &tool{
 		disk: system.Folders{}, commands: system.Commands{}, terminal: system.Terminal{},
 		out: os.Stdout, err: os.Stderr, root: root, user: user,
-		env: skills.Rehearsal(os.Environ(), rehearsal), os: runtime.GOOS,
+		env: homes.Rehearsal(os.Environ(), rehearsal), os: runtime.GOOS,
 		token: func() string {
 			var random [8]byte
 			_, _ = rand.Read(random[:]) // it never fails (crypto/rand)

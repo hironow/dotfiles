@@ -199,7 +199,7 @@ func Check(it Item, t Target, up Upstream) error {
 		}
 		want := strings.TrimPrefix(t.Version, "v")
 		for _, plugin := range it.Plugins {
-			// claude_plugins.py compares the tag with the installed version,
+			// agent-plugins compares the tag with the installed version,
 			// so a mismatch would leave `--check` warning forever.
 			if got := up.PluginVersions[plugin]; got != want {
 				return fmt.Errorf("%s: plugin %s at %s declares version %q, not %q", it.Name, plugin, t.Version, got, want)

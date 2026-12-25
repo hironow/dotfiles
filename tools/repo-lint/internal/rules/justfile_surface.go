@@ -180,7 +180,7 @@ func justfileRecipeSurface() Rule {
 	// to run.
 	namedRecipes := []struct{ text, why string }{
 		{"\ncheck-pr-body ", "the PR-body secret scan stays callable"},
-		{"claude-plugins-install *args:", "scripts/claude_plugins.py and scripts/deploy.sh tell the operator to run it"},
+		{"claude-plugins-install *args:", "agent-plugins and scripts/deploy.sh tell the operator to run it"},
 	}
 	const id = "justfile-recipe-surface"
 	return Rule{

@@ -28,12 +28,6 @@ func (h host) just(ctx context.Context, args ...string) error {
 	return h.run(exec.CommandContext(ctx, "just", args...))
 }
 
-// uv runs a repo script with the same interpreter the justfile's UV_RUN uses.
-func (h host) uv(ctx context.Context, args ...string) error {
-	// G204: args are this program's constants and a name Resolve matched to the declarations.
-	return h.run(exec.CommandContext(ctx, "mise", append([]string{"exec", "--", "uv", "run", "--frozen"}, args...)...)) //nolint:gosec // G204: audited above
-}
-
 func (h host) pi(ctx context.Context, args ...string) error {
 	return h.run(exec.CommandContext(ctx, "pi", args...))
 }
@@ -80,13 +74,13 @@ func (h host) executeOne(ctx context.Context, it bump.Item, pin string, action b
 	case bump.CheckEGMBundle:
 		return h.just(ctx, "jev", "pi", "verify-egm")
 	case bump.CheckCodexAgy:
-		return h.uv(ctx, codexAgyStep, "--check")
+		return h.just(ctx, "codex-agy-plugins-install", "--check")
 	case bump.CheckPiDeclarations:
 		return h.piDeclarationInstalled()
 	case bump.InstallPi:
 		return h.just(ctx, "pi-extensions-install")
 	case bump.InstallCodexAgy:
-		return h.uv(ctx, codexAgyStep)
+		return h.just(ctx, "codex-agy-plugins-install")
 	case bump.InstallClaude:
 		return h.just(ctx, "claude-plugins-install")
 	case bump.RefreshPi:
@@ -194,6 +188,3 @@ func (h host) piDeclarationInstalled() error {
 	}
 	return nil
 }
-
-// codexAgyStep is the deploy step that gives Codex and Antigravity EGM.
-const codexAgyStep = "scripts/codex_agy_plugins.py"

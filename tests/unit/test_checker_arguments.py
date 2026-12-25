@@ -14,30 +14,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import agent_mcp
-import claude_homes
 import codex_hooks_trust
 import codex_sandbox_tools
-import headroom_mcp
 
 Started = list[str]
 Arrange = Callable[[pytest.MonkeyPatch, Path, Started], None]
-
-
-def _agent_mcp(patch: pytest.MonkeyPatch, _tmp: Path, started: Started) -> None:
-    def targets(*_args: object) -> list:
-        started.append("agents")
-        return []
-
-    patch.setattr(agent_mcp, "_targets", targets)
-
-
-def _headroom_mcp(patch: pytest.MonkeyPatch, _tmp: Path, started: Started) -> None:
-    def visit(*_args: object, **_options: object) -> int:
-        started.append("homes")
-        return 0
-
-    patch.setattr(claude_homes, "visit", visit)
 
 
 def _codex_hooks_trust(patch: pytest.MonkeyPatch, tmp: Path, started: Started) -> None:
@@ -65,8 +46,6 @@ def _codex_sandbox_tools(
 
 
 SCRIPTS = [
-    pytest.param(agent_mcp.main, _agent_mcp, id="agent_mcp"),
-    pytest.param(headroom_mcp.main, _headroom_mcp, id="headroom_mcp"),
     pytest.param(codex_hooks_trust.main, _codex_hooks_trust, id="codex_hooks_trust"),
     pytest.param(
         codex_sandbox_tools.main, _codex_sandbox_tools, id="codex_sandbox_tools"
@@ -119,14 +98,3 @@ def test_a_run_without_arguments_still_works(
     arrange(monkeypatch, tmp_path, started)
     _exit_code(main, [])
     assert started != []
-
-
-@pytest.mark.parametrize("argv", [["--home"], ["--hoem", "somewhere"]])
-def test_a_mistyped_home_never_falls_back_to_every_home(
-    argv: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    started: Started = []
-    _headroom_mcp(monkeypatch, tmp_path, started)
-    code = _exit_code(headroom_mcp.main, argv)
-    assert started == []
-    assert code == 2

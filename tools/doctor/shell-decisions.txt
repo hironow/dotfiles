@@ -1,3 +1,55 @@
+cmd/agent-plugins/claude.go	claudeHome.remember	err != nil || text == nil	branch	The core renders a record that did not change as no text, and that is no write.
+cmd/agent-plugins/claude.go	claudeHome.remember	text == nil	branch	The core renders a record that did not change as no text, and that is no write.
+cmd/agent-plugins/claude.go	claudeHome.visit	check	branch	A check writes nothing, not even the record.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.declared.SettingsProblems(h.installed, record, answers)	pingpong	The core names the plugins whose settings must be read, the shell asks for them, and the core judges the answers.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.declared.ToAsk(h.installed, record)	pingpong	The core names the plugins whose settings must be read, the shell asks for them, and the core judges the answers.
+cmd/agent-plugins/claude.go	claudeHome.visit	h.installed == nil	branch	Without a list of plugins there are no settings to ask about; the outcome already says that it could not be read.
+cmd/agent-plugins/claude.go	claudeHome.visit	outcome.Stopped()	pingpong	The plugins come from the marketplaces, so the core judges the two lists one after the other, and each is read again after a change.
+cmd/agent-plugins/claude.go	claudeHome.visit	outcome.Wrong("cannot write " + plugins.RecordFile + ": " + err.Error())	pingpong	Tells the outcome that the record was not written; that is known only after the write.
+cmd/agent-plugins/claude.go	tool.claude	declared.Manifests(home.marketplaces)	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	range declared.Manifests(home.marketplaces)	nesting	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	run.Closing(t.said, len(folders), fmt.Sprintf("%d plugin(s) in %d Claude home(s)", len(declared.Plugins), len(folders)), "this machine has no Claude home")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/claude.go	tool.claude	run.Lines("~/"+folder, home.visit(ctx, command.Check))	pingpong	Prints each home as soon as it is done; one that hangs must not swallow the others.
+cmd/agent-plugins/claude.go	tool.claude	servers.Add(declared, manifest, text)	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.claude	servers.Problems(t.started(ctx, servers.Commands()))	pingpong	The core names the manifests and the language servers; the shell reads the files and starts each server once.
+cmd/agent-plugins/claude.go	tool.release	plugins.ReadRelease(t.withJev().ask(ctx, callLimit, plugins.ReleaseQuery()))	pingpong	Jev knows the release in force; the core reads its answer.
+cmd/agent-plugins/claude.go	tool.shared	declared.Following(release)	pingpong	The declaration follows the release that Jev named; the two are read from different places.
+cmd/agent-plugins/claude.go	tool.withJev	found	branch	The built Jev is found by its path, and the core names it `jev` in its commands.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	checkout != ""	branch	The commit is asked only where the core found a checkout.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadCodexPlugins(listing, s.ask(ctx, callLimit, listing))	pingpong	Reads one listing after the other; the core says what each answer holds, and one that cannot be read stops the agent.
+cmd/agent-plugins/codexagy.go	seat.codexSteps	plugins.ReadHead(checkout, s.ask(ctx, callLimit, plugins.HeadQuery(checkout)))	pingpong	Reads one listing after the other; the core says what each answer holds, and one that cannot be read stops the agent.
+cmd/agent-plugins/codexagy.go	seat.first	if s.programs[name] != ""	nesting	Takes the first name, in the core's order, that is on this machine.
+cmd/agent-plugins/codexagy.go	seat.first	s.programs[name] != ""	branch	Takes the first name, in the core's order, that is on this machine.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	homes.PiAgent(t.env, t.user)	pingpong	The core names Pi's folder; the bundle for Antigravity lies below it.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	name == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Closing(t.said, visited, fmt.Sprintf("EGM %s in %d agent(s)", release.Tag, visited), "neither Codex nor Antigravity is here")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Line(report.Info, "codex not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	run.Line(report.Info, strings.Join(names, " / ")+" not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/codexagy.go	tool.codexAgy	s.programs["codex"] == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/main.go	seat.ask	!found	branch	A tool that is not here gets the answer a shell gives for one; the core judges it like any other.
+cmd/agent-plugins/main.go	seat.settle	answer.Worked()	pingpong	The commands of one step depend on each other: after one that failed the next is not run, and the core is told which it was.
+cmd/agent-plugins/main.go	seat.settle	check || len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
+cmd/agent-plugins/main.go	seat.settle	len(todo) == 0	branch	A check, or a place where nothing is wrong, runs no command and is not read again.
+cmd/agent-plugins/main.go	seat.settle	range step.Commands	nesting	The commands of one step depend on each other: after one that failed the next is not run, and the core is told which it was.
+cmd/agent-plugins/main.go	thisMachine	rehearsal != ""	branch	AGENT_PLUGINS_HOME names the home of a rehearsal, and a child needs its full path; without it, it is the person's own.
+cmd/agent-plugins/main.go	tool.claudeFolders	err == nil && info.IsDir	branch	Visits only the homes that exist; only the file system knows them.
+cmd/agent-plugins/main.go	tool.claudeFolders	if err == nil && info.IsDir	nesting	Visits only the homes that exist; only the file system knows them.
+cmd/agent-plugins/main.go	tool.do	command.Check	branch	Only a check has a time limit as a whole: the doctor waits for it. An install that is cut off would leave a home half done.
+cmd/agent-plugins/main.go	tool.do	switch command.Name	switch	Hands each command, which the core parsed and checked, to its function.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	!here || t.unused(place)	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	if !here || t.unused(place)	nesting	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	if name == ""	nesting	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	mcp.Executables(kind)	pingpong	The core names the tools of each kind of agent; PATH says which one is here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	name == ""	branch	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Closing(t.said, len(seats), fmt.Sprintf("declared MCP servers registered in %d place(s)", len(held)), "this machine has no agent")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Line(report.Info, strings.Join(names, " / ")+" not on PATH; skipped")	pingpong	Tells about a tool that is not on this machine and goes on with the other agents; only PATH knows which ones are here.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	run.Lines(place.Label, outcome)	pingpong	Prints each registry as soon as it is done; an agent that hangs must not swallow the others.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	servers.Guidance(held)	pingpong	What is left to a person depends on every registry, so the core is asked after the last one.
+cmd/agent-plugins/mcp.go	tool.declaredMcp	servers.SignIns(place.Kind, outcome.Fixed)	pingpong	Only a server that this run added asks for a sign-in; the outcome of the place names them.
+cmd/agent-plugins/mcp.go	tool.headroom	run.Closing(t.said, len(folders), fmt.Sprintf("headroom registered, egress off, in %d Claude home(s)", len(folders)), "this machine has no Claude home")	pingpong	Prints the last line, which the core picks from what this run said.
+cmd/agent-plugins/mcp.go	tool.headroom	run.Lines("~/"+filepath.Base(place.Home), outcome)	pingpong	Prints each home as soon as it is done; one that hangs must not swallow the others.
+cmd/agent-plugins/mcp.go	tool.unused	!place.Optional	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
+cmd/agent-plugins/mcp.go	tool.unused	err == nil && !info.Exists	branch	Passes over an agent that is not here, and a registry that need not exist and does not.
 cmd/skills-lock/main.go	thisMachine	user == ""	branch	SKILLS_LOCK_HOME names the home of a rehearsal; without it, it is the person's own.
 cmd/skills-lock/main.go	tool.attach	code == 0	branch	A child worked when it started and ended with 0.
 cmd/skills-lock/main.go	tool.attach	err == nil && code == 0	branch	A child worked when it started and ended with 0.

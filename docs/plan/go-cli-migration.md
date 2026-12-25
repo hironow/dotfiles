@@ -1057,6 +1057,8 @@ commit でいうと、1 から 5 と 7、8、10 は Jev を待たない。6 は 
 
 **MCP の remove してから add。** 2 つの間で止まると server は消えるが、次の回は registry を読み、`drift()` が「無い」と見て `plan()` が add だけを返すので、自分で直る(`scripts/agent_mcp.py:195,215`)。だから用語集は作らず、Go のテスト 1 件で押さえる: `TestReconcileAddsBackAfterAnInterruptedReplace`(remove まで実行した registry を fake に入れ、次の reconcile が add を 1 回だけ出し、読み直して問題なしになること)。
 
+**入れ替えの途中の失敗(#844 のレビュー)。** marketplace、plugin、MCP server の入れ替えは、どれも「削除してから追加」である。step は、直す理由の文ではなく、対象の名前で見分ける。削除だけが効くと文が「古い」から「無い」に変わるので、文で見分けると、消えたものを「直した」と数えてしまう。追加が失敗したら、その home では残りの入れ替えに進まない。通信が切れたときに失うのは 1 つで済む。足すだけの step は続ける。
+
 #### 本 1: skill の配置
 
 | 言葉 | 意味 |
@@ -1148,7 +1150,7 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | 3 | 移植 | `internal/machine` と `internal/winhost`。元のテストの表を Go のテストにする | なし | 不要 |
 | 4 | 切り替え | `doctor` binary が doctor.sh と同じ行を出す。`scripts/doctor.sh` を起動だけにする。`repo-lint` の `doctor-facts` と `justfile-facts` の doctor の行を消す | `doctor.sh` の中身、`tests/unit/test_doctor_{ai_tools,ca,crypto,kernel,os_gating,wsl_probe}.py`(1,078 行。どれも doctor.sh の本文を切り出して動かしている) | 不要 |
 | 5 | 用語集 | 本 1(skill の配置)と本 2(plugin の移行の記録)。`Glossary/AgentHomeWrites.lean`、`Spec/agent_home_writes.qnt`。コードは変えない | なし | 不要 |
-| 6 | 移植+切り替え | `internal/homes`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
+| 6(済) | 移植+切り替え | `internal/homes`、`internal/reconcile`、`internal/plugins`、`internal/mcp` と binary `agent-plugins`(本 2 の直した設計を含む)。recipe、`deploy.sh`、**`ai_tools_check.CHECKERS`** を同じ commit で切り替える | `claude_plugins.py`、`headroom_mcp.py`、`agent_mcp.py`、`codex_agy_plugins.py` とそのテスト | EGM の version だけ待つ |
 | 7(済) | 移植+切り替え | `internal/skills` と binary `skills-lock`(鍵、復旧の手順、先に書く印)。6 つの recipe と `.cursor/install.sh` を切り替える | なし(`skills_lock.py` は `ai_tools_check` がまだ import する) | 不要 |
 | 8(済) | 移植+切り替え | `codex-plugin-hooks` を doctor の中に入れ(`internal/codexhooks`、`doctor --only codex-plugin-hooks`)、`CHECKERS` を Go に向ける | `codex_plugin_hooks.py` とそのテスト | 不要 |
 | 9 | 移植+切り替え | `internal/aitools`。`RTK_FILTER_SUBCOMMANDS` を doctor へ移す。`repo-lint` に `rtk-run-verbs` を足す。`just status` と doctor を切り替え、`rtk_pi_refresh.py` の import を直す | `ai_tools_check.py`、`doctor_output.py`、`skills_lock.py`、`windows_env.py`、`claude_git_bash.py` とそのテスト、Python の guard の `RTK_FILTER_SUBCOMMANDS` | **要る** |
@@ -1203,6 +1205,17 @@ repo 全体を調べた(2026-12-24、`justfile`、`scripts/`、`.github/workflow
 | `output/doctor` の binary を退かした | 5 本のうち 4 本。`WARN codex - codex-plugin-hooks failed to run -- run: just doctor-build` → **不合格** |
 
 同じ日に、乱数で作った 500 件の plugin を元の Python と Go の両方に通した。警告は 223 件で、どちらも同じだった。Go はそのほかに、読めない `hooks.json` 42 件を名指しした(元は黙って飛ばす)。
+
+6 も同じ形で動かした(2026-12-25、Windows、捨ててよい home)。
+
+| 試したこと | 結果 |
+| --- | --- |
+| そのまま | 5 本のうち 5 本が答えた。`WARN headroom-mcp - ~/.claude: no headroom MCP server: just headroom-mcp-register` など → 合格 |
+| `CHECKERS` の `agent-plugins claude` を 1 文字変えた | 5 本のうち 4 本。`WARN claude - agent-plugins claudf --check failed to run -- run: just doctor-build` → **不合格** |
+| `CHECKERS` の binary の名前を 1 文字変えた | 5 本のうち 4 本。`WARN claude - agent-pluginz headroom-mcp --check failed to run -- run: just doctor-build` → **不合格** |
+| `output/doctor` の `agent-plugins` を退かした | 5 本のうち 3 本 → **不合格** |
+
+書き込む側は、本物の `claude` を捨ててよい home に向けて動かした。`agent-plugins headroom-mcp` と `agent-plugins mcp` は足りないものを足し、すぐ後の `--check` は 0 で終わり、2 回目は何もしなかった。人が前から持っていた登録は残った。
 
 同じ 1 回の実行で分かったこと: Claude home が 1 つも無い一時 home では、`claude-plugins` が `OK - 40 plugin(s) in 0 Claude home(s)`、`claude-rtk-hook` が `OK - in 0 Claude home(s)` を出す。数えるものが無いのに合格に見えるので、Go では「この machine に Claude home が無い」と INFO で出す(下の「元の誤り」に足した)。
 
