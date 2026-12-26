@@ -25,10 +25,8 @@ import sync_agents
 from _bash_hook import bash_path, resolve_bash
 from sync_agents import (
     AgentTarget,
-    _detect_managed_dir_orphans,
     _merge_hook_settings,
     _render_hook_command,
-    _SyncItem,
     _wants_hook,
     codex_fragment_from_claude,
 )
@@ -237,25 +235,6 @@ def test_merging_keeps_foreign_blocks_and_retires_rtks_own(tmp_path: Path) -> No
     # the Claude settings file is not Codex's
     assert not (agent.directory / "settings.json").exists()
     assert not _merge_hook_settings(ROOT, agent, system="Linux")
-
-
-def test_a_stale_codex_hook_file_is_an_orphan_but_the_claude_wrapper_is_not_expected(
-    tmp_path: Path,
-) -> None:
-    agent = _codex(tmp_path / "codex")
-    hooks_dir = agent.directory / "hooks"
-    hooks_dir.mkdir(parents=True)
-    (hooks_dir / "old-guard.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    sources = [
-        _SyncItem(
-            source=ROOT / f"ROOT_AGENTS_hooks_{n}",
-            relative_path=f"hooks/{n}",
-            is_directory=False,
-        )
-        for n in ("rtk-hook-claude.py", "rtk-hook-codex.sh")
-    ]
-    orphans = [d.relative_path for d in _detect_managed_dir_orphans(agent, sources)]
-    assert "hooks/old-guard.sh" in orphans
 
 
 @pytest.mark.skipif(

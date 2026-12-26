@@ -1843,6 +1843,124 @@ def test_the_codex_scripts_leave_once_the_listed_processes_ended(
         assert session.plans["codex"].plan.action == "nothing"
 
 
+def script_checkout(dotfiles: Path) -> None:
+    """A checkout that distributes the script its fragment names, and what
+    that script runs."""
+    for name in ("check.sh", "check.py"):
+        (dotfiles / f"ROOT_AGENTS_hooks_{name}").write_text(
+            "#!/bin/sh\nexit 0\n", encoding="utf-8"
+        )
+
+
+def sync_of(
+    workspace: tuple, capsys: pytest.CaptureFixture[str], *, available: bool = True
+) -> list[str]:
+    """One whole sync, and what it said about the retirement."""
+    dotfiles, agent, _, source = workspace
+    source.available = available
+    capsys.readouterr()
+    sync.sync_mode(
+        dotfiles,
+        auto_yes=True,
+        agents=[agent],
+        hook_source=source,
+        env=dict(os.environ),
+        system="Darwin",
+    )
+    told = capsys.readouterr().out.splitlines()
+    return [
+        line for line in told if "scripts-held" in line or "scripts deleted" in line
+    ]
+
+
+def script_files(agent: sync.AgentTarget) -> list[str]:
+    return sorted(path.name for path in (agent.directory / "hooks").glob("*"))
+
+
+def test_a_claude_homes_script_files_go_after_the_sessions_that_name_them(
+    workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    dotfiles, agent, roots, _ = workspace
+    script_checkout(dotfiles)
+    assert sync_of(workspace, capsys, available=False) == []
+    placed = ["check.py", "check.sh"]
+    assert script_files(agent) == placed
+    installed = agent.directory / "hooks/herdr.py"
+    installed.write_text("# installed by herdr\n", encoding="utf-8")
+    held = "agent-hook: claude scripts-held: waiting for processes to end: 41"
+    processes[41] = "claude"
+    # when: agent-hook is registered, and while that session runs
+    assert sync_of(workspace, capsys) == [held]
+    (agent.directory / "hooks/check.py").unlink()  # a part of the set is lost
+    assert sync_of(workspace, capsys) == [held]
+    assert sync_of(workspace, capsys) == [held]
+    # then: the whole set is there
+    assert script_files(agent) == [*placed, "herdr.py"]
+    # and when: the session ended, while another one started
+    del processes[41]
+    processes[52] = "claude"
+    assert sync_of(workspace, capsys) == ["  🗑️  📁 hooks/: 2 scripts deleted"]
+    # then: the scripts are gone for good, and the installer's file is not
+    assert sync_of(workspace, capsys) == []
+    assert script_files(agent) == ["herdr.py"]
+    assert not roots.retirement("claude").exists()
+
+
+def codex_says(
+    codex_workspace: tuple, monkeypatch: pytest.MonkeyPatch, *, runs: bool
+) -> None:
+    guard = lists.guard_hash(codex_guards(codex_render(codex_workspace)))
+    for name in ("_run_codex_steps", "_ask_codex"):
+        monkeypatch.setattr(sync, name, lambda _: Answer(guard, runs))
+
+
+def test_a_codex_home_loses_its_scripts_one_step_after_another(
+    codex_workspace: tuple,
+    processes: dict[int, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dotfiles, codex, roots, _ = codex_workspace
+    script_checkout(dotfiles)
+    codex_says(codex_workspace, monkeypatch, runs=True)
+    sync_of(codex_workspace, capsys, available=False)
+    ready = (
+        "agent-hook: codex scripts-held: no process holds them; the next sync goes on"
+    )
+    waits = "agent-hook: codex scripts-held: waiting for processes to end: 7"
+    # when: G is added while a Codex runs, and once that one ended
+    processes[7] = "codex"
+    assert sync_of(codex_workspace, capsys) == [waits]
+    del processes[7]
+    assert sync_of(codex_workspace, capsys) == [ready]
+    # then: the registration names no script, and their files are still there
+    assert codex_groups(codex)[1:3] == codex_render(codex_workspace)["PreToolUse"][:2]
+    assert "/hooks/" not in (codex.directory / "hooks.json").read_text(encoding="utf-8")
+    assert script_files(codex) == ["check.py", "check.sh"]
+    # and: they go at the next sync, and stay away
+    assert sync_of(codex_workspace, capsys) == ["  🗑️  📁 hooks/: 2 scripts deleted"]
+    assert sync_of(codex_workspace, capsys) == []
+    assert script_files(codex) == [] and not roots.retirement("codex").exists()
+
+
+def test_a_codex_home_whose_only_guards_do_not_run_fails_the_sync(
+    codex_workspace: tuple,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, codex, _, _ = codex_workspace
+    codex_says(codex_workspace, monkeypatch, runs=False)
+    # when: a new home is wired, and when nothing changes any more
+    for _ in range(2):
+        with pytest.raises(SystemExit) as exit_info:
+            sync_of(codex_workspace, capsys)
+        assert exit_info.value.code == 1
+        assert "codex stopped: a guard of agent-hook's does not run" in (
+            capsys.readouterr().out
+        )
+    assert not (codex.directory / "hooks").exists()
+
+
 def test_a_guard_that_someone_made_async_starts_the_wait_again(
     codex_workspace: tuple,
 ) -> None:

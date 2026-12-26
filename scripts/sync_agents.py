@@ -618,43 +618,34 @@ def _detect_target_only_items(
 def _detect_managed_dir_orphans(
     agent: AgentTarget, additional_sources: list[_SyncItem]
 ) -> list[_DeleteAction]:
-    """Detect distributed spoke/hook files no longer backed by a source.
+    """Detect distributed spoke files no longer backed by a source.
 
-    `docs/agents/` (synced to every agent) and `hooks/` (claude-family only)
-    are fully sync-owned: a file there whose ROOT_AGENTS_* source was renamed or
-    removed is an orphan to delete, so stale spokes/hooks do not linger. These
-    dirs are NOT manifest-tracked; the current source set is the source of truth.
+    `docs/agents/` (synced to every agent) is fully sync-owned: a file there
+    whose ROOT_AGENTS_* source was renamed or removed is an orphan to delete, so
+    stale spokes do not linger. It is NOT manifest-tracked; the current source
+    set is the source of truth. `hooks/` is not swept: a running session may
+    still name a script there, so the scripts go together, in their own step
+    (_retire_scripts).
     """
-    managed_dirs = ["docs/agents"]
-    if agent.receives_hooks or agent.receives_codex_hooks:
-        managed_dirs.append("hooks")
-
-    orphans: list[_DeleteAction] = []
-    for mdir in managed_dirs:
-        prefix = f"{mdir}/"
-        expected = {
-            item.relative_path[len(prefix) :]
-            for item in additional_sources
-            if item.relative_path.startswith(prefix)
-            and _wants_hook(agent, item.relative_path)
-        }
-        target_dir = agent.directory / mdir
-        if not target_dir.is_dir():
-            continue
-        for child in sorted(target_dir.iterdir(), key=lambda p: p.name):
-            if child.name.startswith(".") or child.name in expected:
-                continue
-            if mdir == "hooks" and _is_third_party_hook(child):
-                continue
-            orphans.append(
-                _DeleteAction(
-                    target=child,
-                    relative_path=f"{mdir}/{child.name}",
-                    is_directory=child.is_dir() and not child.is_symlink(),
-                    reason="orphan",
-                )
-            )
-    return orphans
+    prefix = "docs/agents/"
+    expected = {
+        item.relative_path[len(prefix) :]
+        for item in additional_sources
+        if item.relative_path.startswith(prefix)
+    }
+    target_dir = agent.directory / prefix
+    if not target_dir.is_dir():
+        return []
+    return [
+        _DeleteAction(
+            target=child,
+            relative_path=f"{prefix}{child.name}",
+            is_directory=child.is_dir() and not child.is_symlink(),
+            reason="orphan",
+        )
+        for child in sorted(target_dir.iterdir(), key=lambda p: p.name)
+        if not child.name.startswith(".") and child.name not in expected
+    ]
 
 
 def _sync_file(source: Path, target: Path) -> None:
@@ -1555,14 +1546,34 @@ def _plan_text_file(
     )
 
 
+def _retirement(
+    hook_session: hook_sync.HookSession | None, agent: AgentTarget
+) -> ScriptRetirement | None:
+    """What this run decides of the agent's scripts; None when it does not."""
+    if hook_session is None or agent.key not in hook_session.plans:
+        return None
+    return hook_session.retirement
+
+
 def _plan_agents(
-    dotfiles_dir: Path, agents: list[AgentTarget], manifest: _SyncManifest
+    dotfiles_dir: Path,
+    agents: list[AgentTarget],
+    manifest: _SyncManifest,
+    hook_session: hook_sync.HookSession | None,
 ) -> list[_SyncPlan]:
     """What to copy into each agent's home, and what to delete there."""
     additional = _get_additional_sources(dotfiles_dir)
     plans = []
     for agent in agents:
-        plan = _build_sync_plan(dotfiles_dir, agent, additional)
+        retirement = _retirement(hook_session, agent)
+        placed = [
+            item
+            for item in additional
+            if not item.relative_path.startswith("hooks/")
+            or retirement is None
+            or retirement.places_scripts(agent.key)
+        ]
+        plan = _build_sync_plan(dotfiles_dir, agent, placed)
         plan.deletions = [
             *_build_deletion_plan(dotfiles_dir, agent, manifest),
             *_detect_target_only_items(dotfiles_dir, agent, manifest),
@@ -1739,6 +1750,11 @@ def _print_plan(
             )
         ):
             print("  📝 📄 settings.json [SHARED MERGE]")
+            has_changes = True
+
+        retirement = _retirement(hook_session, plan.agent)
+        if retirement is not None and retirement.deletes_scripts(plan.agent.key):
+            print("  🗑️  📁 hooks/ [every script → will be removed]")
             has_changes = True
 
         for deletion in plan.deletions:
@@ -2093,7 +2109,7 @@ def _preview_files(
                 has_imports = True
 
     # Phase 2-3: Forward sync + deletion + orphan preview
-    plans = _plan_agents(dotfiles_dir, agents, manifest)
+    plans = _plan_agents(dotfiles_dir, agents, manifest, hook_session)
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=True, hook_session=hook_session, system=system
@@ -2231,7 +2247,7 @@ def _sync_mode_files(
         print()
 
     # Phase 2-3: Plan and apply forward sync + deletions + orphans
-    plans = _plan_agents(dotfiles_dir, agents, manifest)
+    plans = _plan_agents(dotfiles_dir, agents, manifest, hook_session)
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=False, hook_session=hook_session, system=system
@@ -2240,13 +2256,20 @@ def _sync_mode_files(
     if not has_changes:
         print("\n✅ All files are already in sync!")
         _save_manifest(dotfiles_dir, manifest)
-        # Nothing to copy, but a trust or grant that failed last time retries
-        _run_codex_steps_for(plans)
+        # Nothing to copy, but a trust or grant that failed last time retries,
+        # and a home whose scripts wait for a session looks like this too
+        for plan in plans:
+            if (retirement := _retirement(hook_session, plan.agent)) is not None:
+                retirement.begin(plan.agent.key)
+        problems = _finish_homes(plans, hook_session)
+        if problems:
+            raise hook_sync.SyncStopped("; ".join(problems))
         return
 
     print()
 
     stopped: list[str] = []
+    finished: list[_SyncPlan] = []
     for plan in plans:
         print(f"\n📋 Processing {plan.agent.name}...")
 
@@ -2314,6 +2337,10 @@ def _sync_mode_files(
                 print(f"  🗑️  {icon} {deletion.relative_path}: Deleted")
             else:
                 print(f"  ⏭️  {icon} {deletion.relative_path}: Skipped")
+        retirement = _retirement(hook_session, plan.agent)
+        if retirement is not None and retirement.deletes_scripts(plan.agent.key):
+            _retire_scripts(plan.agent, auto_yes)
+        finished.append(plan)
 
     # Update manifest: union of current dotfiles + existing manifest
     for dir_name in SYNC_DIRECTORIES:
@@ -2333,8 +2360,9 @@ def _sync_mode_files(
     _save_manifest(dotfiles_dir, manifest)
 
     # Codex runs a hook only once it is trusted: trust the ones just synced
-    # (exactly the fragment's, through Codex's app-server; best effort).
-    _run_codex_steps_for(plans)
+    # (exactly the fragment's, through Codex's app-server; best effort). A home
+    # that stopped stays as it is.
+    stopped += _finish_homes(finished, hook_session)
     if stopped:
         raise hook_sync.SyncStopped("; ".join(stopped))
 
@@ -2346,6 +2374,33 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
     else:
         path.unlink()
+
+
+def _retire_scripts(agent: AgentTarget, auto_yes: bool) -> None:
+    """Delete the home's hook scripts, all or none: one runs the others. Its
+    registration names none of them any more, and it is already written."""
+    scripts = hook_scripts(agent)
+    if auto_yes or _confirm(f"  Delete all {len(scripts)} scripts in hooks/?"):
+        for path in scripts:
+            _remove(path)
+        print(f"  🗑️  📁 hooks/: {len(scripts)} scripts deleted")
+    else:
+        print("  ⏭️  📁 hooks/: Skipped")
+
+
+def _finish_homes(
+    plans: list[_SyncPlan], hook_session: hook_sync.HookSession | None
+) -> list[str]:
+    """Run Codex's steps, then list the processes each home still waits for.
+    What has to fail the run comes back."""
+    answer = _run_codex_steps_for(plans)
+    if hook_session is None or hook_session.retirement is None:
+        return []
+    keys = [plan.agent.key for plan in plans if plan.agent.key in hook_session.plans]
+    waits, problems = hook_session.retirement.end(keys, answer)
+    for line in [*waits, *problems]:
+        print(line)
+    return problems
 
 
 # Steps for ~/.codex after its files are synced: (script, what failed, what to

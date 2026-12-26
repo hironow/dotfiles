@@ -1,6 +1,7 @@
 """sync-agents must not uninstall a third-party integration living in hooks/.
 
-`<agent>/hooks/` is sync-owned (stale dotfiles hooks are deleted) and a
+`<agent>/hooks/` is sync-owned (its scripts are deleted together, once no
+session names them) and a
 settings.json hook block whose commands all point there is treated as managed
 (replaced by the fragment). herdr installs its Claude integration into that
 same directory and registers it in settings.json:
@@ -25,7 +26,7 @@ from sync_agents import (
     AgentTarget,
     _detect_managed_dir_orphans,
     _merge_hook_settings,
-    _SyncItem,
+    hook_scripts,
 )
 
 HERDR_HEADER = (
@@ -44,16 +45,8 @@ def agent(tmp_path: Path) -> AgentTarget:
     return AgentTarget(directory=home, name="Test", receives_hooks=True)
 
 
-def _managed_source(dotfiles: Path, name: str) -> _SyncItem:
-    return _SyncItem(
-        source=dotfiles / f"ROOT_AGENTS_hooks_{name}",
-        relative_path=f"hooks/{name}",
-        is_directory=False,
-    )
-
-
-def _orphan_paths(agent: AgentTarget, sources: list[_SyncItem]) -> list[str]:
-    return [d.relative_path for d in _detect_managed_dir_orphans(agent, sources)]
+def _scripts(agent: AgentTarget) -> list[str]:
+    return [path.name for path in hook_scripts(agent)]
 
 
 def _herdr_block(agent: AgentTarget) -> dict:
@@ -63,35 +56,23 @@ def _herdr_block(agent: AgentTarget) -> dict:
     return {"matcher": "", "hooks": [{"type": "command", "command": command}]}
 
 
-def test_installer_owned_hook_file_is_not_an_orphan(
-    agent: AgentTarget, tmp_path: Path
-) -> None:
-    # given a herdr-installed hook beside a dotfiles-managed one
+def test_an_installers_hook_file_is_not_one_of_the_scripts(agent: AgentTarget) -> None:
+    # given a herdr-installed hook beside dotfiles' own, one of which has no
+    # source any more
     hooks = agent.directory / "hooks"
     (hooks / "herdr-agent-state.ps1").write_text(HERDR_HEADER, encoding="utf-8")
-    (hooks / "block-secrets.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
-    sources = [_managed_source(tmp_path, "block-secrets.sh")]
+    for name in ("block-secrets.sh", "old-hook.sh", ".hidden"):
+        (hooks / name).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    (hooks / "__pycache__").mkdir()
 
-    # when orphans are detected
-    orphans = _orphan_paths(agent, sources)
-
-    # then herdr's file is kept
-    assert "hooks/herdr-agent-state.ps1" not in orphans
+    # then the scripts are the rest, and no sweep takes one of them alone
+    assert _scripts(agent) == ["__pycache__", "block-secrets.sh", "old-hook.sh"]
+    assert _detect_managed_dir_orphans(agent, []) == []
 
 
-def test_stale_dotfiles_hook_is_still_an_orphan(
-    agent: AgentTarget, tmp_path: Path
-) -> None:
-    # given a hook whose ROOT_AGENTS_ source was removed (no installer header)
-    (agent.directory / "hooks" / "old-hook.sh").write_text(
-        "#!/usr/bin/env bash\necho old\n", encoding="utf-8"
-    )
-
-    # when orphans are detected
-    orphans = _orphan_paths(agent, [])
-
-    # then it is still swept
-    assert orphans == ["hooks/old-hook.sh"]
+def test_a_home_without_a_hooks_folder_has_no_script(tmp_path: Path) -> None:
+    home = AgentTarget(directory=tmp_path / "new", name="Test", receives_hooks=True)
+    assert hook_scripts(home) == []
 
 
 def test_block_calling_installer_owned_hook_survives_merge(
@@ -170,7 +151,7 @@ def test_bom_hook_keeps_its_file_and_settings_block(
     fragment.parent.mkdir(parents=True)
     fragment.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
 
-    assert "hooks/herdr-agent-state.ps1" not in _orphan_paths(agent, [])
+    assert _scripts(agent) == []
     _merge_hook_settings(tmp_path / "dotfiles", agent)
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"][
         "SessionStart"
@@ -200,7 +181,7 @@ def test_quoted_hook_with_spaces_keeps_its_settings_block(
     fragment.parent.mkdir(parents=True)
     fragment.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
 
-    assert "hooks/herdr custom.ps1" not in _orphan_paths(agent, [])
+    assert _scripts(agent) == []
     _merge_hook_settings(tmp_path / "dotfiles", agent)
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"][
         "SessionStart"

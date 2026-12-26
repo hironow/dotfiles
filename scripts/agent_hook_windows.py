@@ -21,6 +21,7 @@ from threading import Thread
 from typing import IO, Protocol
 
 import agent_hook_release as release_tools
+from agent_hook_retirement import ScriptRetirement
 from agent_hook_sync import SyncStopped
 
 # The first answer comes after the switch lock (30 s at most), a build of the
@@ -80,6 +81,8 @@ class Session:
     # homesync changes only the hooks of a registration. The env block and the
     # shared settings stay with sync.
     writes_shared_settings = False
+    # Not asked on Windows yet, so a home there keeps its script files.
+    retirement: ScriptRetirement | None = None
 
     def __init__(
         self, homesync: Conversation, homes: Sequence[Home], told: dict
