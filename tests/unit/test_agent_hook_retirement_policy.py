@@ -143,9 +143,10 @@ def test_claude_code_replaces_its_scripts_at_once():
     assert policy.ending(CLAUDE, decision.awaited, None).lists == FILES
 
 
-@pytest.mark.parametrize(
-    "held", [{"marked": True}, {"unready": "no release"}], ids=["marked", "unready"]
-)
+HELD = [{"marked": True}, {"unready": "no release"}]
+
+
+@pytest.mark.parametrize("held", HELD, ids=["marked", "unready"])
 @pytest.mark.parametrize(
     ("ours", "scripts"),
     [
@@ -162,8 +163,9 @@ def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
     awaited = listed()
     decision = policy.gate(home, awaited, True, frozenset())
 
-    # then: the scripts go only where nothing of ours is registered
-    assert decision.scripts is scripts
+    # then: the scripts come back only where nothing of ours is registered, and
+    # wherever agent-hook is uninstalled, because its guards leave
+    assert decision.scripts is (scripts or home.marked)
     assert not decision.deletes_files
     assert decision.awaited == awaited
     assert policy.ending(home, awaited, False) == policy.Ending(awaited, "", "")

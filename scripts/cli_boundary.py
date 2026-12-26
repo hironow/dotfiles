@@ -344,6 +344,7 @@ PYTHON_TESTS = {
     "agent_hook_policy": "agent_hook_plan",
     "agent_hook_codex_policy": "agent_hook_codex_plan",
     "agent_hook_retirement_policy": "agent_hook_retirement_policy",
+    "agent_hook_retirement_facts": "agent_hook_retirement_facts",
 }
 PYTHON_ADAPTERS = (
     "agent_hook_plan",

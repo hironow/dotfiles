@@ -124,7 +124,8 @@ def gate(
     it is; only guards that did not run start the wait again, because a process
     that is on no list may have started without them."""
     if home.marked or home.unready:
-        ours = home.declared or home.older_guards
+        # An uninstall takes agent-hook's guards away, so the scripts are back.
+        ours = (home.declared or home.older_guards) and not home.marked
         return Decision(home.scripts or not ours, True, False, False, awaited, "")
     listed = awaited if _listed(home, awaited) else None
     runs = _guards_run(home, trusted)

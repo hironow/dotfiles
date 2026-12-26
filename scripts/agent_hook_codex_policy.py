@@ -63,11 +63,17 @@ def codex_guards(rendered: Mapping[str, Sequence[dict]]) -> Hooks:
     return guards
 
 
+def _command_line(handler: dict) -> str:
+    """Codex runs one string, Claude Code a program with its arguments."""
+    arguments = handler.get("args", [])
+    return " ".join(map(str, [handler.get("command", ""), *arguments]))
+
+
 def _guards_of(group: dict) -> list[str]:
     return [
         found[1]
         for handler in _handlers(group)
-        if (found := _GUARD.search(str(handler.get("command", ""))))
+        if (found := _GUARD.search(_command_line(handler)))
     ]
 
 
@@ -80,17 +86,34 @@ def _guard_ids(guards: Mapping[str, Sequence[dict]]) -> list[str]:
     ]
 
 
-def with_older_guards(wanted: Hooks, registered: Hooks) -> Hooks:
-    """The wanted groups, and the registered ones that run a guard with
-    another declaration: a session that started before this release trusts
-    only those."""
-    beside = {event: list(groups) for event, groups in wanted.items()}
-    for event, groups in registered.items():
-        beside.setdefault(event, []).extend(
+def guards_problem(guards: Mapping[str, Sequence[dict]]) -> str:
+    """Why these guards are not whole; "" when they are."""
+    ids = _guard_ids(guards)
+    if sorted(ids) == sorted(GUARDS):
+        return ""
+    return (
+        f"render: agent-hook's guards are {', '.join(ids) or 'none'}, "
+        f"not {', '.join(GUARDS)}"
+    )
+
+
+def older_guards(wanted: Hooks, registered: Hooks) -> Hooks:
+    """The registered groups that run a guard with another declaration, by
+    event: a session that started before this release trusts only those."""
+    return {
+        event: [
             group
             for group in groups
             if _guards_of(group) and group not in wanted.get(event, [])
-        )
+        ]
+        for event, groups in registered.items()
+    }
+
+
+def with_older_guards(wanted: Hooks, registered: Hooks) -> Hooks:
+    beside = {event: list(groups) for event, groups in wanted.items()}
+    for event, groups in older_guards(wanted, registered).items():
+        beside.setdefault(event, []).extend(groups)
     return beside
 
 
@@ -253,16 +276,10 @@ def availability(operation: str, facts: Registration) -> Availability:
     if facts.scripts is None:
         return Availability({}, "", "missing scripts fragment")
     guards = {} if facts.rendered is None else codex_guards(facts.rendered)
-    ids = _guard_ids(guards)
     if facts.release is None or facts.rendered is None:
         missing = facts.reason or "no release"
-    elif sorted(ids) != sorted(GUARDS):
-        missing = (
-            f"render: agent-hook's guards are {', '.join(ids) or 'none'}, "
-            f"not {', '.join(GUARDS)}"
-        )
     else:
-        missing = ""
+        missing = guards_problem(guards)
     available = not missing
     if operation == "install" and not (available and facts.shells_ok):
         if available:
