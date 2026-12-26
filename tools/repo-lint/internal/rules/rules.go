@@ -137,6 +137,7 @@ func All(goos string, now time.Time) []Rule {
 		dependabotUVSyncedTools(),
 		claudeLintRunsOfficialValidate(),
 		claudeTelemetryOff(),
+		claudePowerShellToolOff(),
 		claudeMdExcludes(),
 		settingsLeavePluginKeys(),
 		skillOverrides(),

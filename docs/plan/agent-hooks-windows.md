@@ -186,14 +186,14 @@ Claude Code 2.1.354, Windows build 26300, Git Bash installed, release `438f3aa18
 | secrets guard | a made-up token blocked (`secret.credential`) in Write, Edit and NotebookEdit |
 | formatter | not registered (ADR-0095) |
 
-**A finding: no guard sees the PowerShell tool.** With `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, `pip --version` ran through it, and nothing was logged, because the command guard is registered for `Bash` only. A session of `~/.claude` has no such tool today, but nothing of ours decided that:
+**A finding: no guard sees the PowerShell tool.** With `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, `pip --version` ran through it, and nothing was logged, because the command guard is registered for `Bash` only. A session of `~/.claude` had no such tool that day, but nothing of ours had decided that:
 
-- Claude's documentation says that the tool is on by default on Windows. That was not seen here, even in a session without a deny rule, and the reason is not known.
+- Claude's documentation says that the tool is on by default on Windows: always without Git Bash, and with it for claude.ai and Console accounts. That was not seen here, even in a session without a deny rule, and the reason is not known.
 - It also says that a deny rule for Bash turns the tool off. Every home has five, so they should keep it off if the default reaches this host. `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, in the environment or in a settings file, or any permission rule for `PowerShell`, turns it on again beside them.
 - It tells hooks that inspect shell commands to match `Bash|PowerShell`.
 - The old scripts match `Bash` only, too. So removing them does not widen the gap, and steps 4 and 5 of [the removal](agent-hooks-script-retirement.md) do not wait for it.
 
-The owner decides how to close it: turn the tool off by name in the shared settings, or register the command guard for it, `degraded` as for Codex on Windows.
+**The owner's decision, 2026-12-26: the tool is off.** `.claude/settings.shared.json` sets `CLAUDE_CODE_USE_POWERSHELL_TOOL` to `0` for every Claude home. In live sessions that value won over a `1` in the environment that Claude was started with, and over a permission rule for `PowerShell`: the tool was gone, and Bash and Monitor stayed. The rule `claude-powershell-tool-off` of `just repo-lint` keeps the value, and keeps the other layers in Git and this repository's own `.claude/settings.json` from turning the tool on. A home's untracked `settings.sync-local.json` still can. A Windows host without Git Bash may then have no shell tool at all; `docs/runbook/windows-host.md` requires Git Bash. The other way, to register the command guard for the tool, would be `degraded` as for Codex on Windows, because the guard reads PowerShell text with bash grammar. Whoever turns the tool on again registers the guard for it first, and changes that rule.
 
 **Still open in A7:** Codex, with A1 to A3.
 

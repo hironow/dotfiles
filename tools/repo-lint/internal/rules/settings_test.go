@@ -5,10 +5,11 @@ import "testing"
 func sharedSettings() map[string]any {
 	return map[string]any{
 		"env": map[string]any{
-			"RTK_TELEMETRY_DISABLED":  "1",
-			"HEADROOM_BEACON":         "off",
-			"DO_NOT_TRACK":            "1",
-			"VERCEL_PLUGIN_TELEMETRY": "off",
+			"RTK_TELEMETRY_DISABLED":          "1",
+			"HEADROOM_BEACON":                 "off",
+			"DO_NOT_TRACK":                    "1",
+			"VERCEL_PLUGIN_TELEMETRY":         "off",
+			"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0",
 		},
 		"settings": map[string]any{"skillOverrides": map[string]any{}},
 	}
@@ -52,6 +53,34 @@ func TestClaudeSessionsKeepTheTelemetryOff(t *testing.T) {
 		{"the vercel plugin no longer declared", func(in Inputs) {
 			in[pluginsDecl].(map[string]any)["plugins"] = []any{"codex@openai-codex"}
 		}, "vercel@claude-plugins-official"},
+	})
+}
+
+func TestClaudesPowerShellToolStaysOff(t *testing.T) {
+	const tool = "CLAUDE_CODE_USE_POWERSHELL_TOOL"
+	macos, profile := ".claude/settings.shared.macos.json", ".claude/settings.profiles/claude.json"
+	sharedEnv := func(in Inputs) map[string]any {
+		env, _ := table(in[settingsShared], claudeShared, "env")
+		return env
+	}
+	env := func(value any) map[string]any { return map[string]any{"env": map[string]any{tool: value}} }
+	runCases(t, claudePowerShellToolOff(), settingsInputs, []ruleCase{
+		{"the shared layer says nothing", func(in Inputs) { delete(sharedEnv(in), tool) }, claudeShared},
+		{"the shared layer turns it on", func(in Inputs) { sharedEnv(in)[tool] = "1" }, claudeShared},
+		{"the shared layer holds a number", func(in Inputs) { sharedEnv(in)[tool] = float64(0) }, claudeShared},
+		{"no shared layer", func(in Inputs) { delete(in[settingsShared].(map[string]any), claudeShared) }, claudeShared},
+		{"an OS layer turns it on", func(in Inputs) { in[settingsShared].(map[string]any)[macos] = env("1") }, macos},
+		{"a profile turns it on", func(in Inputs) { in[settingsProfiles].(map[string]any)[profile] = env("1") }, profile},
+		{"this repository's own settings turn it on", func(in Inputs) {
+			set(in[claudeProject], env("1")["env"], "env")
+		}, claudeProject},
+	})
+	t.Run("a layer may repeat that it is off", func(t *testing.T) {
+		in := settingsInputs()
+		in[settingsProfiles].(map[string]any)[profile] = env("0")
+		if got := findingsOf(t, claudePowerShellToolOff(), in); len(got) != 0 {
+			t.Errorf("findings = %v, want none", got)
+		}
 	})
 }
 

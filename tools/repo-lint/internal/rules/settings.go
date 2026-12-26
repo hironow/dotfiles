@@ -73,6 +73,41 @@ func claudeTelemetryOff() Rule {
 	}
 }
 
+// claudePowerShellToolOff: the command guard is registered for Claude's Bash
+// tool only, so a command through its PowerShell tool would pass every guard and
+// leave no log line. Claude turns the tool on by default on Windows, and the last
+// layer that sets the switch wins.
+func claudePowerShellToolOff() Rule {
+	const (
+		id   = "claude-powershell-tool-off"
+		tool = "CLAUDE_CODE_USE_POWERSHELL_TOOL"
+		off  = "0"
+	)
+	return Rule{
+		ID:  id,
+		Why: "no command guard sees Claude's PowerShell tool, so the shared layer turns it off and no other tracked settings turn it on",
+		Inputs: []Input{
+			{Path: settingsShared, Format: JSON, Glob: true},
+			{Path: settingsProfiles, Format: JSON, Glob: true},
+			{Path: claudeProject, Format: JSON},
+		},
+		check: func(in Inputs) []Finding {
+			r := &report{rule: id}
+			all := fragments(in)
+			all[claudeProject] = in[claudeProject]
+			if value, _ := at(all[claudeShared], "env", tool); value != off {
+				r.addAt(claudeShared, "env %s must be %q in %s: no command guard sees Claude's PowerShell tool", tool, off, claudeShared)
+			}
+			for _, p := range slices.Sorted(maps.Keys(all)) {
+				if value, set := at(all[p], "env", tool); p != claudeShared && set && value != off {
+					r.addAt(p, "%s turns Claude's PowerShell tool on, and no command guard sees it; register the guard for it first", p)
+				}
+			}
+			return r.out
+		},
+	}
+}
+
 // claudeGlob is a claudeMdExcludes pattern as Claude applies it to an
 // absolute path: `**` spans directories and `*` stays within one.
 func claudeGlob(pattern string) *regexp.Regexp {
