@@ -10,6 +10,8 @@ permissions:
   issues: write
   actions: write
   checks: read
+  # A landing repeats the check of a run that a job started as a commit status: GitHub does not count such a check as required.
+  statuses: write
 
 jobs:
   # Every check that ran on a pull request runs here, side by side. A new check
@@ -218,3 +220,20 @@ jobs:
       - name: Keep the queue entry until the external check ends
         if: needs.tbd-verify.outputs.waiting == 'true'
         run: echo "tbd-approve runs tbd-verify again when the external check has ended."
+
+  # GitHub tells tbd-approve when a run ends, but not when a job started that run. So such a run tells its end itself.
+  tell-end:
+    needs: [tbd-verify, land, reject]
+    if: ${{ always() && github.actor == 'github-actions[bot]' && needs.land.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .tbd
+      - name: Ensure gh
+        run: bash .tbd/bin/ensure-gh
+      - name: Let tbd-approve follow up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tbd-approve.yaml --raw-field "run=$GITHUB_RUN_ID" --raw-field "attempt=$GITHUB_RUN_ATTEMPT"

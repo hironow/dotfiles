@@ -58,11 +58,15 @@ def _gate(job: str) -> tuple[list[str], str, str] | None:
     return [n.strip() for n in needs.group(1).split(",")], value, script
 
 
+# Needs several jobs but judges none: it only reports that the run has ended. Any
+# other job that needs several must read their results, or this file fails to load.
+NOT_A_GATE = {("tbd-queue.yaml", "tell-end")}
+
 GATES = [
     pytest.param(*gate, id=f"{path.name}:{name}")
     for path in WORKFLOWS
     for name, job in _jobs(path.read_text(encoding="utf-8")).items()
-    if (gate := _gate(job))
+    if (path.name, name) not in NOT_A_GATE and (gate := _gate(job))
 ]
 
 
