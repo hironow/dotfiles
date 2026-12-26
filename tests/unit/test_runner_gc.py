@@ -218,22 +218,24 @@ def test_a_distro_installs_its_own_build(tmp_path: Path) -> None:
     assert _build_to_install(_checkout_with_both_builds(tmp_path), {}) == "disk-gc"
 
 
-@bashonly
-def test_windows_installs_the_build_that_it_made_for_the_distro(tmp_path: Path) -> None:
-    installer = _checkout_with_both_builds(tmp_path)
-    stubs = tmp_path / "bin"
+def _install_from_git_bash(
+    installer: Path, does: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Runs the installer as Git Bash on Windows would, with every program it
+    calls replaced by a stub; `does` overrides what a stub does."""
+    stubs = installer.parent.parent / "bin"
     stubs.mkdir()
-    for name, does in {
+    for name, body in {
         "uname": "echo MINGW64_NT-10.0",
         "cygpath": 'echo "$2"',
         "powershell.exe": "exit 0",
-        # `wsl.exe -d <distro> -u root -e env NAME=value... bash <installer>`
-        "wsl.exe": f"shift 6; printf '%s\\n' \"$@\" >'{tmp_path}/env'",
+        "wsl.exe": "exit 0",
+        **does,
     }.items():
         stub = stubs / name
-        stub.write_text(f"#!/bin/sh\n{does}\n", encoding="utf-8")
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
         stub.chmod(0o755)
-    proc = subprocess.run(
+    return subprocess.run(
         [BASH, str(installer)],
         capture_output=True,
         text=True,
@@ -241,6 +243,16 @@ def test_windows_installs_the_build_that_it_made_for_the_distro(tmp_path: Path) 
         errors="replace",
         env={**os.environ, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}"},
         check=False,
+    )
+
+
+@bashonly
+def test_windows_installs_the_build_that_it_made_for_the_distro(tmp_path: Path) -> None:
+    installer = _checkout_with_both_builds(tmp_path)
+    proc = _install_from_git_bash(
+        installer,
+        # `wsl.exe -d <distro> -u root -e env NAME=value... bash <installer>`
+        {"wsl.exe": f"shift 6; printf '%s\\n' \"$@\" >'{tmp_path}/env'"},
     )
     assert proc.returncode == 0, proc.stderr
     lines = (tmp_path / "env").read_text(encoding="utf-8").splitlines()
