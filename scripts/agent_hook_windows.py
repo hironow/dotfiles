@@ -85,7 +85,6 @@ class Session:
         self, homesync: Conversation, homes: Sequence[Home], told: dict
     ) -> None:
         self._homesync = homesync
-        self.changed: bool = told["changed"]
         self.release_reason: str = told["release"]
         registrations = {
             home.key: "hooks.json" if home.harness == "codex" else "settings.json"
@@ -97,6 +96,10 @@ class Session:
             )
             for home in told["homes"]
         }
+        # A home that stops writes nothing, but it has to fail the run.
+        self.changed: bool = told["changed"] or any(
+            plan.action == "stop" for plan in self.plans.values()
+        )
 
     def apply_home(self, key: str) -> Applied:
         try:

@@ -116,6 +116,20 @@ def test_a_home_that_homesync_stopped_gets_nothing_more(
     assert not (agent.directory / "settings.json").exists()
 
 
+def test_a_home_that_homesync_stops_fails_a_run_with_nothing_else_to_do(
+    checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # given: a home that is in sync
+    _sync(checkout, FakeHomesync(_told("nothing", changed=False), claude=COMMITTED))
+    # when: a person has to decide about it first
+    fake = FakeHomesync(_told("stop", changed=False), claude=STOPPED)
+    with pytest.raises(SystemExit) as stopped:
+        _sync(checkout, fake)
+    # then: the run says so and fails
+    assert stopped.value.code == 1
+    assert STOPPED["message"] in capsys.readouterr().out
+
+
 def test_a_run_that_cannot_begin_changes_no_home(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:
