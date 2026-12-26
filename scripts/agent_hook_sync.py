@@ -414,6 +414,20 @@ def check_shapes(
         raise HomeStateUnreadable(f"{state_file}: retired must be a list of names")
 
 
+def rendered_registration(call: Outcome) -> dict:
+    """What `agent-hook render` printed. The ValueError says why it is none."""
+    if not call.ok:
+        raise ValueError(call.reason or "render failed")
+    rendered = json.loads(call.stdout)
+    if (
+        not isinstance(rendered, dict)
+        or not isinstance(rendered.get("hooks"), dict)
+        or not rendered["hooks"]
+    ):
+        raise ValueError("render did not provide hook blocks")
+    return rendered
+
+
 class SyncSession:
     """A prepared release and per-home snapshots, used while switch.lock is held."""
 
@@ -486,15 +500,7 @@ class SyncSession:
             evidence, self.roots.link(home.key), self.system, harness=home.harness
         )
         try:
-            if not call.ok:
-                raise ValueError(call.reason or "render failed")
-            rendered = json.loads(call.stdout)
-            if (
-                not isinstance(rendered, dict)
-                or not isinstance(rendered.get("hooks"), dict)
-                or not rendered["hooks"]
-            ):
-                raise ValueError("render did not provide hook blocks")
+            rendered = rendered_registration(call)
             if not owns(rendered):
                 raise ValueError("render contains handlers not owned by this home")
         except (ValueError, TypeError, KeyError, AttributeError) as exc:

@@ -1308,20 +1308,23 @@ def _registration_path(agent: AgentTarget) -> Path:
     )
 
 
+def _read_registered(agent: AgentTarget) -> Registered:
+    path = _registration_path(agent)
+    value = settings_value(path.read_bytes() if path.exists() else None)
+    hook_sync.check_shapes(value, {}, registration=path.name)
+    return registered_hooks(agent, value)
+
+
 def script_retirement(
     roots: hook_wiring.Roots, agents: list[AgentTarget]
 ) -> ScriptRetirement:
     """What one run decides of its homes' scripts (agent_hook_retirement)."""
     homes = {agent.key: agent for agent in agents}
-
-    def read_home(key: str) -> Registered:
-        path = _registration_path(homes[key])
-        value = settings_value(path.read_bytes() if path.exists() else None)
-        hook_sync.check_shapes(value, {}, registration=path.name)
-        return registered_hooks(homes[key], value)
-
     return ScriptRetirement(
-        roots, read_home, list_processes, partial(_ask_codex, agents)
+        roots,
+        lambda key: _read_registered(homes[key]),
+        list_processes,
+        partial(_ask_codex, agents),
     )
 
 
