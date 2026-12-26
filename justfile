@@ -2922,6 +2922,9 @@ glossary-check:
     set -euo pipefail
     export QUINT={{ quote(QUINT) }}
     export APALACHE_PORT="${APALACHE_PORT:-8822}"
+    # Quint starts a JVM for each model, and most live for seconds. The optimizing compiler takes more CPU time in them
+    # than it saves.
+    export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--XX:TieredStopAtLevel=1}"
     accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$APALACHE_PORT") 2>/dev/null; }
     version="$(LC_ALL=C $QUINT verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /default: "[^"]+"/) {print substr($0, RSTART + 10, RLENGTH - 11); exit}')"
     jar="${QUINT_HOME:-$HOME/.quint}/apalache-dist-$version/apalache/lib/apalache.jar"
