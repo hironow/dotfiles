@@ -20,8 +20,13 @@ if os.name == "nt":
 
 import agent_hook_plan as plan
 import agent_hook_release as release
+import agent_hook_retirement_list as lists
 import agent_hook_sync as hooks
 import agent_hook_wiring as wiring
+from agent_hook_codex_plan import codex_guards
+from agent_hook_retirement import Answer
+from agent_hook_retirement_policy import GUARDS, AwaitedProcesses, Process
+from agent_processes import Listed
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +65,18 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         ("XDG_DATA_HOME", "data"),
     ):
         monkeypatch.setenv(variable, str(tmp_path / name))
+
+
+@pytest.fixture(autouse=True)
+def processes(monkeypatch: pytest.MonkeyPatch) -> dict[int, str]:
+    """The processes that run, as number and program: never this machine's."""
+    running: dict[int, str] = {}
+    monkeypatch.setattr(
+        sync,
+        "list_processes",
+        lambda: [Listed(Process(p, "t"), (name,), None) for p, name in running.items()],
+    )
+    return running
 
 
 class FakeSource:
@@ -195,6 +212,7 @@ def open_session(
         [sync.hook_home(dotfiles, agent, roots, "Darwin")],
         roots,
         source,
+        sync.script_retirement(roots, [agent]),
         disk=disk or RecordingDisk(),
         steps=steps or wiring.NoSteps(),
         validate=lambda: sync.validate_hook_layers(dotfiles, [agent], "Darwin"),
@@ -899,7 +917,12 @@ def test_two_entries_use_the_same_lock_before_preparing_a_release(
                 with (
                     pytest.raises(wiring.LockBusy),
                     hooks.open_session(
-                        "uninstall", [], workspace[2], workspace[3], wait_limit=0.03
+                        "uninstall",
+                        [],
+                        workspace[2],
+                        workspace[3],
+                        sync.script_retirement(workspace[2], []),
+                        wait_limit=0.03,
                     ),
                 ):
                     os._exit(92)
@@ -1666,6 +1689,7 @@ def test_a_home_names_the_files_the_session_reads(workspace: tuple) -> None:
         [home],
         roots,
         source,
+        sync.script_retirement(roots, [agent]),
         disk=RecordingDisk(),
         steps=wiring.NoSteps(),
         system="Darwin",
@@ -1691,11 +1715,13 @@ def codex_shells(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 @pytest.fixture(autouse=True)
 def codex_steps(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
-    """The Codex steps (trust, sandbox) sync runs, recorded, not run."""
+    """The Codex steps (trust, sandbox) sync runs, recorded, not run. Codex
+    gives no answer about the guards."""
     ran: list[Path] = []
     monkeypatch.setattr(
         sync, "_run_codex_steps", lambda agent: ran.append(agent.directory)
     )
+    monkeypatch.setattr(sync, "_ask_codex", lambda agents: None)
     return ran
 
 
@@ -1725,6 +1751,7 @@ def open_codex_session(
         [sync.codex_home(dotfiles, codex, roots, "Darwin")],
         roots,
         source,
+        sync.script_retirement(roots, [codex]),
         disk=disk or RecordingDisk(),
         steps=wiring.NoSteps(),
     )
@@ -1755,10 +1782,103 @@ def guard_ids(groups: list[dict]) -> list[str]:
     ]
 
 
+def register_codex_scripts(codex_workspace: tuple) -> None:
+    """The Codex home as a sync without a release leaves it."""
+    source = codex_workspace[3]
+    source.available = False
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "scripts"
+    source.available = True
+
+
+def codex_render(codex_workspace: tuple) -> dict:
+    """What agent-hook registers in the home when nothing is held back."""
+    _, _, roots, source = codex_workspace
+    outcome = source.render(source.evidence(), roots.link("codex"), "Darwin", "codex")
+    return json.loads(outcome.stdout)["hooks"]
+
+
+def test_a_new_codex_home_gets_all_of_agent_hook_and_no_script(
+    codex_workspace: tuple,
+) -> None:
+    _, codex, _, _ = codex_workspace
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "register"
+    written = json.loads((codex.directory / "hooks.json").read_bytes())["hooks"]
+    assert written == codex_render(codex_workspace)
+
+
+def test_the_codex_scripts_leave_once_the_listed_processes_ended(
+    codex_workspace: tuple,
+    processes: dict[int, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, codex, roots, _ = codex_workspace
+    # given: G beside the scripts, and a list of the Codex that ran then
+    register_codex_scripts(codex_workspace)
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "register"
+    wired = codex_groups(codex)
+    rendered = codex_render(codex_workspace)
+    guard = lists.guard_hash(codex_guards(rendered))
+    path = roots.retirement("codex")
+    lists.write(path, AwaitedProcesses(GUARDS, guard, frozenset({Process(41, "t")})))
+    monkeypatch.setattr(sync, "_ask_codex", lambda agents: Answer(guard, runs=True))
+    # when: that Codex still runs
+    processes[41] = "codex"
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "nothing"
+    assert codex_groups(codex) == wired and path.exists()
+    # and when: it has ended
+    del processes[41]
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "register"
+    # then: no guard moved, the rest of agent-hook's stands where the script
+    # was, and the list is used up
+    groups = codex_groups(codex)
+    assert groups[1:] == wired[1:]
+    assert sorted(groups, key=str) == sorted(rendered["PreToolUse"], key=str)
+    assert not path.exists()
+    with open_codex_session(codex_workspace) as session:
+        assert session.plans["codex"].plan.action == "nothing"
+
+
+def test_a_guard_that_someone_made_async_starts_the_wait_again(
+    codex_workspace: tuple,
+) -> None:
+    _, codex, roots, _ = codex_workspace
+    register_codex_scripts(codex_workspace)
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").action == "register"
+    # given: a list, and a guard that can block nothing any more
+    path, hooks_json = roots.retirement("codex"), codex.directory / "hooks.json"
+    guard = lists.guard_hash(codex_guards(codex_render(codex_workspace)))
+    lists.write(path, AwaitedProcesses(GUARDS, guard, frozenset()))
+    value = json.loads(hooks_json.read_bytes())
+    edited = value["hooks"]["PreToolUse"][-1]
+    edited["hooks"][0]["async"] = True
+    hooks_json.write_text(json.dumps(value), encoding="utf-8")
+    disk = RecordingDisk()
+    listed_at_write = []
+    disk.before_rename = lambda target: (
+        listed_at_write.append(path.exists()) if target == hooks_json else None
+    )
+    # when
+    with open_codex_session(codex_workspace, disk=disk) as session:
+        assert session.apply_home("codex").action == "register"
+    # then: the guard is back beside the scripts and the edited group, and the
+    # list was gone before the registration was written
+    groups = codex_groups(codex)
+    assert "/hooks/" in groups[0]["hooks"][0]["command"]
+    assert groups[2] == edited and guard_ids(groups[3:]) == ["command-guard"]
+    assert listed_at_write == [False]
+
+
 def test_a_codex_sync_adds_the_guards_beside_the_scripts(
     codex_workspace: tuple,
 ) -> None:
     _, codex, roots, source = codex_workspace
+    register_codex_scripts(codex_workspace)
     with open_codex_session(codex_workspace) as session:
         assert session.plans["codex"].plan.action == "register"
         assert session.apply_home("codex").status == "committed"
@@ -1830,6 +1950,7 @@ def test_codex_uninstall_empties_the_guards_in_place_and_install_puts_them_back(
     codex_workspace: tuple, codex_steps: list[Path]
 ) -> None:
     _, codex, roots, _ = codex_workspace
+    register_codex_scripts(codex_workspace)
     config = codex_configuration(codex_workspace)
     assert hooks.run_command(config, "install", ["x"]) == 0
     installed = codex_groups(codex)
@@ -1879,11 +2000,7 @@ def test_syncing_only_codex_opens_the_session(
     )
     assert "agent-hook: codex wired (1111111111111111)" in capsys.readouterr().out
     assert roots.lock.exists()
-    assert guard_ids(codex_groups(codex)[1:]) == [
-        "files-guard",
-        "secrets-guard",
-        "command-guard",
-    ]
+    assert codex_groups(codex) == codex_render(codex_workspace)["PreToolUse"]
 
 
 def test_preview_prints_the_codex_plan_and_writes_nothing(

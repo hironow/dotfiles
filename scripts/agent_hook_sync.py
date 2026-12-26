@@ -34,7 +34,9 @@ from agent_hook_plan import (
     settings_value,
 )
 from agent_hook_release import Outcome
-from agent_hook_retirement_facts import Registered
+from agent_hook_retirement import ScriptRetirement
+from agent_hook_retirement_facts import Registered, offered
+from agent_hook_retirement_policy import Decision
 
 if __name__ == "__main__":
     import sync_agents as cli_sync
@@ -337,6 +339,7 @@ class HookConfiguration:
     resolve: Callable[[list[str]], list[str]]
     validate: Callable[[list[str]], None]
     system: str
+    retirement: Callable[[], ScriptRetirement]  # one per run
     # Codex's trust and sandbox steps, run after an install or an uninstall
     # that names the Codex home, as sync runs them.
     codex_steps: Callable[[], None] = lambda: None
@@ -424,11 +427,13 @@ class SyncSession:
         offer: ReleaseOffer,
         disk: wiring.Disk,
         steps: wiring.Steps,
+        retirement: ScriptRetirement,
         *,
         system: str = "Darwin",
         recovered: bool = False,
     ) -> None:
         self.operation, self.roots, self.source = operation, roots, source
+        self.retirement = retirement
         self.offer, self.disk, self.steps, self.system = offer, disk, steps, system
         self.recovered = recovered
         self.plans = {home.key: self.plan_or_stop(home) for home in homes}
@@ -494,6 +499,25 @@ class SyncSession:
             return None, None, f"render: {exc}"
         return evidence, rendered, reason
 
+    def _decide(
+        self,
+        home: HookHome,
+        registration: dict,
+        marked: bool,
+        rendered: dict | None,
+        reason: str,
+    ) -> Decision:
+        """What the home keeps of its scripts. An install wires a marked home
+        as if it had no mark."""
+        offer = offered(None if rendered is None else rendered["hooks"], reason)
+        return self.retirement.decide(
+            home.key,
+            home.harness,
+            marked and self.operation != "install",
+            offer,
+            home.registered(registration),
+        )
+
     def read_plan(self, home: HookHome) -> PlannedHome:
         if home.harness == "codex":
             return self._read_codex_plan(home)
@@ -515,6 +539,10 @@ class SyncSession:
         evidence, rendered, reason = self._render(
             home, lambda value: rules.managed_from(value) == value["hooks"]
         )
+        marked = self.disk.exists(self.roots.mark(home.key))
+        # The answer is about the script files alone: Claude Code's scripts
+        # leave the registration as agent-hook enters it.
+        self._decide(home, value, marked, rendered, "" if rendered else reason)
         facts = HomeFacts(
             home.key,
             settings,
@@ -522,7 +550,7 @@ class SyncSession:
             rules.managed_from(value),
             rules.wired_from(value),
             _read_target(self.disk, self.roots.link(home.key)),
-            self.disk.exists(self.roots.mark(home.key)),
+            marked,
             evidence,
             rendered,
             rules.scripts,
@@ -540,8 +568,9 @@ class SyncSession:
         rules = home.read_rules()
         assert isinstance(rules, CodexRules)
         settings = _read_optional(self.disk, home.directory / home.registration)
+        value = settings_value(settings)
         check_shapes(
-            settings_value(settings),
+            value,
             {},
             registration=home.registration,
             state_file=home.state_file,
@@ -555,19 +584,25 @@ class SyncSession:
                 for group in groups
             ),
         )
+        marked = self.disk.exists(self.roots.mark(home.key))
+        unready = reason if rendered is None else rules.shells_reason
+        decision = self._decide(home, value, marked, rendered, unready)
+        keeps_scripts = decision.scripts or rules.scripts is None
         facts = CodexFacts(
             home.key,
             settings,
             None,
             _read_target(self.disk, self.roots.link(home.key)),
-            self.disk.exists(self.roots.mark(home.key)),
+            marked,
             evidence,
             None if rendered is None else rendered["hooks"],
             reason,
-            rules.scripts,
+            rules.scripts if keeps_scripts else {},
             rules.shells_ok,
             rules.shells_reason,
             rules.classes,
+            older_guards=decision.older_guards,
+            everything=decision.everything,
         )
         return PlannedHome(home, facts, plan_codex(self.operation, facts))
 
@@ -625,6 +660,8 @@ class SyncSession:
                     )
                     prepared = replace(prepared, facts=replace(facts, state=plan.state))
                 self._check_facts(prepared)
+                if plan.action != "stop":
+                    self.retirement.begin(key)
                 if plan.action in {"register", "install", "unregister"}:
                     kind = plan.action
                     new_bytes = (
@@ -712,6 +749,7 @@ def open_session(
     homes: Sequence[HookHome],
     roots: wiring.Roots,
     source: ReleaseSource,
+    retirement: ScriptRetirement,
     *,
     disk: wiring.Disk | None = None,
     steps: wiring.Steps | None = None,
@@ -753,6 +791,7 @@ def open_session(
             offer,
             disk,
             steps,
+            retirement,
             system=system,
             recovered=bool(outcomes),
         )
@@ -762,6 +801,7 @@ def preview_plans(
     homes: Sequence[HookHome],
     roots: wiring.Roots,
     source: ReleaseSource,
+    retirement: ScriptRetirement,
     *,
     disk: wiring.Disk | None = None,
     system: str = "Darwin",
@@ -775,6 +815,7 @@ def preview_plans(
         source.preview(roots),
         PosixDisk() if disk is None else disk,
         wiring.NoSteps(),
+        retirement,
         system=system,
     )
 
@@ -964,6 +1005,7 @@ def run_command(
                 selected,
                 config.roots,
                 config.source,
+                config.retirement(),
                 disk=disk,
                 steps=steps,
                 system=config.system,

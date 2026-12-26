@@ -47,8 +47,9 @@ import agent_hook_sync as hook_sync
 import agent_hook_windows as homesync
 import agent_hook_wiring as hook_wiring
 import codex_shells
-from agent_hook_retirement import Answer, read_answer
+from agent_hook_retirement import Answer, ScriptRetirement, read_answer
 from agent_hook_retirement_facts import Registered
+from agent_processes import list_processes
 
 # --- Configuration ---
 
@@ -1309,6 +1310,13 @@ def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesy
     )
 
 
+def script_retirement(
+    roots: hook_wiring.Roots, agents: list[AgentTarget]
+) -> ScriptRetirement:
+    """What one run decides of its homes' scripts (agent_hook_retirement)."""
+    return ScriptRetirement(roots, list_processes, partial(_ask_codex, agents))
+
+
 def _wired(agents: list[AgentTarget]) -> list[AgentTarget]:
     """The agents sync wires to agent-hook: the Claude homes and Codex."""
     return [a for a in agents if a.receives_hooks or a.receives_codex_hooks]
@@ -1370,6 +1378,7 @@ def hook_configuration(
             checkout, [agent for agent in agents if agent.key in keys], os_name
         ),
         system=os_name,
+        retirement=lambda: script_retirement(roots, _wired(agents)),
         codex_steps=codex_steps,
         homesync=open_homesync if os_name == "Windows" else None,
     )
@@ -2006,6 +2015,7 @@ def preview_mode(
             ],
             roots,
             source,
+            script_retirement(roots, wired),
             disk=hook_disk,
             system=system,
         )
@@ -2125,6 +2135,7 @@ def sync_mode(
             homes,
             roots,
             source,
+            script_retirement(roots, wired),
             disk=hook_disk,
             steps=hook_steps,
             system=system,
