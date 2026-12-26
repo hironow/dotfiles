@@ -288,6 +288,7 @@ func TestGitsOwnRootIsFoundFromWhereverGitExeSits(t *testing.T) {
 	cases := map[string]string{
 		`C:\Program Files\Git\cmd\git.exe`:              `C:\Program Files\Git`,
 		`C:\Program Files\Git\mingw64\bin\git.exe`:      `C:\Program Files\Git`,
+		`C:\Program Files\Git\ucrt64\bin\git.exe`:       `C:\Program Files\Git`,
 		`C:\Program Files\Git\usr\bin\git.exe`:          `C:\Program Files\Git`,
 		`C:\Users\x\scoop\apps\git\current\cmd\git.exe`: `C:\Users\x\scoop\apps\git\current`,
 		`C:\Users\x\scoop\shims\git.exe`:                "",
@@ -309,6 +310,7 @@ func TestAShimsGitStillNamesItsInstallThroughItsExecPath(t *testing.T) {
 	// `git --exec-path` answers for the real git, whatever was found on PATH.
 	cases := map[string]string{
 		"C:/Program Files/Git/mingw64/libexec/git-core\r\n":          `C:\Program Files\Git`,
+		"C:/Program Files/Git/ucrt64/libexec/git-core\n":             `C:\Program Files\Git`,
 		"C:/Program Files (x86)/Git/mingw32/libexec/git-core":        `C:\Program Files (x86)\Git`,
 		`C:\Users\x\scoop\apps\git\current\mingw64\libexec\git-core`: `C:\Users\x\scoop\apps\git\current`,
 		"/usr/lib/git-core":           "",

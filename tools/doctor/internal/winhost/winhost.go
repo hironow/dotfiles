@@ -353,14 +353,15 @@ func ProfileLegacy(loaded, legacy string, legacyHasBlocks bool) []machine.Findin
 // gitSubdirectories are the directories Git for Windows keeps its own git.exe
 // in. A shim elsewhere (scoop's shims, for one) tells nothing about the
 // install, so it yields no root.
-// The deeper ones come first: `mingw64\bin` also ends in `bin`.
+// The deeper ones come first: `mingw64\bin` also ends in `bin`. Git 2.56
+// moved from `mingw64` to `ucrt64`.
 func gitSubdirectories() []string {
-	return []string{`mingw64\bin`, `mingw32\bin`, `usr\bin`, `cmd`, `bin`}
+	return []string{`ucrt64\bin`, `mingw64\bin`, `mingw32\bin`, `usr\bin`, `cmd`, `bin`}
 }
 
 // gitExecDirectories are the directories it keeps its internal programs in.
 func gitExecDirectories() []string {
-	return []string{`mingw64\libexec\git-core`, `mingw32\libexec\git-core`}
+	return []string{`ucrt64\libexec\git-core`, `mingw64\libexec\git-core`, `mingw32\libexec\git-core`}
 }
 
 // GitRootFrom returns the root of the Git for Windows install that owns the
