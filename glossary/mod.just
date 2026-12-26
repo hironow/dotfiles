@@ -8,6 +8,9 @@ quint_version := trim(read("quint-version"))
 quint := env("QUINT", "bunx @informalsystems/quint@" + quint_version)
 seed := "0x5eed"
 
+# Who starts the Apalache server: Quint (quint), or these recipes (manage).
+apalache_server := if env("QUINT_APALACHE_SERVER", "") != "" { env("QUINT_APALACHE_SERVER") } else if os() == "windows" { "manage" } else { "quint" }
+
 # List the tasks
 default:
     @just --list
@@ -108,28 +111,41 @@ control-check:
 
 # `quint verify`, through the one entry every check uses. Quint starts the Apalache server it needs by
 # itself, except on Windows: there it spawns apalache-mc.bat without a shell, which Node and Bun refuse
-# (EINVAL). On Windows this recipe starts the server with java, waits until it accepts connections, runs
-# the verification against it, and stops only the server it started. A server already listening on the
-# port is used and left running. QUINT_APALACHE_SERVER=manage forces this path elsewhere (the skill's
-# tests use it); =quint leaves the server to Quint. On this path, APALACHE_PORT and
-# APALACHE_WAIT_SECONDS override the port (8822) and the wait (60 s).
+# (EINVAL). On Windows with-apalache starts it instead. QUINT_APALACHE_SERVER=manage forces this path
+# elsewhere (CI and the skill's tests use it); =quint leaves the server to Quint.
+# Quint uses any server on its port without asking its version, and another repository's Quint may want
+# another Apalache. So each run takes a free port. APALACHE_PORT names one instead, and a server already
+# listening there is used and left running. APALACHE_WAIT_SECONDS overrides the managed wait (60 s).
 [positional-arguments]
 quint-verify *args:
+    @{{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} with-apalache bash -c {{quote(quint + ' verify --server-endpoint="localhost:$APALACHE_PORT" "$@"')}} quint-verify "$@"
+
+# Run a command with APALACHE_PORT set. Where the recipes start the server, it listens there until the command
+# ends: started with java and stopped again, unless one was there already.
+[private]
+[positional-arguments]
+with-apalache *command:
     #!/usr/bin/env bash
     set -euo pipefail
-    mode="${QUINT_APALACHE_SERVER:-{{ if os() == "windows" { "manage" } else { "quint" } }}}"
-    if [[ "$mode" != manage ]]; then
-      exec {{quint}} verify "$@"
-    fi
-    port="${APALACHE_PORT:-8822}"
-    wait_s="${APALACHE_WAIT_SECONDS:-60}"
     accepts() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
+    port="${APALACHE_PORT:-}"
+    if [[ -z "$port" ]]; then
+      # Below 32768, where Linux starts to hand out ports to outgoing connections.
+      port=$((20000 + RANDOM % 12768))
+      while accepts; do port=$((20000 + RANDOM % 12768)); done
+    fi
+    export APALACHE_PORT="$port"
+    if [[ "{{apalache_server}}" != manage ]]; then
+      exec "$@"
+    fi
+    wait_s="${APALACHE_WAIT_SECONDS:-60}"
     started=""
     stop() { if [[ -n "$started" ]]; then kill "$started" 2>/dev/null || true; fi; }
     trap stop EXIT
     if ! accepts; then
-      # The Apalache version the pinned Quint asks for, as `quint verify --help` prints it.
-      version="$({{quint}} verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /default: "[^"]+"/) {print substr($0, RSTART + 10, RLENGTH - 11); exit}')"
+      # The Apalache version the pinned Quint asks for, as `quint verify --help` prints it. The help
+      # follows the locale (`default:` is `デフォルト:` in Japanese), so look for the quoted version.
+      version="$({{quint}} verify --help | awk '/--apalache-version/ {seen=1} seen && match($0, /"[0-9]+\.[0-9]+\.[0-9]+[^"]*"/) {print substr($0, RSTART + 1, RLENGTH - 2); exit}')"
       [[ -n "$version" ]] || { echo "quint-verify: cannot read the Apalache version from 'quint verify --help'" >&2; exit 1; }
       jar="$HOME/.quint/apalache-dist-$version/apalache/lib/apalache.jar"
       # Quint would fetch a missing distribution from GitHub with no checksum. Do not let it.
@@ -139,49 +155,83 @@ quint-verify *args:
       for ((i = 0; i < wait_s; i++)); do accepts && break; sleep 1; done
       accepts || { echo "quint-verify: the Apalache server did not accept connections on port $port within ${wait_s}s" >&2; exit 1; }
     fi
-    {{quint}} verify --server-endpoint="localhost:$port" "$@"
+    "$@"
 
 # Quint: typecheck, run the scripted tests (each line of Spec/tests.txt), then check every claim in the glossaries.
+# SPEC_CHECK_JOBS sets how many of these checks run at the same time. What they print keeps their order. A model
+# with a large state space needs more memory than the default counts on: set a smaller number for it.
 spec-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
-    # can end without a verdict; wait and retry. A real error (a type error) still fails after the retries.
-    # QUINT_VERIFY_ATTEMPTS (default 5) sets how many times; CI, where nothing else holds the port, sets 1.
-    attempts="${QUINT_VERIFY_ATTEMPTS-5}"
-    if [[ ! "$attempts" =~ ^[1-9][0-9]*$ ]]; then
-      echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$attempts')" >&2
+    export QUINT_VERIFY_ATTEMPTS="${QUINT_VERIFY_ATTEMPTS-5}"
+    if [[ ! "$QUINT_VERIFY_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "spec-check: QUINT_VERIFY_ATTEMPTS must be a positive integer (got '$QUINT_VERIFY_ATTEMPTS')" >&2
       exit 1
     fi
-    verify() {
-      local out rc n
-      for ((n = 1; n <= attempts; n++)); do
-        out="$({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} quint-verify --backend tlc "$@" 2>&1)" && rc=0 || rc=$?
-        # Finished with a verdict: done. No verdict (a busy port, a dropped connection): ask again.
-        if rg -q '^\[(ok|violation)\]' <<<"$out" && ! rg -q 'Address already in use' <<<"$out"; then break; fi
-        if ((n < attempts)); then sleep $((n * 3)); fi
-      done
-      printf '%s\n' "$out"
-      return "$rc"
-    }
+    if [[ -z "${SPEC_CHECK_JOBS+set}" ]]; then
+      # One for each CPU, up to the 8 that one Apalache server was seen to serve, and one for each 2 GB of free
+      # memory, where /proc tells it: a check of a small model by TLC takes about 1 GB.
+      SPEC_CHECK_JOBS={{num_cpus()}}
+      if ((SPEC_CHECK_JOBS > 8)); then SPEC_CHECK_JOBS=8; fi
+      room="$(awk '/^MemFree:/ {free = $2} /^MemAvailable:/ {free = $2} END {print int(free / 2097152)}' /proc/meminfo 2>/dev/null || true)"
+      if [[ -n "$room" ]] && ((room < SPEC_CHECK_JOBS)); then SPEC_CHECK_JOBS=$((room > 0 ? room : 1)); fi
+      if [[ "{{apalache_server}}" != manage ]]; then SPEC_CHECK_JOBS=1; fi
+    fi
+    export SPEC_CHECK_JOBS
+    if [[ ! "$SPEC_CHECK_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+      echo "spec-check: SPEC_CHECK_JOBS must be a positive integer (got '$SPEC_CHECK_JOBS')" >&2
+      exit 1
+    fi
+    if ((SPEC_CHECK_JOBS > 1)) && [[ "{{apalache_server}}" != manage ]]; then
+      echo "spec-check: checks at the same time need one server for all of them: set QUINT_APALACHE_SERVER=manage" >&2
+      exit 1
+    fi
     actual="$({{quint}} --version)"
     if [[ "$actual" != "{{quint_version}}" ]]; then
       echo "spec-check: quint {{quint_version}} is required (found $actual)" >&2
       exit 1
     fi
-    for f in Spec/*.qnt; do
-      {{quint}} typecheck "$f"
-    done
-    while IFS=' ' read -r file main; do
-      [[ -z "$file" || "$file" == \#* ]] && continue
-      # Several samples: a scripted run that passes through a random choice then fails every time, not once in a while.
-      {{quint}} test --max-samples=20 --main="$main" "$file"
-    done < Spec/tests.txt
-    # Several claims may cite the same check as evidence; run each distinct check once.
-    claims="$(lake exe claims gate | awk '!seen[$0]++')"
-    [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
-    while IFS=$'\t' read -r expect kind file main property; do
+    just=({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}})
+    # One server for all claims: it takes longer to start than to check a small model.
+    if [[ "{{apalache_server}}" == manage ]]; then
+      "${just[@]}" with-apalache "${just[@]}" model-checks
+    else
+      "${just[@]}" model-checks
+    fi
+
+# The checks of spec-check. Every claim in the glossaries has the verdict it states.
+[private]
+model-checks:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Run TLC through Quint. Another verification on this machine can still hold Apalache's port, and a run
+    # can end without a verdict; wait and retry. A real error (a type error) still fails after the retries.
+    # QUINT_VERIFY_ATTEMPTS (default 5) sets how many times; CI, where nothing else holds the port, sets 1.
+    verify() {
+      local out rc n
+      for ((n = 1; n <= QUINT_VERIFY_ATTEMPTS; n++)); do
+        out="$({{quote(just_executable())}} --justfile {{quote(source_file())}} --working-directory {{quote(source_directory())}} quint-verify --backend tlc "$@" 2>&1)" && rc=0 || rc=$?
+        # Finished with a verdict: done. No verdict (a busy port, a dropped connection): ask again.
+        if rg -q '^\[(ok|violation)\]' <<<"$out" && ! rg -q 'Address already in use' <<<"$out"; then break; fi
+        if ((n < QUINT_VERIFY_ATTEMPTS)); then sleep $((n * 3)); fi
+      done
+      printf '%s\n' "$out"
+      return "$rc"
+    }
+    # One check: a row of `checks`. It ends with `exit`, so it runs in a subshell.
+    check() {
+      local expect kind file main property flag out rc states
+      IFS=$'\t' read -r expect kind file main property <<<"$1"
       case "$kind" in
+        types)
+          {{quint}} typecheck "$file" || { echo "FAIL typecheck $file" >&2; exit 1; }
+          exit 0
+          ;;
+        script)
+          # Several samples: a scripted run that passes through a random choice then fails every time, not once in a while.
+          {{quint}} test --max-samples=20 --main="$main" "$file" || { echo "FAIL test $main in $file" >&2; exit 1; }
+          exit 0
+          ;;
         invariant) flag="--invariant=$property" ;;
         temporal) flag="--temporal=$property" ;;
         *) echo "spec-check: unknown kind '$kind'" >&2; exit 1 ;;
@@ -199,8 +249,9 @@ spec-check:
         violated/invariant)
           # The simulator looks for a counterexample without a script. It is fast but shallow, so
           # when it finds none, TLC searches every reachable state before the claim is rejected.
+          # It gets few samples: 20000 of them take longer than TLC takes for a small model.
           out="$({{quint}} run --main="$main" "$flag" --seed={{seed}} \
-            --max-samples=20000 --max-steps=20 "$file" 2>&1)" && rc=0 || rc=$?
+            --max-samples=2000 --max-steps=20 "$file" 2>&1)" && rc=0 || rc=$?
           if [[ "$rc" -ne 0 ]] && echo "$out" | rg -q '\[violation\]'; then
             echo "ok  violated  $main.$property"
           else
@@ -228,7 +279,116 @@ spec-check:
           exit 1
           ;;
       esac
-    done <<<"$claims"
+    }
+    # Several claims may cite the same check as evidence; run each distinct check once.
+    claims="$(lake exe claims gate | awk '!seen[$0]++')"
+    [[ -n "$claims" ]] || { echo "spec-check: the list of claims is empty" >&2; exit 1; }
+    tab=$'\t'
+    checks=()
+    for file in Spec/*.qnt; do
+      checks+=("passes${tab}types${tab}$file")
+    done
+    while IFS=' ' read -r file main; do
+      [[ -z "$file" || "$file" == \#* ]] && continue
+      checks+=("passes${tab}script${tab}$file${tab}$main")
+    done < Spec/tests.txt
+    while IFS= read -r claim; do checks+=("$claim"); done <<<"$claims"
+    # TLC needs no longer for all invariants of a module than for one, so one run checks all that hold there.
+    # leader[i] is the check that decides check i: itself, or the first claim of an invariant that holds in its module.
+    leader=()
+    for i in "${!checks[@]}"; do
+      leader[i]=$i
+      [[ "${checks[i]}" == "holds${tab}invariant${tab}"* ]] || continue
+      for first in "${!leader[@]}"; do
+        if [[ "${checks[first]%"$tab"*}" == "${checks[i]%"$tab"*}" ]]; then leader[i]=$first; break; fi
+      done
+    done
+
+    work="$(mktemp -d)"
+    # Each worker leads a process group (set -m below), so this also ends the checks that still run. On Windows a
+    # group ends at the first Windows program; what that started ends by itself.
+    stop() {
+      local group
+      for group in $(jobs -rp); do kill -- "-$group" 2>/dev/null || true; done
+      rm -rf "$work"
+    }
+    trap stop EXIT
+    # The first run of a new Quint version downloads its evaluator, and a second one at the same time would unpack
+    # the half-written file. So one run comes before all others.
+    echo "module first { var x: int action init = x' = 0 action step = x' = x }" >"$work/first.qnt"
+    out="$({{quint}} run --max-samples=1 --max-steps=1 "$work/first.qnt" 2>&1)" || { echo "$out"; exit 1; }
+
+    # What a check prints waits in its folder until its turn.
+    (cd "$work" && mkdir "${!checks[@]}")
+    run_check() { (check "${checks[$1]}") >"$work/$1/out" 2>"$work/$1/err"; }
+    # Decides check $1 and those it leads, and marks each as passed, up to the first that failed.
+    decide() {
+      local i group=() names=() failed="" file main out states
+      for i in "${!checks[@]}"; do
+        if [[ "${leader[i]}" == "$1" ]]; then
+          group+=("$i")
+          names+=("${checks[i]##*"$tab"}")
+        fi
+      done
+      if ((${#group[@]} == 1)); then
+        run_check "$1" || failed=$1
+      else
+        IFS=$'\t' read -r _ _ file main _ <<<"${checks[$1]}"
+        if out="$(verify --main="$main" "$file" --invariants "${names[@]}")" && rg -q '^\[ok\]' <<<"$out"; then
+          states="$(rg -o '[0-9]+ distinct states found' <<<"$out" | tail -1 || true)"
+          for i in "${!group[@]}"; do
+            echo "ok  holds     $main.${names[i]} ($states)" >"$work/${group[i]}/out"
+            : >"$work/${group[i]}/err"
+          done
+        else
+          # TLC does not say which invariant a counterexample breaks. A run of its own for each does. A run without
+          # a verdict has had its attempts, so it is not asked again in parts.
+          if rg -q '^\[violation\]' <<<"$out"; then
+            for i in "${group[@]}"; do run_check "$i" || { failed=$i; break; }; done
+          fi
+          if [[ -z "$failed" ]]; then
+            failed=$1
+            tail -30 <<<"$out" >"$work/$1/out"
+            echo "FAIL holds$(printf " $main.%s" "${names[@]}"): their common run did not end with [ok]" >"$work/$1/err"
+          fi
+        fi
+      fi
+      for i in "${group[@]}"; do
+        if [[ "$i" == "$failed" ]]; then : >"$work/$i/failed"; return; fi
+        : >"$work/$i/passed"
+      done
+    }
+    failed_before() {
+      local i
+      for ((i = 0; i < $1; i++)); do if [[ -e "$work/$i/failed" ]]; then return 0; fi; done
+      return 1
+    }
+    # Takes the next check until none is left, or one before it has failed. With noclobber only one worker can make
+    # the file `taken`. mkdir does not promise that: the one of uutils (Ubuntu 26.04) can succeed for two.
+    worker() {
+      local i
+      for i in "${!checks[@]}"; do
+        [[ "${leader[i]}" == "$i" ]] || continue
+        (set -o noclobber; : >"$work/$i/taken") 2>/dev/null || continue
+        if failed_before "$i"; then return; fi
+        decide "$i"
+      done
+    }
+    echo "spec-check: ${#checks[@]} checks, up to $SPEC_CHECK_JOBS at the same time"
+    set -m
+    for ((n = 0; n < SPEC_CHECK_JOBS; n++)); do worker </dev/null & done
+    set +m
+    for i in "${!checks[@]}"; do
+      until [[ -e "$work/$i/passed" || -e "$work/$i/failed" || -z "$(jobs -rp)" ]]; do sleep 0.5; done
+      if [[ ! -e "$work/$i/passed" && ! -e "$work/$i/failed" ]]; then
+        echo "spec-check: no result for: ${checks[i]}" >&2
+        exit 1
+      fi
+      cat "$work/$i/out"
+      cat "$work/$i/err" >&2
+      [[ -e "$work/$i/passed" ]] || exit 1
+    done
+    wait
 
 # Rebuild the generated documents (docs/generated/) from the glossaries, and drop any that are no longer generated.
 # Never edit them by hand.
