@@ -401,7 +401,11 @@ func TestUpdateOneRefusesWhatItCannotMove(t *testing.T) {
 		"no version":        {"review", func(b *bench) { b.file(skills.CliVersionFile, "") }, "must hold one version", 0},
 		"the CLI fails":     {"review", func(b *bench) { b.terminal.Do = func([]string) int { return 1 } }, "skills update failed for review", 1},
 		"the CLI says none": {"review", func(b *bench) { b.cliLock([3]string{"other", public, "1"}) }, "skills update failed for review", 1},
-		"a broken lock":     {"review", func(b *bench) { b.put(skills.MachineLock, "{") }, "cannot read the lock of the skills CLI", 1},
+		"another source":    {"review", func(b *bench) { b.cliLock([3]string{"review", public, "c0ffee"}) }, "bunx skills@1.2.3 update review -g -y", 0},
+		"a broken lock":     {"review", func(b *bench) { b.put(skills.MachineLock, "{") }, "cannot read the lock of the skills CLI", 0},
+		"the CLI breaks it": {"review", func(b *bench) {
+			b.terminal.Do = func([]string) int { b.put(skills.MachineLock, "{"); return 0 }
+		}, "cannot read the lock of the skills CLI", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t, declare("absent", public), declare("review", skills.SelfSource))

@@ -50,6 +50,15 @@ func TestInstalledHashFindsASkillByItsKeyThenByItsPlace(t *testing.T) {
 	}
 }
 
+func TestFromElsewhereComparesTheSourceOfTheSameKey(t *testing.T) {
+	installed := machineLock(t, entry("same", other, "skills/same/SKILL.md"), entry("taken", "someone/else", "skills/taken/SKILL.md"))
+	for folder, wanted := range map[string]bool{"same": false, "taken": true, "unregistered": false} {
+		if got := skills.FromElsewhere(installed, from(other, folder)); got != wanted {
+			t.Errorf("%s: %v, want %v", folder, got, wanted)
+		}
+	}
+}
+
 func TestWithHashMovesOneSkillOnly(t *testing.T) {
 	records := []skills.Record{from(other, "a"), from(other, "b")}
 	changed := skills.WithHash(records, records[1], "c0ffee")

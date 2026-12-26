@@ -136,8 +136,9 @@ cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is 
 cmd/skills-lock/store.go	tool.updateAll	!done	branch	An upstream that failed is reported, and what the store holds is still placed.
 cmd/skills-lock/store.go	tool.updateOne	err != nil || !folders[name]	branch	The CLI can update only what the store holds.
 cmd/skills-lock/store.go	tool.updateOne	record.MovementTo(hash)	pingpong	The core reads the hash after the update ran and says what it means.
+cmd/skills-lock/store.go	tool.updateOne	skills.FromElsewhere(installed, record)	pingpong	Only the CLI's lock says where the skill came from, and the CLI may run only when that is the declared source.
 cmd/skills-lock/store.go	tool.updateOne	skills.InstalledHash(installed, record)	pingpong	The core reads the hash after the update ran and says what it means.
-cmd/skills-lock/store.go	tool.updateOne	t.attach(cli.UpdateOne(record))	branch	The CLI's lock says something new only after an update that worked.
+cmd/skills-lock/store.go	tool.updateOne	t.attach(command)	branch	The CLI's lock says something new only after an update that worked.
 cmd/skills-lock/store.go	tool.visibility	answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
 cmd/skills-lock/store.go	tool.visibility	err == nil && answer.ExitCode == 0	branch	Asks about each source; the core reads the answer, and no answer stays unconfirmed.
 cmd/skills-lock/store.go	tool.visibility	if err == nil && answer.ExitCode == 0	nesting	Asks about each source; the core reads the answer, and no answer stays unconfirmed.

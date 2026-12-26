@@ -161,10 +161,21 @@ func (t *tool) updateOne(declared []skills.Record, name string, rules skills.Rul
 		t.warn("❌ %s is not in this store; run `just restore-skills-lock` first", name)
 		return 1
 	}
+	command := cli.UpdateOne(record)
+	installed, err := t.installed()
+	if err != nil {
+		t.warn("❌ cannot read the lock of the skills CLI (~/%s): %v", skills.MachineLock, err)
+		return 1
+	}
+	if skills.FromElsewhere(installed, record) {
+		t.warn("❌ this machine has %s from another source than the declared %s, so nothing was updated or declared. To move only the store: %s",
+			name, record.Source, strings.Join(command, " "))
+		return 1
+	}
 	t.say("🔄 updating %s from %s with the pinned skills CLI", name, record.Source)
 	hash := ""
-	if t.attach(cli.UpdateOne(record)) {
-		if installed, err := t.installed(); err != nil {
+	if t.attach(command) {
+		if installed, err = t.installed(); err != nil {
 			t.warn("❌ cannot read the lock of the skills CLI (~/%s): %v", skills.MachineLock, err)
 		} else {
 			hash = skills.InstalledHash(installed, record)

@@ -57,6 +57,13 @@ func sourceByFolder(installed []Installed) map[string]string {
 	return source
 }
 
+// FromElsewhere says whether the CLI holds a declared skill from another
+// source. An update then fetches that one, and its hash is not the declared
+// skill's.
+func FromElsewhere(installed []Installed, record Record) bool {
+	return slices.ContainsFunc(installed, func(i Installed) bool { return i.Key == record.LockKey && i.Source != record.Source })
+}
+
 // InstalledHash is the folder hash the CLI recorded for a declared skill, or
 // "" when it recorded none.
 func InstalledHash(installed []Installed, record Record) string {
