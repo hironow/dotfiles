@@ -11,7 +11,9 @@ and any real secret scanner — would flag the test file).
 """
 
 import json
+import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -28,17 +30,21 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _run_hook(content: str) -> int:
+def _write(content: str, **env: str) -> subprocess.CompletedProcess[str]:
     payload = json.dumps({"tool_input": {"file_path": "config.py", "content": content}})
-    result = run_bash(
+    return run_bash(
         HOOK,
         cwd=HOOK.parent,
         input=payload,
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, **env},
     )
-    return result.returncode
+
+
+def _run_hook(content: str) -> int:
+    return _write(content).returncode
 
 
 @pytest.mark.parametrize(
@@ -71,7 +77,11 @@ def _run_hook(content: str) -> int:
     ],
 )
 def test_credential_shapes_are_blocked(token: str) -> None:
-    assert _run_hook(f"value = '{token}'") == EXIT_BLOCK
+    # Once, on a Windows runner, the guard let one of these through, and nothing
+    # said why (issue 863). So bash traces each command here: a failure shows
+    # whether the input came in empty or grep saw no text.
+    result = _write(f"value = '{token}'", SHELLOPTS="xtrace")
+    assert result.returncode == EXIT_BLOCK, result.stderr
 
 
 @pytest.mark.parametrize(
