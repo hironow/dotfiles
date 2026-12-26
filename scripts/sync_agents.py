@@ -1289,7 +1289,8 @@ def session_home(
 
 
 def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesync.Home:
-    """The same home for homesync: F, and the hook files that are not ours."""
+    """The same home for homesync: F, the hook files that are not ours, and what
+    it has registered."""
     fragment = hook_fragment(dotfiles_dir, agent)
     return homesync.Home(
         agent.key,
@@ -1299,7 +1300,16 @@ def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesy
         if fragment is None
         else render_hook_values(fragment, agent, system)["hooks"],
         tuple(sorted(_third_party_hooks(agent))),
+        partial(_read_registered, agent),
     )
+
+
+def homesync_machine(
+    env: Mapping[str, str], agents: list[AgentTarget], programs: homesync.Programs
+) -> homesync.Machine:
+    roots = hook_wiring.Roots.from_env(env)
+    retirement = partial(script_retirement, roots, agents)
+    return homesync.Machine(roots, env, retirement, programs)
 
 
 @dataclass(frozen=True)
@@ -1374,7 +1384,7 @@ def hook_configuration(
                 _run_codex_steps(agent)
 
     through_homesync = HomesyncCommands(
-        homesync.Machine(env, programs),
+        homesync_machine(env, _wired(agents), programs),
         lambda agent: homesync_home(checkout, agent, os_name),
         _wired(agents),
     )
@@ -2054,7 +2064,7 @@ def preview_mode(
             with homesync.open_session(
                 "preview",
                 [homesync_home(dotfiles_dir, agent, system) for agent in wired],
-                homesync.Machine(selected_env, hook_programs),
+                homesync_machine(selected_env, wired, hook_programs),
             ) as session:
                 preview(session)
             return
@@ -2160,7 +2170,7 @@ def sync_mode(
             with homesync.open_session(
                 "sync",
                 [homesync_home(dotfiles_dir, agent, system) for agent in wired],
-                homesync.Machine(selected_env, hook_programs),
+                homesync_machine(selected_env, wired, hook_programs),
             ) as session:
                 _sync_mode_files(
                     dotfiles_dir, auto_yes, agents, hook_session=session, system=system
@@ -2403,7 +2413,7 @@ def _finish_homes(
     """Run Codex's steps, then list the processes each home still waits for.
     What has to fail the run comes back."""
     answer = _run_codex_steps_for(plans)
-    if hook_session is None or hook_session.retirement is None:
+    if hook_session is None:
         return []
     keys = [plan.agent.key for plan in plans if plan.agent.key in hook_session.plans]
     waits, problems = hook_session.retirement.end(keys, answer)

@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_hook_sync as hooks
 import sync_agents as sync
-from test_agent_hook_windows import FakeHomesync
+from agent_hook_retirement_policy import Process
+from agent_processes import Listed
+from test_agent_hook_windows import FakeHomesync, declared
 
 COMMITTED = {"status": "committed", "message": "agent-hook: claude wired (1111)"}
 STOPPED = {"status": "stopped", "message": "agent-hook: claude stopped: why"}
@@ -24,6 +26,18 @@ SCRIPT = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh"'
 def _told(action: str, *, changed: bool, release: str = "") -> dict:
     home = {"key": "claude", "action": action, "reason": "", "changed": changed}
     return {"homes": [home], "changed": changed, "release": release}
+
+
+@pytest.fixture(autouse=True)
+def processes(monkeypatch: pytest.MonkeyPatch) -> dict[int, str]:
+    """The processes that run, as number and program: never this machine's."""
+    running: dict[int, str] = {}
+    monkeypatch.setattr(
+        sync,
+        "list_processes",
+        lambda: [Listed(Process(p, "t"), (name,), None) for p, name in running.items()],
+    )
+    return running
 
 
 @pytest.fixture
@@ -51,30 +65,60 @@ def _write(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
+def _env(dotfiles: Path) -> dict[str, str]:
+    """agent-hook's data and state are below this home."""
+    return {"USERPROFILE": str(dotfiles.parent), "HOME": str(dotfiles.parent)}
+
+
 def _sync(checkout: tuple[Path, sync.AgentTarget], fake: FakeHomesync) -> None:
     dotfiles, agent = checkout
     sync.sync_mode(
         dotfiles,
         auto_yes=True,
         agents=[agent],
-        env={},
+        env=_env(dotfiles),
         system="Windows",
         hook_programs=fake,
     )
+
+
+def _preview(checkout: tuple[Path, sync.AgentTarget], fake: FakeHomesync) -> None:
+    dotfiles, agent = checkout
+    env = _env(dotfiles)
+    sync.preview_mode(dotfiles, [agent], env=env, system="Windows", hook_programs=fake)
+
+
+class WiringHomesync(FakeHomesync):
+    """It registers agent-hook in place of the scripts, as homesync does in a
+    Claude home."""
+
+    def __init__(self, told: dict | None = None) -> None:
+        super().__init__(told or _told("nothing", changed=False), claude=COMMITTED)
+        self.path = Path()
+
+    def first(self, request: dict) -> dict:
+        self.path = Path(request["homes"][0]["directory"]) / "settings.json"
+        return self.told
+
+    def ask(self, request: dict, limit: float) -> dict:
+        if "apply" in request:
+            found = json.loads(self.path.read_bytes()) if self.path.exists() else {}
+            _write(self.path, {**found, "hooks": declared("claude")})
+        return super().ask(request, limit)
 
 
 def test_homesync_registers_and_sync_still_writes_the_shared_settings(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, agent = checkout
-    fake = FakeHomesync(_told("register", changed=True), claude=COMMITTED)
+    fake = WiringHomesync(_told("register", changed=True))
     _sync(checkout, fake)
     out = capsys.readouterr().out
     assert "settings.json [agent-hook: register]" in out
     assert COMMITTED["message"] in out
-    # Python registered nothing, and kept the env block.
+    # Python left the hooks to homesync, and wrote the env block.
     settings = json.loads((agent.directory / "settings.json").read_bytes())
-    assert settings == {"env": {"A": "1"}}
+    assert settings == {"env": {"A": "1"}, "hooks": declared("claude")}
     # homesync got the scripts as sync renders them for this home.
     [first, apply] = fake.asked
     assert apply == {"apply": "claude"}
@@ -87,11 +131,11 @@ def test_a_wired_home_gets_a_change_of_the_shared_settings(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:
     dotfiles, agent = checkout
-    fake = FakeHomesync(_told("nothing", changed=False), claude=COMMITTED)
+    fake = WiringHomesync()
     _sync(checkout, fake)
     _write(dotfiles / sync.SHARED_SETTINGS_FRAGMENT, {"env": {"A": "2"}})
     capsys.readouterr()
-    sync.preview_mode(dotfiles, [agent], env={}, system="Windows", hook_programs=fake)
+    _preview(checkout, fake)
     assert "settings.json [SHARED MERGE]" in capsys.readouterr().out
     _sync(checkout, fake)
     settings = json.loads((agent.directory / "settings.json").read_bytes())
@@ -118,7 +162,7 @@ def test_a_home_that_homesync_stops_fails_a_run_with_nothing_else_to_do(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:
     # given: a home that is in sync
-    _sync(checkout, FakeHomesync(_told("nothing", changed=False), claude=COMMITTED))
+    _sync(checkout, WiringHomesync())
     # when: a person has to decide about it first
     fake = FakeHomesync(_told("stop", changed=False), claude=STOPPED)
     with pytest.raises(SystemExit) as stopped:
@@ -166,9 +210,9 @@ def test_a_preview_asks_homesync_and_changes_nothing(
     release: str,
     line: str,
 ) -> None:
-    dotfiles, agent = checkout
+    _, agent = checkout
     fake = FakeHomesync(_told("register", changed=True, release=release))
-    sync.preview_mode(dotfiles, [agent], env={}, system="Windows", hook_programs=fake)
+    _preview(checkout, fake)
     out = capsys.readouterr().out
     assert line in out and "settings.json [agent-hook: register]" in out
     assert [asked["operation"] for asked in fake.asked] == ["preview"]
@@ -181,7 +225,7 @@ def _command(
     dotfiles, agent = checkout
     config = sync.hook_configuration(
         dotfiles,
-        env={"USERPROFILE": str(dotfiles), "HOME": str(dotfiles)},
+        env=_env(dotfiles),
         all_agents=[agent],
         system="Windows",
         programs=fake,

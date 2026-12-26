@@ -5,6 +5,10 @@ homesync (tools/agent-hooks/cmd/homesync) is one child process for one run. It
 takes the switch lock before its first answer and drops it when its input
 closes, so nobody changes a home between its plan and what sync does with it.
 Each request and each answer is one line of JSON (session.go).
+
+The first line already says which homes lose their scripts, before there is a
+lock. So a run decides that twice, the second time under the lock, and starts
+again when homesync was told something else (agent_hook_retirement).
 """
 
 from __future__ import annotations
@@ -12,9 +16,10 @@ from __future__ import annotations
 import json
 import queue
 import subprocess
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -22,7 +27,8 @@ from typing import IO, Protocol
 
 import agent_hook_release as release_tools
 from agent_hook_retirement import ScriptRetirement
-from agent_hook_retirement_facts import Offer, offered
+from agent_hook_retirement_facts import Offer, Registered, offered
+from agent_hook_retirement_policy import CODEX, Decision
 from agent_hook_sync import SyncStopped, rendered_registration
 from agent_hook_wiring import Roots
 
@@ -33,6 +39,14 @@ FIRST_ANSWER_TIMEOUT = 2 * release_tools.CHECK_TIMEOUT + 60
 APPLY_TIMEOUT = 120
 # How long homesync may take to end once its input is closed.
 END_TIMEOUT = 10
+# How often a run may tell homesync which homes lose their scripts. The second
+# time it knows what the first run found: a home restored, or no release.
+ATTEMPTS = 2
+
+# homesync's plans (homeplan.go) that leave agent-hook out of a home for want
+# of a release, and those that give the home this release.
+UNREADY = frozenset({"keep", "scripts"})
+REGISTERS = frozenset({"register", "install", "link", "nothing"})
 
 
 @dataclass(frozen=True)
@@ -44,14 +58,30 @@ class Home:
     harness: str
     scripts: dict | None  # F's hooks value; None: no scripts fragment
     third_party: tuple[str, ...]  # hook files that are not dotfiles' own
+    registered: Callable[[], Registered]  # what it has now
 
-    def request(self) -> dict:
+    @property
+    def registration(self) -> str:
+        return "hooks.json" if self.harness == CODEX else "settings.json"
+
+    def request(self, decision: Decision | None) -> dict:
+        """The home's part of the first line. A decision changes only what
+        Codex registers: Claude Code needs no trust, so agent-hook takes the
+        scripts' place there at once. No decision: the scripts guard the home."""
+        scripts, older_guards, everything = self.scripts, False, True
+        if self.harness == CODEX:
+            older_guards = decision is None or decision.older_guards
+            everything = decision is not None and decision.everything
+            drops = decision is not None and not decision.scripts
+            scripts = {} if drops and scripts is not None else scripts
         return {
             "key": self.key,
             "directory": str(self.directory),
             "harness": self.harness,
-            "scripts": self.scripts,
+            "scripts": scripts,
             "third_party": list(self.third_party),
+            "older_guards": older_guards,
+            "everything": everything,
         }
 
 
@@ -91,8 +121,19 @@ class Programs(Protocol):
 class Machine:
     """What a run needs besides its homes."""
 
+    roots: Roots
     env: Mapping[str, str]
+    retirement: Callable[[], ScriptRetirement]  # one for each time it decides
     programs: Programs
+
+
+@dataclass(frozen=True)
+class Seen:
+    """A home as a decision saw it, or why it could not be read."""
+
+    registered: Registered | None
+    decision: Decision | None
+    problem: str = ""
 
 
 class Session:
@@ -101,21 +142,25 @@ class Session:
     # homesync changes only the hooks of a registration. The env block and the
     # shared settings stay with sync.
     writes_shared_settings = False
-    # Not asked on Windows yet, so a home there keeps its script files.
-    retirement: ScriptRetirement | None = None
 
     def __init__(
-        self, homesync: Conversation, homes: Sequence[Home], told: dict
+        self,
+        homesync: Conversation,
+        homes: Sequence[Home],
+        told: dict,
+        retirement: ScriptRetirement,
+        seen: Mapping[str, Seen],
     ) -> None:
-        self._homesync = homesync
+        self._homesync, self._seen = homesync, seen
+        self._homes = {home.key: home for home in homes}
+        self.retirement = retirement
         self.release_reason: str = told["release"]
-        registrations = {
-            home.key: "hooks.json" if home.harness == "codex" else "settings.json"
-            for home in homes
-        }
+        problems = {key: home.problem for key, home in seen.items() if home.problem}
         self.plans = {
             home["key"]: Planned(
-                registrations[home["key"]], home["action"], home["reason"]
+                self._homes[home["key"]].registration,
+                "stop" if home["key"] in problems else home["action"],
+                problems.get(home["key"], home["reason"]),
             )
             for home in told["homes"]
         }
@@ -125,6 +170,11 @@ class Session:
         )
 
     def apply_home(self, key: str) -> Applied:
+        problem = self._changed_since(key)
+        if problem:
+            return Applied("stopped", f"agent-hook: {key} stopped: {problem}")
+        if self.plans[key].action != "stop":
+            self.retirement.begin(key)
         try:
             told = self._homesync.ask({"apply": key}, APPLY_TIMEOUT)
         except SyncStopped as exc:
@@ -133,6 +183,21 @@ class Session:
                 "stopped", f"agent-hook: {key} stopped: {exc}; run sync again"
             )
         return Applied(told["status"], told["message"])
+
+    def _changed_since(self, key: str) -> str:
+        """Why the decision on this home no longer holds; "" when it does."""
+        seen, home = self._seen.get(key), self._homes[key]
+        if seen is None or seen.registered is None:
+            return "" if seen is None else seen.problem
+        now = _see(home, lambda _: None)
+        if now.registered is None:
+            return now.problem
+        # Sync itself may have put script files there since.
+        if now.registered.groups == seen.registered.groups and (
+            now.registered.scripts == seen.registered.scripts
+        ):
+            return ""
+        return f"{home.registration} changed while sync ran; run sync again"
 
 
 @contextmanager
@@ -288,14 +353,71 @@ def _asked(
         yield homesync, told
 
 
+def _see(home: Home, decide: Callable[[Registered], Decision | None]) -> Seen:
+    try:
+        registered = home.registered()
+    except (OSError, ValueError) as exc:
+        return Seen(None, None, f"cannot read the home's state: {exc}")
+    return Seen(registered, decide(registered))
+
+
+def _decide(
+    operation: str,
+    homes: Sequence[Home],
+    offers: Mapping[str, Offer],
+    roots: Roots,
+    retirement: ScriptRetirement,
+) -> dict[str, Seen]:
+    """An install wires a marked home as if it had no mark."""
+
+    def decide(home: Home, registered: Registered) -> Decision:
+        marked = operation != "install" and roots.mark(home.key).exists()
+        offer = offers[home.key]
+        return retirement.decide(home.key, home.harness, marked, offer, registered)
+
+    return {home.key: _see(home, partial(decide, home)) for home in homes}
+
+
+def _requests(homes: Sequence[Home], seen: Mapping[str, Seen]) -> list[dict]:
+    return [home.request(seen[home.key].decision) for home in homes]
+
+
+def _learnt(offers: Mapping[str, Offer], planned: Sequence[dict]) -> dict[str, Offer]:
+    """Only homesync builds the release and tries Codex's shell, so its plan
+    says whether agent-hook can be registered."""
+    learnt = dict(offers)
+    for home in planned:
+        key, offer = home["key"], offers[home["key"]]
+        if home["action"] in UNREADY:
+            learnt[key] = replace(offer, unready=home["reason"] or "no release")
+        elif home["action"] in REGISTERS and offer.unready:
+            # Which guards it registers is unknown, so nothing can rely on them.
+            raise SyncStopped(f"{key}: {offer.unready}")
+    return learnt
+
+
 @contextmanager
 def open_session(
     operation: str, homes: Sequence[Home], machine: Machine
 ) -> Generator[Session]:
     """A run that wires these homes, or tells how it would (preview)."""
-    requests = [home.request() for home in homes]
-    with _asked(operation, machine, requests) as (homesync, told):
-        yield Session(homesync, homes, told)
+    if operation == "uninstall":  # each home goes back to its scripts
+        requests = [home.request(None) for home in homes]
+        with _asked(operation, machine, requests) as (homesync, told):
+            yield Session(homesync, homes, told, machine.retirement(), {})
+        return
+    offers = machine.programs.offers(homes, machine.roots, machine.env)
+    for _ in range(ATTEMPTS):
+        seen = _decide(operation, homes, offers, machine.roots, machine.retirement())
+        requests = _requests(homes, seen)
+        with _asked(operation, machine, requests) as (homesync, told):
+            offers = _learnt(offers, told["homes"])
+            retirement = machine.retirement()  # it reads the lists again too
+            seen = _decide(operation, homes, offers, machine.roots, retirement)
+            if _requests(homes, seen) == requests:
+                yield Session(homesync, homes, told, retirement, seen)
+                return
+    raise SyncStopped("a home changed while sync ran; run sync again")
 
 
 def collect_releases(
