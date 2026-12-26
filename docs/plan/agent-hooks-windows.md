@@ -197,9 +197,32 @@ Claude Code 2.1.354, Windows build 26300, Git Bash installed, release `438f3aa18
 
 **Still open in A7:** Codex, with A1 to A3.
 
+### A8, live in Claude Code inside WSL, 2026-12-26
+
+Ubuntu 26.04 in WSL, Claude Code 2.1.354, release `c463616a94a2ced3`, the homes synced from `73de5ebd`. Each case is one short session (`claude -p`) in an empty folder, with `--setting-sources project`. The hooks came from a file for `--settings`: those of agent-hook that `~/.claude` in WSL registers, and no other. The owner signed in inside a throwaway home for this. No credential was copied, and the home was signed out and removed afterwards.
+
+| Hook | Seen |
+| --- | --- |
+| command guard | `pip --version` blocked (`command.pip`); an `echo` ran |
+| rtk | `git status` rewritten (`forward`) |
+| files guard | Write of a `.yml` file blocked (`file.yml`), and no file made; a `.txt` file written |
+| secrets guard | a made-up token blocked (`secret.credential`) in Write, and no file made |
+
+Each firing logged one line. In three more cases the command guard was the only hook, and a stand-in took its place, in a folder whose name holds a space:
+
+| The hook | With `onFailure: "block"` |
+| --- | --- |
+| answers with a deny JSON (exit 0) | blocked, and the reason arrives in UTF-8 |
+| binary missing | blocked |
+| exit 7 | blocked |
+
+All nine cases went as the Linux rules say. A hang and broken output were not tried again in WSL.
+
+**Still open in A8:** Codex, with A1 to A3.
+
 ### A. Needs the owner
 
-Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run on 2026-12-24. On 2026-12-26 item 3 was run, except on a host without Git Bash, and so was the Claude half of A7 (above). A8 waits for a sign-in to Claude inside WSL.
+Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run on 2026-12-24. On 2026-12-26 item 3 was run, except on a host without Git Bash, and so was the Claude half of A7 (above). The Claude half of A8 ran the same day, once the owner had signed in inside WSL. What is left of items 1, 2 and 4 is Codex, and it needs credits.
 
 1. **A1 which shell Codex runs hooks with.** pwsh 7.6.11 is on PATH, so by Codex's source it should pick PowerShell, but that was not seen.
 2. **A2, A3 through Codex's own runner**: that Codex denies on the deny JSON, fails open on malformed stdout, and what it does when a hook hangs past 10 s and past 30 s.

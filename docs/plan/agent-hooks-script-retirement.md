@@ -198,7 +198,7 @@ sync は、切り替えの鍵を持ったまま、次の順に進む。
 | A6 Claude Code が、release の無い、答えない、壊れた答えの hook を、止める側に倒す | 済み(2026-12-26)。例外は [Windows の計画](agent-hooks-windows.md)の結果に書いた |
 | A1、A2、A3 Codex の実際の session が、禁止の command を止める | まだ。Codex の credit が要る |
 | A7 どの hook も、この PC で動く | Claude は済み(2026-12-26)。Codex はまだで、A1 から A3 と一緒に見る |
-| A8 WSL | まだ。WSL の Claude へのサインインが要る |
+| A8 WSL | Claude は済み(2026-12-26、所有者がサインインした一時の home で)。Codex はまだで、A1 から A3 と一緒に見る |
 | Mac の home が、いまの main で同期済みで、Mac の `just test-unit -k agent_processes` が通る | 済み(2026-12-26、main が `70ea2dc5` のとき。[Mac 側の Claude の報告](https://github.com/hironow/dotfiles/issues/851#issuecomment-8081431669)による) |
 
 ## レビュー
