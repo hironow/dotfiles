@@ -22,7 +22,9 @@ from typing import IO, Protocol
 
 import agent_hook_release as release_tools
 from agent_hook_retirement import ScriptRetirement
-from agent_hook_sync import SyncStopped
+from agent_hook_retirement_facts import Offer, offered
+from agent_hook_sync import SyncStopped, rendered_registration
+from agent_hook_wiring import Roots
 
 # The first answer comes after the switch lock (30 s at most), a build of the
 # release, a second build that checks it, and a probe of Codex's shell.
@@ -75,6 +77,12 @@ class Conversation(Protocol):
 class Programs(Protocol):
     """The programs of tools/agent-hooks that a run needs before homesync has
     published a release."""
+
+    def offers(
+        self, homes: Sequence[Home], roots: Roots, env: Mapping[str, str]
+    ) -> Mapping[str, Offer]:
+        """What this checkout's agent-hook registers in each home."""
+        ...
 
     def start(self, env: Mapping[str, str]) -> AbstractContextManager[Conversation]: ...
 
@@ -215,6 +223,18 @@ def _built(name: str, env: Mapping[str, str]) -> Generator[tuple[str, dict[str, 
 class GoPrograms:
     """Built from this checkout, for one run each."""
 
+    def offers(
+        self, homes: Sequence[Home], roots: Roots, env: Mapping[str, str]
+    ) -> dict[str, Offer]:
+        try:
+            with _built("agent-hook", env) as (program, selected):
+                return {
+                    home.key: _offer(program, home, roots.link(home.key), selected)
+                    for home in homes
+                }
+        except SyncStopped as exc:  # homesync says so too, home by home
+            return {home.key: offered(None, str(exc)) for home in homes}
+
     @contextmanager
     def start(self, env: Mapping[str, str]) -> Generator[Conversation]:
         with (
@@ -227,6 +247,19 @@ class GoPrograms:
 
 
 GO_PROGRAMS = GoPrograms()
+
+
+def _offer(program: str, home: Home, link: Path, env: Mapping[str, str]) -> Offer:
+    rendered = release_tools.run(
+        release_tools.render_command(program, str(link), home.harness, "Windows"),
+        cwd=release_tools.MODULE,
+        env=env,
+        timeout=release_tools.PROGRAM_TIMEOUT,
+    )
+    try:
+        return offered(rendered_registration(rendered)["hooks"], "")
+    except ValueError as exc:
+        return offered(None, f"render: {exc}")
 
 
 @contextmanager

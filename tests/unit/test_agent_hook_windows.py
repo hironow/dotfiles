@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 import sys
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -16,6 +16,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import agent_hook_sync as hooks
 import agent_hook_windows as windows
+from agent_hook_retirement_facts import Offer, offered
+from agent_hook_wiring import Roots
+
+
+def declared(harness: str) -> dict:
+    """The guards that agent-hook declares in a home."""
+    link = f"C:/d/dotfiles/agent-hooks/current/{harness}/agent-hook.exe"
+    names = "files-guard", "secrets-guard", "command-guard"
+    handlers = [
+        {"type": "command", "command": link, "args": [harness, "pre", "--hook", name]}
+        for name in names
+    ]
+    return {"PreToolUse": [{"matcher": "Bash", "hooks": handlers}]}
 
 
 class FakeHomesync:
@@ -34,6 +47,16 @@ class FakeHomesync:
         self.results = results
         self.asked: list[dict] = []
         self.closed = False
+        self.unready = ""  # why agent-hook has no render
+
+    def offers(
+        self, homes: Sequence[windows.Home], roots: Roots, env: Mapping[str, str]
+    ) -> dict[str, Offer]:
+        rendered = {home.key: declared(home.harness) for home in homes}
+        return {
+            key: offered(None if self.unready else hooks, self.unready)
+            for key, hooks in rendered.items()
+        }
 
     @contextmanager
     def start(self, env: Mapping[str, str]) -> Generator[FakeHomesync]:
@@ -185,6 +208,12 @@ def test_a_child_that_only_closes_its_output_is_named_so(
         pytest.raises(hooks.SyncStopped, match="closed its output before it answered"),
     ):
         child.ask({}, 30)
+
+
+def test_a_home_without_go_has_no_offer(tmp_path: Path) -> None:
+    roots = Roots(tmp_path / "data", tmp_path / "state")
+    offer = windows.GoPrograms().offers([HOME], roots, {"PATH": str(tmp_path)})
+    assert offer == {"claude": Offer({}, "agent-hook: missing Go on PATH")}
 
 
 def test_no_go_stops_the_run_before_it_begins(tmp_path: Path) -> None:

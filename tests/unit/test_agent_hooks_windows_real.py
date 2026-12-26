@@ -19,10 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import agent_hook_sync as hooks
+import agent_hook_windows as homesync
 import agent_hook_wiring as wiring
 import sync_agents as sync
 from _agent_hooks_go import STRICT_GO, why_go_cannot_build_the_module
 from _symlinks import symlinks_available
+from agent_hook_retirement_facts import are_declared
 
 pytestmark = [
     pytest.mark.skipif(sys.platform != "win32", reason="wires native Windows homes"),
@@ -107,6 +109,22 @@ def test_a_sync_registers_the_hook_program_and_a_second_one_finds_nothing_to_do(
     assert sum(machine.link("codex") in command for command in codex) == 3
     machine.run_sync()
     assert "in sync" in capsys.readouterr().out
+
+
+def test_a_home_registers_what_its_offer_declares(machine: Machine) -> None:
+    agents = {"claude": machine.claude, "codex": machine.codex}
+    offers = homesync.GO_PROGRAMS.offers(
+        [sync.homesync_home(ROOT, agent, "Windows") for agent in agents.values()],
+        wiring.Roots.from_env(machine.env),
+        machine.env,
+    )
+    for key, agent in agents.items():
+        offer = offers[key]
+        name = "hooks.json" if key == "codex" else "settings.json"
+        written = json.loads((agent.directory / name).read_bytes())
+        registered = sync.registered_hooks(agent, written).groups
+        assert offer.unready == ""
+        assert are_declared(offer.guards, registered)
 
 
 def test_the_installed_release_passes_the_hook_programs_own_tests(
