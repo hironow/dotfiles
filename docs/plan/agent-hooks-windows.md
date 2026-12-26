@@ -195,7 +195,7 @@ Claude Code 2.1.354, Windows build 26300, Git Bash installed, release `438f3aa18
 
 **The owner's decision, 2026-12-26: the tool is off.** `.claude/settings.shared.json` sets `CLAUDE_CODE_USE_POWERSHELL_TOOL` to `0` for every Claude home. In live sessions that value won over a `1` in the environment that Claude was started with, and over a permission rule for `PowerShell`: the tool was gone, and Bash and Monitor stayed. The rule `claude-powershell-tool-off` of `just repo-lint` keeps the value, and keeps the other layers in Git and this repository's own `.claude/settings.json` from turning the tool on. A home's untracked `settings.sync-local.json` still can. A Windows host without Git Bash may then have no shell tool at all; `docs/runbook/windows-host.md` requires Git Bash. The other way, to register the command guard for the tool, would be `degraded` as for Codex on Windows, because the guard reads PowerShell text with bash grammar. Whoever turns the tool on again registers the guard for it first, and changes that rule.
 
-**Still open in A7:** Codex, with A1 to A3.
+**Codex:** see [A1 to A3, A7 and A8 in Codex](#a1-to-a3-a7-and-a8-live-in-codex-2026-12-27).
 
 ### A8, live in Claude Code inside WSL, 2026-12-26
 
@@ -218,41 +218,53 @@ Each firing logged one line. In three more cases the command guard was the only 
 
 All nine cases went as the Linux rules say. A hang and broken output were not tried again in WSL.
 
-**Still open in A8:** Codex, with A1 to A3.
+**Codex:** the next section.
+
+### A1 to A3, A7 and A8, live in Codex, 2026-12-27
+
+The real Codex 0.179.0 (`codex exec`), on this host (release `438f3aa18d70e0bd`) and in Ubuntu 26.04 in WSL (release `c463616a94a2ced3`), with the sync of step 4 of [the removal](agent-hooks-script-retirement.md). **The model was a fake one**: a small server on 127.0.0.1 that answers with a fixed tool call. So no sign-in and no credits were needed, and no credential was read or copied. Every home was a throwaway one. The owner let an independent subagent do this in place of a check of their own. Its evidence was read again afterwards, and the cases with the names of real models were added then.
+
+**A1: the shell.** On Windows the parent of the hook is `pwsh.exe`, and its parent is `codex.exe`, with no `cmd` between. In WSL the parent is `zsh`, the login shell of the user, and not `sh`.
+
+**A2 and A3: what Codex does when a hook fails.** A stand-in took the place of the command guard, in a folder whose name holds a space and Japanese. Both sides gave the same answers:
+
+| The hook | A guard, as render writes it | rtk's form |
+| --- | --- | --- |
+| passes (exit 0, no output) | the call runs | |
+| answers with a deny JSON | blocked, and the reason arrives in UTF-8, in the error and in what the model gets | |
+| exit 7 | blocked (`agent-hook failed`) | runs |
+| binary missing | blocked (`agent-hook failed`) | runs |
+| exit 0 with malformed output | **runs** | |
+| hangs past the registered timeout | **runs** | |
+
+The last two are the two cases where Codex was expected to fail open (item 2 of "A. Confirm on the host (live)"). A hang was tried with a timeout of 5 s on both sides, and of 25 s on Windows. A real guard ends its own stage after 10 s, and the registration allows 30 s.
+
+**A7 and A8: each hook of agent-hook**, in a home whose old scripts the sync had removed: four hooks of agent-hook were registered, no script, and the folder `hooks/` was empty. Codex offers its tools by the name of the model. So each case ran with `gpt-5.5`, which calls a tool directly, and with `gpt-6.3-astra`, which calls it from JavaScript (code mode), as every other model in Codex's own list does. The outcome was the same for both models and on both sides, and agent-hook logged one line for each firing:
+
+| Hook | Seen |
+| --- | --- |
+| command guard | `pip --version` blocked (`command.pip`); an `echo` ran |
+| rtk | `git status` rewritten (`forward`) |
+| files guard | `apply_patch` that adds a `.yml` file blocked (`file.yml`), and no file made; a `.txt` file made |
+| secrets guard | `apply_patch` that adds a made-up token blocked (`secret.credential`), and no file made |
+| formatter | not registered (ADR-0095) |
+
+Without hooks, and with the same registration but no trust, `pip --version` ran, and no hook did.
+
+What a guard does not see, as before:
+
+- **A file that a shell command writes.** The files and secrets guards are registered for the editing tools only. `Set-Content pipeline.yml`, a token written by a command, and (seen in WSL) `apply_patch '…'` typed into the shell all go through. The command guard stops only the redirection forms, such as `> pipeline.yml`. The old scripts gave the same answers, so the removal does not widen this.
+
+Not seen: a session with a signed-in account and an answer of a real model. The path from a tool call to the hook lies in Codex itself, so it should be the same there. A host without Git Bash, and the form that goes through `cmd`, were not tried.
 
 ### A. Needs the owner
 
-Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run on 2026-12-24. On 2026-12-26 item 3 was run, except on a host without Git Bash, and so was the Claude half of A7 (above). The Claude half of A8 ran the same day, once the owner had signed in inside WSL. What is left of items 1, 2 and 4 is Codex, and it needs credits.
+No check here is left for steps 4 and 5 of the removal. These checks were thought to need a signed-in session, and were not run on 2026-12-24. All of them ran on 2026-12-26 and 2026-12-27 (above):
 
-1. **A1 which shell Codex runs hooks with.** pwsh 7.6.11 is on PATH, so by Codex's source it should pick PowerShell, but that was not seen.
-2. **A2, A3 through Codex's own runner**: that Codex denies on the deny JSON, fails open on malformed stdout, and what it does when a hook hangs past 10 s and past 30 s.
-3. **A6 Claude Code**: that `onFailure: "block"` blocks a missing binary, a timeout and malformed output; with and without Git Bash; and whether Claude's hooks see a PowerShell tool there.
-4. **A7 each hook's real level** on this host, and **A8 WSL**.
-
-To run 1, in a terminal of your own. Two things changed after review round 1:
-
-- **The old block could not answer the question it asked.** `$PSVersionTable` belongs to whatever PowerShell interprets `probe.ps1`, which says nothing about the shell *Codex* started — the registered command may have gone through `cmd` and `cmd` may have called `powershell`. What answers it is the image name of the probe's **parent and grandparent**, so the probe is a small Go stand-in, registered exactly as render writes the command.
-- **No step of ours copies a credential, not even as "your call".** Sign in inside the throwaway home instead, and remove the home at the end so no login is left behind. If you would rather not sign in twice, skip this block: the same fact falls out of the live checks after W2, where a real home is already signed in.
-
-```sh
-# 0. build the stand-in (prints its own argv and its parent and grandparent image names)
-just agent-hooks-shell-probe          # never built: Codex's source answers A1 (W2, the design), and the live check proves it
-
-# 1. a throwaway Codex home. No credential is copied into it: you sign in inside it.
-export CODEX_HOME="$(mktemp -d)/codex"
-mkdir -p "$CODEX_HOME/hooks"
-codex login                            # signs in THIS home only
-
-# 2. register the stand-in exactly as render writes it, run one tool call in Codex,
-#    trust the declaration when Codex asks, then read:
-cat "$CODEX_HOME/shell-probe.txt"      # parent= grandparent= argv=
-
-# 3. remove the throwaway home, login and all
-codex logout 2>/dev/null; rm -rf "$(dirname "$CODEX_HOME")"
-unset CODEX_HOME
-```
-
-Items 2, 3, 4 are the live checks of section C, and belong with the build.
+1. **A1 which shell Codex runs hooks with.**
+2. **A2, A3 through Codex's own runner**: that Codex denies on the deny JSON, fails open on malformed stdout, and what it does when a hook hangs.
+3. **A6 Claude Code**: that `onFailure: "block"` blocks a missing binary, a timeout and malformed output, and whether Claude's hooks see a PowerShell tool there. A host without Git Bash was not tried.
+4. **A7 each hook's real level** on this host, and **A8 WSL**, in Claude Code and in Codex.
 
 ## B. The design
 
@@ -689,7 +701,7 @@ What the design left open, and what W2b chose:
 | Codex takes the registration | On this host, `codex app-server` with a temporary `CODEX_HOME` and no sign-in listed seven hooks of ours, trusted them, and then listed them as trusted and enabled (2026-12-26) |
 | Doctor reads such a machine | On this host: a fresh release, both homes wired, no difference between the render and the registration (2026-12-26) |
 | Claude really blocks | Seen in live sessions (A6 and A7, live in Claude Code, 2026-12-26) |
-| Codex really blocks | Open: the owner's check (section C). It needs Codex credits |
+| Codex really blocks | Seen with the real Codex and a fake model (A1 to A3, A7 and A8, live in Codex, 2026-12-27) |
 
 ## W1, as it is being built
 
