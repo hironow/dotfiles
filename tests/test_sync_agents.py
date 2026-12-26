@@ -1417,23 +1417,24 @@ def test_hub_and_spoke_settings_merge_updates_managed_in_place(docker_image):
     assert "ERR-v1-stale" not in result.stdout, result.stdout
 
 
-def test_spoke_and_hook_orphans_are_cleaned(docker_image):
-    """A distributed spoke/hook whose ROOT_AGENTS_* source is gone is removed as
-    an orphan on the next sync; current spokes/hooks are preserved."""
+def test_spoke_orphans_are_cleaned_and_scripts_stay_together(docker_image):
+    """A distributed spoke whose ROOT_AGENTS_* source is gone is removed as an
+    orphan on the next sync. A hook script is not: one script runs another, so a
+    home loses all of them at once, and only once agent-hook guards it."""
     cmd = r"""
     set -euo pipefail
     cd /root/dotfiles
     just sync-agents p
     [ -f /root/.claude/docs/agents/testing.md ] && echo "current-spoke-present"
 
-    # plant stale files with no backing ROOT_AGENTS_* source
+    # plant files with no backing ROOT_AGENTS_* source
     echo "# stale" > /root/.claude/docs/agents/removed-spoke.md
     echo "#!/bin/sh" > /root/.claude/hooks/removed-hook.sh
 
     just sync-agents p
 
     [ -f /root/.claude/docs/agents/removed-spoke.md ] && echo "ERR-spoke-stale" || echo "spoke-orphan-removed"
-    [ -f /root/.claude/hooks/removed-hook.sh ] && echo "ERR-hook-stale" || echo "hook-orphan-removed"
+    [ -f /root/.claude/hooks/removed-hook.sh ] && echo "older-hook-kept"
     [ -f /root/.claude/docs/agents/testing.md ] && echo "current-spoke-kept"
     [ -x /root/.claude/hooks/block-secrets.sh ] && echo "current-hook-kept"
     """
@@ -1441,13 +1442,12 @@ def test_spoke_and_hook_orphans_are_cleaned(docker_image):
     for marker in (
         "current-spoke-present",
         "spoke-orphan-removed",
-        "hook-orphan-removed",
+        "older-hook-kept",
         "current-spoke-kept",
         "current-hook-kept",
     ):
         assert marker in result.stdout, f"missing {marker}\n{result.stdout}"
     assert "ERR-spoke-stale" not in result.stdout, result.stdout
-    assert "ERR-hook-stale" not in result.stdout, result.stdout
 
 
 # =============================================================================
@@ -1552,11 +1552,13 @@ def test_sync_wires_claude_with_a_real_release(docker_image):
     cat /root/.claude/settings.json
     echo "--- link"
     readlink -f /root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook
+    echo "--- scripts"
+    ls -A /root/.claude/hooks 2>/dev/null || true
     """,
         go=True,
         network=False,
     )
-    # then ~/.claude runs the release through its link
+    # then ~/.claude runs the release through its link, and gets no script
     out = result.stdout
     assert "agent-hook: claude wired (" in out, out
     settings = json.loads(out.split("--- settings\n", 1)[1].split("--- link\n", 1)[0])
@@ -1568,21 +1570,22 @@ def test_sync_wires_claude_with_a_real_release(docker_image):
         for hook in block["hooks"]
     ]
     assert commands and all(command == link for command in commands), commands
-    target = out.split("--- link\n", 1)[1].strip()
+    target, scripts = out.split("--- link\n", 1)[1].split("--- scripts\n", 1)
+    assert not scripts.strip(), scripts
     assert re.fullmatch(
         r"/root/.local/share/dotfiles/agent-hooks/releases/[0-9a-f]{16}/agent-hook",
-        target,
+        target.strip(),
     ), target
 
 
-def test_sync_adds_the_codex_guards_beside_the_scripts_with_a_real_release(
-    docker_image,
-):
-    """Given Go and the module cache, and no network, `just sync-agents x`
-    keeps Codex's script groups and adds agent-hook's three guards (G)
-    beside them, through the home's stable link (PR 3d.2); then the trust
-    step, through the image's codex app-server, trusts every handler of
-    hooks.json, G included."""
+def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
+    """Given a Codex home that the scripts guard, then Go and the module cache,
+    and no network: the first sync adds agent-hook's three guards beside the
+    scripts, through the home's stable link; the next takes the scripts out of
+    hooks.json, which has all of agent-hook's handlers instead; the last deletes
+    their files. Each time the trust step, through the image's codex
+    app-server, trusts every handler of hooks.json. No Codex runs here that
+    could still rely on a script, so no sync has to wait."""
     keep = (
         "export GOMODCACHE=/root/dotfiles/.e2e-cache/go-mod"
         " UV_PYTHON_INSTALL_DIR=/root/dotfiles/.e2e-cache/uv-python"
@@ -1603,29 +1606,50 @@ def test_sync_adds_the_codex_guards_beside_the_scripts_with_a_real_release(
         f"""
     set -euo pipefail
     {keep}
-    cd /root/dotfiles && just sync-agents x
-    echo "--- hooks"
-    cat /root/.codex/hooks.json
+    cd /root/dotfiles
+    MISE_DISABLE_TOOLS=go just sync-agents x
+    for sync in 1 2 3; do
+        echo "=== sync"
+        just sync-agents x
+        echo "--- scripts"
+        ls -A /root/.codex/hooks 2>/dev/null || true
+        echo "--- hooks"
+        cat /root/.codex/hooks.json
+    done
     """,
         go=True,
         network=False,
     )
-    out = result.stdout
-    assert "agent-hook: codex wired (" in out, out
-    hooks = json.loads(out.split("--- hooks\n", 1)[1])["hooks"]
-    commands = [
-        hook["command"]
-        for groups in hooks.values()
-        for group in groups
-        for hook in group["hooks"]
-    ]
     link = "/root/.local/share/dotfiles/agent-hooks/current/codex/agent-hook"
-    guards = [command for command in commands if command.startswith(f"'{link}' ")]
-    assert [command.split(" --hook ", 1)[1].split()[0] for command in guards] == [
-        "files-guard",
-        "secrets-guard",
-        "command-guard",
-    ], commands
-    assert any("/root/.codex/hooks/guard-codex.sh" in c for c in commands), commands
-    trusted = re.search(r"codex-hooks - (\d+) dotfiles hooks trusted and enabled", out)
-    assert trusted and int(trusted[1]) == len(commands), out
+    first, *runs = result.stdout.split("=== sync\n")
+    assert "agent-hook: codex scripts: mise which go" in first, first
+    found = []
+    for run in runs:
+        out, rest = run.split("--- scripts\n", 1)
+        files, registration = rest.split("--- hooks\n", 1)
+        commands = [
+            hook["command"]
+            for groups in json.loads(registration)["hooks"].values()
+            for group in groups
+            for hook in group["hooks"]
+        ]
+        trusted = re.search(
+            r"codex-hooks - (\d+) dotfiles hooks trusted and enabled", out
+        )
+        assert trusted and int(trusted[1]) == len(commands), out
+        ours = [command for command in commands if command.startswith(f"'{link}' ")]
+        guards = [
+            command.split(" --hook ", 1)[1].split()[0]
+            for command in ours
+            if "-guard" in command
+        ]
+        assert guards == ["files-guard", "secrets-guard", "command-guard"], commands
+        found.append(
+            (len(ours) == 3, len(ours) == len(commands), "guard-codex.sh" in files)
+        )
+    assert found == [
+        # the guards alone, no script registered, script files there
+        (True, False, True),
+        (False, True, True),
+        (False, True, False),
+    ], result.stdout
