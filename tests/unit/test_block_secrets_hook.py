@@ -142,3 +142,17 @@ def test_secret_via_notebook_new_source_is_blocked() -> None:
 )
 def test_a_secret_in_a_large_write_is_blocked(content: str) -> None:
     assert _run_hook(content) == EXIT_BLOCK
+
+
+# The guard used to hand the content to grep. A grep that gets no input answers
+# as one that finds nothing, so the guard let the write through.
+def test_a_secret_is_blocked_where_grep_gets_no_input(tmp_path: Path) -> None:
+    # given a grep that answers as one without input
+    grep = tmp_path / "grep"
+    grep.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+    grep.chmod(0o755)
+    path = os.pathsep.join([str(tmp_path), os.environ["PATH"]])
+    # when a key is written
+    result = _write("value = 'sk-svcacct-" + "b" * 40 + "'", PATH=path)
+    # then the guard still blocks
+    assert result.returncode == EXIT_BLOCK, result.stderr

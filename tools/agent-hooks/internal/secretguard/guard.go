@@ -26,9 +26,7 @@ func Rules() []string {
 const reason = "content looks like a live secret (API key / token / private key). " +
 	"Do not commit secrets; use a secret manager and reference via env var."
 
-// credential is the shell guard's `grep -E` pattern, as it is. grep matches
-// line by line; no class here matches a newline, so matching the whole text
-// finds the same tokens.
+// credentialPattern is the shell guard's pattern, as it is.
 const credentialPattern = `sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}` +
 	`|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}` +
 	`|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----` +
