@@ -5,8 +5,9 @@ its trust too. So a home loses what a process may still rely on in two steps,
 the older guards' registration and then the script files, and each step waits
 for the processes that ran when agent-hook's guards began to work.
 
-One sync calls gate() before it writes a registration, after_adding() where it
-adds or trusts a guard, and ending() after the trust step. The rules are in
+One sync calls gate() before it writes a registration, and ending() after the
+trust step. A guard that it trusts did not run until then, so the trust step
+drops the list first. The rules are in
 docs/plan/agent-hooks-script-retirement.md, and
 glossary/Spec/script_retirement.qnt checks them.
 """
@@ -18,6 +19,8 @@ from dataclasses import dataclass
 # The next step of a home, and what a list waits for: the older guards leave
 # the registration, then the script files go, then nothing is left to do.
 GUARDS, FILES, DONE = "guards", "files", "done"
+
+UNKNOWN = "Codex did not say whether agent-hook's guards run"
 
 CLAUDE, CODEX = "claude", "codex"
 _PROGRAM = re.compile(r"(?i)(?:^|[\\/])(claude|codex)(?:\.exe)?$")
@@ -73,6 +76,7 @@ class Decision:
 class Ending:
     awaited: AwaitedProcesses | None
     lists: str  # the step to list the running processes for; "" for none
+    held: str  # why the next step waits without a list; "" when it does not
     problem: str  # why the sync has to fail; "" when it does not
 
 
@@ -98,18 +102,31 @@ def _guards_run(home: Home, trusted: bool | None) -> bool | None:
     return trusted if home.trusts else True
 
 
+def needs_answers(home: Home, awaited: AwaitedProcesses | None) -> bool:
+    """Does the gate turn on whether the guards run, and on who runs now? Only
+    a list of this step can open it."""
+    held = home.marked or home.unready or not home.declared
+    return not held and _listed(home, awaited)
+
+
 def _held(
     runs: bool | None,
     awaited: AwaitedProcesses,
     running: frozenset[Process] | None,
 ) -> str:
     if runs is None:
-        return "Codex did not say whether agent-hook's guards run"
+        return UNKNOWN
     if not runs:
         return "agent-hook's guards did not run, so the wait starts again"
+    return waits_for(awaited.processes, running)
+
+
+def waits_for(listed: frozenset[Process], running: frozenset[Process] | None) -> str:
+    """Why a listed step waits while agent-hook's guards run; "" when it does
+    not."""
     if running is None:
         return "the running processes could not be counted"
-    pids = sorted(process.pid for process in awaited.processes & running)
+    pids = sorted(process.pid for process in listed & running)
     return "waiting for processes to end: " + ", ".join(map(str, pids)) if pids else ""
 
 
@@ -143,31 +160,24 @@ def gate(
     )
 
 
-def after_adding(
-    awaited: AwaitedProcesses | None, adds: bool
-) -> AwaitedProcesses | None:
-    """The list once the sync adds or trusts one of agent-hook's guards. That
-    guard did not run until now, whatever the gate saw, so the wait starts
-    again. The sync drops the list before it adds or trusts the guard."""
-    return None if adds else awaited
-
-
 def ending(
     home: Home, awaited: AwaitedProcesses | None, trusted: bool | None
 ) -> Ending:
     """What a sync does last: list the running processes for the next step,
     once agent-hook's guards run. It counts them only after it asked."""
     if home.marked or home.unready:
-        return Ending(awaited, "", "")
+        return Ending(awaited, "", "", "")
     runs = _guards_run(home, trusted)
+    step = _next_step(home)
     kept = awaited if _listed(home, awaited) else None
     if runs is None:
-        return Ending(kept, "", "")
+        return Ending(kept, "", "" if step == DONE else UNKNOWN, "")
     if not runs:
-        alone = not (home.scripts or home.older_guards)
-        return Ending(None, "", "no guard of this home runs" if alone else "")
-    step = _next_step(home)
-    return Ending(kept, "" if kept is not None or step == DONE else step, "")
+        if home.scripts or home.older_guards:
+            return Ending(None, "", "agent-hook's guards do not run yet", "")
+        alone = "a guard of agent-hook's does not run, and no script guards this home"
+        return Ending(None, "", "", alone)
+    return Ending(kept, "" if kept is not None or step == DONE else step, "", "")
 
 
 def harnesses(programs: Sequence[str], command: str | None) -> frozenset[str]:

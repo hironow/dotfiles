@@ -37,6 +37,11 @@ CODEX = Home(
 CLAUDE = replace(CODEX, trusts=False, scripts=False)
 
 
+UNKNOWN = "Codex did not say whether agent-hook's guards run"
+OFF = "agent-hook's guards do not run yet"
+ALONE = "a guard of agent-hook's does not run, and no script guards this home"
+
+
 def listed(*processes: Process, stage: str = GUARDS, guard: str = "g"):
     return AwaitedProcesses(stage, guard, frozenset(processes))
 
@@ -74,7 +79,7 @@ def test_a_waiting_home_names_the_processes_it_waits_for():
 @pytest.mark.parametrize(
     ("trusted", "running", "kept", "held"),
     [
-        (None, frozenset(), True, "Codex did not say whether agent-hook's guards run"),
+        (None, frozenset(), True, UNKNOWN),
         (True, None, True, "the running processes could not be counted"),
         (
             False,
@@ -105,6 +110,21 @@ def test_only_the_list_of_this_step_and_these_guards_opens_the_gate(awaited):
     decision = policy.gate(CODEX, awaited, True, frozenset())
 
     assert (decision.scripts, decision.awaited, decision.held) == (True, None, "")
+
+
+@pytest.mark.parametrize(
+    ("change", "awaited", "needed"),
+    [
+        ({}, listed(), True),
+        ({}, None, False),
+        ({}, listed(stage=FILES), False),
+        ({}, listed(guard="another"), False),
+        ({"declared": False}, listed(), False),
+    ],
+    ids=["this step's", "no list", "another step's", "other guards'", "no guards"],
+)
+def test_only_a_list_that_can_open_the_gate_needs_answers(change, awaited, needed):
+    assert policy.needs_answers(replace(CODEX, **change), awaited) is needed
 
 
 def test_the_files_go_once_no_listed_process_runs():
@@ -168,21 +188,23 @@ def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
     assert decision.scripts is (scripts or home.marked)
     assert not decision.deletes_files
     assert decision.awaited == awaited
-    assert policy.ending(home, awaited, False) == policy.Ending(awaited, "", "")
+    assert not policy.needs_answers(home, awaited)
+    assert policy.ending(home, awaited, False) == policy.Ending(awaited, "", "", "")
 
 
 @pytest.mark.parametrize(
     ("change", "awaited", "trusted", "expected"),
     [
-        ({}, None, True, (None, GUARDS, "")),
-        ({}, listed(OLD), True, (listed(OLD), "", "")),
-        ({}, listed(OLD), None, (listed(OLD), "", "")),
-        ({}, listed(OLD, guard="x"), None, (None, "", "")),
-        ({}, listed(OLD), False, (None, "", "")),
-        ({"scripts": False}, None, True, (None, FILES, "")),
-        ({"scripts": False}, None, False, (None, "", "no guard of this home runs")),
-        ({"scripts": False, "older_guards": True}, None, False, (None, "", "")),
-        ({"scripts": False, "files": False}, listed(), True, (None, "", "")),
+        ({}, None, True, (None, GUARDS, "", "")),
+        ({}, listed(OLD), True, (listed(OLD), "", "", "")),
+        ({}, listed(OLD), None, (listed(OLD), "", UNKNOWN, "")),
+        ({}, listed(OLD, guard="x"), None, (None, "", UNKNOWN, "")),
+        ({}, listed(OLD), False, (None, "", OFF, "")),
+        ({"scripts": False}, None, True, (None, FILES, "", "")),
+        ({"scripts": False}, None, False, (None, "", "", ALONE)),
+        ({"scripts": False, "older_guards": True}, None, False, (None, "", OFF, "")),
+        ({"scripts": False, "files": False}, listed(), True, (None, "", "", "")),
+        ({"scripts": False, "files": False}, None, None, (None, "", "", "")),
     ],
     ids=[
         "lists for the guards",
@@ -194,6 +216,7 @@ def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
         "nothing guards the home",
         "the older guards still do",
         "done",
+        "done without an answer",
     ],
 )
 def test_a_sync_ends_with_a_list_only_for_guards_that_run(
@@ -201,7 +224,7 @@ def test_a_sync_ends_with_a_list_only_for_guards_that_run(
 ):
     ending = policy.ending(replace(CODEX, **change), awaited, trusted)
 
-    assert (ending.awaited, ending.lists, ending.problem) == expected
+    assert ending == policy.Ending(*expected)
 
 
 NPM = "/opt/npm/node_modules"

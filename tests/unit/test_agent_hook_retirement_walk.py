@@ -127,7 +127,7 @@ def registers(world: World) -> World:
     return world._replace(
         declared=(world.declared if world.trusts else world.keeps) | {world.wanted},
         keeps=frozenset(),
-        awaited=policy.after_adding(world.awaited, adds),
+        awaited=None if adds else world.awaited,  # before it adds the guard
         at="trust" if world.trusts else "ask",
     )
 
@@ -136,7 +136,7 @@ def trusts(world: World) -> World:
     adds = world.wanted not in world.trusted
     return world._replace(
         trusted=world.trusted | world.declared,
-        awaited=policy.after_adding(world.awaited, adds),
+        awaited=None if adds else world.awaited,  # before it trusts the guard
         at="ask",
     )
 
