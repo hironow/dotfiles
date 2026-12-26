@@ -42,6 +42,7 @@ import agent_hook_release as release_tools
 import agent_hook_retirement_list as retirement_list
 import checker_args
 from agent_hook_codex_plan import codex_guards
+from agent_hook_retirement import Answer, write_answer
 from agent_hook_wiring import Roots
 from doctor_lines import Line, failed, fmt
 from sync_agents import (
@@ -490,8 +491,8 @@ def main(argv: Sequence[str]) -> int:
         print(fmt(("WARN", NAME, f"codex app-server: {error}")))
         return 1
     if options.answer and guards:
-        answer = {"guard": retirement_list.guard_hash(declared), "runs": not broken}
-        options.answer.write_text(json.dumps(answer), encoding="utf-8")
+        answer = Answer(retirement_list.guard_hash(declared), runs=not broken)
+        write_answer(options.answer, answer)
     level = "ERR" if alone else "WARN"
     lines: list[Line] = []
     if unchecked:
