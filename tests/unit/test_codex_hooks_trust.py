@@ -26,9 +26,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import agent_hook_retirement_list as lists
 import codex_hooks_trust as trust
 from agent_hook_codex_plan import codex_guards
 from agent_hook_release import RELEASE_BINARY
+from agent_hook_retirement_policy import GUARDS, AwaitedProcesses, Process
+from agent_hook_wiring import Roots
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -722,7 +725,8 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
     return run
 
 
-UNTRUSTED = {"trustStatus": "untrusted"}
+UNTRUSTED, DISABLED = {"trustStatus": "untrusted"}, {"enabled": False}
+G_HASH = lists.guard_hash(codex_guards(R))
 
 
 def test_a_home_without_scripts_trusts_the_whole_render(
@@ -745,6 +749,96 @@ def test_a_home_without_scripts_trusts_the_whole_render(
 
 
 @pytest.mark.parametrize(
+    ("home", "states", "level", "runs"),
+    [
+        ("scripts_home", {}, None, True),
+        ("lone_home", {}, None, True),
+        ("scripts_home", {"--hook command-guard": DISABLED}, "WARN", False),
+        ("lone_home", {"--hook command-guard": DISABLED}, "ERR", False),
+        ("lone_home", {"--hook files-guard": UNTRUSTED}, "ERR", False),
+        ("lone_home", {"--hook files-guard": {"async": True}}, "ERR", False),
+        ("lone_home", {"--hook rtk": DISABLED}, "WARN", True),
+    ],
+    ids=[
+        "beside the scripts",
+        "alone",
+        "a guard is off beside the scripts",
+        "a guard is off",
+        "a guard is not trusted",
+        "a guard cannot block",
+        "rtk is off",
+    ],
+)
+def test_it_answers_whether_the_guards_run_without_trusting_them(
+    tmp_path: Path,
+    run: Callable[..., int],
+    capsys: pytest.CaptureFixture,
+    request: pytest.FixtureRequest,
+    home: str,
+    states: dict,
+    level: str | None,
+    runs: bool,
+) -> None:
+    directory = request.getfixturevalue(home)
+    server = Codex(directory, states)
+    answer = tmp_path / "answer.json"
+
+    # when
+    status = run(directory, server, "--check", "--answer", str(answer))
+
+    # then: only a home that nothing else guards calls it an error
+    printed = capsys.readouterr().out.splitlines()
+    assert json.loads(answer.read_text(encoding="utf-8")) == {
+        "guard": G_HASH,
+        "runs": runs,
+    }
+    assert status == (0 if level is None else 1)
+    assert server.trusted == set()
+    assert [line.split()[0] for line in printed] == ["OK" if level is None else level]
+
+
+def test_without_an_answer_from_codex_it_answers_nothing(
+    tmp_path: Path, lone_home: Path, run: Callable[..., int]
+) -> None:
+    answer = tmp_path / "answer.json"
+
+    assert run(lone_home, FakeServer({}), "--answer", str(answer)) == 1
+    assert not answer.exists()
+
+
+@pytest.mark.parametrize(
+    ("states", "args", "kept"),
+    [
+        ({"--hook command-guard": UNTRUSTED}, [], False),
+        ({"--hook command-guard": UNTRUSTED}, ["--check"], True),
+        ({"rtk-hook-codex": UNTRUSTED}, [], True),
+        ({}, [], True),
+    ],
+    ids=["a guard", "only a report", "a script", "nothing"],
+)
+def test_the_wait_starts_again_when_a_guard_is_trusted(
+    tmp_path: Path,
+    scripts_home: Path,
+    run: Callable[..., int],
+    states: dict,
+    args: list[str],
+    kept: bool,
+) -> None:
+    # given: a process that waits no more for the guards it does not run
+    path = Roots.from_env(
+        {**_environment(tmp_path), "XDG_STATE_HOME": str(tmp_path / "state")}
+    ).retirement("codex")
+    awaited = AwaitedProcesses(GUARDS, G_HASH, frozenset({Process(41, "b")}))
+    lists.write(path, awaited)
+
+    # when
+    run(scripts_home, Codex(scripts_home, states), *args)
+
+    # then
+    assert lists.read(path) == (awaited if kept else None)
+
+
+@pytest.mark.parametrize(
     ("home", "printed"),
     [
         (
@@ -764,6 +858,7 @@ def test_a_home_without_scripts_trusts_the_whole_render(
     ],
 )
 def test_it_reports_why_the_guards_are_not_checked(
+    tmp_path: Path,
     run: Callable[..., int],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
@@ -773,6 +868,8 @@ def test_it_reports_why_the_guards_are_not_checked(
 ) -> None:
     directory = request.getfixturevalue(home)
     monkeypatch.setattr(trust, "render_codex", FakeRender(None, "boom"))
+    answer = tmp_path / "answer.json"
 
-    assert run(directory, Codex(directory, {}), "--check") == 1
+    assert run(directory, Codex(directory, {}), "--check", "--answer", str(answer)) == 1
     assert capsys.readouterr().out.splitlines()[0] == printed
+    assert not answer.exists()

@@ -15,7 +15,10 @@ it trusts all that agent-hook renders, and no script. Nothing else is trusted.
 It also reports a project hook in the dotfiles checkout that runs one of those
 again.
 
-Usage: codex_hooks_trust.py [--check]   (--check reports without writing)
+Usage: codex_hooks_trust.py [--check] [--answer FILE]
+--check reports without writing. --answer writes, as JSON, whether every guard
+of agent-hook's would run in a Codex that starts now, and the hash of those
+guards; no file when Codex or agent-hook gave no answer.
 Prints doctor-style OK/WARN/ERR lines; exit 1 when a hook would not run. ERR is
 for a home that only agent-hook guards: there one of its guards would not run.
 """
@@ -36,6 +39,7 @@ from threading import Thread
 from typing import Protocol
 
 import agent_hook_release as release_tools
+import agent_hook_retirement_list as retirement_list
 import checker_args
 from agent_hook_codex_plan import codex_guards
 from agent_hook_wiring import Roots
@@ -428,8 +432,20 @@ def trust_lines(
     return lines
 
 
+def trust_entries(
+    client: AppServerClient, chosen: Sequence[dict], guards: set[Hook]
+) -> None:
+    """Record the trust. A guard among them did not run until now, so the wait
+    for the older processes starts again: its list goes first."""
+    if any(_ident(entry) in guards for entry in chosen):
+        retirement_list.write(Roots.from_env(os.environ).retirement("codex"), None)
+    client.request("config/batchWrite", batch_write_params(chosen))
+
+
 def main(argv: Sequence[str]) -> int:
-    check = checker_args.parser(__doc__).parse_args(argv).check
+    arguments = checker_args.parser(__doc__)
+    arguments.add_argument("--answer", type=Path, help="write whether the guards run")
+    options = arguments.parse_args(argv)
     codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     codex = shutil.which("codex")
     if not codex:
@@ -461,9 +477,9 @@ def main(argv: Sequence[str]) -> int:
     try:
         with app_server(codex) as client:
             entries = list_hooks(client, Path.home())
-            chosen = [] if check else select(entries, expected, codex_home)
+            chosen = [] if options.check else select(entries, expected, codex_home)
             if chosen:
-                client.request("config/batchWrite", batch_write_params(chosen))
+                trust_entries(client, chosen, guards)
                 entries = list_hooks(client, Path.home())
             broken = problems(entries, guards, codex_home)
             others = problems(entries, expected - guards, codex_home)
@@ -473,6 +489,9 @@ def main(argv: Sequence[str]) -> int:
     except (RuntimeError, OSError) as error:  # no answer, or a closed pipe
         print(fmt(("WARN", NAME, f"codex app-server: {error}")))
         return 1
+    if options.answer and guards:
+        answer = {"guard": retirement_list.guard_hash(declared), "runs": not broken}
+        options.answer.write_text(json.dumps(answer), encoding="utf-8")
     level = "ERR" if alone else "WARN"
     lines: list[Line] = []
     if unchecked:
