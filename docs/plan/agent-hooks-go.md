@@ -102,7 +102,7 @@ The binary validates its own answer against the harness's answer template before
 
 | Harness / shell | Guard stage | rtk, formatter |
 | --- | --- | --- |
-| Claude (exec form, no shell) | `"onFailure":"block"`, `timeout` 30: no start, non-0/2 exit, timeout, and invalid JSON all block (Claude ≥ 2.1.295) | no `onFailure` (default continue) |
+| Claude (exec form, no shell) | `"onFailure":"block"`, `timeout` 30: no start, non-0/2 exit, timeout, and invalid JSON all block (Claude ≥ 2.1.295). Output without both braces is text to Claude, and passes | no `onFailure` (default continue) |
 | Codex, a POSIX shell (macOS, Linux, WSL) | `'<release>/agent-hook' codex pre --hook <id> \|\| { printf '%s\n' 'agent-hook failed' >&2; exit 2; }` | the bare command |
 | Codex, Windows PowerShell | `& '<release>\agent-hook.exe' codex pre --hook <id>; if ($LASTEXITCODE -ne 0) { '<deny JSON>' }` | the bare command |
 | Codex, Windows cmd (fallback shell) | `"<release>\agent-hook.exe" codex pre --hook <id> \|\| echo <deny JSON>` | the bare command |

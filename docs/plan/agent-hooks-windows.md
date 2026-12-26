@@ -156,9 +156,50 @@ Read from the history and the code, not from the status line.
 
 So Windows can keep **exactly the POSIX design**: a per-home file symlink, replaced by renaming a spare link over it. The one new condition is Developer Mode.
 
+### A6 and A7, live in Claude Code, 2026-12-26
+
+Claude Code 2.1.354, Windows build 26300, Git Bash installed, release `438f3aa18d70e0bd`. Each case is one short session (`claude -p`) in an empty folder, with the sign-in that `~/.claude` has, `--setting-sources project`, and the hooks in a file for `--settings`. So no home was changed, no credential was copied, and only the hooks under test ran.
+
+**A6: what Claude does when a hook fails.** The only hook was a stand-in, in a folder whose name holds a space and Japanese, with a timeout of 5 s.
+
+| The hook | With `onFailure: "block"` | Without it |
+| --- | --- | --- |
+| passes (exit 0, no output) | the call runs | |
+| blocks (exit 2) | blocked, and the reason arrives in UTF-8 | |
+| binary missing | blocked | runs |
+| exit 7 | blocked | runs |
+| hangs past the timeout | blocked | runs |
+| `{not json}`, JSON broken inside its braces, an unknown `permissionDecision`, `continue` as a string | blocked | |
+| JSON cut off before its last brace | **runs** | runs |
+| plain text | **runs** | |
+
+- Claude reads the output as JSON only when it looks like an object, with both braces. Anything else is text, and the call goes on, even with `onFailure`. Our guards do not depend on this: they block with exit 2, and a guard that dies half way has a non-zero exit.
+- **Not tried: a host without Git Bash.** With a `PATH` of only the Windows and PowerShell folders, and `CLAUDE_CODE_GIT_BASH_PATH` naming a file that does not exist, Claude still found the installed one. Git was not removed for this.
+
+**A7: each hook of agent-hook that `~/.claude` registers**, read from its `settings.json`, with the log in a scratch folder. The home's one other hook (herdr's, at the session's start) was left out. Each firing logged one line.
+
+| Hook | Seen |
+| --- | --- |
+| command guard | `pip --version` blocked (`command.pip`), through the Bash tool and through Monitor, which hooks see as `Bash`; `uname -s` ran |
+| rtk | `git status` rewritten (`forward`) |
+| files guard | Write of a `.yml` file blocked (`file.yml`), and no file made; a `.txt` file written |
+| secrets guard | a made-up token blocked (`secret.credential`) in Write, Edit and NotebookEdit |
+| formatter | not registered (ADR-0095) |
+
+**A finding: no guard sees the PowerShell tool.** With `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, `pip --version` ran through it, and nothing was logged, because the command guard is registered for `Bash` only. A session of `~/.claude` has no such tool today, but nothing of ours decided that:
+
+- Claude's documentation says that the tool is on by default on Windows. That was not seen here, even in a session without a deny rule, and the reason is not known.
+- It also says that a deny rule for Bash turns the tool off. Every home has five, so they should keep it off if the default reaches this host. `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, in the environment or in a settings file, or any permission rule for `PowerShell`, turns it on again beside them.
+- It tells hooks that inspect shell commands to match `Bash|PowerShell`.
+- The old scripts match `Bash` only, too. So removing them does not widen the gap, and steps 4 and 5 of [the removal](agent-hooks-script-retirement.md) do not wait for it.
+
+The owner decides how to close it: turn the tool off by name in the shared settings, or register the command guard for it, `degraded` as for Codex on Windows.
+
+**Still open in A7:** Codex, with A1 to A3.
+
 ### A. Needs the owner
 
-Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run.
+Each of these needs a signed-in session, which would mean a credential in a temporary home. They were not run on 2026-12-24. On 2026-12-26 item 3 was run, except on a host without Git Bash, and so was the Claude half of A7 (above). A8 waits for a sign-in to Claude inside WSL.
 
 1. **A1 which shell Codex runs hooks with.** pwsh 7.6.11 is on PATH, so by Codex's source it should pick PowerShell, but that was not seen.
 2. **A2, A3 through Codex's own runner**: that Codex denies on the deny JSON, fails open on malformed stdout, and what it does when a hook hangs past 10 s and past 30 s.
@@ -624,7 +665,8 @@ What the design left open, and what W2b chose:
 | The installed release passes agent-hook's own tests | the same file runs `just agent-hooks-test-installed` on it |
 | Codex takes the registration | On this host, `codex app-server` with a temporary `CODEX_HOME` and no sign-in listed seven hooks of ours, trusted them, and then listed them as trusted and enabled (2026-12-26) |
 | Doctor reads such a machine | On this host: a fresh release, both homes wired, no difference between the render and the registration (2026-12-26) |
-| Claude and Codex really block | Open: the owner's check (section C) |
+| Claude really blocks | Seen in live sessions (A6 and A7, live in Claude Code, 2026-12-26) |
+| Codex really blocks | Open: the owner's check (section C). It needs Codex credits |
 
 ## W1, as it is being built
 
