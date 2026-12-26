@@ -10,11 +10,14 @@ the same, for exactly the entries sync renders from the one source,
 home>/hooks.json, and only while every hook file sync placed there is
 byte-identical to its source. While hooks.json holds an agent-hook group, it
 also trusts agent-hook's three guards exactly as agent-hook renders them
-through the home's stable link (G, PR 3d.2). Nothing else is trusted. It also
-reports a project hook in the dotfiles checkout that runs one of those again.
+through the home's stable link (G, PR 3d.2). In a home whose scripts are gone
+it trusts all that agent-hook renders, and no script. Nothing else is trusted.
+It also reports a project hook in the dotfiles checkout that runs one of those
+again.
 
 Usage: codex_hooks_trust.py [--check]   (--check reports without writing)
-Prints doctor-style OK/WARN lines; exit 1 when a hook would not run.
+Prints doctor-style OK/WARN/ERR lines; exit 1 when a hook would not run. ERR is
+for a home that only agent-hook guards: there one of its guards would not run.
 """
 
 import contextlib
@@ -40,6 +43,7 @@ from doctor_lines import Line, failed, fmt
 from sync_agents import (
     AgentTarget,
     _is_agent_hook_group,
+    _is_managed_hook_block,
     _render_hook_command,
     _wants_hook,
     hook_fragment,
@@ -83,7 +87,7 @@ def expected_hooks(
     binary: Mapping[str, Sequence[dict]] | None = None,
 ) -> set[Hook]:
     """The hooks to trust: the fragment's scripts as sync renders them, and
-    `binary`'s (G, guards_to_trust) as agent-hook rendered them."""
+    `binary`'s (G) as agent-hook rendered them."""
     agent = _codex(codex_home)
     fragment = hook_fragment(dotfiles_dir, agent) or {}
     scripts = {
@@ -96,9 +100,14 @@ def expected_hooks(
         for block in blocks
         for hook in block.get("hooks", [])
     }
-    return scripts | {
+    return scripts | rendered_hooks(binary or {})
+
+
+def rendered_hooks(hooks: Mapping[str, Sequence[dict]]) -> set[Hook]:
+    """Agent-hook's hooks as hooks/list shows them."""
+    return {
         (_event_key(event), group.get("matcher"), hook["command"])
-        for event, groups in (binary or {}).items()
+        for event, groups in hooks.items()
         for group in groups
         for hook in group.get("hooks", [])
     }
@@ -122,43 +131,58 @@ def render_codex(link: Path, system: str) -> tuple[Hooks | None, str]:
     return hooks, ""
 
 
-def guards_to_trust(
-    codex_home: Path,
-    env: Mapping[str, str],
-    system: str,
-    render: Render = render_codex,
-) -> tuple[Hooks, Line | None]:
-    """G, agent-hook's guards to trust beside the scripts: none while
-    hooks.json holds no agent-hook group, else codex_guards of the render
-    through the stable link. When there is no render, none, and a WARN line
-    that says why."""
+def registered_hooks(codex_home: Path) -> Hooks:
+    """The `hooks` of hooks.json; none when it cannot be read, which Codex
+    reports itself."""
     try:
         value = json.loads((codex_home / "hooks.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}, None  # Codex reports what it cannot read
+        return {}
     hooks = value.get("hooks") if isinstance(value, dict) else None
-    if not isinstance(hooks, dict) or not any(
+    if not isinstance(hooks, dict):
+        return {}
+    return {
+        event: [group for group in groups if isinstance(group, dict)]
+        for event, groups in hooks.items()
+        if isinstance(groups, list)
+    }
+
+
+def _has_agent_hook(hooks: Hooks) -> bool:
+    return any(
         _is_agent_hook_group(group, codex=True)
         for groups in hooks.values()
-        if isinstance(groups, list)
         for group in groups
-    ):
-        return {}, None
+    )
 
-    def unchecked(why: str) -> tuple[Hooks, Line]:
-        detail = f"agent-hook's guards in hooks.json not checked: {why}"
-        return {}, ("WARN", NAME, f"{detail}; the scripts still run")
 
+def runs_alone(hooks: Hooks, codex_home: Path) -> bool:
+    """Is agent-hook registered, and no script beside it?"""
+    agent = _codex(codex_home)
+    return _has_agent_hook(hooks) and not any(
+        _is_managed_hook_block(group, agent)
+        and not _is_agent_hook_group(group, codex=True)
+        for groups in hooks.values()
+        for group in groups
+    )
+
+
+def render_to_trust(
+    hooks: Hooks, env: Mapping[str, str], system: str, render: Render
+) -> tuple[Hooks, str]:
+    """What agent-hook renders through the stable link: nothing while the
+    registered `hooks` hold no agent-hook group, and nothing, with the reason,
+    when there is no render."""
+    if not _has_agent_hook(hooks):
+        return {}, ""
     try:
         link = Roots.from_env(env).link("codex")
     except ValueError as error:
-        return unchecked(str(error))
+        return {}, str(error)
     if not link.is_file():
-        return unchecked(f"no {link} (run just sync-agents x)")
+        return {}, f"no {link} (run just sync-agents x)"
     rendered, reason = render(link, system)
-    if rendered is None:
-        return unchecked(f"render: {reason}")
-    return codex_guards(rendered), None
+    return (rendered, "") if rendered is not None else ({}, f"render: {reason}")
 
 
 def changed_files(dotfiles_dir: Path, codex_home: Path) -> list[str]:
@@ -384,8 +408,11 @@ def list_hooks(client: AppServerClient, cwd: Path) -> list[dict]:
     return [hook for item in result.get("data", []) for hook in item.get("hooks", [])]
 
 
-def trust_lines(trusted: int, found: Sequence[str], expected: int) -> list[Line]:
-    """The doctor lines for one trust run: what it trusted, then what is wrong."""
+def trust_lines(
+    trusted: int, found: Sequence[tuple[str, str]], expected: int
+) -> list[Line]:
+    """The doctor lines for one trust run: what it trusted, then what is
+    wrong, each with its level."""
     lines: list[Line] = []
     if trusted:
         lines.append(
@@ -395,7 +422,7 @@ def trust_lines(trusted: int, found: Sequence[str], expected: int) -> list[Line]
                 f"trusted {trusted} dotfiles hook(s) through codex app-server",
             )
         )
-    lines += [("WARN", NAME, problem) for problem in found]
+    lines += [(level, NAME, problem) for level, problem in found]
     if not found:
         lines.append(("OK", NAME, f"{expected} dotfiles hooks trusted and enabled"))
     return lines
@@ -411,7 +438,9 @@ def main(argv: Sequence[str]) -> int:
     if not (codex_home / "hooks.json").is_file():
         print(fmt(("WARN", NAME, "no ~/.codex/hooks.json: run just sync-agents x")))
         return 1
-    changed = changed_files(ROOT, codex_home)
+    hooks = registered_hooks(codex_home)
+    alone = runs_alone(hooks, codex_home)
+    changed = [] if alone else changed_files(ROOT, codex_home)
     if changed:
         detail = (
             f"hook files differ from the repo ({', '.join(changed)}): "
@@ -419,8 +448,16 @@ def main(argv: Sequence[str]) -> int:
         )
         print(fmt(("WARN", NAME, detail)))
         return 1
-    binary, warning = guards_to_trust(codex_home, os.environ, platform.system())
-    expected = expected_hooks(ROOT, codex_home, binary=binary)
+    rendered, unchecked = render_to_trust(
+        hooks, os.environ, platform.system(), render_codex
+    )
+    declared = codex_guards(rendered)
+    guards = rendered_hooks(declared)
+    expected = (
+        rendered_hooks(rendered)
+        if alone
+        else expected_hooks(ROOT, codex_home, binary=declared)
+    )
     try:
         with app_server(codex) as client:
             entries = list_hooks(client, Path.home())
@@ -428,15 +465,26 @@ def main(argv: Sequence[str]) -> int:
             if chosen:
                 client.request("config/batchWrite", batch_write_params(chosen))
                 entries = list_hooks(client, Path.home())
-            found = problems(entries, expected, codex_home)
+            broken = problems(entries, guards, codex_home)
+            others = problems(entries, expected - guards, codex_home)
             # The dotfiles checkout is a trusted Codex project: anything it
             # ships as project hooks would run on top of the global ones there.
-            found += project_duplicates(list_hooks(client, ROOT), expected)
+            others += project_duplicates(list_hooks(client, ROOT), expected)
     except (RuntimeError, OSError) as error:  # no answer, or a closed pipe
         print(fmt(("WARN", NAME, f"codex app-server: {error}")))
         return 1
-    lines = [warning] if warning else []
-    lines += trust_lines(len(chosen), found, len(expected))
+    level = "ERR" if alone else "WARN"
+    lines: list[Line] = []
+    if unchecked:
+        detail = f"agent-hook's guards in hooks.json not checked: {unchecked}"
+        lines.append(
+            (level, NAME, detail + ("" if alone else "; the scripts still run"))
+        )
+    lines += trust_lines(
+        len(chosen),
+        [(level, text) for text in broken] + [("WARN", text) for text in others],
+        len(expected),
+    )
     for line in lines:
         print(fmt(line))
     return 1 if failed(lines) else 0

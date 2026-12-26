@@ -18,7 +18,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -394,11 +394,18 @@ def test_a_codex_step_past_its_timeout_is_killed_with_its_children(
                 "OK   codex-hooks - 5 dotfiles hooks trusted and enabled",
             ],
         ),
-        (0, ["x: not trusted"], ["WARN codex-hooks - x: not trusted"]),
+        (
+            0,
+            [("WARN", "x: not trusted"), ("ERR", "y: disabled")],
+            [
+                "WARN codex-hooks - x: not trusted",
+                "ERR  codex-hooks - y: disabled",
+            ],
+        ),
     ],
 )
 def test_a_trust_run_prints_what_it_trusted_then_what_is_wrong(
-    trusted: int, found: list[str], printed: list[str]
+    trusted: int, found: list[tuple[str, str]], printed: list[str]
 ) -> None:
     from doctor_lines import fmt
 
@@ -504,13 +511,6 @@ class FakeRender:
         return self.rendered, self.reason
 
 
-def _with_hooks_json(home: Path, groups: list[dict]) -> Path:
-    (home / "hooks.json").write_text(
-        json.dumps({"hooks": {"PreToolUse": groups}}), encoding="utf-8"
-    )
-    return home
-
-
 def _environment(tmp_path: Path) -> dict[str, str]:
     home = "USERPROFILE" if os.name == "nt" else "HOME"
     return {home: str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "data")}
@@ -547,26 +547,27 @@ SCRIPT_GROUP = {
 def test_no_guards_are_trusted_while_hooks_json_holds_no_agent_hook_group(
     tmp_path: Path, groups: list[dict]
 ) -> None:
-    home = _with_hooks_json(_home(tmp_path), groups)
     _link(tmp_path)
     render = FakeRender(R)
-    assert trust.guards_to_trust(home, _environment(tmp_path), "Darwin", render) == (
+    hooks = {"PreToolUse": groups}
+    assert trust.render_to_trust(hooks, _environment(tmp_path), "Darwin", render) == (
         {},
-        None,
+        "",
     )
     assert render.calls == []
 
 
-def test_the_guards_come_from_the_render_through_the_stable_link(
+REGISTERED_GUARD = {"PreToolUse": [R["PreToolUse"][1]]}
+
+
+def test_what_to_trust_comes_from_the_render_through_the_stable_link(
     tmp_path: Path,
 ) -> None:
-    home = _with_hooks_json(_home(tmp_path), [R["PreToolUse"][1]])
     link = _link(tmp_path)
     render = FakeRender(R)
-    assert trust.guards_to_trust(home, _environment(tmp_path), "Darwin", render) == (
-        codex_guards(R),
-        None,
-    )
+    assert trust.render_to_trust(
+        REGISTERED_GUARD, _environment(tmp_path), "Darwin", render
+    ) == (R, "")
     assert render.calls == [(link, "Darwin")]
 
 
@@ -578,24 +579,15 @@ def test_the_guards_come_from_the_render_through_the_stable_link(
     ],
     ids=["missing link", "failed render"],
 )
-def test_without_a_render_only_the_scripts_are_trusted_and_a_warn_says_why(
+def test_without_a_render_nothing_of_agent_hooks_is_trusted_and_it_says_why(
     tmp_path: Path, make_link: bool, render: FakeRender, why: str
 ) -> None:
-    home = _with_hooks_json(_home(tmp_path), [R["PreToolUse"][1]])
     link = tmp_path / "data/dotfiles/agent-hooks/current/codex" / RELEASE_BINARY
     if make_link:
         _link(tmp_path)
-    guards, warning = trust.guards_to_trust(
-        home, _environment(tmp_path), "Darwin", render
-    )
-    assert guards == {}
-    assert warning == (
-        "WARN",
-        "codex-hooks",
-        "agent-hook's guards in hooks.json not checked: "
-        + why.format(link=link)
-        + "; the scripts still run",
-    )
+    assert trust.render_to_trust(
+        REGISTERED_GUARD, _environment(tmp_path), "Darwin", render
+    ) == ({}, why.format(link=link))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake agent-hook is a sh script")
@@ -636,22 +628,151 @@ def test_the_render_runs_the_link_for_codex_through_sh(
     ]
 
 
-def test_main_reports_why_the_guards_are_not_checked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
-) -> None:
+class Codex(FakeServer):
+    """A Codex that knows the hooks.json of `home` and trusts what it is told.
+    `states` gives the entries whose command holds a text another state."""
+
+    def __init__(self, home: Path, states: dict[str, dict]) -> None:
+        super().__init__({"initialize": {}, "config/batchWrite": {}})
+        hooks = json.loads((home / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.entries = [
+            _entry(
+                home,
+                event[:1].lower() + event[1:],
+                group["matcher"],
+                handler["command"],
+                key=f"{event}:{index}:{position}",
+                trustStatus="trusted",
+            )
+            for event, groups in hooks.items()
+            for index, group in enumerate(groups)
+            for position, handler in enumerate(group["hooks"])
+        ]
+        for text, state in states.items():
+            for entry in self.entries:
+                if text in entry["command"]:
+                    entry.update(state)
+
+    def write(self, line: str) -> None:
+        message = json.loads(line)
+        if message["method"] == "config/batchWrite":
+            [edit] = message["params"]["edits"]
+            for entry in self.entries:
+                if entry["key"] in edit["value"]:
+                    entry["trustStatus"] = "trusted"
+        self.answers["hooks/list"] = {"data": [{"hooks": self.entries}]}
+        super().write(line)
+
+    @property
+    def trusted(self) -> set[str]:
+        """The keys it was told to trust."""
+        return {
+            key
+            for message in self.sent
+            if message["method"] == "config/batchWrite"
+            for key in message["params"]["edits"][0]["value"]
+        }
+
+
+@pytest.fixture
+def scripts_home(tmp_path: Path) -> Path:
+    """A Codex home in which agent-hook's guards run beside the scripts."""
     home = _home(tmp_path)
-    (home / "hooks.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("CODEX_HOME", str(home))
+    scripts: dict[str, list[dict]] = {}
+    for event, matcher, command in sorted(
+        trust.expected_hooks(ROOT, home), key=lambda hook: hook[2]
+    ):
+        name = event[:1].upper() + event[1:]
+        handler = {"type": "command", "command": command}
+        scripts.setdefault(name, []).append({"matcher": matcher, "hooks": [handler]})
+    groups = [*scripts.pop("PreToolUse"), *codex_guards(R)["PreToolUse"]]
+    hooks = {**scripts, "PreToolUse": groups}
+    (home / "hooks.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    return home
+
+
+@pytest.fixture
+def lone_home(tmp_path: Path) -> Path:
+    """A Codex home that lost its scripts: agent-hook runs alone."""
+    home = tmp_path / "codex"
+    home.mkdir()
+    (home / "hooks.json").write_text(json.dumps({"hooks": R}), encoding="utf-8")
+    return home
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
+    """Run the step in a home against one Codex, with a release that renders R."""
+    for name, value in _environment(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(trust.shutil, "which", lambda name: "/bin/codex")
-    warning = ("WARN", "codex-hooks", "the guards were not checked")
-    monkeypatch.setattr(trust, "guards_to_trust", lambda *args: ({}, warning))
-    server = FakeServer({"initialize": {}, "hooks/list": {"data": []}})
+    monkeypatch.setattr(trust, "render_codex", FakeRender(R))
+    _link(tmp_path)
 
-    @contextlib.contextmanager
-    def answering(codex: str) -> Generator[trust.AppServerClient]:
-        yield trust.AppServerClient(server, server, timeout=5)
+    def run(home: Path, server: FakeServer, *args: str) -> int:
+        @contextlib.contextmanager
+        def answering(codex: str) -> Generator[trust.AppServerClient]:
+            yield trust.AppServerClient(server, server, timeout=0.5)
 
-    monkeypatch.setattr(trust, "app_server", answering)
-    assert trust.main(["--check"]) == 1
-    printed = capsys.readouterr().out.splitlines()
-    assert printed[0] == "WARN codex-hooks - the guards were not checked"
+        monkeypatch.setenv("CODEX_HOME", str(home))
+        monkeypatch.setattr(trust, "app_server", answering)
+        return trust.main(args)
+
+    return run
+
+
+UNTRUSTED = {"trustStatus": "untrusted"}
+
+
+def test_a_home_without_scripts_trusts_the_whole_render(
+    lone_home: Path, run: Callable[..., int], capsys: pytest.CaptureFixture
+) -> None:
+    # given: a home without a script file, and a Codex that trusts nothing
+    server = Codex(lone_home, {"agent-hook": UNTRUSTED})
+
+    # when
+    status = run(lone_home, server)
+
+    # then
+    handlers = sum(len(group["hooks"]) for groups in R.values() for group in groups)
+    assert status == 0
+    assert len(server.trusted) == handlers
+    assert capsys.readouterr().out.splitlines() == [
+        f"OK   codex-hooks - trusted {handlers} dotfiles hook(s) through codex app-server",
+        f"OK   codex-hooks - {handlers} dotfiles hooks trusted and enabled",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("home", "printed"),
+    [
+        (
+            "scripts_home",
+            (
+                "WARN codex-hooks - agent-hook's guards in hooks.json not checked: "
+                "render: boom; the scripts still run"
+            ),
+        ),
+        (
+            "lone_home",
+            (
+                "ERR  codex-hooks - agent-hook's guards in hooks.json not checked: "
+                "render: boom"
+            ),
+        ),
+    ],
+)
+def test_it_reports_why_the_guards_are_not_checked(
+    run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    request: pytest.FixtureRequest,
+    home: str,
+    printed: str,
+) -> None:
+    directory = request.getfixturevalue(home)
+    monkeypatch.setattr(trust, "render_codex", FakeRender(None, "boom"))
+
+    assert run(directory, Codex(directory, {}), "--check") == 1
+    assert capsys.readouterr().out.splitlines()[0] == printed
