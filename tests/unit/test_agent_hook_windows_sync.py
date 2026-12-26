@@ -12,9 +12,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import agent_hook_retirement_list as lists
 import agent_hook_sync as hooks
 import sync_agents as sync
-from agent_hook_retirement_policy import Process
+from agent_hook_retirement_policy import FILES, AwaitedProcesses, Process
+from agent_hook_wiring import Roots
 from agent_processes import Listed
 from test_agent_hook_windows import FakeHomesync, declared
 
@@ -189,17 +191,28 @@ def test_a_home_that_homesync_stopped_gets_nothing_more(
 
 
 def test_a_home_that_homesync_stops_fails_a_run_with_nothing_else_to_do(
-    checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
+    checkout: tuple[Path, sync.AgentTarget],
+    processes: dict[int, str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # given: a home that is in sync
+    dotfiles, agent = checkout
+    # given: a synced home that waits, with a list for older guards
+    script = agent.directory / "hooks/check.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("x\n", encoding="utf-8")
+    processes[41] = "claude.exe"
     _sync(checkout, WiringHomesync())
-    # when: a person has to decide about it first
+    path = Roots.from_env(_env(dotfiles)).retirement("claude")
+    awaited = AwaitedProcesses(FILES, "older", frozenset({Process(41, "t")}))
+    lists.write(path, awaited)
+    # when: a person has to decide about the home first
     fake = FakeHomesync(_told("stop", changed=False), claude=STOPPED)
     with pytest.raises(SystemExit) as stopped:
         _sync(checkout, fake)
-    # then: the run says so and fails
+    # then: the run says so and fails, and the home and its list stay
     assert stopped.value.code == 1
     assert STOPPED["message"] in capsys.readouterr().out
+    assert script.exists() and lists.read(path) == awaited
 
 
 def test_a_run_that_cannot_begin_changes_no_home(
