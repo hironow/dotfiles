@@ -116,7 +116,10 @@ case "$(uname -s)" in
     echo "==> native Windows runner"
     _ps1="${_here}/install_runner_gc_win.ps1"
     if [ -f "$_ps1" ]; then
-      powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+      # Started from pwsh 7, PSModulePath lists pwsh's modules first, and
+      # Windows PowerShell 5.1 then loads pwsh's Microsoft.PowerShell.Utility
+      # and finds no Get-FileHash. Without the variable, 5.1 builds its own.
+      env -u PSModulePath powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
         -File "$(cygpath -w "$_ps1")" -Retention "$RETENTION" -Distro "$_distro" || _rc=$?
     else
       echo "    ${_ps1} missing; skipping"

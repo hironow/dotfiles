@@ -261,6 +261,30 @@ def test_windows_installs_the_build_that_it_made_for_the_distro(tmp_path: Path) 
 
 
 @bashonly
+def test_windows_powershell_does_not_inherit_the_module_path_of_pwsh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pwsh 7 lists its own modules first in PSModulePath. Windows PowerShell
+    5.1 that inherits it loads pwsh's Microsoft.PowerShell.Utility and finds
+    no Get-FileHash."""
+    monkeypatch.setenv(
+        "PSModulePath",
+        r"C:\Program Files\PowerShell\7\Modules;"
+        r"C:\WINDOWS\system32\WindowsPowerShell\v1.0\Modules",
+    )
+    installer = _checkout_with_both_builds(tmp_path)
+    (installer.parent / "install_runner_gc_win.ps1").touch()
+    proc = _install_from_git_bash(
+        installer,
+        {
+            "powershell.exe": f"printf '%s' \"${{PSModulePath-unset}}\" >'{tmp_path}/modules'"
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "modules").read_text(encoding="utf-8") == "unset"
+
+
+@bashonly
 def test_a_program_is_replaced_in_one_step(tmp_path: Path) -> None:
     """The timer or a job may be running the old one."""
     new, installed = tmp_path / "new", tmp_path / "disk-gc"
