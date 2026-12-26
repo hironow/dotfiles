@@ -1108,6 +1108,32 @@ def test_guard_detection_uses_managed_scripts_and_ignores_third_party_blocks(
     assert len(facts.homes[0].managed["PreToolUse"]) == 1
 
 
+def _plain_renders() -> dict[str, dict]:
+    """What the release writes for a plain path, per harness, OS and shell."""
+    corpus = ROOT / "tools/agent-hooks/internal/rendercorpus/render.jsonl"
+    rows = map(json.loads, corpus.read_text(encoding="utf-8").splitlines())
+    return {
+        row["case"]: json.loads(row["stdout"])
+        for row in rows
+        if row["exit"] == 0 and row["case"].endswith("/stable/plain")
+    }
+
+
+@pytest.mark.parametrize("case", sorted(_plain_renders()))
+def test_doctor_knows_the_guards_in_every_form_the_release_writes(case: str) -> None:
+    # given: the hooks that a home runs before a tool, in the form of its shell
+    hooks = [
+        hook
+        for group in _plain_renders()[case]["hooks"]["PreToolUse"]
+        for hook in group["hooks"]
+    ]
+
+    # then: the three guards count, and rtk does not
+    guards = [hook for hook in hooks if check._has_guard(hook)]
+    assert len(guards) == 3
+    assert all("rtk" in json.dumps(hook) for hook in hooks if hook not in guards)
+
+
 def test_post_tool_guard_does_not_count_as_a_pre_tool_guard(isolated: Path) -> None:
     codex = Path(os.environ["CODEX_HOME"])
     codex.mkdir()

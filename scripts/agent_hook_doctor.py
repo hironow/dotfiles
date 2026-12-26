@@ -678,7 +678,7 @@ def _has_guard(hook: dict) -> bool:
     invocation = command + " " + " ".join(str(arg) for arg in args)
     return bool(
         re.search(
-            r"(?:^|\s)--hook\s+(?:command|files|secrets)-guard(?:\s|$)", invocation
+            r"(?:^|\s)--hook\s+(?:command|files|secrets)-guard(?![\w-])", invocation
         )
     ) or any(
         name in command
