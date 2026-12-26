@@ -340,6 +340,47 @@ def test_a_project_hook_repeats_a_binary_one_only_by_its_whole_command() -> None
     ]
 
 
+def test_a_sync_hears_from_the_trust_step_whether_the_guards_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    import sync_agents
+
+    # given: a trust step that answers, and one that says nothing
+    speaks = tmp_path / "speaks.py"
+    speaks.write_text(
+        "import sys; from pathlib import Path\n"
+        "print(*sys.argv[1:-1])\n"
+        """Path(sys.argv[-1]).write_text('{"guard": "ab12", "runs": true}')\n""",
+        encoding="utf-8",
+    )
+    silent = tmp_path / "silent.py"
+    silent.write_text("", encoding="utf-8")
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    codex, other = (
+        sync_agents.AgentTarget(
+            directory=tmp_path / name,
+            name="Codex",
+            key="codex",
+            receives_codex_hooks=True,
+        )
+        for name in (".codex", "elsewhere")
+    )
+    heard = []
+    for script in (str(speaks), str(silent)):
+        monkeypatch.setattr(sync_agents, "CODEX_TRUST", script)
+        monkeypatch.setattr(sync_agents, "CODEX_STEPS", ((script, "", ""),))
+        # when: a sync trusts the hooks, and when it only asks
+        heard += [sync_agents._run_codex_steps(codex), sync_agents._ask_codex([codex])]
+
+    # then: asking prints nothing, and another home is never asked for
+    runs = sync_agents.Answer("ab12", runs=True)
+    assert heard == [runs, runs, None, None]
+    assert capsys.readouterr().out == "  --answer\n"
+    assert sync_agents._run_codex_steps(other) is None
+    assert sync_agents._ask_codex([other]) is None
+
+
 @pytest.mark.skipif(os.name == "nt", reason="a process group is POSIX's")
 def test_a_codex_step_past_its_timeout_is_killed_with_its_children(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

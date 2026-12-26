@@ -37,6 +37,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 import agent_homes
@@ -46,6 +47,7 @@ import agent_hook_sync as hook_sync
 import agent_hook_windows as homesync
 import agent_hook_wiring as hook_wiring
 import codex_shells
+from agent_hook_retirement import Answer, read_answer
 from agent_hook_retirement_facts import Registered
 
 # --- Configuration ---
@@ -2326,9 +2328,10 @@ def _sync_mode_files(
 # so importing them here would create an import cycle. A step past
 # CODEX_STEP_TIMEOUT is killed with its process group (its app-server too).
 CODEX_STEP_TIMEOUT = 120
+CODEX_TRUST = "codex_hooks_trust.py"
 CODEX_STEPS = (
     (
-        "codex_hooks_trust.py",
+        CODEX_TRUST,
         "Codex hooks not trusted automatically",
         "just codex-hooks-trust (or trust them in Codex's /hooks)",
     ),
@@ -2340,26 +2343,58 @@ CODEX_STEPS = (
 )
 
 
-def _run_codex_steps_for(plans: list[_SyncPlan]) -> None:
+def _run_codex_steps_for(plans: list[_SyncPlan]) -> Answer | None:
+    """Codex's answer about agent-hook's guards comes back (_run_codex_steps)."""
+    answer = None
     for plan in plans:
         if plan.agent.receives_codex_hooks:
             print(f"\n📋 {plan.agent.name}: hook trust and sandbox")
-            _run_codex_steps(plan.agent)
+            answer = _run_codex_steps(plan.agent)
+    return answer
 
 
-def _run_codex_steps(agent: AgentTarget) -> None:
-    """Run CODEX_STEPS for this Codex home; never fail the sync."""
-    if agent.directory != Path.home() / ".codex":
-        return  # the steps read CODEX_HOME / ~/.codex only
+def _codex_step(script: str, *options: str) -> release_tools.Outcome:
+    return release_tools.run(
+        [sys.executable, str(Path(__file__).parent / script), *options],
+        timeout=CODEX_STEP_TIMEOUT,
+    )
+
+
+def _codex_trust(*options: str) -> tuple[release_tools.Outcome, Answer | None]:
+    with TemporaryDirectory(prefix="codex-trust-") as folder:
+        path = Path(folder) / "answer.json"
+        outcome = _codex_step(CODEX_TRUST, *options, "--answer", str(path))
+        return outcome, read_answer(path)
+
+
+def _runs_codex_steps(agent: AgentTarget) -> bool:
+    """The steps read CODEX_HOME / ~/.codex only."""
+    return agent.receives_codex_hooks and agent.directory == Path.home() / ".codex"
+
+
+def _run_codex_steps(agent: AgentTarget) -> Answer | None:
+    """Run CODEX_STEPS for this Codex home; never fail the sync. The answer
+    says whether agent-hook's guards run now; None when Codex did not say."""
+    if not _runs_codex_steps(agent):
+        return None
+    answer = None
     for script, failure, fallback in CODEX_STEPS:
-        outcome = release_tools.run(
-            [sys.executable, str(Path(__file__).parent / script)],
-            timeout=CODEX_STEP_TIMEOUT,
-        )
+        if script == CODEX_TRUST:
+            outcome, answer = _codex_trust()
+        else:
+            outcome = _codex_step(script)
         for line in (outcome.stdout + outcome.stderr).splitlines():
             print(f"  {line}")
         if outcome.exit_code is None:  # it did not start, or ran out of time
             print(f"  ⚠️  {failure} ({outcome.reason}); run: {fallback}")
+    return answer
+
+
+def _ask_codex(agents: list[AgentTarget]) -> Answer | None:
+    """The same answer, with nothing trusted and nothing told."""
+    if not any(_runs_codex_steps(agent) for agent in agents):
+        return None
+    return _codex_trust("--check")[1]
 
 
 def orphans_mode(dotfiles_dir: Path, agents: list[AgentTarget] | None = None) -> None:
