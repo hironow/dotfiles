@@ -862,6 +862,25 @@ def _is_managed_hook_block(
     return bool(inner) and all(managed(h) for h in inner)
 
 
+def _is_script_group(
+    group: object, agent: AgentTarget, third_party: frozenset[str]
+) -> bool:
+    """A hook group of the scripts': one sync owns, and no handler in it runs
+    agent-hook."""
+    handlers = group.get("hooks") if isinstance(group, dict) else None
+    return (
+        isinstance(group, dict)
+        and isinstance(handlers, list)
+        and bool(handlers)
+        and all(isinstance(handler, dict) for handler in handlers)
+        and _is_managed_hook_block(group, agent, third_party=third_party)
+        and not any(
+            _runs_agent_hook_release(handler, codex=agent.receives_codex_hooks)
+            for handler in handlers
+        )
+    )
+
+
 def _is_retired_hook_block(block: dict) -> bool:
     """A block owned by a third-party installer that dotfiles has replaced.
 
@@ -1175,21 +1194,8 @@ def codex_classes(
 ) -> codex_plan.Classes:
     """How sync's ownership rule reads a Codex group (agent_hook_codex_plan):
     agent-hook's, the scripts', or rtk's retired one."""
-
-    def is_script(group: dict) -> bool:
-        handlers = group.get("hooks") if isinstance(group, dict) else None
-        return (
-            isinstance(handlers, list)
-            and bool(handlers)
-            and all(isinstance(handler, dict) for handler in handlers)
-            and _is_managed_hook_block(group, agent, third_party=third_party)
-            and not any(
-                _runs_agent_hook_release(handler, codex=True) for handler in handlers
-            )
-        )
-
     return codex_plan.Classes(
-        is_script=is_script,
+        is_script=lambda group: _is_script_group(group, agent, third_party),
         is_binary=lambda group: _is_agent_hook_group(group, codex=True),
         is_retired=lambda group: (
             isinstance(group, dict) and _is_retired_hook_block(group)
