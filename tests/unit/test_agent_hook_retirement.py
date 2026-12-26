@@ -40,6 +40,7 @@ class Machine:
     roots: Roots
     running: dict[int, str] = field(default_factory=dict)  # pid to program
     codex: Answer | None = None
+    homes: dict[str, Registered] = field(default_factory=dict)
     counts: bool = True
     listings: int = 0
     asked: int = 0
@@ -58,7 +59,9 @@ class Machine:
         return self.codex
 
     def run(self) -> ScriptRetirement:
-        return ScriptRetirement(self.roots, self.list_processes, self.ask_codex)
+        return ScriptRetirement(
+            self.roots, self.homes.__getitem__, self.list_processes, self.ask_codex
+        )
 
     def listed(self, key: str) -> set[int] | None:
         found = lists.read(self.roots.retirement(key))
@@ -84,7 +87,8 @@ def sync(
     run = machine.run()
     run.decide(harness, harness, False, offer(harness), before)
     run.begin(harness)
-    return run, *run.end({harness: after}, machine.codex)
+    machine.homes[harness] = after
+    return run, *run.end([harness], machine.codex)
 
 
 def test_a_claude_home_loses_its_files_once_every_older_session_ended(
@@ -183,8 +187,19 @@ def test_a_home_without_a_release_keeps_its_list(machine: Machine) -> None:
     run = machine.run()
     run.decide("codex", "codex", False, offered(None, "no Go"), both)
     run.begin("codex")
-    assert run.end({"codex": both}, None) == ([], [])
+    assert run.end(["codex"], None) == ([], [])
     assert run.places_scripts("codex") and machine.listed("codex") == set()
+
+
+def test_a_home_that_was_never_decided_gets_nothing_and_loses_nothing(
+    machine: Machine,
+) -> None:
+    both = home("codex", scripts=True)
+    sync(machine, "codex", both, both)
+    run = machine.run()
+    run.begin("codex")
+    assert not run.places_scripts("codex") and not run.deletes_scripts("codex")
+    assert machine.listed("codex") == set()
 
 
 def test_processes_that_cannot_be_counted_hold_the_home(
@@ -227,13 +242,14 @@ def test_a_guard_that_does_not_run_fails_a_home_without_scripts(
 def test_the_homes_of_one_run_share_a_listing(machine: Machine) -> None:
     wired = home("claude", scripts=False)
     keys = "claude", "work-a"
+    machine.homes = dict.fromkeys(keys, wired)
     for _ in range(2):
         run = machine.run()
         for key in keys:
             run.decide(key, "claude", False, offer("claude"), wired)
             run.begin(key)
         before = machine.listings
-        run.end(dict.fromkeys(keys, wired), None)
+        run.end(keys, None)
     # the first run counted at its end; the second before it decided, and again
     # at its end, when others may run
     assert (before, machine.listings) == (2, 3)
@@ -268,6 +284,7 @@ def test_what_agent_hook_really_renders_is_an_offer(
     run = machine.run()
     registered = Registered(rendered, harness == "codex", True)
     run.decide(harness, harness, False, real, registered)
-    run.end({harness: registered}, Answer(lists.guard_hash(real.guards), True))
+    machine.homes[harness] = registered
+    run.end([harness], Answer(lists.guard_hash(real.guards), True))
     found_list = lists.read(machine.roots.retirement(harness))
     assert found_list is not None and found_list.stage == step

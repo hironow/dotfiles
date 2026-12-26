@@ -47,6 +47,7 @@ import agent_hook_sync as hook_sync
 import agent_hook_windows as homesync
 import agent_hook_wiring as hook_wiring
 import codex_shells
+from agent_hook_plan import settings_value
 from agent_hook_retirement import Answer, ScriptRetirement, read_answer
 from agent_hook_retirement_facts import Registered
 from agent_processes import list_processes
@@ -1310,11 +1311,27 @@ def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesy
     )
 
 
+def _registration_path(agent: AgentTarget) -> Path:
+    return agent.directory / (
+        "hooks.json" if agent.receives_codex_hooks else "settings.json"
+    )
+
+
 def script_retirement(
     roots: hook_wiring.Roots, agents: list[AgentTarget]
 ) -> ScriptRetirement:
     """What one run decides of its homes' scripts (agent_hook_retirement)."""
-    return ScriptRetirement(roots, list_processes, partial(_ask_codex, agents))
+    homes = {agent.key: agent for agent in agents}
+
+    def read_home(key: str) -> Registered:
+        path = _registration_path(homes[key])
+        value = settings_value(path.read_bytes() if path.exists() else None)
+        hook_sync.check_shapes(value, {}, registration=path.name)
+        return registered_hooks(homes[key], value)
+
+    return ScriptRetirement(
+        roots, read_home, list_processes, partial(_ask_codex, agents)
+    )
 
 
 def _wired(agents: list[AgentTarget]) -> list[AgentTarget]:
@@ -1343,11 +1360,7 @@ def hook_configuration(
             if agent.receives_codex_hooks:
                 _run_codex_steps(agent)
 
-    registrations = tuple(
-        agent.directory
-        / ("hooks.json" if agent.receives_codex_hooks else "settings.json")
-        for agent in _wired(agents)
-    )
+    registrations = tuple(_registration_path(agent) for agent in _wired(agents))
 
     def open_homesync(
         operation: str, keys: list[str], delete: bool
@@ -1540,6 +1553,23 @@ def _plan_text_file(
         status=status,
         render=True,
     )
+
+
+def _plan_agents(
+    dotfiles_dir: Path, agents: list[AgentTarget], manifest: _SyncManifest
+) -> list[_SyncPlan]:
+    """What to copy into each agent's home, and what to delete there."""
+    additional = _get_additional_sources(dotfiles_dir)
+    plans = []
+    for agent in agents:
+        plan = _build_sync_plan(dotfiles_dir, agent, additional)
+        plan.deletions = [
+            *_build_deletion_plan(dotfiles_dir, agent, manifest),
+            *_detect_target_only_items(dotfiles_dir, agent, manifest),
+            *_detect_managed_dir_orphans(agent, additional),
+        ]
+        plans.append(plan)
+    return plans
 
 
 def _build_sync_plan(
@@ -2063,16 +2093,7 @@ def _preview_files(
                 has_imports = True
 
     # Phase 2-3: Forward sync + deletion + orphan preview
-    additional = _get_additional_sources(dotfiles_dir)
-    plans: list[_SyncPlan] = []
-    for agent in agents:
-        sync_plan = _build_sync_plan(dotfiles_dir, agent, additional)
-        sync_plan.deletions = _build_deletion_plan(dotfiles_dir, agent, manifest)
-        sync_plan.deletions.extend(
-            _detect_target_only_items(dotfiles_dir, agent, manifest)
-        )
-        sync_plan.deletions.extend(_detect_managed_dir_orphans(agent, additional))
-        plans.append(sync_plan)
+    plans = _plan_agents(dotfiles_dir, agents, manifest)
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=True, hook_session=hook_session, system=system
@@ -2210,16 +2231,7 @@ def _sync_mode_files(
         print()
 
     # Phase 2-3: Plan and apply forward sync + deletions + orphans
-    additional = _get_additional_sources(dotfiles_dir)
-    plans: list[_SyncPlan] = []
-    for agent in agents:
-        sync_plan = _build_sync_plan(dotfiles_dir, agent, additional)
-        sync_plan.deletions = _build_deletion_plan(dotfiles_dir, agent, manifest)
-        sync_plan.deletions.extend(
-            _detect_target_only_items(dotfiles_dir, agent, manifest)
-        )
-        sync_plan.deletions.extend(_detect_managed_dir_orphans(agent, additional))
-        plans.append(sync_plan)
+    plans = _plan_agents(dotfiles_dir, agents, manifest)
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=False, hook_session=hook_session, system=system
@@ -2298,12 +2310,7 @@ def _sync_mode_files(
             else:
                 prompt = f"  Delete {deletion.relative_path}?"
             if auto_yes or _confirm(prompt):
-                if deletion.target.is_symlink():
-                    deletion.target.unlink()
-                elif deletion.is_directory:
-                    shutil.rmtree(deletion.target)
-                else:
-                    deletion.target.unlink()
+                _remove(deletion.target)
                 print(f"  🗑️  {icon} {deletion.relative_path}: Deleted")
             else:
                 print(f"  ⏭️  {icon} {deletion.relative_path}: Skipped")
@@ -2332,6 +2339,13 @@ def _sync_mode_files(
         raise hook_sync.SyncStopped("; ".join(stopped))
 
     print("\n✨ Sync completed!")
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
 
 
 # Steps for ~/.codex after its files are synced: (script, what failed, what to

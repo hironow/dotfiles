@@ -8,7 +8,7 @@ looks just like that (docs/plan/agent-hooks-script-retirement.md).
 """
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,10 +67,11 @@ class ScriptRetirement:
     def __init__(
         self,
         roots: Roots,
+        read_home: Callable[[str], Registered],
         list_processes: Callable[[], Sequence[Listed]],
         ask_codex: Callable[[], Answer | None],
     ) -> None:
-        self._roots = roots
+        self._roots, self._read_home = roots, read_home
         self._list_processes, self._ask_codex = list_processes, ask_codex
         self._listing: Sequence[Listed] | None = None
         self._decided: dict[str, _Decided] = {}
@@ -107,14 +108,17 @@ class ScriptRetirement:
         return decision
 
     def places_scripts(self, key: str) -> bool:
-        """Do the script files belong in the home after this run?"""
-        seen = self._decided[key]
-        return seen.decision.scripts or (
-            seen.home.files and not seen.decision.deletes_files
+        """Do the script files belong in the home after this run? Not for a
+        home that could not be read: it stops, and stays as it is."""
+        seen = self._decided.get(key)
+        return seen is not None and (
+            seen.decision.scripts
+            or (seen.home.files and not seen.decision.deletes_files)
         )
 
     def deletes_scripts(self, key: str) -> bool:
-        return self._decided[key].decision.deletes_files
+        seen = self._decided.get(key)
+        return seen is not None and seen.decision.deletes_files
 
     def begin(self, key: str) -> None:
         """Before the registration is written: a list that is used up, or for
@@ -124,24 +128,23 @@ class ScriptRetirement:
             retirement_list.write(self._roots.retirement(key), None)
 
     def end(
-        self, homes: Mapping[str, Registered], answer: Answer | None
+        self, keys: Iterable[str], answer: Answer | None
     ) -> tuple[list[str], list[str]]:
-        """List the processes the next step waits for. What the homes wait for
-        comes back in one line each, and so does what has to fail the run."""
+        """Read these homes again, and list the processes their next step waits
+        for. What a home waits for comes back in one line, and so does what has
+        to fail the run."""
         self._listing = None  # those that run now, after the guards began to
         waits, problems = [], []
-        for key, registered in homes.items():
-            wait, problem = self._end(key, registered, answer)
+        for key in keys:
+            wait, problem = self._end(key, answer)
             if wait:
                 waits.append(f"agent-hook: {key} scripts-held: {wait}")
             if problem:
                 problems.append(f"agent-hook: {key} stopped: {problem}")
         return waits, problems
 
-    def _end(
-        self, key: str, registered: Registered, answer: Answer | None
-    ) -> tuple[str, str]:
-        seen = self._decided[key]
+    def _end(self, key: str, answer: Answer | None) -> tuple[str, str]:
+        seen, registered = self._decided[key], self._read_home(key)
         guard = seen.home.guard
         home = observed(seen.harness, seen.home.marked, seen.offer, guard, registered)
         path = self._roots.retirement(key)
