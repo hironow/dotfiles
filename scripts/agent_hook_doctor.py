@@ -20,6 +20,7 @@ import claude_homes
 import doctor_lines
 import sync_agents
 from agent_hook_codex_plan import codex_guards
+from agent_hook_codex_policy import Hooks, older_guards
 from agent_hook_release import (
     OUTPUT_LIMIT,
     PROGRAM_TIMEOUT,
@@ -31,6 +32,7 @@ from agent_hook_release import (
     render_command,
     run,
 )
+from agent_hook_retirement_facts import are_declared
 from codex_shells import (  # noqa: F401 (re-exported for doctor's callers and tests)
     POSIX_SHELLS,
     SHELL_FALLBACKS,
@@ -120,8 +122,10 @@ class Facts:
     tools: frozenset[str] = frozenset({"uv", "gofmt"})
     shells: tuple[Shell, ...] = ()
     system: str = "linux"
-    # The homes `just agent-hooks-uninstall` marked, by key, and the
-    # registration changes sync left unfinished, by journal name.
+    # The homes with a stable link, which sync wired once, and those that
+    # `just agent-hooks-uninstall` marked, both by key, and the registration
+    # changes sync left unfinished, by journal name.
+    wired: frozenset[str] = frozenset()
     marks: frozenset[str] = frozenset()
     journals: tuple[str, ...] = ()
     windows: Windows | None = None
@@ -267,11 +271,24 @@ def _in_any_order(hooks: Mapping[str, list[dict]]) -> dict[str, list[dict]]:
     }
 
 
+def _without_former_guards(binary: Hooks, guards: Hooks) -> Hooks:
+    """A guard with another declaration stays beside this release's, because a
+    running session trusts only that one. Alone, it is a difference."""
+    if not are_declared(guards, binary):
+        return binary
+    former = older_guards(guards, binary)
+    return {
+        event: kept
+        for event, groups in binary.items()
+        if (kept := [group for group in groups if group not in former[event]])
+    }
+
+
 def _compared(home: Home, fragment: dict) -> tuple[object, object]:
     """What doctor compares with the render: the home's managed blocks, or,
-    for Codex, only agent-hook's groups against G (codex_guards), in any
-    order: its scripts stay beside them, rtk and the formatter wait for PR 5,
-    and sync leaves an unchanged group where it is."""
+    for Codex, agent-hook's groups in any order, because sync leaves an
+    unchanged group where it is. While a Codex home has its scripts, they do
+    the work of rtk and the formatter, and agent-hook has its guards alone."""
     rendered = fragment.get("hooks", {})
     if home.harness != "codex":
         return home.managed, rendered
@@ -288,16 +305,22 @@ def _compared(home: Home, fragment: dict) -> tuple[object, object]:
     }
     if not isinstance(rendered, dict):
         return binary, rendered
-    return _in_any_order(binary), _in_any_order(codex_guards(rendered))
+    guards = codex_guards(rendered)
+    return (
+        _in_any_order(_without_former_guards(binary, guards)),
+        _in_any_order(guards if home.scripts else rendered),
+    )
 
 
-def _home_lines(home: Home) -> list[Line]:
+def _home_lines(home: Home, *, wired: bool) -> list[Line]:
+    """`wired` is whether sync wired the home once, and nobody unwired it."""
     lines: list[Line] = []
     if home.problem:
         return [
             ("WARN", "agent-hook-inspect", f"{home.name}: registration: {home.problem}")
         ]
-    # Codex keeps its scripts beside agent-hook's guards until PR 5 (PR 3d.2)
+    # Codex keeps its scripts beside agent-hook's guards while a session may
+    # trust the scripts alone (docs/plan/agent-hooks-script-retirement.md)
     mixed = home.scripts and home.binaries and home.harness != "codex"
     if mixed or len(home.binaries) > 1:
         lines.append(
@@ -305,6 +328,17 @@ def _home_lines(home: Home) -> list[Line]:
                 "WARN",
                 "agent-hook-wiring",
                 f"{home.name}: mixed scripts/binary or multiple binary paths; just sync-agents resolves it",
+            )
+        )
+    elif wired and not home.guard:
+        lines.append(
+            (
+                "ERR",
+                "agent-hook-wiring",
+                (
+                    f"no guard is registered in {home.name}: nothing blocks a prohibited "
+                    "command or file there; run just sync-agents"
+                ),
             )
         )
     elif not home.scripts and not home.binaries:
@@ -448,7 +482,8 @@ def report(facts: Facts) -> list[Line]:
             ("INFO", "agent-hook-wiring", f"not wired: today's scripts run in {names}")
         )
     for home in facts.homes:
-        lines.extend(_home_lines(home))
+        wired = home.key in facts.wired and home.key not in facts.marks
+        lines.extend(_home_lines(home, wired=wired))
     for release in facts.releases:
         outcome = release.outcome
         checked = release.checked and not outcome.timed_out
@@ -814,7 +849,7 @@ def gather(home: Path) -> Facts:
         logs.append(log)
         if log.outcome.ok:
             break
-    marks, journals = _marks_and_journals(env, homes)
+    wired, marks, journals = _wiring_state(env, homes)
     return Facts(
         tuple(homes),
         checked,
@@ -822,6 +857,7 @@ def gather(home: Path) -> Facts:
         frozenset(tool for tool in ("uv", "gofmt") if shutil.which(tool)),
         gather_shells(system, env) if codex_home.is_dir() else (),
         system,
+        wired,
         marks,
         journals,
         _gather_windows() if system == "windows" else None,
@@ -871,20 +907,24 @@ def _gather_windows() -> Windows:
     return Windows(symlinks=symlinks, autorun=tuple(autorun), powershell=powershell)
 
 
-def _marks_and_journals(
+def _wiring_state(
     env: Mapping[str, str], homes: list[Home]
-) -> tuple[frozenset[str], tuple[str, ...]]:
-    """The uninstall marks of these homes, and the pending journals, where
-    sync keeps them (agent_hook_wiring.Roots); none without a usable root."""
+) -> tuple[frozenset[str], frozenset[str], tuple[str, ...]]:
+    """Which of these homes have a stable link and which an uninstall mark, and
+    the pending journals, where sync keeps them (agent_hook_wiring.Roots); none
+    without a usable root."""
     try:
         roots = agent_hook_wiring.Roots.from_env(env)
     except ValueError:
-        return frozenset(), ()
+        return frozenset(), frozenset(), ()
+    wired = frozenset(
+        home.key for home in homes if home.key and roots.link(home.key).is_symlink()
+    )
     marks = frozenset(
         home.key for home in homes if home.key and roots.mark(home.key).is_file()
     )
     journals = tuple(sorted(path.name for path in roots.state.glob("switch-*.json")))
-    return marks, journals
+    return wired, marks, journals
 
 
 def main() -> int:

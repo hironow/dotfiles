@@ -38,7 +38,8 @@ def offered(rendered: Hooks | None, reason: str) -> Offer:
     return Offer(guards, reason or guards_problem(guards))
 
 
-def _declared(guards: Hooks, registered: Hooks) -> bool:
+def are_declared(guards: Hooks, registered: Hooks) -> bool:
+    """Is each group of the guards registered, exactly as it is offered?"""
     wanted = [(event, group) for event, groups in guards.items() for group in groups]
     return bool(wanted) and all(
         group in registered.get(event, []) for event, group in wanted
@@ -55,7 +56,7 @@ def observed(
         marked=marked,
         unready=offer.unready,
         guard=guard,
-        declared=_declared(offer.guards, registered.groups),
+        declared=are_declared(offer.guards, registered.groups),
         older_guards=any(older.values()),
         scripts=registered.scripts,
         files=registered.files,

@@ -646,9 +646,7 @@ def _registered(home: Path, harness: str) -> Path:
 def _register(home: Path, harness: str, binary: Path) -> dict:
     """Register binary in home as sync wires it: through the home's stable
     link, current/<key>/agent-hook, unless binary is such a link already.
-    For Codex that is agent-hook's guards only (G, PR 3d.2)."""
-    from agent_hook_codex_plan import codex_guards
-
+    No script is beside it."""
     home.mkdir(parents=True, exist_ok=True)
     if not STABLE.fullmatch(str(binary)):
         link = _registered(home, harness)
@@ -657,8 +655,6 @@ def _register(home: Path, harness: str, binary: Path) -> dict:
             link.symlink_to(binary)
         binary = link
     doc = _fragment(binary, harness)
-    if harness == "codex":
-        doc = {"hooks": codex_guards(doc["hooks"])}
     (home / ("hooks.json" if harness == "codex" else "settings.json")).write_text(
         json.dumps(doc), encoding="utf-8"
     )
@@ -1504,9 +1500,86 @@ def test_the_order_of_codex_guard_groups_is_not_a_difference() -> None:
     assert _lines(facts, "registered") == []
 
 
+def test_a_former_guard_beside_the_new_one_is_not_a_difference() -> None:
+    # a running session trusts only the guard it started with
+    first, second = _guards()
+    former = {**second, "matcher": "Shell"}
+    facts = check.Facts(homes=(_codex_wired([first, former, second]),))
+    assert _lines(facts, "registered") == []
+
+
+@pytest.mark.parametrize("missing", ["", "rtk"])
+def test_a_codex_home_without_scripts_has_the_whole_render(missing: str) -> None:
+    groups = [
+        group
+        for group in CODEX_RENDER["hooks"]["PreToolUse"]
+        if not missing or f"--hook {missing}" not in group["hooks"][0]["command"]
+    ]
+    home = replace(_codex_wired([]), scripts=False, managed={"PreToolUse": groups})
+    lines = _lines(check.Facts(homes=(home,)), "registered")
+    assert [level for level, _ in lines] == (["WARN"] if missing else [])
+
+
+@pytest.mark.parametrize(
+    ("change", "wired", "marked", "level"),
+    [
+        ({}, True, False, "ERR"),
+        ({}, False, False, "INFO"),
+        ({"guard": True}, True, False, None),
+        ({"problem": "cannot read it"}, True, False, None),
+        ({}, True, True, "INFO"),
+    ],
+    ids=["wired once", "never synced", "guarded", "unread", "uninstalled"],
+)
+def test_a_wired_home_that_no_guard_protects_is_an_error(
+    change: dict, wired: bool, marked: bool, level: str | None
+) -> None:
+    # given a home whose registration holds no hook of ours
+    home = replace(check.Home("Codex", "codex", key="codex", scripts=marked), **change)
+    if home.guard:
+        home = replace(home, scripts=True)
+    keys = frozenset({"codex"})
+    facts = check.Facts(
+        homes=(home,),
+        wired=keys if wired else frozenset(),
+        marks=keys if marked else frozenset(),
+    )
+
+    # then: only a home that sync wired once has lost its guards
+    errors = [line for line in _lines(facts, "wiring") if line[0] == "ERR"]
+    assert errors == (
+        [
+            (
+                "ERR",
+                (
+                    "no guard is registered in Codex: nothing blocks a prohibited "
+                    "command or file there; run just sync-agents"
+                ),
+            )
+        ]
+        if level == "ERR"
+        else []
+    )
+    if level == "INFO":
+        assert [line[0] for line in _lines(facts, "wiring")] == ["INFO"]
+
+
 def test_a_claude_home_with_scripts_and_a_binary_is_still_mixed() -> None:
     home = _wired(scripts=True)
     assert _lines(check.Facts(homes=(home,)), "wiring")[0][0] == "WARN"
+
+
+def test_gather_reads_which_homes_sync_wired_once(isolated: Path) -> None:
+    import agent_hook_wiring as wiring
+
+    # given two homes, and the stable link of one, whose release is gone
+    link = wiring.Roots.from_env(dict(os.environ)).link("codex")
+    link.parent.mkdir(parents=True)
+    link.symlink_to(isolated / "gone")
+    for name in ("custom-codex", ".claude"):
+        (isolated / name).mkdir()
+
+    assert check.gather(isolated).wired == frozenset({"codex"})
 
 
 def test_gather_reads_the_codex_mark(isolated: Path) -> None:
