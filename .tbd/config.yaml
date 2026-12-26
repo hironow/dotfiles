@@ -75,3 +75,6 @@ policy:
     - '^ROOT_AGENTS_hooks_'
     - '^hk\.pkl$'
   agent_logins: []
+  # A job cannot sign, so it returns a change instead of restacking it without the
+  # signature. `tbd land` then signs the new commits, and an approval still counts.
+  require_signed_commits: true
