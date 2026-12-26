@@ -67,7 +67,8 @@ class Machine:
 
 @pytest.fixture(scope="module")
 def machine(tmp_path_factory: pytest.TempPathFactory) -> Generator[Machine]:
-    """Two homes that one sync has wired, with folders of their own."""
+    """A new Claude home, and a Codex home that the scripts guarded, after one
+    sync, with folders of their own."""
     base = tmp_path_factory.mktemp("machine")
     go = shutil.which("go")
     why = why_go_cannot_build_the_module(go, base)
@@ -91,9 +92,18 @@ def machine(tmp_path_factory: pytest.TempPathFactory) -> Generator[Machine]:
             base / ".codex", "Codex", key="codex", receives_codex_hooks=True
         ),
     )
+    codex = sync.homesync_home(ROOT, machine.codex, "Windows")
+    machine.codex.directory.mkdir()
+    (machine.codex.directory / "hooks.json").write_text(
+        json.dumps({"hooks": codex.scripts}), encoding="utf-8"
+    )
     with pytest.MonkeyPatch.context() as patch:
-        # Codex's own trust step asks an installed Codex.
+        # Codex's own trust step asks an installed Codex. No answer here, so
+        # the home keeps its scripts.
         patch.setattr(sync, "_run_codex_steps", lambda agent: None)
+        patch.setattr(sync, "_ask_codex", lambda agents: None)
+        # The processes of this PC are not the test's.
+        patch.setattr(sync, "list_processes", list)
         # The checkout's own manifest records what the real homes were given.
         patch.setattr(sync, "MANIFEST_FILE", str(base / sync.MANIFEST_FILE))
         machine.run_sync()
