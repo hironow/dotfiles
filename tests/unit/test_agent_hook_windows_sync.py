@@ -59,7 +59,7 @@ def _sync(checkout: tuple[Path, sync.AgentTarget], fake: FakeHomesync) -> None:
         agents=[agent],
         env={},
         system="Windows",
-        hook_start=fake.start,
+        hook_programs=fake,
     )
 
 
@@ -91,9 +91,7 @@ def test_a_wired_home_gets_a_change_of_the_shared_settings(
     _sync(checkout, fake)
     _write(dotfiles / sync.SHARED_SETTINGS_FRAGMENT, {"env": {"A": "2"}})
     capsys.readouterr()
-    sync.preview_mode(
-        dotfiles, [agent], env={}, system="Windows", hook_start=fake.start
-    )
+    sync.preview_mode(dotfiles, [agent], env={}, system="Windows", hook_programs=fake)
     assert "settings.json [SHARED MERGE]" in capsys.readouterr().out
     _sync(checkout, fake)
     settings = json.loads((agent.directory / "settings.json").read_bytes())
@@ -170,9 +168,7 @@ def test_a_preview_asks_homesync_and_changes_nothing(
 ) -> None:
     dotfiles, agent = checkout
     fake = FakeHomesync(_told("register", changed=True, release=release))
-    sync.preview_mode(
-        dotfiles, [agent], env={}, system="Windows", hook_start=fake.start
-    )
+    sync.preview_mode(dotfiles, [agent], env={}, system="Windows", hook_programs=fake)
     out = capsys.readouterr().out
     assert line in out and "settings.json [agent-hook: register]" in out
     assert [asked["operation"] for asked in fake.asked] == ["preview"]
@@ -188,7 +184,7 @@ def _command(
         env={"USERPROFILE": str(dotfiles), "HOME": str(dotfiles)},
         all_agents=[agent],
         system="Windows",
-        start=fake.start,
+        programs=fake,
     )
     operation, *targets = [arg for arg in args if arg != "--delete"]
     return hooks.run_command(config, operation, targets, delete="--delete" in args)

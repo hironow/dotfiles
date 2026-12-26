@@ -31,7 +31,7 @@ import platform
 import re
 import shutil
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -1302,6 +1302,25 @@ def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesy
     )
 
 
+@dataclass(frozen=True)
+class HomesyncCommands:
+    """The hook commands (agent_hook_sync.run_command) through homesync."""
+
+    machine: homesync.Machine
+    home: Callable[[AgentTarget], homesync.Home]
+    agents: list[AgentTarget]
+
+    def open_session(
+        self, operation: str, keys: Sequence[str]
+    ) -> AbstractContextManager[hook_sync.HookSession]:
+        homes = [self.home(agent) for agent in self.agents if agent.key in keys]
+        return homesync.open_session(operation, homes, self.machine)
+
+    def collect_releases(self, *, delete: bool) -> None:
+        registrations = [_registration_path(agent) for agent in self.agents]
+        homesync.collect_releases(self.machine, registrations, delete=delete)
+
+
 def _registration_path(agent: AgentTarget) -> Path:
     return agent.directory / (
         "hooks.json" if agent.receives_codex_hooks else "settings.json"
@@ -1340,7 +1359,7 @@ def hook_configuration(
     source: hook_sync.ReleaseSource | None = None,
     all_agents: list[AgentTarget] | None = None,
     system: str | None = None,
-    start: homesync.Start = homesync.start_homesync,
+    programs: homesync.Programs = homesync.GO_PROGRAMS,
 ) -> hook_sync.HookConfiguration:
     """Connect the hook commands to the same targets, aliases, and value merges."""
     checkout = DOTFILES_DIR if dotfiles_dir is None else dotfiles_dir
@@ -1354,31 +1373,18 @@ def hook_configuration(
             if agent.receives_codex_hooks:
                 _run_codex_steps(agent)
 
-    registrations = tuple(_registration_path(agent) for agent in _wired(agents))
-
-    def open_homesync(
-        operation: str, keys: list[str], delete: bool
-    ) -> AbstractContextManager[hook_sync.HookSession]:
-        return homesync.open_session(
-            operation,
-            [
-                homesync_home(checkout, agent, os_name)
-                for agent in _wired(agents)
-                if agent.key in keys
-            ],
-            env,
-            registrations=registrations,
-            delete=delete,
-            start=start,
-        )
-
+    through_homesync = HomesyncCommands(
+        homesync.Machine(env, programs),
+        lambda agent: homesync_home(checkout, agent, os_name),
+        _wired(agents),
+    )
     return hook_sync.HookConfiguration(
         roots=roots,
         homes=tuple(
             session_home(checkout, agent, roots, os_name, env)
             for agent in _wired(agents)
         ),
-        registrations=registrations,
+        registrations=tuple(_registration_path(agent) for agent in _wired(agents)),
         source=hook_sync.GoReleaseSource(env) if source is None else source,
         resolve=_resolve_targets,
         validate=lambda keys: validate_hook_layers(
@@ -1387,7 +1393,7 @@ def hook_configuration(
         system=os_name,
         retirement=lambda: script_retirement(roots, _wired(agents)),
         codex_steps=codex_steps,
-        homesync=open_homesync if os_name == "Windows" else None,
+        homesync=through_homesync if os_name == "Windows" else None,
     )
 
 
@@ -2026,7 +2032,7 @@ def preview_mode(
     env: Mapping[str, str] | None = None,
     system: str | None = None,
     hook_disk: hook_wiring.Disk | None = None,
-    hook_start: homesync.Start = homesync.start_homesync,
+    hook_programs: homesync.Programs = homesync.GO_PROGRAMS,
 ) -> None:
     """Preview existing releases and fresh settings; never take switch.lock."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
@@ -2045,9 +2051,10 @@ def preview_mode(
         selected_env = dict(os.environ if env is None else env)
         validate_hook_layers(dotfiles_dir, wired, system)
         if system == "Windows":
-            homes = [homesync_home(dotfiles_dir, agent, system) for agent in wired]
             with homesync.open_session(
-                "preview", homes, selected_env, start=hook_start
+                "preview",
+                [homesync_home(dotfiles_dir, agent, system) for agent in wired],
+                homesync.Machine(selected_env, hook_programs),
             ) as session:
                 preview(session)
             return
@@ -2134,7 +2141,7 @@ def sync_mode(
     system: str | None = None,
     hook_disk: hook_wiring.Disk | None = None,
     hook_steps: hook_wiring.Steps | None = None,
-    hook_start: homesync.Start = homesync.start_homesync,
+    hook_programs: homesync.Programs = homesync.GO_PROGRAMS,
 ) -> None:
     """Hold the common lock from recovery through the manifest and Codex steps."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
@@ -2153,8 +2160,7 @@ def sync_mode(
             with homesync.open_session(
                 "sync",
                 [homesync_home(dotfiles_dir, agent, system) for agent in wired],
-                selected_env,
-                start=hook_start,
+                homesync.Machine(selected_env, hook_programs),
             ) as session:
                 _sync_mode_files(
                     dotfiles_dir, auto_yes, agents, hook_session=session, system=system

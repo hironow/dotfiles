@@ -293,9 +293,13 @@ class HookSession(Protocol):
     def apply_home(self, key: str) -> AppliedWiring: ...
 
 
-# homesync's session for an operation on the homes with these keys; the last
-# argument is gc's --delete.
-OpenHomesync = Callable[[str, list[str], bool], AbstractContextManager[HookSession]]
+class Homesync(Protocol):
+    """The hook commands on native Windows, where homesync has the switch lock."""
+
+    def open_session(
+        self, operation: str, keys: Sequence[str]
+    ) -> AbstractContextManager[HookSession]: ...
+    def collect_releases(self, *, delete: bool) -> None: ...
 
 
 class PosixDisk(wiring.RealDisk):
@@ -345,7 +349,7 @@ class HookConfiguration:
     # Codex's trust and sandbox steps, run after an install or an uninstall
     # that names the Codex home, as sync runs them.
     codex_steps: Callable[[], None] = lambda: None
-    homesync: OpenHomesync | None = None  # on native Windows
+    homesync: Homesync | None = None  # on native Windows
 
 
 def _read_optional(disk: wiring.Disk, path: Path) -> bytes | None:
@@ -1006,7 +1010,10 @@ def run_command(
         names = [home.key for home in selected]
         if config.homesync is not None:
             config.validate(names)
-            opened = config.homesync(operation, names, delete)
+            if operation == "gc":
+                config.homesync.collect_releases(delete=delete)
+                return 0
+            opened = config.homesync.open_session(operation, names)
         else:
             opened = open_session(
                 operation,
@@ -1021,8 +1028,7 @@ def run_command(
             )
         with opened as session:
             if operation == "gc":
-                if config.homesync is None:
-                    collect_releases(config, disk, delete=delete)
+                collect_releases(config, disk, delete=delete)
                 return 0
             if operation == "uninstall":
                 _refuse_uninstall_without_scripts(selected, disk)

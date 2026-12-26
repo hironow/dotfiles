@@ -67,7 +67,7 @@ def test_a_session_asks_for_its_homes_and_tells_what_homesync_plans(
         },
         claude={"key": "claude", "status": "committed", "message": "agent-hook: ok"},
     )
-    with windows.open_session("sync", [HOME], {}, start=fake.start) as session:
+    with windows.open_session("sync", [HOME], windows.Machine({}, fake)) as session:
         assert capsys.readouterr().out == "agent-hook: claude recovered: restored\n"
         assert session.changed and not session.writes_shared_settings
         planned = session.plans["claude"]
@@ -105,7 +105,7 @@ def test_a_run_that_homesync_stops_is_stopped_after_its_messages(
     fake = FakeHomesync({"messages": ["first"], "stopped": "no release: missing Go"})
     with (
         pytest.raises(hooks.SyncStopped, match="no release: missing Go"),
-        windows.open_session("install", [HOME], {}, start=fake.start),
+        windows.open_session("install", [HOME], windows.Machine({}, fake)),
     ):
         pytest.fail("the session began")
     assert capsys.readouterr().out == "first\n"
@@ -113,7 +113,7 @@ def test_a_run_that_homesync_stops_is_stopped_after_its_messages(
 
 def test_a_home_is_stopped_when_homesync_has_ended() -> None:
     fake = FakeHomesync()
-    with windows.open_session("sync", [HOME], {}, start=fake.start) as session:
+    with windows.open_session("sync", [HOME], windows.Machine({}, fake)) as session:
         result = session.apply_home("claude")
     assert result.status == "stopped"
     assert result.message == (
@@ -190,6 +190,6 @@ def test_a_child_that_only_closes_its_output_is_named_so(
 def test_no_go_stops_the_run_before_it_begins(tmp_path: Path) -> None:
     with (
         pytest.raises(hooks.SyncStopped, match="homesync: missing Go on PATH"),
-        windows.start_homesync({"PATH": str(tmp_path)}),
+        windows.GoPrograms().start({"PATH": str(tmp_path)}),
     ):
         pytest.fail("it started")

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import queue
 import subprocess
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,7 +72,19 @@ class Conversation(Protocol):
         ...
 
 
-Start = Callable[[Mapping[str, str]], AbstractContextManager[Conversation]]
+class Programs(Protocol):
+    """The programs of tools/agent-hooks that a run needs before homesync has
+    published a release."""
+
+    def start(self, env: Mapping[str, str]) -> AbstractContextManager[Conversation]: ...
+
+
+@dataclass(frozen=True)
+class Machine:
+    """What a run needs besides its homes."""
+
+    env: Mapping[str, str]
+    programs: Programs
 
 
 class Session:
@@ -187,39 +199,50 @@ class _Lines:
 
 
 @contextmanager
-def start_homesync(env: Mapping[str, str]) -> Generator[Conversation]:
-    """Build homesync from this checkout, and run it."""
+def _built(name: str, env: Mapping[str, str]) -> Generator[tuple[str, dict[str, str]]]:
+    """A program of this checkout, and the environment that it was built in."""
     selected, found = release_tools.go_environment(env)
     if not found.ok:
-        raise SyncStopped(f"homesync: {found.reason}")
+        raise SyncStopped(f"{name}: {found.reason}")
     # A virus scanner may hold the program for a moment after it ended.
-    with TemporaryDirectory(prefix="homesync-", ignore_cleanup_errors=True) as folder:
-        program, built = release_tools.build_program("homesync", Path(folder), selected)
+    with TemporaryDirectory(prefix=f"{name}-", ignore_cleanup_errors=True) as folder:
+        program, built = release_tools.build_program(name, Path(folder), selected)
         if not built.ok:
-            raise SyncStopped(f"homesync: build: {built.reason}")
-        with talk(
-            [program, "hooks", "session"], cwd=release_tools.MODULE, env=selected
-        ) as conversation:
+            raise SyncStopped(f"{name}: build: {built.reason}")
+        yield program, selected
+
+
+class GoPrograms:
+    """Built from this checkout, for one run each."""
+
+    @contextmanager
+    def start(self, env: Mapping[str, str]) -> Generator[Conversation]:
+        with (
+            _built("homesync", env) as (program, selected),
+            talk(
+                [program, "hooks", "session"], cwd=release_tools.MODULE, env=selected
+            ) as conversation,
+        ):
             yield conversation
 
 
+GO_PROGRAMS = GoPrograms()
+
+
 @contextmanager
-def open_session(
+def _asked(
     operation: str,
-    homes: Sequence[Home],
-    env: Mapping[str, str],
-    *,
+    machine: Machine,
+    homes: Sequence[dict],
     registrations: Sequence[Path] = (),
     delete: bool = False,
-    start: Start = start_homesync,
-) -> Generator[Session]:
-    """A run for these homes. registrations and delete are for gc, which is
-    over with the first answer."""
-    with start(env) as homesync:
+) -> Generator[tuple[Conversation, dict]]:
+    """homesync, and its answer to the first line."""
+    with machine.programs.start(machine.env) as homesync:
         told = homesync.ask(
             {
                 "operation": operation,
-                "homes": [home.request() for home in homes],
+                "homes": homes,
                 "registrations": [str(path) for path in registrations],
                 "delete": delete,
             },
@@ -229,4 +252,22 @@ def open_session(
             print(message)
         if told["stopped"]:
             raise SyncStopped(told["stopped"])
+        yield homesync, told
+
+
+@contextmanager
+def open_session(
+    operation: str, homes: Sequence[Home], machine: Machine
+) -> Generator[Session]:
+    """A run that wires these homes, or tells how it would (preview)."""
+    requests = [home.request() for home in homes]
+    with _asked(operation, machine, requests) as (homesync, told):
         yield Session(homesync, homes, told)
+
+
+def collect_releases(
+    machine: Machine, registrations: Sequence[Path], *, delete: bool
+) -> None:
+    """gc: it is over with the first answer."""
+    with _asked("gc", machine, [], registrations, delete):
+        pass
