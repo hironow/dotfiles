@@ -235,7 +235,7 @@
 | 信頼 | `trust` | home | Codex が、組の位置と中身の hash ごとに持つ許し。許しの無い組は動かない。始まった thread は、始まったときの許しを使い続ける。だから Codex では、残す組の位置を変えない | hook の組 |  |
 | sync | `sync` | home | `just sync-agents` の 1 回。home ごとに、いまの姿と release の有無から、することを決める。前に取り外した home は、つながない | つないだ home, release |  |
 | 取り付け | `install` | home | `just agent-hooks-install`。取り外した home も、つなぐ。release が無ければ、何もせずに止まる | つないだ home, release |  |
-| 取り外し | `uninstall` | home | `just agent-hooks-uninstall`。登録を script の hook に戻し、外した印を付ける。release は要らない | script の hook, つないだ home |  |
+| 取り外し | `uninstall` | home | `just agent-hooks-uninstall`。登録を script の hook に戻し、外した印を付ける。release は要らない。script の登録が無い home では、戻す先が無いので断る | script の hook, つないだ home |  |
 | 外した印 | `uninstallMark` | home | 取り外した home に付ける、空のファイル。`uninstalled/<home>`。在る間、sync はその home をつながない。取り付けが消す | 取り外し, 取り付け |  |
 | 据え置き | `keep` | home | release を用意できないとき、つないだ home の登録をそのまま残すこと。つないでいない home には、script の hook を置く。どちらでも、守りの無い home にはならない | つないだ home, release, script の hook |  |
 | 切り替え | `switch` | switching | 1 つの home の、固定の link、登録、外した印を、新しい姿にそろえること。3 つは 1 度には変えられないので、段に分ける | 固定の link, 登録, 外した印 |  |

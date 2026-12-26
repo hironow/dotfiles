@@ -7,9 +7,9 @@ or debug output that looks filtered when you did not expect it.
 output). It is **mandatory base tooling**, and you cannot opt out (dotfiles ADR 0047).
 Each agent reaches it in one of these ways:
 
-- **Claude Code and Codex**: a PreToolUse hook (`hooks/rtk-hook-claude.sh` /
-  `hooks/rtk-hook-codex.sh`, distributed by `just sync-agents`) rewrites
-  commands automatically (for example `git status` → `rtk git status`).
+- **Claude Code and Codex**: a PreToolUse hook (`rtk` of the `agent-hook`
+  program, registered by `just sync-agents`) rewrites commands automatically
+  (for example `git status` → `rtk git status`).
 - **Pi**: `config/pi/extensions/rtk.ts` does the same for the bash tool (placed
   by `just pi-extensions-install`; refresh after an rtk upgrade with
   `just rtk-pi-refresh`).
@@ -27,7 +27,7 @@ are not a fallback for repository-managed container execution.
   and `just sync-agents` owns the hook entries and retires any raw installer
   block (`RETIRED_HOOK_COMMAND`).
 - **The hook fails open and never auto-approves.** If rtk is missing or fails,
-  the original command runs. The Claude wrapper forwards only `updatedInput` and
+  the original command runs. For Claude, the hook forwards only `updatedInput` and
   strips `permissionDecision`, so rewritten commands keep the normal permission
   flow. Never set `RTK_HOOK_PERMISSION_DECISION` in any settings file (it is a
   test-only seam).
@@ -55,7 +55,7 @@ compound constructs into separate commands.
 
 Call these directly: `rtk gain` shows token savings (`--history` per command),
 `rtk discover` finds commands rtk could have filtered, and `rtk proxy <cmd>`
-runs a command without filtering (`block-prohibited-commands` still inspects the
+runs a command without filtering (`command-guard` still inspects the
 wrapped command; see docs/agents/enforcement.md). To check the install, run
 `rtk --version`, `which rtk`, and `rtk hook check "<cmd>"`.
 

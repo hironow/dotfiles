@@ -17,7 +17,7 @@ overwrites it.
 | `ROOT_AGENTS.md`, the base for every tool | `AGENTS.md` in each Claude and Codex home, and `~/.gemini/GEMINI.md` |
 | `ROOT_CLAUDE.md`, the Claude overlay | `CLAUDE.md` in each Claude home |
 | `ROOT_AGENTS_docs_agents_<name>.md`, the guides | `docs/agents/<name>.md` in each home |
-| `ROOT_AGENTS_hooks_*` and `.claude/settings.hooks.json` | the hooks of Claude and Codex |
+| `tools/agent-hooks`, and the scripts it replaces: `ROOT_AGENTS_hooks_*` and `.claude/settings.hooks.json` | the hooks of Claude and Codex |
 | `.claude/settings.shared*.json` and `.claude/settings.profiles/` | `settings.json` in each Claude home |
 
 Read `docs/agent-sync.md` before you touch `scripts/sync_agents.py`, a `ROOT_*`

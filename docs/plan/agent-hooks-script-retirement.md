@@ -235,10 +235,30 @@ render の全部を比べる。どちらも、前の守りは違いに数えな�
 7. Windows の sync につなぐ
 8. container の test、guide、`docs/agent-sync.md`
 
+#### 書いて分かったこと
+
+- **空になった組は、使い回される。** 前の守りを空にする書き込みで、agent-hook の rtk が、同じ matcher の空いた組に
+  入る。G の位置は変わらない。
+- **G が書き直されるときの一覧は、関門が捨てる。** 始めの設計に在った別の関数(足した後に一覧を捨てるもの)は、
+  要らなくなって消した。
+- **止まった home では、信頼の手順も走らせない。**
+- **Windows では、鍵を取る前と後で 2 回決める。** 違えば、新しい答えで 1 度だけやり直す。それでも違えば
+  `a home changed while sync ran; run sync again` と言って止まる。
+- doctor が process を数えるのは、待っている home が在るときだけである。
+
+確かめたこと(2026-12-26)。どれも捨てる home で行い、本物の home には触っていない。
+
+- Linux: 本物の Codex 0.179.0 と本物の release で、script だけの home が「済み」になるまで。G を足して信頼し、
+  前の守りを外し、script の 8 個を消し、その次の sync は何もしなかった。process の一覧は、空にした偽物である。
+- Windows: 本物の `homesync` と release で、同じ道の全部。Codex の答えと process の一覧は、偽物である。
+- まだのもの: Podman の container で走る `just test`、所有者の確認の残り、本物の session を待つこと。
+
 ### 5. 消す
 
 - 「G を登録できない home は、sync が 0 でない終わり方をする」を入れる。
-
+- 直し方の文を 2 つ直す。`uninstalled, yet wired; run just agent-hooks-uninstall … or …` と、`every hook of … blocks until a
+  release is ready or the home is uninstalled` は、script の無い home では取り外せないので、合わなくなる。
+  `scripts/agent_hook_policy.py` と `tools/agent-hooks/internal/homeplan/` の両方に在り、Go の側に承認が要る。
 - script 10 個、`.claude/settings.hooks.json`、fragment を読み、作る code。script の登録を我々のものと見分ける
   code は残す。まだ撤去の途中の machine が在りうるからである。
 - その home の script の登録は、いま登録に在るものをそのまま F として渡す。だから Go の変更は要らない。

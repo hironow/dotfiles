@@ -10,7 +10,7 @@ Place source files in the repository root with a `ROOT_*` marker name so agents 
 - **base**: `ROOT_AGENTS.md`. Short instructions always read by every agent
 - **overlay**: `ROOT_CLAUDE.md`. Claude-only; loads base via `@AGENTS.md` at the top
 - **spoke**: `ROOT_AGENTS_docs_agents_*.md`. Details read only when needed (TDD, commit, Python, etc.)
-- **hooks**: `ROOT_AGENTS_hooks_*` and `.claude/settings.hooks.json`, which registers them. Mechanical enforcement via hooks. This is the single source for hooks; sync generates Codex registrations from it
+- **hooks**: the program `tools/agent-hooks` (its `manifest.json` names the hooks), and the scripts that it replaces: `ROOT_AGENTS_hooks_*`, registered by `.claude/settings.hooks.json`. Mechanical enforcement via hooks. sync generates the Codex registrations from the same sources
 - **settings fragments**: `.claude/settings.shared.json`, `.claude/settings.shared.{macos,linux,windows}.json`, and `.claude/settings.profiles/<key>.json` (ADR 0037)
 
 Files or directories named `ROOT_AGENTS_<x>_<y>` are distributed to `<agent>/<x>/<y>` (converting `_` to `/`).
@@ -80,8 +80,8 @@ Later layers win.
 
 ## Changing hooks
 
-The sources of truth for hooks are `ROOT_AGENTS_hooks_*.sh` and `ROOT_AGENTS_hooks_block-prohibited-commands.py` for the command guard.
-Unit tests are in `tests/unit/test_agent_hooks.py`.
+A home's hooks run the program `tools/agent-hooks`. Until every home has retired its scripts, `ROOT_AGENTS_hooks_*.sh` and `ROOT_AGENTS_hooks_block-prohibited-commands.py` hold the same rules, so a changed rule goes into both.
+The program's tests are beside its code, and those of the scripts are in `tests/unit/test_agent_hooks.py`.
 Direct edits to distributed `~/.claude/hooks/*` files are overwritten on the next sync.
 Fix the source, add tests, then run `just sync-agents`.
 
@@ -103,12 +103,12 @@ Where answers differ, they get diff ID `fixed-<name>`, and the binary returns th
 `tests/unit/test_corpus_differences.py` checks that every diff ID has a kind and reason, and Go corpus tests split subtests by `parity/` and the diff ID name (run `go test -run '/fixed-'` to inspect only the fixed cases).
 Fixes that old scripts cannot reproduce (such as a guard blocking on hook panic) are registered in the same test as binary-only fixes, naming the Go test that verifies them.
 
-To test a single hook, pass JSON on stdin.
+To test a single script, pass JSON on stdin in the checkout.
 `exit=2` means block, and `exit=0` means allow.
 
 ```sh
-echo '{"tool_input":{"command":"npm install"}}' | bash ~/.claude/hooks/block-prohibited-commands.sh; echo "exit=$?"
-echo '{"tool_input":{"file_path":"config.yml"}}' | bash ~/.claude/hooks/block-prohibited-files.sh; echo "exit=$?"
+echo '{"tool_input":{"command":"npm install"}}' | bash ROOT_AGENTS_hooks_block-prohibited-commands.sh; echo "exit=$?"
+echo '{"tool_input":{"file_path":"config.yml"}}' | bash ROOT_AGENTS_hooks_block-prohibited-files.sh; echo "exit=$?"
 ```
 
 ## Wiring agent-hook (Claude)
@@ -124,7 +124,8 @@ Each sync run proceeds in this order (`scripts/agent_hook_sync.py`):
 2. Clean up all change records (`switch-<home>.json`) left by prior runs and print one line per record showing what was done (verify and delete if finished, roll back if in progress). If any record cannot be cleaned up, the entire run stops there.
 3. If any settings fragment (`settings.shared.json`, OS variant, profile, or any home's `settings.sync-local.json`) contains `hooks`, stop without writing anything.
 4. Build and verify the release (`hookrelease build` and `check`). If Go is missing or fails, continue without a release.
-5. For each home, build a plan from a re-read state and re-read once more right before writing. If a home's state cannot be read (corrupt `settings.json`, malformed `hooks` such as a non-array, or a regular file at the link path), only that home stops.
+5. For each home, decide whether its scripts can go (see "Retiring the scripts"), build a plan from a re-read state, and re-read once more right before writing. If a home's state cannot be read (corrupt `settings.json`, malformed `hooks` such as a non-array, or a regular file at the link path), only that home stops.
+6. Copy the files, delete the scripts of a home that is done with them, trust Codex's hooks, and say in one line per home what its scripts still wait for.
 
 The plan is one of the following, printing one line per home (`scripts/agent_hook_plan.py`):
 
@@ -163,15 +164,15 @@ Codex records hook trust by position in `hooks.json` (event, group, and handler 
 Therefore, unlike Claude, registrations are not replaced.
 
 - Groups that still match what the declaration wants are left in place. Codex continues to trust them.
-- Only changed groups are emptied in place, and new groups are placed in an empty group with the same matcher (preferring a group of the same kind just emptied), or appended at the end if none exists. This applies equally when script fragments or agent-hook templates change.
-- The three agent-hook guards (files-guard, secrets-guard, command-guard) are added alongside the scripts; rtk stays on scripts. The formatter is not registered anywhere (`"registered": false` in `tools/agent-hooks/manifest.json`, ADR-0095), and `.claude/settings.hooks.json` has no formatter block.
+- Only groups that have to go are emptied in place, and new groups are placed in an empty group with the same matcher (preferring a group of the same kind just emptied), or appended at the end if none exists. This applies equally when script fragments or agent-hook templates change.
+- The three agent-hook guards (files-guard, secrets-guard, command-guard) are added beside the guards that a running Codex may still rely on: the scripts, or the guards of an older release. rtk stays on scripts for as long as they do. When the older guards go, agent-hook's rtk is registered in the same write (see "Retiring the scripts"). The formatter is not registered anywhere (`"registered": false` in `tools/agent-hooks/manifest.json`, ADR-0095), and `.claude/settings.hooks.json` has no formatter block.
 - If render's guards do not include exactly one of each of these three, treat it as if there is no release (keep existing guards if wired, and stop install).
 - User-owned groups keep both their position and contents. Groups are never deleted.
 - If a plan would violate these rules, that home stops (`stopped: placement: ...`).
 
 Guards are added only when both Codex shells (the session shell and `$SHELL -lc`) are POSIX shells and pass agent-hook's sh invocation without extra output.
 Otherwise, it falls back to `scripts` or `keep` just like when no release exists, and install stops. `just doctor` prints detailed shell status.
-`just agent-hooks-uninstall x` empties guard groups in place (keeping their positions) and sets the marker.
+`just agent-hooks-uninstall x` empties guard groups in place (keeping their positions) and sets the marker. A home that registers no script any more is refused.
 `just agent-hooks-install x` puts guards back in the same positions, so Codex's trust records remain valid at those positions.
 After install and uninstall, run the trust step (`scripts/codex_hooks_trust.py`) just like sync.
 Because Codex runs only hooks whose hashes are trusted, earlier threads where guards were not yet trusted keep running the current scripts.
@@ -190,17 +191,41 @@ What differs from the other systems:
 - Folders are the same as elsewhere, below `%USERPROFILE%`: `.local\share\dotfiles\agent-hooks` and `.local\state\dotfiles\agent-hooks`.
 - Claude's registration names `...\current\<home>\agent-hook.exe`. Codex's is a PowerShell command, because Codex starts its hooks with PowerShell there; a home whose PowerShell fails the probe keeps its scripts.
 - `gc` keeps a release whose `.exe` is running, and says so.
+- Whether a home's scripts can go is decided before `homesync` starts, and again under its lock. When the two differ, the run starts `homesync` once more with the new answer. When they differ again, it stops with `a home changed while sync ran; run sync again`.
+
+## Retiring the scripts
+
+agent-hook replaces the hook scripts in every home, but a running Codex or Claude Code keeps the registration of its start, and Codex its trust too.
+Taking a script away from under such a session would leave it without guards.
+So each sync moves a home one step at a time and waits for the sessions that may still run the scripts (`scripts/agent_hook_retirement_policy.py`; the rules and their model are in `docs/plan/agent-hooks-script-retirement.md`).
+
+1. **Add** (Codex only): agent-hook's guards go beside the older ones, and Codex trusts them. Once Codex says that they run, sync lists the Codex processes that run now.
+2. **Take out** (Codex only): when all of those have ended, one write empties the groups of the older guards and registers agent-hook's rtk. sync lists the processes again.
+3. **Delete**: when those have ended too, the files in the home's `hooks/` go, all at once (`hooks/: 8 scripts deleted`). Files of other installers stay.
+
+Claude Code has no trust step, so a Claude home is wired without scripts at once, and only its files wait.
+A home gets the script files only while it registers the scripts, or while they wait to be deleted. A new home that agent-hook can guard gets none.
+
+A waiting home prints one line per sync: `agent-hook: codex scripts-held: waiting for processes to end: 41, 52`.
+Every process of that harness counts, whichever home it uses, and on Windows the Claude desktop app is one of them. Close them and sync again.
+`just doctor` says the same in `agent-hook-scripts`, without changing anything.
+Whatever sync cannot find out (Codex does not answer, the processes cannot be listed) leaves the home where it is.
+
+- The list is `~/.local/state/dotfiles/agent-hooks/retirement-<home>.json`: a hash of the guards, and each process's number and start. Deleting it only starts the wait again.
+- When agent-hook's guards change, the new ones go beside the old ones, and steps 1 and 2 run again.
+- When a guard of agent-hook does not run in a home that has no scripts left, nothing guards it: sync exits 1 and doctor reports an error. `just codex-hooks-trust` trusts them again.
+- A home with the uninstall marker keeps its scripts. A home that stopped keeps what it has.
 
 ## Codex hooks
 
 Codex reads `<codex home>/hooks.json`.
 The block format matches Claude, matching `Bash` for shell tools and `Write|Edit` for apply_patch.
-sync builds a Codex fragment from `.claude/settings.hooks.json` (`codex_fragment_from_claude`) and merges it under the same ownership rules as Claude's settings.json. It removes the block written by the rtk installer (`RETIRED_HOOK_COMMAND`).
+While a home registers the scripts, sync builds a Codex fragment from `.claude/settings.hooks.json` (`codex_fragment_from_claude`) and merges it under the same ownership rules as Claude's settings.json. It removes the block written by the rtk installer (`RETIRED_HOOK_COMMAND`).
 The fragment rewrites only command: `block-*` guards go through `guard-codex.sh`, `-claude.` scripts swap for their `-codex.` counterparts, and everything else runs unchanged.
 Do not place `.codex/hooks.json` in the repo. Codex also reads `.codex/hooks.json` in trusted projects, so placing it there causes hooks to run twice in this repo (detected by `just codex-hooks-trust --check` and doctor's `codex-hooks`).
 Hook filenames control routing: `-claude.` goes only to Claude homes, and `-codex.` goes only to Codex.
 
-Guards that block with exit 2 (`block-*.sh`) are invoked on Codex through `guard-codex.sh <guard>`.
+Script guards that block with exit 2 (`block-*.sh`) are invoked on Codex through `guard-codex.sh <guard>`.
 Codex launches hooks in the session shell, which on Windows is `pwsh -Command`.
 Because pwsh returns all non-zero exits as 1, exit 2 from a guard reaches Codex as a failed hook, and failed hooks pass through.
 `guard-codex.sh` converts a guard's exit 2 and stderr into `permissionDecision: "deny"` on stdout.
@@ -209,9 +234,9 @@ The guards themselves keep Claude's exit code contract unchanged.
 
 Codex runs only hooks whose hashes are recorded as trusted (`hooks.state` in `~/.codex/config.toml`).
 After syncing `~/.codex`, sync runs `scripts/codex_hooks_trust.py` to trust only hooks built from the fragment via Codex's app-server (`hooks/list` and `config/batchWrite`).
-If a distributed hook file differs from its source by even 1 byte, it is not trusted.
-When `hooks.json` has agent-hook groups, it also trusts only the exact commands for the three agent-hook guards (files-guard, secrets-guard, command-guard) emitted by the stable-path agent-hook via `render --harness codex --shell sh`.
-If the stable path is missing or render fails, it skips trusting the guards and outputs WARN (scripts continue to run).
+While the scripts are registered, a distributed hook file that differs from its source by even 1 byte is not trusted.
+Of agent-hook's groups it trusts only the exact commands that the stable-path agent-hook emits via `render --harness codex --shell sh` (PowerShell on Windows): the three guards beside scripts, and all of them once no script is registered.
+If the stable path is missing or render fails, it skips trusting them and outputs WARN. When no script is registered either, nothing guards the home, and the step fails.
 `just codex-hooks-trust --check` prints status without writing.
 Each query to app-server waits up to 15 seconds, exiting 1 with WARN if there is no reply.
 sync waits up to 120 seconds per step and kills the step's entire process group (including app-server) on timeout.

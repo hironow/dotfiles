@@ -92,7 +92,7 @@ def terms : List (Entry Term Ctx) := [
     anchors := ["scripts/agent_hook_policy.py#if operation == \"install\":",
                 "tools/agent-hooks/internal/homeplan/run.go#case \"install\":"] },
   { id := uninstall, label := "取り外し", context := .home,
-    gloss := "`just agent-hooks-uninstall`。登録を script の hook に戻し、外した印を付ける。release は要らない",
+    gloss := "`just agent-hooks-uninstall`。登録を script の hook に戻し、外した印を付ける。release は要らない。script の登録が無い home では、戻す先が無いので断る",
     defDeps := [scriptHooks, wired],
     anchors := ["scripts/agent_hook_policy.py#if operation == \"uninstall\":",
                 "tools/agent-hooks/internal/homeplan/run.go#case \"uninstall\":"] },

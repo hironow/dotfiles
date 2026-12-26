@@ -35,10 +35,10 @@ The copy overwrites files with the same names in the target repo.
 Instructions are advice: an agent usually follows them, but it can decide a
 rule does not apply. These gates do not depend on that decision:
 
-1. **Claude Code hooks** run before tool calls. The dotfiles repo writes them
-   to `~/.claude/settings.json` and `~/.claude/hooks/`, so they are not files
-   in this repo. A hook blocks with `exit 2`; `exit 1` is a
-   non-blocking error, and the action goes ahead.
+1. **Claude Code hooks** run before tool calls. The dotfiles repo registers
+   them in `~/.claude/settings.json`, so they are not files in this repo. A
+   hook blocks with `exit 2`; `exit 1` is a non-blocking error, and the action
+   goes ahead.
 2. **Git hooks** (hk, `hk.pkl`) check every commit, by a
    human or any tool: whitespace and final newlines, YAML/TOML/JSON syntax,
    large files, merge markers, private keys, and ruff on the staged Python
@@ -92,10 +92,10 @@ them.
 examples. Leave them out when you scan a repo, for example with
 `git grep <pattern> -- ':(exclude)**/AGENTS.md' ':(exclude)**/CLAUDE.md' ':(exclude)docs/agents/**'`,
 or in a Semgrep rule with `paths: exclude: [AGENTS.md, CLAUDE.md, "docs/agents/**"]`.
-The `block-prohibited-files` hook already skips these paths.
+The `files-guard` hook already skips these paths.
 
 ## Changing a hook
 
-The hooks come from the dotfiles repo. Never edit `~/.claude/hooks/*` directly:
-the next `just sync-agents` overwrites them. The dotfiles `docs/agent-sync.md`
-says how to change and test a hook.
+The hooks come from the dotfiles repo. Never edit the `hooks` in
+`~/.claude/settings.json` directly: the next `just sync-agents` overwrites
+them. The dotfiles `docs/agent-sync.md` says how to change and test a hook.
