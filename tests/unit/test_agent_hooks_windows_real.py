@@ -18,12 +18,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import agent_hook_retirement_list as lists
 import agent_hook_sync as hooks
 import agent_hook_windows as homesync
 import agent_hook_wiring as wiring
 import sync_agents as sync
 from _agent_hooks_go import STRICT_GO, why_go_cannot_build_the_module
 from _symlinks import symlinks_available
+from agent_hook_codex_policy import codex_guards
+from agent_hook_retirement import Answer
 from agent_hook_retirement_facts import are_declared
 
 pytestmark = [
@@ -63,6 +66,12 @@ class Machine:
             for block in written["hooks"]["PreToolUse"]
             for hook in block["hooks"]
         ]
+
+    def trusted(self) -> Answer:
+        """What Codex answers once it trusts the guards that it registers."""
+        written = json.loads((self.codex.directory / "hooks.json").read_bytes())
+        ours = sync.registered_hooks(self.codex, written).groups
+        return Answer(lists.guard_hash(codex_guards(ours)), runs=True)
 
 
 @pytest.fixture(scope="module")
@@ -115,6 +124,7 @@ def test_a_sync_registers_the_hook_program_and_a_second_one_finds_nothing_to_do(
 ) -> None:
     link = machine.link("claude")
     assert set(machine.commands(machine.claude, "settings.json")) == {link}
+    assert not (machine.claude.directory / "hooks").exists()
     codex = machine.commands(machine.codex, "hooks.json")
     assert sum(machine.link("codex") in command for command in codex) == 3
     machine.run_sync()
@@ -182,3 +192,25 @@ def test_a_home_without_scripts_keeps_the_hook_program(machine: Machine) -> None
     assert set(machine.commands(machine.claude, "settings.json")) == {link}
     assert machine.command("install", "claude") == 0
     assert set(machine.commands(machine.claude, "settings.json")) == {link}
+
+
+def test_a_codex_home_loses_its_scripts_once_codex_trusts_the_hook_program(
+    machine: Machine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sync, "_run_codex_steps", lambda agent: machine.trusted())
+    monkeypatch.setattr(sync, "_ask_codex", lambda agents: machine.trusted())
+    folder, link = machine.codex.directory / "hooks", machine.link("codex")
+    # the first sync after Codex's answer lists who may still run the scripts
+    machine.run_sync()
+    assert "codex scripts-held: no process holds them" in capsys.readouterr().out
+    # the next one takes them out of the registration
+    machine.run_sync()
+    commands = machine.commands(machine.codex, "hooks.json")
+    assert len(commands) > 3 and all(link in command for command in commands)
+    assert any(folder.iterdir())
+    # and the third deletes the files
+    machine.run_sync()
+    assert not folder.exists() or not any(folder.iterdir())
+    assert machine.commands(machine.codex, "hooks.json") == commands

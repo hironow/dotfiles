@@ -142,6 +142,36 @@ def test_a_wired_home_gets_a_change_of_the_shared_settings(
     assert settings["env"] == {"A": "2"}
 
 
+def test_a_wired_home_loses_its_script_files_once_no_session_is_older(
+    checkout: tuple[Path, sync.AgentTarget],
+    processes: dict[int, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, agent = checkout
+    fake = WiringHomesync()
+    # given: a home that the scripts guard, and a session that names them
+    folder = agent.directory / "hooks"
+    folder.mkdir(parents=True)
+    (folder / "check.sh").write_text("x\n", encoding="utf-8")
+    processes[41] = "claude.exe"
+    # when: agent-hook takes their place
+    _sync(checkout, fake)
+    # then: the files stay for that session, also in the next sync
+    held = "agent-hook: claude scripts-held: waiting for processes to end: 41"
+    assert held in capsys.readouterr().out
+    _sync(checkout, fake)
+    assert held in capsys.readouterr().out
+    assert (folder / "check.sh").exists()
+    # and: they go once it ended
+    del processes[41]
+    _preview(checkout, fake)
+    assert "every script" in capsys.readouterr().out
+    assert (folder / "check.sh").exists()
+    _sync(checkout, fake)
+    assert not (folder / "check.sh").exists()
+    assert "scripts-held" not in capsys.readouterr().out
+
+
 def test_a_home_that_homesync_stopped_gets_nothing_more(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:

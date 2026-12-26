@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -20,7 +20,7 @@ import agent_hook_sync as hooks
 import agent_hook_windows as windows
 from agent_hook_retirement import Answer, ScriptRetirement
 from agent_hook_retirement_facts import Offer, Registered, offered
-from agent_hook_retirement_policy import GUARDS, AwaitedProcesses, Process
+from agent_hook_retirement_policy import FILES, GUARDS, AwaitedProcesses, Process
 from agent_hook_wiring import Roots
 from agent_processes import Listed
 
@@ -216,6 +216,7 @@ def planned(key: str, action: str, reason: str = "") -> dict:
 OURS = Registered(declared("codex"), scripts=True, files=True)
 KEPT = {"scripts": SCRIPTS, "older_guards": True, "everything": False}
 DROPPED = {"scripts": {}, "older_guards": False, "everything": True}
+NEW = {"scripts": {}, "older_guards": True, "everything": True}  # it has none
 
 
 def codex_home(*registered: Registered) -> windows.Home:
@@ -260,6 +261,100 @@ def test_a_codex_home_loses_its_scripts_when_every_listed_process_ended(
         # the list is used up before homesync writes
         assert not host.roots.retirement("codex").exists()
     assert [asked(home) for home in host.homesync.runs] == [DROPPED]
+
+
+def test_a_home_that_homesync_cannot_wire_is_asked_for_again_with_its_scripts(
+    host: Host,
+) -> None:
+    # given: a new home, which agent-hook alone would guard
+    why = "Codex's shell cannot run agent-hook"
+    host.homesync = FakeHomesync(planned("codex", "scripts", why))
+    with windows.open_session("sync", [codex_home(BARE)], host.run()) as session:
+        # then: the scripts guard it
+        assert session.retirement.places_scripts("codex")
+        assert session.plans["codex"].reason == why
+    assert [asked(home) for home in host.homesync.runs] == [NEW, KEPT]
+
+
+def test_a_home_that_changed_before_the_lock_is_decided_again(host: Host) -> None:
+    host.homesync = FakeHomesync(planned("codex", "register"))
+    home = codex_home(BARE, OURS)
+    with windows.open_session("sync", [home], host.run()) as session:
+        assert session.retirement.places_scripts("codex")
+    assert [asked(home) for home in host.homesync.runs] == [NEW, KEPT]
+
+
+def test_a_home_that_never_holds_still_stops_the_run(host: Host) -> None:
+    host.homesync = FakeHomesync(planned("codex", "register"))
+    home = codex_home(BARE, OURS, BARE, OURS)
+    with (
+        pytest.raises(hooks.SyncStopped, match="a home changed while sync ran"),
+        windows.open_session("sync", [home], host.run()),
+    ):
+        pytest.fail("the session began")
+    assert len(host.homesync.runs) == 2
+
+
+def test_a_registration_that_changed_after_the_decision_is_not_written(
+    host: Host,
+) -> None:
+    host.homesync = FakeHomesync(planned("codex", "register"))
+    host.waits_for(FILES, 41)
+    alone = replace(OURS, scripts=False)
+    home = codex_home(alone, alone, replace(alone, scripts=True))
+    with windows.open_session("sync", [home], host.run()) as session:
+        result = session.apply_home("codex")
+    assert (result.status, result.message) == (
+        "stopped",
+        "agent-hook: codex stopped: hooks.json changed while sync ran; run sync again",
+    )
+    assert "apply" not in host.homesync.asked[-1]
+    assert host.roots.retirement("codex").exists()
+
+
+def test_a_home_that_cannot_be_read_stops_alone(host: Host) -> None:
+    def unreadable() -> Registered:
+        raise ValueError("hooks.json is not JSON")
+
+    codex = replace(codex_home(OURS), registered=unreadable)
+    told = [
+        *planned("claude", "nothing")["homes"],
+        *planned("codex", "nothing")["homes"],
+    ]
+    ok = {"status": "committed", "message": "unchanged"}
+    host.homesync = FakeHomesync({"homes": told}, claude=ok)
+    with windows.open_session("sync", [HOME, codex], host.run()) as session:
+        assert session.changed
+        assert session.plans["codex"].action == "stop"
+        assert session.apply_home("claude").status == "committed"
+        stopped = session.apply_home("codex")
+    assert (stopped.status, stopped.message) == (
+        "stopped",
+        (
+            "agent-hook: codex stopped: cannot read the home's state: "
+            "hooks.json is not JSON"
+        ),
+    )
+    assert {"apply": "codex"} not in host.homesync.asked
+
+
+def test_a_release_whose_guards_are_unknown_is_not_registered(host: Host) -> None:
+    host.homesync = FakeHomesync(planned("codex", "register"))
+    host.homesync.unready = "render: exits 2"
+    with (
+        pytest.raises(hooks.SyncStopped, match="codex: render: exits 2"),
+        windows.open_session("sync", [codex_home(OURS)], host.run()),
+    ):
+        pytest.fail("the session began")
+
+
+def test_an_uninstall_gives_every_home_its_scripts(host: Host) -> None:
+    ok = {"status": "committed", "message": "uninstalled"}
+    host.homesync = FakeHomesync(planned("codex", "unregister"), codex=ok)
+    host.waits_for(GUARDS, 41)
+    with windows.open_session("uninstall", [codex_home(OURS)], host.run()) as session:
+        assert session.apply_home("codex").status == "committed"
+    assert [asked(home) for home in host.homesync.runs] == [KEPT]
 
 
 def _child(tmp_path: Path, body: str) -> list[str]:
