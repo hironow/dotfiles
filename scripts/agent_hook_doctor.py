@@ -33,6 +33,9 @@ from agent_hook_release import (
     run,
 )
 from agent_hook_retirement_facts import are_declared
+from agent_hook_retirement_list import read as read_awaited
+from agent_hook_retirement_policy import AwaitedProcesses, Process, waits_for
+from agent_processes import ProcessesUncounted, list_processes, running
 from codex_shells import (  # noqa: F401 (re-exported for doctor's callers and tests)
     POSIX_SHELLS,
     SHELL_FALLBACKS,
@@ -73,6 +76,7 @@ class Home:
     guard: bool = False
     problem: str | None = None
     key: str = ""  # sync's target key: claude, work-a, ..., codex
+    files: bool = False  # script files are in its hooks folder
 
 
 @dataclass(frozen=True)
@@ -129,6 +133,10 @@ class Facts:
     marks: frozenset[str] = frozenset()
     journals: tuple[str, ...] = ()
     windows: Windows | None = None
+    # What each home that waits listed, by key, and who runs now, by the
+    # harness of such a home: None when nobody could count.
+    awaited: Mapping[str, AwaitedProcesses] = field(default_factory=dict)
+    running: Mapping[str, frozenset[Process] | None] = field(default_factory=dict)
 
 
 def _windows_lines(windows: Windows) -> list[Line]:
@@ -413,6 +421,26 @@ def _log_lines(log: Log, homes: tuple[str, ...]) -> list[Line]:
     return lines
 
 
+def _script_lines(home: Home, facts: Facts) -> list[Line]:
+    """What agent-hook has not replaced yet in a home that it guards, and what
+    that waits for (docs/plan/agent-hooks-script-retirement.md)."""
+    awaited = facts.awaited.get(home.key)
+    if home.scripts:
+        left = "scripts are still registered beside agent-hook"
+    elif home.files:
+        left = "script files are still there"
+    elif awaited is not None:
+        left = "an older release's guards are still registered"
+    else:
+        return []
+    if awaited is None:
+        wait = "just sync-agents lists the processes that may run them"
+    else:
+        wait = waits_for(awaited.processes, facts.running.get(home.harness))
+    ready = "no process holds them, so run just sync-agents"
+    return [("INFO", "agent-hook-scripts", f"{home.name}: {left}; {wait or ready}")]
+
+
 def report(facts: Facts) -> list[Line]:
     # The machine's own lines do not need an agent home to be true.
     machine: list[Line] = []
@@ -484,6 +512,8 @@ def report(facts: Facts) -> list[Line]:
     for home in facts.homes:
         wired = home.key in facts.wired and home.key not in facts.marks
         lines.extend(_home_lines(home, wired=wired))
+        if home.binaries and home.key not in facts.marks:
+            lines.extend(_script_lines(home, facts))
     for release in facts.releases:
         outcome = release.outcome
         checked = release.checked and not outcome.timed_out
@@ -664,18 +694,19 @@ def _home(path: Path, agent: sync_agents.AgentTarget, system: str) -> Home:
     codex = agent.receives_codex_hooks
     name, harness = ("Codex", "codex") if codex else (path.name, "claude")
     registration = path / ("hooks.json" if codex else "settings.json")
+    target = replace(agent, directory=path)
+    files = bool(sync_agents.hook_scripts(target))
     try:
         doc = json.loads(registration.read_text(encoding="utf-8"))
         if not isinstance(doc, dict):
             raise TypeError("expected a registration object")
         hooks = _blocks(doc) if "hooks" in doc else {}
     except FileNotFoundError:
-        return Home(name, harness, key=agent.key)
+        return Home(name, harness, key=agent.key, files=files)
     except (OSError, ValueError, TypeError) as exc:
         return Home(
             name, harness, problem=f"cannot read {registration}: {exc}", key=agent.key
         )
-    target = replace(agent, directory=path)
     managed = {
         event: owned
         for event, blocks in hooks.items()
@@ -706,6 +737,7 @@ def _home(path: Path, agent: sync_agents.AgentTarget, system: str) -> Home:
         tuple(_binary(binary, harness, system) for binary in paths),
         guard,
         key=agent.key,
+        files=files,
     )
 
 
@@ -849,7 +881,7 @@ def gather(home: Path) -> Facts:
         logs.append(log)
         if log.outcome.ok:
             break
-    wired, marks, journals = _wiring_state(env, homes)
+    wired, marks, journals, awaited = _wiring_state(env, homes)
     return Facts(
         tuple(homes),
         checked,
@@ -861,7 +893,19 @@ def gather(home: Path) -> Facts:
         marks,
         journals,
         _gather_windows() if system == "windows" else None,
+        awaited,
+        _running({home.harness for home in homes if home.key in awaited}),
     )
+
+
+def _running(harnesses: set[str]) -> dict[str, frozenset[Process] | None]:
+    if not harnesses:
+        return {}
+    try:
+        listing = list_processes()
+    except ProcessesUncounted:
+        return dict.fromkeys(harnesses)
+    return {harness: running(harness, listing) for harness in harnesses}
 
 
 # Developer Mode's switch. Windows lets an unelevated user create a file
@@ -909,14 +953,16 @@ def _gather_windows() -> Windows:
 
 def _wiring_state(
     env: Mapping[str, str], homes: list[Home]
-) -> tuple[frozenset[str], frozenset[str], tuple[str, ...]]:
-    """Which of these homes have a stable link and which an uninstall mark, and
-    the pending journals, where sync keeps them (agent_hook_wiring.Roots); none
-    without a usable root."""
+) -> tuple[
+    frozenset[str], frozenset[str], tuple[str, ...], dict[str, AwaitedProcesses]
+]:
+    """Which of these homes have a stable link and which an uninstall mark, the
+    pending journals, and what the homes wait for, where sync keeps them
+    (agent_hook_wiring.Roots); none without a usable root."""
     try:
         roots = agent_hook_wiring.Roots.from_env(env)
     except ValueError:
-        return frozenset(), frozenset(), ()
+        return frozenset(), frozenset(), (), {}
     wired = frozenset(
         home.key for home in homes if home.key and roots.link(home.key).is_symlink()
     )
@@ -924,7 +970,12 @@ def _wiring_state(
         home.key for home in homes if home.key and roots.mark(home.key).is_file()
     )
     journals = tuple(sorted(path.name for path in roots.state.glob("switch-*.json")))
-    return wired, marks, journals
+    awaited = {
+        home.key: found
+        for home in homes
+        if home.key and (found := read_awaited(roots.retirement(home.key)))
+    }
+    return wired, marks, journals, awaited
 
 
 def main() -> int:

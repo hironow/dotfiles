@@ -18,8 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_hook_doctor as check
 import agent_hook_release as release
+import agent_hook_retirement_list as retirement_list
 import codex_shells
 from _agent_hooks_go import STRICT_GO, why_go_cannot_build_the_module
+from agent_hook_retirement_policy import FILES, GUARDS, AwaitedProcesses, Process
+from agent_processes import Listed, ProcessesUncounted
 
 ROOT = Path(__file__).resolve().parents[2]
 REAL_GO = shutil.which("go")
@@ -1573,6 +1576,131 @@ def test_a_wired_home_that_no_guard_protects_is_an_error(
 def test_a_claude_home_with_scripts_and_a_binary_is_still_mixed() -> None:
     home = _wired(scripts=True)
     assert _lines(check.Facts(homes=(home,)), "wiring")[0][0] == "WARN"
+
+
+def _awaited(stage: str, *pids: int) -> AwaitedProcesses:
+    return AwaitedProcesses(stage, "", frozenset(Process(pid, "t") for pid in pids))
+
+
+@pytest.mark.parametrize(
+    ("home", "awaited", "running", "detail"),
+    [
+        pytest.param(
+            _wired(key="claude", files=True),
+            None,
+            {},
+            (
+                "script files are still there; just sync-agents lists the "
+                "processes that may run them"
+            ),
+            id="nothing is listed yet",
+        ),
+        pytest.param(
+            _wired(key="claude", files=True),
+            _awaited(FILES, 52, 41, 7),
+            {
+                "claude": frozenset(
+                    {Process(41, "t"), Process(52, "t"), Process(9, "t")}
+                )
+            },
+            "script files are still there; waiting for processes to end: 41, 52",
+            id="two of three still run",
+        ),
+        pytest.param(
+            _wired(key="claude", files=True),
+            _awaited(FILES, 41),
+            {"claude": frozenset()},
+            "script files are still there; no process holds them, so run just sync-agents",
+            id="the last one ended",
+        ),
+        pytest.param(
+            _wired(key="claude", files=True),
+            _awaited(FILES, 41),
+            {"claude": None},
+            (
+                "script files are still there; the running processes could not "
+                "be counted"
+            ),
+            id="nobody could count",
+        ),
+    ],
+)
+def test_a_wired_home_says_what_its_scripts_wait_for(
+    home: check.Home,
+    awaited: AwaitedProcesses | None,
+    running: dict,
+    detail: str,
+) -> None:
+    facts = check.Facts(
+        (home,),
+        awaited={} if awaited is None else {home.key: awaited},
+        running=running,
+    )
+    assert _lines(facts, "scripts") == [("INFO", f".claude: {detail}")]
+
+
+def test_a_codex_home_says_which_step_it_is_in() -> None:
+    both = replace(_codex_wired(_guards()), files=True)
+    older = replace(both, scripts=False, files=False)
+    for home, left in (
+        (both, "scripts are still registered beside agent-hook"),
+        (older, "an older release's guards are still registered"),
+    ):
+        facts = check.Facts(
+            (home,), awaited={"codex": _awaited(GUARDS, 41)}, running={"codex": None}
+        )
+        wait = "the running processes could not be counted"
+        assert _lines(facts, "scripts") == [("INFO", f"Codex: {left}; {wait}")]
+
+
+def test_a_home_without_scripts_or_without_agent_hook_waits_for_nothing() -> None:
+    done = _wired(key="claude")
+    scripts = check.Home(".claude", "claude", scripts=True, files=True, key="claude")
+    marked = check.Facts(
+        (_wired(key="claude", files=True),), marks=frozenset({"claude"})
+    )
+    for facts in (check.Facts((done,)), check.Facts((scripts,)), marked):
+        assert _lines(facts, "scripts") == []
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_gather_reads_a_homes_list_and_who_still_runs(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, counted: bool
+) -> None:
+    import agent_hook_wiring as wiring
+
+    def listing() -> list[Listed]:
+        if not counted:
+            raise ProcessesUncounted("no")
+        return [
+            Listed(Process(41, "t"), ("claude",), None),
+            Listed(Process(7, "t"), ("codex",), None),
+        ]
+
+    monkeypatch.setattr(check, "list_processes", listing)
+    # given two homes with script files, and what one of them waits for
+    awaited = _awaited(FILES, 41)
+    roots = wiring.Roots.from_env(dict(os.environ))
+    retirement_list.write(roots.retirement("claude"), awaited)
+    for name in ("custom-codex", ".claude"):
+        (isolated / name / "hooks").mkdir(parents=True)
+        (isolated / name / "hooks/check.sh").write_text("", encoding="utf-8")
+        registration = "hooks.json" if "codex" in name else "settings.json"
+        (isolated / name / registration).write_text("{}", encoding="utf-8")
+    # when doctor gathers, then it counts the harness of that one alone
+    facts = check.gather(isolated)
+    assert [home.files for home in facts.homes] == [True, True]
+    assert facts.awaited == {"claude": awaited}
+    running = frozenset({Process(41, "t")}) if counted else None
+    assert facts.running == {"claude": running}
+
+
+def test_gather_lists_no_process_where_no_home_waits(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (isolated / ".claude").mkdir()
+    monkeypatch.setattr(check, "list_processes", lambda: pytest.fail("it listed them"))
+    assert check.gather(isolated).running == {}
 
 
 def test_gather_reads_which_homes_sync_wired_once(isolated: Path) -> None:
