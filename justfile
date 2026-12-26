@@ -1355,7 +1355,7 @@ agent-hooks-build *args:
 agent-hooks-install *targets:
     {{ UV_RUN }} scripts/agent_hook_sync.py install "$@"
 
-# Restore the scripts and keep each home's link for running sessions.
+# Go back to the scripts a home still registers, and keep its link for running sessions.
 [group('agents')]
 [positional-arguments]
 agent-hooks-uninstall *targets:

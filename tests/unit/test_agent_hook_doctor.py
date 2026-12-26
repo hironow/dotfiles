@@ -1382,21 +1382,27 @@ def test_an_uninstalled_home_says_how_to_wire_it_again() -> None:
     ]
 
 
-def test_a_mark_beside_a_wired_registration_is_a_warning() -> None:
-    # given an uninstall mark, yet the home's managed blocks run the binary
-    facts = check.Facts(
-        homes=(replace(_wired(), key="claude"),), marks=frozenset({"claude"})
-    )
-    # then it is a WARN naming both ways out
-    assert _lines(facts, "wiring") == [
+@pytest.mark.parametrize(
+    ("scripts", "ways"),
+    [
+        (False, "just agent-hooks-install claude"),
         (
-            "WARN",
-            (
-                "claude: uninstalled, yet wired; run just agent-hooks-uninstall claude "
-                "or just agent-hooks-install claude"
-            ),
-        )
-    ]
+            True,
+            "just agent-hooks-uninstall claude or just agent-hooks-install claude",
+        ),
+    ],
+)
+def test_a_mark_beside_a_wired_registration_is_a_warning(
+    scripts: bool, ways: str
+) -> None:
+    # given an uninstall mark, yet the home's managed blocks run the binary
+    home = replace(_wired(), key="claude", scripts=scripts)
+    facts = check.Facts(homes=(home,), marks=frozenset({"claude"}))
+    # then it is a WARN naming each way out that would work
+    assert (
+        "WARN",
+        f"claude: uninstalled, yet wired; run {ways}",
+    ) in _lines(facts, "wiring")
 
 
 def test_an_unfinished_change_is_a_warning() -> None:

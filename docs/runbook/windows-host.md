@@ -97,7 +97,7 @@ If the User environment variable already has a value, even a broken one, it is n
 | `this machine cannot make a symlink, so it is not wired` | Turn on Developer Mode (Settings, For developers) and sync again. Do not sync from an elevated terminal instead: each new release needs a new link |
 | `homesync: missing Go` or `mise which go: ...` | Run `mise install` in the checkout, then sync again. Nothing was changed |
 | A home stopped (`agent-hook: <home> stopped: ...`) | Its registration is as it was before. When another program held a file open, sync again |
-| The hook program blocks what it should not | `just agent-hooks-uninstall <home>` goes back to the scripts and keeps them across syncs; `just agent-hooks-install <home>` returns |
+| The hook program blocks what it should not | Revert the commit that changed `tools/agent-hooks`, then sync: that builds the earlier program. A home that still registers scripts beside it can go back to them instead: `just agent-hooks-uninstall <home>`, and `just agent-hooks-install <home>` returns |
 
 `just agent-hooks-log` shows what the hook program decided, and `just agent-hooks-test-installed <home>` runs its own tests against the installed release.
 When Codex shows a hook as untrusted, `just codex-hooks-trust` trusts the ones from dotfiles.

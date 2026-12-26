@@ -200,6 +200,13 @@ def test_install_and_uninstall_go_through_homesync(
     capsys: pytest.CaptureFixture[str],
     operation: str,
 ) -> None:
+    _, agent = checkout
+    script = f'sh "{agent.directory.as_posix()}/hooks/check.sh"'
+    agent.directory.mkdir(parents=True)
+    _write(
+        agent.directory / "settings.json",
+        {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": script}]}]}},
+    )
     fake = FakeHomesync(_told(operation, changed=True), claude=COMMITTED)
     assert _command(checkout, fake, operation, "claude") == 0
     assert COMMITTED["message"] in capsys.readouterr().out
@@ -209,6 +216,15 @@ def test_install_and_uninstall_go_through_homesync(
     ]
     fake = FakeHomesync(_told(operation, changed=True), claude=STOPPED)
     assert _command(checkout, fake, operation, "claude") == 1
+
+
+def test_a_home_without_scripts_is_not_uninstalled(
+    checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeHomesync(_told("unregister", changed=True), claude=COMMITTED)
+    assert _command(checkout, fake, "uninstall", "claude") == 1
+    assert "claude cannot be uninstalled" in capsys.readouterr().out
+    assert [asked.get("operation", "apply") for asked in fake.asked] == ["uninstall"]
 
 
 @pytest.mark.parametrize("delete", [[], ["--delete"]])

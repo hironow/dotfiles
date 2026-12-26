@@ -45,11 +45,11 @@ class Machine:
     def run_sync(self) -> None:
         sync.sync_mode(ROOT, True, [self.claude, self.codex], env=self.env)
 
-    def command(self, operation: str) -> int:
+    def command(self, operation: str, target: str) -> int:
         config = sync.hook_configuration(
             ROOT, env=self.env, all_agents=[self.claude, self.codex]
         )
-        return hooks.run_command(config, operation, ["claude", "x"])
+        return hooks.run_command(config, operation, [target])
 
     def link(self, key: str) -> str:
         return str(wiring.Roots.from_env(self.env).link(key))
@@ -139,14 +139,18 @@ def test_the_installed_release_passes_the_hook_programs_own_tests(
 def test_an_uninstall_restores_the_scripts_and_an_install_wires_again(
     machine: Machine,
 ) -> None:
-    assert machine.command("uninstall") == 0
-    commands = machine.commands(machine.claude, "settings.json")
-    folder = machine.claude.directory.as_posix()
+    wired = machine.commands(machine.codex, "hooks.json")
+    assert machine.command("uninstall", "x") == 0
+    commands = machine.commands(machine.codex, "hooks.json")
+    folder = machine.codex.directory.as_posix()
     assert commands and all(c.startswith(f'sh "{folder}/hooks/') for c in commands)
-    assert not any(
-        machine.link("codex") in command
-        for command in machine.commands(machine.codex, "hooks.json")
-    )
-    assert machine.command("install") == 0
+    assert machine.command("install", "x") == 0
+    assert machine.commands(machine.codex, "hooks.json") == wired
+
+
+def test_a_home_without_scripts_keeps_the_hook_program(machine: Machine) -> None:
     link = machine.link("claude")
+    assert machine.command("uninstall", "claude") == 1
+    assert set(machine.commands(machine.claude, "settings.json")) == {link}
+    assert machine.command("install", "claude") == 0
     assert set(machine.commands(machine.claude, "settings.json")) == {link}

@@ -34,6 +34,7 @@ from agent_hook_plan import (
     settings_value,
 )
 from agent_hook_release import Outcome
+from agent_hook_retirement_facts import Registered
 
 if __name__ == "__main__":
     import sync_agents as cli_sync
@@ -190,6 +191,7 @@ class HookHome:
     key: str
     directory: Path
     read_rules: Callable[[], HomeRules | CodexRules]
+    registered: Callable[[dict], Registered]  # what sync owns in a registration
     # The harness this home registers for, the registration file in its
     # directory, and the state file the shared merge keeps (None: no shared
     # merge). Claude's values are the defaults.
@@ -903,6 +905,29 @@ def collect_releases(
                 print(f"agent-hook gc: deleted {path.name}")
 
 
+def _refuse_uninstall_without_scripts(
+    homes: Sequence[HookHome], disk: wiring.Disk
+) -> None:
+    """An uninstall gives a home back to its scripts. Where none is registered,
+    their files may be gone too, and nothing would guard the home."""
+    for home in homes:
+        try:
+            value = settings_value(
+                _read_optional(disk, home.directory / home.registration)
+            )
+            check_shapes(value, {}, registration=home.registration)
+            why = (
+                ""
+                if home.registered(value).scripts
+                else f"{home.registration} registers no script, "
+                "so nothing would guard it"
+            )
+        except (OSError, ValueError) as exc:
+            why = f"cannot read the home's state: {exc}"
+        if why:
+            raise SyncStopped(f"{home.key} cannot be uninstalled: {why}")
+
+
 def run_command(
     config: HookConfiguration,
     operation: str,
@@ -949,6 +974,8 @@ def run_command(
                 if config.homesync is None:
                     collect_releases(config, disk, delete=delete)
                 return 0
+            if operation == "uninstall":
+                _refuse_uninstall_without_scripts(selected, disk)
             for home in selected:
                 result = session.apply_home(home.key)
                 print(result.message)

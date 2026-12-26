@@ -446,14 +446,14 @@ def report(facts: Facts) -> list[Line]:
         if home.key not in facts.marks:
             continue
         if home.binaries:
+            ways = [f"just agent-hooks-install {home.key}"]
+            if home.scripts:
+                ways.insert(0, f"just agent-hooks-uninstall {home.key}")
             lines.append(
                 (
                     "WARN",
                     "agent-hook-wiring",
-                    (
-                        f"{home.key}: uninstalled, yet wired; run just agent-hooks-uninstall "
-                        f"{home.key} or just agent-hooks-install {home.key}"
-                    ),
+                    f"{home.key}: uninstalled, yet wired; run {' or '.join(ways)}",
                 )
             )
         else:

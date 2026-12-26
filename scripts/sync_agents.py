@@ -35,6 +35,7 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +46,7 @@ import agent_hook_sync as hook_sync
 import agent_hook_windows as homesync
 import agent_hook_wiring as hook_wiring
 import codex_shells
+from agent_hook_retirement_facts import Registered
 
 # --- Configuration ---
 
@@ -1111,6 +1113,40 @@ def _third_party_hooks(agent: AgentTarget) -> frozenset[str]:
     )
 
 
+def hook_scripts(agent: AgentTarget) -> list[Path]:
+    """What is in the home's hooks folder, except hidden files and a
+    third-party installer's."""
+    folder = agent.directory / "hooks"
+    if not folder.is_dir():
+        return []
+    return sorted(
+        path
+        for path in folder.iterdir()
+        if not path.name.startswith(".") and not _is_third_party_hook(path)
+    )
+
+
+def registered_hooks(agent: AgentTarget, registration: dict) -> Registered:
+    """What a home has of agent-hook and of the scripts, by sync's ownership
+    rules."""
+    third_party = _third_party_hooks(agent)
+    codex = agent.receives_codex_hooks
+    events = registration.get("hooks", {})
+    return Registered(
+        {
+            event: ours
+            for event, groups in events.items()
+            if (ours := [g for g in groups if _is_agent_hook_group(g, codex=codex)])
+        },
+        any(
+            _is_script_group(group, agent, third_party)
+            for groups in events.values()
+            for group in groups
+        ),
+        bool(hook_scripts(agent)),
+    )
+
+
 def hook_home(
     dotfiles_dir: Path, agent: AgentTarget, roots: hook_wiring.Roots, system: str
 ) -> hook_sync.HookHome:
@@ -1177,7 +1213,9 @@ def hook_home(
             scripts, hook_merge, shared_merge, managed_from, wired_from, retired_from
         )
 
-    return hook_sync.HookHome(agent.key, agent.directory, read_rules)
+    return hook_sync.HookHome(
+        agent.key, agent.directory, read_rules, partial(registered_hooks, agent)
+    )
 
 
 def check_codex_shells(system: str, env: Mapping[str, str]) -> tuple[bool, str]:
@@ -1235,6 +1273,7 @@ def codex_home(
         agent.key,
         agent.directory,
         read_rules,
+        partial(registered_hooks, agent),
         harness="codex",
         registration="hooks.json",
         state_file=None,

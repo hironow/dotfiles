@@ -400,12 +400,20 @@ def configuration(workspace: tuple) -> hooks.HookConfiguration:
     )
 
 
+def register_scripts(workspace: tuple) -> None:
+    """The home as a sync without a release leaves it."""
+    source = workspace[3]
+    source.available = False
+    with open_session(workspace) as session:
+        assert session.apply_home("claude").action == "scripts"
+    source.available = True
+
+
 def test_uninstall_twice_sync_scripts_then_install_preserves_user_hooks(
     workspace: tuple,
 ) -> None:
     _, agent, roots, source = workspace
-    with open_session(workspace) as session:
-        assert session.apply_home("claude").status == "committed"
+    register_scripts(workspace)
     path = agent.directory / "settings.json"
     current = json.loads(path.read_bytes())
     user = {
@@ -444,8 +452,6 @@ def test_uninstall_twice_sync_scripts_then_install_preserves_user_hooks(
     assert hooks.run_command(config, "uninstall", ["p"]) == 0
     assert (path.read_bytes(), path.stat().st_mtime_ns) == first
     assert source.calls.count("prepare") == calls_before
-    assert roots.link("claude").is_symlink()
-    assert source.evidence().path.is_file()
     with open_session(workspace) as session:
         assert session.plans["claude"].plan.action == "uninstalled"
         assert session.apply_home("claude").status == "committed"
@@ -776,8 +782,7 @@ def test_uninstall_and_install_do_not_apply_shared_settings_or_retirements(
     workspace: tuple,
 ) -> None:
     dotfiles, agent, _, _ = workspace
-    with open_session(workspace) as session:
-        assert session.apply_home("claude").status == "committed"
+    register_scripts(workspace)
     state = agent.directory / sync.SETTINGS_STATE_FILE
     state.write_bytes(b'{ "retired":[], "private":true }')
     settings = agent.directory / "settings.json"
@@ -821,8 +826,7 @@ def test_third_party_hook_files_and_blocks_survive_the_full_cycle(
     settings.write_text(
         json.dumps({"hooks": {"PreToolUse": [block]}}), encoding="utf-8"
     )
-    with open_session(workspace) as session:
-        assert session.apply_home("claude").status == "committed"
+    register_scripts(workspace)
     for operation in ("uninstall", "install"):
         assert hooks.run_command(configuration(workspace), operation, ["p"]) == 0
         assert block in json.loads(settings.read_bytes())["hooks"]["PreToolUse"]
@@ -991,6 +995,7 @@ def test_preview_of_an_existing_release_still_does_not_lock_or_write(
 def test_cli_parser_passes_only_explicit_scratch_configuration(
     workspace: tuple,
 ) -> None:
+    register_scripts(workspace)
     config = configuration(workspace)
     assert hooks.main(["uninstall", "p"], configure=lambda _: config) == 0
     assert config.roots.mark("claude").exists()
@@ -1000,6 +1005,7 @@ def test_the_real_command_entry_uninstalls_only_in_explicit_scratch_homes(
     workspace: tuple,
 ) -> None:
     dotfiles, _, roots, _ = workspace
+    register_scripts(workspace)
     outcome = release.run(
         [
             sys.executable,
@@ -1348,15 +1354,40 @@ def test_a_register_journals_the_mark_as_absent(workspace: tuple) -> None:
     assert journal.mark == wiring.MarkChange(roots.mark("claude"), False, False)
 
 
-def test_uninstall_of_a_home_with_no_settings_makes_no_file(workspace: tuple) -> None:
-    dotfiles, agent, roots, _ = workspace
-    # given no hooks fragment in the checkout, and a home with no settings.json
-    (dotfiles / sync.HOOK_SETTINGS_FRAGMENT).unlink()
-    agent.directory.mkdir(parents=True)
-    # when it is uninstalled, then only the mark is written
-    assert hooks.run_command(configuration(workspace), "uninstall", ["p"]) == 0
-    assert roots.mark("claude").is_file()
-    assert not (agent.directory / "settings.json").exists()
+@pytest.mark.parametrize(
+    ("settings", "why"),
+    [
+        ("wired", "settings.json registers no script, so nothing would guard it"),
+        (None, "settings.json registers no script, so nothing would guard it"),
+        ("[]", "cannot read the home's state: settings must be a JSON object"),
+        (
+            '{"hooks": []}',
+            "cannot read the home's state: settings.json: hooks must be an object",
+        ),
+    ],
+    ids=["wired", "no settings", "not an object", "hooks of another shape"],
+)
+def test_a_home_that_no_script_would_guard_is_not_uninstalled(
+    workspace: tuple,
+    capsys: pytest.CaptureFixture[str],
+    settings: str | None,
+    why: str,
+) -> None:
+    _, agent, roots, _ = workspace
+    path = agent.directory / "settings.json"
+    if settings == "wired":
+        with open_session(workspace) as session:
+            assert session.apply_home("claude").status == "committed"
+    elif settings is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(settings, encoding="utf-8")
+    before = path.read_bytes() if path.exists() else None
+    capsys.readouterr()
+    assert hooks.run_command(configuration(workspace), "uninstall", ["p"]) == 1
+    told = capsys.readouterr().out
+    assert told == f"agent-hook: stopped: claude cannot be uninstalled: {why}\n"
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert not roots.mark("claude").exists()
 
 
 # ---- review round 2 (PR 3d.1) ----
@@ -1811,6 +1842,7 @@ def test_codex_uninstall_empties_the_guards_in_place_and_install_puts_them_back(
         group["matcher"] for group in installed
     ]
     assert roots.mark("codex").is_file()
+    assert roots.link("codex").is_symlink()
     # a sync while uninstalled keeps it so
     with open_codex_session(codex_workspace) as session:
         assert session.plans["codex"].plan.action == "uninstalled"
