@@ -74,7 +74,7 @@ j-pi -r                                   # Pick from a list
 
 Because Claude Code's `-r` reads the immediately following word as a session ID or name (the list filter), `j-cc -r` parses it the same way.
 Pi's `-r` takes no value, so any word after `j-pi -r` is the prompt.
-Resumed sessions receive the same model, system prompt rules, and headroom proxy as new sessions. `j-pi` also passes the worker key.
+Resumed sessions receive the same model and system prompt rules as new sessions, and the headroom proxy when the launch asks for it. `j-pi` also passes the worker key.
 Resumed `j-cc` sessions do not attach worker definitions or hooks (see "Claude Code" below).
 In resumed sessions, Claude Code ignores `--agents` definitions and reads only `--settings` hooks (verified on this machine on 2026-11-18).
 If hooks alone remained, every worker launch would be rewritten to a nonexistent `worker-<effort>` and fail.
@@ -220,16 +220,29 @@ To verify, restart Pi, converse for about 15000 tokens, and run `/blackhole-memo
 
 ## headroom (j-cc and Codex workers)
 
-`j-cc` routes requests from the launched Claude session and its workers through the headroom proxy to compress content sent to the model.
+The proxy is off unless a launch asks for it (ADR-0108). A measurement on short tasks did not show a difference in cost.
+To use it for one launch, set `JEV_HEADROOM=on`:
+
+```sh
+JEV_HEADROOM=on j-cc 'your request'
+```
+
+```powershell
+$env:JEV_HEADROOM = 'on'; j-cc 'your request'; Remove-Item Env:JEV_HEADROOM
+```
+
+Without it, a launch starts no proxy and does not use one that is running.
+
+With it, `j-cc` routes requests from the launched Claude session and its workers through the headroom proxy to compress content sent to the model.
 `ANTHROPIC_BASE_URL` is passed only to that Claude process.
 Because pointing `ANTHROPIC_BASE_URL` anywhere other than `api.anthropic.com` breaks Claude Code Remote Control, plain `claude` connects directly.
-Codex workers (`codex-jev`) launched from `j-pi` also use this proxy (`codex exec` receives `-c openai_base_url=http://127.0.0.1:<port>/v1` and `OPENAI_BASE_URL` on the command line rather than via a config file because of `--ignore-user-config`).
+Codex workers (`codex-jev`) from a `j-pi` launched with it also use this proxy (`codex exec` receives `-c openai_base_url=http://127.0.0.1:<port>/v1` and `OPENAI_BASE_URL` on the command line rather than via a config file because of `--ignore-user-config`).
 `j-pi` itself does not route through the proxy.
 `pi-background-tasks` rejects any Anthropic URL other than the official `https://api.anthropic.com`.
 The GitHub Copilot path re-resolves its endpoint from the login token each time, so the extension cannot redirect it.
 headroom is installed via mise (`pypi:headroom-ai`).
 
-Each time `j-cc` or a Codex worker starts, it prepares the proxy in this order:
+Each time `j-cc` or a Codex worker starts with `JEV_HEADROOM=on`, it prepares the proxy in this order:
 
 1. If `/health` on the port recorded in `~/.cache/jev/headroom.json` reports a ready headroom proxy, reuse it. No lock is needed, so any number of launches can do this at once
 2. Otherwise, take the launch lock. If another launch holds it, that one is starting the proxy: report it and launch without headroom
@@ -238,13 +251,12 @@ Each time `j-cc` or a Codex worker starts, it prepares the proxy in this order:
 5. If headroom is missing or fails to start, clear the record, report it, and launch without headroom
 
 `j-pi` runs the same setup at launch so Codex workers have a ready proxy (without routing Pi's own traffic through it).
-Every time `j-cc` or `j-pi` starts, it prints the dashboard URL (`http://127.0.0.1:<port>/dashboard`), and opens it in a browser only when that launch started a new proxy.
+Every time `j-cc` or `j-pi` starts with it, it prints the dashboard URL (`http://127.0.0.1:<port>/dashboard`), and opens it in a browser only when that launch started a new proxy.
 To suppress opening the browser, launch with `JEV_HEADROOM_DASHBOARD=off` (the URL is still printed).
 To open it later, use `just headroom-dashboard` (plain `headroom dashboard` opens the default port 8787, which is not this proxy's dashboard).
 
-The proxy stays running after `j-cc` exits and is reused on subsequent launches (the few-second startup happens only once).
-To disable it, launch with `JEV_HEADROOM=off`.
-If the proxy stops mid-session, that session loses model access, so restart `j-cc` (which starts a new proxy).
+The proxy stays running after `j-cc` exits and is reused by later launches that ask for it (the few-second startup happens only once).
+If the proxy stops mid-session, that session loses model access, so restart `j-cc` (with `JEV_HEADROOM=on` it starts a new proxy).
 When two `j-cc` sessions start at almost the same time and no proxy is ready, the first one starts it and the second launches without headroom; restart the second one to use the proxy.
 
 The headroom version is pinned (`config/mise/config.toml`) and bumped manually.
@@ -300,14 +312,14 @@ Nothing else was measured.
 ## Using rtk and headroom together
 
 rtk compresses command output, and headroom compresses content sent to the model.
-Both are baseline tools installed via mise (ADR 0047), and their scope depends on how you launch.
+Both are installed via mise and neither is mandatory (ADR-0108). Their scope depends on how you launch.
 
 | Launch method | rtk | headroom proxy | headroom MCP server |
 | --- | --- | --- | --- |
-| `j-cc` (Claude Code) | Active (Bash hook) | Routed (session and workers) | Available |
+| `j-cc` (Claude Code) | Active (Bash hook) | Routed with `JEV_HEADROOM=on` (session and workers) | Available |
 | Plain `claude` | Active | Not routed (preserves Remote Control) | Available |
 | `j-pi` (Pi itself) | Active (Pi bash extension) | Not routed (reasons above) | None |
-| Codex worker launched from `j-pi` | Inactive | Routed | None |
+| Codex worker launched from `j-pi` | Inactive | Routed with `JEV_HEADROOM=on` | None |
 | Plain `codex` | Active (Codex hook) | Not routed | None |
 
 Because `j-pi`'s Codex workers launch with `--ignore-user-config`, Codex does not read the user's `hooks.json`.
@@ -323,7 +335,7 @@ just doctor                                  # Follow the printed instructions u
 ```
 
 One proxy is enough.
-`j-cc` and Codex workers share the same proxy through the state file (`~/.cache/jev/headroom.json`), starting it automatically at launch if none is running (see the "headroom" section above).
+`j-cc` and Codex workers share the same proxy through the state file (`~/.cache/jev/headroom.json`), starting it at a launch that asks for it if none is running (see the "headroom" section above).
 We do not install a login daemon (only `j-cc` and `j-pi`'s Codex workers use it, avoiding two startup mechanisms).
 
 Verify both are active in one session with:
@@ -336,7 +348,7 @@ headroom savings               # Tokens saved by headroom (across proxies for 30
 
 To use headroom, do two things:
 
-- Launch sessions with `j-cc` when you want content sent to the model compressed (the proxy starts automatically)
+- Launch sessions with `JEV_HEADROOM=on j-cc` when you want content sent to the model compressed (the proxy starts by itself)
 - Use headroom's MCP tools (`mcp__headroom__headroom_compress`, `…_retrieve`, `…_stats`) in any Claude session
 
 Check overall status in `just doctor`'s AI section.
@@ -388,7 +400,7 @@ That is because the session log records the launch arguments before the extensio
 
 ### headroom routing
 
-Verify that `j-cc` sessions, `j-cc` workers, and Codex workers route through headroom with:
+Verify that `j-cc` sessions, `j-cc` workers, and Codex workers route through headroom when asked (the check asks by itself) with:
 
 ```sh
 just jev-headroom-verify          # All three

@@ -28,7 +28,7 @@ open Term
 def terms : List (Entry Term Ctx) := [
   -- 起動と deploy
   { id := launch, label := "起動", context := .jev,
-    gloss := "`j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい",
+    gloss := "`j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、頼まれていれば proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい",
     anchors := ["tools/jev/launch.go#func (w World) runLaunch(", ".zshrc#j-cc() {"] },
   { id := deployment, label := "deploy", context := .piHome,
     gloss := "`just pi-extensions-install` の 1 回。Pi の package、拡張、agent、EGM の bundle を置く。段ごとに進み、どの段でも止まりうる",
@@ -37,7 +37,7 @@ def terms : List (Entry Term Ctx) := [
     gloss := "起動か deploy が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と deploy だけで、起こした proxy と、置いたファイルはその後も残る",
     defDeps := [launch, deployment] },
   { id := directLaunch, label := "proxy 無しの起動", role := some .fallbackChannel, context := .jev,
-    gloss := "proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない",
+    gloss := "proxy を頼まないとき(既定)と、使えないときに通る道。頼むのは `JEV_HEADROOM=on`。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない",
     defDeps := [launch],
     anchors := ["tools/jev/headroom.go#launching without it"] },
 
@@ -320,10 +320,10 @@ def claims : List (Claim Term) := [
     statement := "同じ設計で、通すのは `/health` が headroom として答えた proxy だけである",
     verdict := .proved, evidence := .holds (handover "shares_ready" "usesOnlyReadyProxy") },
   { about := [launchLock, proxyRecord, directLaunch],
-    statement := "同じ設計で、使える proxy が記録に在るとき、起動は必ずそれを通す。ほかの起動が鍵を持っていてもよい",
+    statement := "同じ設計で、使える proxy が記録に在るとき、proxy を頼んだ起動は必ずそれを通す。ほかの起動が鍵を持っていてもよい",
     verdict := .proved, evidence := .holds (handover "shares_ready" "readyProxyIsUsed") },
   { about := [launchLock, proxyRecord, directLaunch],
-    statement := "記録を鍵の後でしか見なくても、使える proxy が記録に在るとき、起動は必ずそれを通す",
+    statement := "記録を鍵の後でしか見なくても、使える proxy が記録に在るとき、proxy を頼んだ起動は必ずそれを通す",
     verdict := .counterexample, evidence := .violated (handover "waits_for_record" "readyProxyIsUsed") },
   { about := [readyDeadline, interruption, lostProxy],
     statement := "その仮定を外し、用意の途中で上限が過ぎうるとすると、同じ設計でも見つけられない proxy が残る",

@@ -172,7 +172,7 @@ Lines from `just doctor` start with `OK`, `WARN`, `ERR`, or `INFO`.
 
 Running `j-cc 'your request'` or `j-pi 'your request'` in a working repository selects the thinking level for Claude Code or Pi and the model for the Codex worker based on the request, and starts the session.
 `-c` (resume the most recent session) and `-r` (choose a session to resume) also work as usual.
-`j-cc` sessions go through both rtk (command output compression) and the headroom proxy (compressing payloads sent to the model).
+`j-cc` sessions go through rtk (command output compression). With `JEV_HEADROOM=on` they also go through the headroom proxy (compressing payloads sent to the model).
 Initial setup, key locations, and verification (`just jev-headroom-verify rtk`) are in [`docs/runbook/jev-launchers.md`](./docs/runbook/jev-launchers.md).
 
 ## skill

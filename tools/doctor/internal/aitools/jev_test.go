@@ -75,7 +75,7 @@ func TestTheProxyIsAProblemOnlyInANewShape(t *testing.T) {
 	}
 	wantChanges(t, map[string]change{
 		"it runs":    {proxy(`"proxy_ready": true, "proxy_answered": true, "proxy_keys": ["ready", "service"]`), "OK   headroom-proxy - 127.0.0.1:4321 running"},
-		"it is gone": {proxy(`"proxy_ready": false`), "OK   headroom-proxy - 127.0.0.1:4321 recorded but not answering (j-cc starts a new one)"},
+		"it is gone": {proxy(`"proxy_ready": false`), "OK   headroom-proxy - 127.0.0.1:4321 recorded but not answering (JEV_HEADROOM=on j-cc starts a new one)"},
 		"another shape": {
 			proxy(`"proxy_answered": true, "proxy_keys": ["status", "up"]`),
 			"WARN headroom-proxy - 127.0.0.1:4321 answers /health with keys status, up, not the shape j-cc expects: it would wait for it, then go direct",

@@ -45,7 +45,7 @@ func newMachine() *machine {
 	m.World = World{
 		Oracle: m.oracle, Files: m.files, Host: m.host, Proxy: m.proxy,
 		Browser: m.browser, Clock: m.clock,
-		Environ:  map[string]string{"JEV_HEADROOM": "off"},
+		Environ:  map[string]string{},
 		Home:     home,
 		Self:     self,
 		Checkout: checkout,
@@ -65,10 +65,10 @@ func (m *machine) recorded() int {
 	return proxy.ReadRecord(m.proxy.Records[m.recordKey()]).Port
 }
 
-// withHeadroom is a machine that has headroom and has not turned it off.
+// withHeadroom is a machine that has headroom and a launch that asks for it.
 func withHeadroom() *machine {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	return m
 }
@@ -115,6 +115,26 @@ func TestLaunchNeverPutsTheKeyIntoTheHostEnvironment(t *testing.T) {
 	}
 	if len(m.oracle.Keys) != 1 || m.oracle.Keys[0] != "secret-key" {
 		t.Fatalf("keys sent to Jev = %v, want the key once", m.oracle.Keys)
+	}
+}
+
+// Pi's Codex workers read the switch from the environment they inherit, so a
+// launch that loses it would send them direct without a word.
+func TestLaunchHandsTheHeadroomSwitchToPi(t *testing.T) {
+	m := piMachine(t)
+	m.Environ["JEV_HEADROOM"] = "on"
+	m.Environ["TYPESAFE_API_KEY"] = "secret-key"
+	m.oracle.Answers = hard
+	m.host.Install("pi", "/usr/bin/pi")
+	m.host.Says("pi", fake.Result{Stdout: "ready\n"})
+
+	m.run([]string{"launch", "pi", "write", "a", "lock"}, strings.NewReader(""))
+
+	if m.host.Replaced == nil {
+		t.Fatalf("pi was not launched\n%s", m.err)
+	}
+	if got := m.host.Replaced.Env["JEV_HEADROOM"]; got != "on" {
+		t.Fatalf("JEV_HEADROOM = %q for pi, want on", got)
 	}
 }
 
@@ -302,7 +322,7 @@ func TestARecordWithoutAPortIsNotAskedForAProxy(t *testing.T) {
 
 func TestADeadProxyIsStoppedAndTheLaunchGoesOn(t *testing.T) {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Running = &fake.Started{Live: false}
 
@@ -319,7 +339,7 @@ func TestADeadProxyIsStoppedAndTheLaunchGoesOn(t *testing.T) {
 
 func TestAProxyThatIsAlreadyThereIsReused(t *testing.T) {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
@@ -338,7 +358,7 @@ func TestAProxyThatIsAlreadyThereIsReused(t *testing.T) {
 // second one (glossary: Spec/proxy_handover.qnt, waits_for_record).
 func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Records[m.recordKey()] = proxy.WriteRecord(5555, m.clock.Now())
 	m.proxy.Healthy = 5555
@@ -362,7 +382,7 @@ func TestAProxyStillStartingIsWaitedForNotReplaced(t *testing.T) {
 // left of the limit, then starts its own proxy.
 func TestARecordedPortThatNeverComesUpIsReplaced(t *testing.T) {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	state := m.recordKey()
 	m.proxy.Records[state] = proxy.WriteRecord(5555, m.clock.Now())
@@ -388,9 +408,32 @@ func TestARecordedPortThatNeverComesUpIsReplaced(t *testing.T) {
 	}
 }
 
+// headroom is installed and its proxy is ready, but this launch did not ask for
+// it (ADR-0108): nothing is started, and the ready one is not used either.
+func TestALaunchThatDoesNotAskGoesDirect(t *testing.T) {
+	for name, record := range map[string][]byte{
+		"no proxy":      nil,
+		"a ready proxy": proxy.WriteRecord(5555, time.Time{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := withHeadroom()
+			delete(m.Environ, "JEV_HEADROOM")
+			m.proxy.Records[m.recordKey()] = record
+			m.proxy.Healthy = 5555
+
+			if port := m.proxyPort(func(int) {}); port != 0 {
+				t.Fatalf("port = %d, want none", port)
+			}
+			if m.proxy.Started != nil {
+				t.Fatal("a proxy was started for a launch that did not ask")
+			}
+		})
+	}
+}
+
 func TestABusyLockMeansNoProxyAndNoWait(t *testing.T) {
 	m := newMachine()
-	m.Environ = map[string]string{}
+	m.Environ = map[string]string{"JEV_HEADROOM": "on"}
 	m.host.Install("headroom", "/usr/bin/headroom")
 	m.proxy.Busy = true
 

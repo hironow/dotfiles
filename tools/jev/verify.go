@@ -389,7 +389,7 @@ func (w World) headroomCodex(exe string) verdict.Report {
 		}
 		env := maps.Clone(w.Environ)
 		env["JEV_HEADROOM_STATE_DIR"] = dir
-		delete(env, "JEV_HEADROOM")
+		env["JEV_HEADROOM"] = "on" // the runner goes direct unless its launch asks
 		result, err := w.Host.Run([]string{w.Self, "codex-exec"}, env, codexPrompt, verifyTimeout)
 		if err != nil {
 			return failed(fmt.Sprintf("the Codex runner did not run (%v)", err))

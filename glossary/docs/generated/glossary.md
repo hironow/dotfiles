@@ -157,10 +157,10 @@
 
 | 用語 | ID | 文脈 | 定義 | 定義依存 | 関連 |
 |---|---|---|---|---|---|
-| 起動 | `launch` | jev | `j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい |  |  |
+| 起動 | `launch` | jev | `j-cc` か `j-pi` の 1 回。鍵を読み、Jev に 1 回たずねて effort を決め、頼まれていれば proxy を用意し、host(Claude Code か Pi)を起こす。いつ落ちてもよい |  |  |
 | deploy | `deployment` | piHome | `just pi-extensions-install` の 1 回。Pi の package、拡張、agent、EGM の bundle を置く。段ごとに進み、どの段でも止まりうる |  |  |
 | 中断 | `interruption` | jev | 起動か deploy が、途中で終わること。Ctrl-C、電源断、強制終了、待ちの上限。止まるのは起動と deploy だけで、起こした proxy と、置いたファイルはその後も残る | 起動, deploy |  |
-| proxy 無しの起動 | `directLaunch` | jev | proxy が使えないときに通る道。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない | 起動 |  |
+| proxy 無しの起動 | `directLaunch` | jev | proxy を頼まないとき(既定)と、使えないときに通る道。頼むのは `JEV_HEADROOM=on`。host は必ず起きる。Jev の経路が壊れても、起動そのものは止めない | 起動 |  |
 | proxy | `proxy` | proxy | headroom の proxy の process。1 つの port を持ち、起動より長く生きる。次の起動が使い回す。1 台の machine に 1 つで足りる |  |  |
 | 起動の鍵 | `launchLock` | proxy | 「確かめる・選ぶ・起こす・記録する」を同時に 1 つに限る鍵。記録された proxy が答えるときは、鍵を取らずに使い回す。`~/.cache/jev/headroom.lock` を OS の鍵で取る(Unix は flock、Windows は共有を許さない open)。ファイルは消さない。鍵は OS が持つので、起動がどう落ちても次の起動に残らない。鍵が空かない起動は、待たずに proxy 無しで起こす | 起動, proxy |  |
 | 記録 | `proxyRecord` | proxy | `~/.cache/jev/headroom.json` に書いた port。次の起動が proxy を見つける唯一の手がかりで、当たりでしかない。使う前に必ず確かめ直す | proxy |  |
@@ -200,8 +200,8 @@
 | 証明済み | 同じ設計で、1 台の machine で動いている proxy は多くても 1 つになる | 中断, proxy, 記録, 待ちの上限 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `shares_ready.atMostOneProxy` |
 | 証明済み | 同じ設計で、「確かめる・起こす・記録する」の途中にいる起動は、多くても 1 つである | 起動の鍵, 起動, proxy | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `shares_ready.noTwoInFlight` |
 | 証明済み | 同じ設計で、通すのは `/health` が headroom として答えた proxy だけである | 記録, `/health` の答え, proxy 無しの起動 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `shares_ready.usesOnlyReadyProxy` |
-| 証明済み | 同じ設計で、使える proxy が記録に在るとき、起動は必ずそれを通す。ほかの起動が鍵を持っていてもよい | 起動の鍵, 記録, proxy 無しの起動 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `shares_ready.readyProxyIsUsed` |
-| 反例あり | 記録を鍵の後でしか見なくても、使える proxy が記録に在るとき、起動は必ずそれを通す | 起動の鍵, 記録, proxy 無しの起動 | Quint 反例: `Spec/proxy_handover.qnt` `waits_for_record.readyProxyIsUsed` |
+| 証明済み | 同じ設計で、使える proxy が記録に在るとき、proxy を頼んだ起動は必ずそれを通す。ほかの起動が鍵を持っていてもよい | 起動の鍵, 記録, proxy 無しの起動 | Quint + TLC 全状態: `Spec/proxy_handover.qnt` `shares_ready.readyProxyIsUsed` |
+| 反例あり | 記録を鍵の後でしか見なくても、使える proxy が記録に在るとき、proxy を頼んだ起動は必ずそれを通す | 起動の鍵, 記録, proxy 無しの起動 | Quint 反例: `Spec/proxy_handover.qnt` `waits_for_record.readyProxyIsUsed` |
 | 反例あり | その仮定を外し、用意の途中で上限が過ぎうるとすると、同じ設計でも見つけられない proxy が残る | 待ちの上限, 中断, 見つけられない proxy | Quint 反例: `Spec/proxy_handover.qnt` `waits_without_the_assumption.settledNoLostProxy` |
 | 反例あり | 同じく仮定を外すと、1 台の machine で動いている proxy が 2 つになりうる | 待ちの上限, proxy | Quint 反例: `Spec/proxy_handover.qnt` `waits_without_the_assumption.atMostOneProxy` |
 | 反例あり | 記録を信じて `/health` で確かめ直さずに通すと、まだ用意できていない proxy に通してしまう | 記録, `/health` の答え | Quint 反例: `Spec/proxy_handover.qnt` `trusts_the_record.usesOnlyReadyProxy` |

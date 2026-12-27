@@ -34,12 +34,12 @@ func hostTool(in Inputs, name string) (any, bool) {
 }
 
 // miseAgentTools: rtk filters command output and headroom's proxy compresses
-// what reaches the model in every agent session, so both are installed on
-// every OS (ADR 0047), headroom with its `proxy` extra.
+// what reaches the model when a launch asks for it. Neither is mandatory, but
+// both are installed on every OS (ADR 0108), headroom with its `proxy` extra.
 func miseAgentTools() Rule {
 	return Rule{
 		ID:     "mise-agent-tools-on-every-os",
-		Why:    "rtk and headroom (with its proxy) run in every agent session, on every OS (ADR 0047)",
+		Why:    "rtk and headroom (with its proxy) are installed on every OS (ADR 0108)",
 		Inputs: []Input{{Path: hostConfig, Format: TOML}},
 		check: func(in Inputs) []Finding {
 			r := &report{rule: "mise-agent-tools-on-every-os", path: hostConfig}
@@ -50,7 +50,7 @@ func miseAgentTools() Rule {
 					continue
 				}
 				if _, gated := at(spec, "os"); gated {
-					r.add("%s must not be limited by `os`: every OS runs it", name)
+					r.add("%s must not be limited by `os`: every OS installs it", name)
 				}
 			}
 			if spec, ok := hostTool(in, "pypi:headroom-ai"); ok {

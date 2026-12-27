@@ -23,15 +23,15 @@ func (w World) proxyFile(name string) string {
 	return filepath.Join(dir, name)
 }
 
-// proxyPort is the port to route through, or 0 to go direct. JEV_HEADROOM=off,
-// no headroom, a busy lock or any failure on the way all mean "no proxy". None
-// of them ever stops the launch.
+// proxyPort is the port to route through, or 0 to go direct. A launch goes
+// direct unless it asks with JEV_HEADROOM=on. No headroom, a busy lock or any
+// failure on the way also mean "no proxy". None of them ever stops the launch.
 //
 // A proxy that answers is used without the launch lock, so any number of
 // workers that start together share it. The lock is only for starting one
 // (glossary: Spec/proxy_handover.qnt, shares_ready).
 func (w World) proxyPort(started func(port int)) int {
-	if proxy.Disabled(w.Environ) {
+	if !proxy.Asked(w.Environ) {
 		return 0
 	}
 	exe, _ := w.Host.Look("headroom")

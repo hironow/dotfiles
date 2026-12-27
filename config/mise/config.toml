@@ -131,10 +131,11 @@ gh = "latest"
 # incorrectly resolving every cross-platform lock entry to the host binary.
 "github:harehare/mq" = { version = "0.12.0", os = ["macos/arm64", "linux/x64", "linux/arm64", "windows/x64", "windows/arm64"], rename_exe = "mq", platforms = { macos-arm64 = { asset_pattern = "mq-aarch64-apple-darwin", checksum = "sha256:aa8d46c500a656dff5888305bd6608b7191fc6b4f1b1f97594c59c665937a76e" }, linux-x64 = { asset_pattern = "mq-x86_64-unknown-linux-gnu", checksum = "sha256:50b94c76fc2b69f33607c018e05f99877c3695d67064406aeab0e3633ff697ea" }, linux-arm64 = { asset_pattern = "mq-aarch64-unknown-linux-gnu", checksum = "sha256:b6a0f3f30657d673f085f579b8dc6ff71178faaa7f7de9428cb41550c31e9d34" }, windows-x64 = { asset_pattern = "mq-x86_64-pc-windows-msvc.exe", checksum = "sha256:ccb6a153c5cc1fdd597f6eb47e0988dcf0de6b5446c91b37bf87930b165a1874" }, windows-arm64 = { asset_pattern = "mq-aarch64-pc-windows-msvc.exe", checksum = "sha256:05a30151b96e210bb5de661f9e3295f35e74310aa3c08cde4846d3e919184460" } } }
 
-# rtk + headroom — base tooling every agent session goes through (ADR 0047):
+# rtk + headroom — installed on every machine, not mandatory (ADR 0047, 0108):
 # rtk compresses command output (dotfiles owns its Claude hook; never run
 # `rtk init -g`), headroom compresses what reaches the model through its local
-# proxy. Every OS, Windows included. headroom's `proxy` extra carries the
+# proxy, only when a launch asks (JEV_HEADROOM=on). Every OS, Windows included.
+# headroom's `proxy` extra carries the
 # server `headroom proxy` / `wrap` run, `code` its AST-aware code compression
 # (`all` would add torch and more); Python 3.13 is the version its docs install
 # with (no CI leg covers 3.14). headroom is pinned so a move is a deliberate,

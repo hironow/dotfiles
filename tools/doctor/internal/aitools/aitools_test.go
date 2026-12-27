@@ -141,7 +141,7 @@ func TestACompleteMachineIsAllRight(t *testing.T) {
 		"OK   headroom-routing - only j-cc and its Codex workers use it",
 		"OK   jev-build - built from this checkout",
 		"OK   headroom-cli - headroom proxy takes --host, --port",
-		"OK   headroom-proxy - not running; j-cc starts one on demand",
+		"OK   headroom-proxy - not running; JEV_HEADROOM=on j-cc starts one",
 		"OK   jev-key - from ~/.config/jev/env",
 	}
 	if got := shown(aitools.Report(complete())); !slices.Equal(got, want) {

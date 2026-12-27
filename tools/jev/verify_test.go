@@ -297,6 +297,10 @@ func TestVerifyHeadroomCodexPassesWhenTheRunnerWentThroughTheProxy(t *testing.T)
 	if len(m.proxy.Records) != 1 {
 		t.Fatalf("records = %v, want the check's own port recorded once", m.proxy.Records)
 	}
+	// The runner goes direct unless its launch asks, so the check has to ask.
+	if got := m.host.Calls[len(m.host.Calls)-1].Env["JEV_HEADROOM"]; got != "on" {
+		t.Fatalf("JEV_HEADROOM = %q for the runner, want on", got)
+	}
 }
 
 func TestVerifyHeadroomCodexFailsWhenTheRunnerMissedTheProxy(t *testing.T) {

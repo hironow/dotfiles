@@ -11,16 +11,19 @@ import (
 
 func ready() proxy.Health { return proxy.Health{Service: "headroom-proxy", Ready: true} }
 
-func TestTheProxyCanBeTurnedOff(t *testing.T) {
-	for _, value := range []string{"0", "off", "false", "no", "OFF", " off "} {
-		if !proxy.Disabled(map[string]string{"JEV_HEADROOM": value}) {
-			t.Errorf("JEV_HEADROOM=%q left the proxy on", value)
+func TestTheProxyIsUsedOnlyWhenAsked(t *testing.T) {
+	for _, value := range []string{"1", "on", "true", "yes", "ON", " on "} {
+		if !proxy.Asked(map[string]string{"JEV_HEADROOM": value}) {
+			t.Errorf("JEV_HEADROOM=%q left the proxy off", value)
 		}
 	}
-	for _, environ := range []map[string]string{nil, {"JEV_HEADROOM": "1"}, {"JEV_HEADROOM": "on"}} {
-		if proxy.Disabled(environ) {
-			t.Errorf("%v turned the proxy off", environ)
+	for _, value := range []string{"", "0", "off", "false", "no", "maybe"} {
+		if proxy.Asked(map[string]string{"JEV_HEADROOM": value}) {
+			t.Errorf("JEV_HEADROOM=%q turned the proxy on", value)
 		}
+	}
+	if proxy.Asked(nil) {
+		t.Error("a launch that said nothing turned the proxy on")
 	}
 }
 
@@ -291,9 +294,9 @@ func TestWithoutARunningProxyItSaysToStartJcc(t *testing.T) {
 		hints    []string
 	}{
 		"headroom is not installed":    {"", 62103, ready(), []string{"headroom not found", "mise install"}},
-		"nothing is recorded":          {"headroom", 0, ready(), []string{"no j-cc proxy is recorded", "start j-cc"}},
-		"the recorded proxy is gone":   {"headroom", 62103, proxy.Health{}, []string{"not running", "start j-cc"}},
-		"another program is listening": {"headroom", 62103, proxy.Health{Service: "other"}, []string{"not running", "start j-cc"}},
+		"nothing is recorded":          {"headroom", 0, ready(), []string{"no j-cc proxy is recorded", "start JEV_HEADROOM=on j-cc"}},
+		"the recorded proxy is gone":   {"headroom", 62103, proxy.Health{}, []string{"not running", "start JEV_HEADROOM=on j-cc"}},
+		"another program is listening": {"headroom", 62103, proxy.Health{Service: "other"}, []string{"not running", "start JEV_HEADROOM=on j-cc"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			command, err := proxy.DashboardPlan(c.exe, c.recorded, c.health)

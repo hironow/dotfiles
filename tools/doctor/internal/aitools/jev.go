@@ -102,11 +102,11 @@ func (j jevFacts) proxy() []machine.Finding {
 	where := fmt.Sprintf("127.0.0.1:%d", j.ProxyPort)
 	switch {
 	case j.ProxyPort == 0:
-		return one(report.OK, name, "not running; j-cc starts one on demand")
+		return one(report.OK, name, "not running; JEV_HEADROOM=on j-cc starts one")
 	case j.ProxyReady:
 		return one(report.OK, name, where+" running")
 	case !j.ProxyAnswered:
-		return one(report.OK, name, where+" recorded but not answering (j-cc starts a new one)")
+		return one(report.OK, name, where+" recorded but not answering (JEV_HEADROOM=on j-cc starts a new one)")
 	}
 	return one(report.Warn, name, where+" answers /health with keys "+strings.Join(j.ProxyKeys, ", ")+
 		", not the shape j-cc expects: it would wait for it, then go direct")

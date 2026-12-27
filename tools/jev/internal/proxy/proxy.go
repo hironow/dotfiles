@@ -32,9 +32,10 @@ const (
 	LockFile   = "headroom.lock"
 )
 
-// Disabled says whether the user turned the proxy off for this launch.
-func Disabled(environ map[string]string) bool {
-	return isOff(environ["JEV_HEADROOM"])
+// Asked says whether this launch asks for the proxy. A launch that says nothing,
+// or something else, goes direct (ADR-0108).
+func Asked(environ map[string]string) bool {
+	return slices.Contains([]string{"1", "on", "true", "yes"}, normalized(environ["JEV_HEADROOM"]))
 }
 
 // OpensDashboard says whether a new proxy opens its dashboard in a browser: it
@@ -45,8 +46,12 @@ func OpensDashboard(platform string, environ map[string]string) bool {
 
 // isOff says whether a switch holds one of the values that turn it off.
 func isOff(value string) bool {
-	return slices.Contains([]string{"0", "off", "false", "no"},
-		strings.ToLower(strings.TrimSpace(value)))
+	return slices.Contains([]string{"0", "off", "false", "no"}, normalized(value))
+}
+
+// normalized is a switch's value without its case and the space around it.
+func normalized(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
 }
 
 // Record is what a launch writes down so the next one can find the proxy: the
@@ -295,9 +300,9 @@ func DashboardPlan(exe string, recorded int, health Health) ([]string, error) {
 	case exe == "":
 		return nil, errors.New("headroom not found: mise install")
 	case recorded == 0:
-		return nil, errors.New("no j-cc proxy is recorded: start j-cc, which starts one")
+		return nil, errors.New("no j-cc proxy is recorded: start JEV_HEADROOM=on j-cc, which starts one")
 	case !health.IsHeadroom():
-		return nil, fmt.Errorf("the recorded proxy (port %d) is not running: start j-cc again", recorded)
+		return nil, fmt.Errorf("the recorded proxy (port %d) is not running: start JEV_HEADROOM=on j-cc", recorded)
 	default:
 		return []string{exe, "dashboard", "-p", strconv.Itoa(recorded)}, nil
 	}
