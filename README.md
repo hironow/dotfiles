@@ -144,6 +144,7 @@ just add-scoop                  # Windows: restore from record (ADR 0032)
 
 just self-check                 # Light sanity check (with_tests=1 includes Podman tests)
 just doctor                     # Diagnose tools, PATH, OS-specific settings, AI tools, CA, and kernel (exit 1 on ERR)
+just tools-build                # After a pull: rebuild the tools that just doctor calls stale
 just validate-path-duplicates   # Check for duplicate PATH entries
 
 mx uv sync                      # mx is a zsh alias for `mise exec --`

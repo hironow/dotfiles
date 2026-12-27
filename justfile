@@ -2081,6 +2081,12 @@ doctor:
 doctor-build:
     @cd tools/doctor && CGO_ENABLED=0 GOTOOLCHAIN=local mise exec -- go build -trimpath -o ../../output/doctor/ ./...
 
+# After a pull: every tool whose `*-build` line of doctor can say that it is
+# older than its source. agent-hook is not one of them; the sync builds it.
+[doc('Build every tool again that just doctor finds stale after a pull')]
+[group('doctor')]
+tools-build: doctor-build ca-doctor-build crypto-doctor-build kernel-doctor-build jev-build
+
 # Explicit builds only: doctor itself must not install or download a compiler.
 # Linewise recipes also start from PowerShell without shebang/cygpath setup.
 [doc('Build the CA doctor tool (doctor never installs a compiler)')]
