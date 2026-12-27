@@ -237,6 +237,7 @@ printf 'CMD %s\\n' "$last" >> "$FIXTURE_PS_LOG"
 [ -z "${HARDEN_ENV_DIR:-}" ] || printf 'DIR %s\\n' "$HARDEN_ENV_DIR" >> "$FIXTURE_PS_LOG"
 case "$last" in
   *"GetEnvironmentVariable('Path','User') + "*) printf '%s\\r\\n' 'C:\\Windows;C:\\Program Files\\Git\\usr\\bin' ;;
+  *"-eq [Environment]::GetEnvironmentVariable('DO_NOT_TRACK','User')"*) printf '%s\\r\\n' "$FIXTURE_DO_NOT_TRACK_UNSET" ;;
 esac
 """
 FAKE_CYGPATH = """#!/bin/sh
@@ -248,9 +249,13 @@ esac
 """
 
 
-def run_windows_harden(tmp_path: Path, script: Path) -> list[str]:
+def run_windows_harden(
+    tmp_path: Path, script: Path, do_not_track_unset: str = "True"
+) -> list[str]:
     """Run harden_env.sh as on native Windows; return what reached
-    powershell.exe (CMD lines) and the directories passed to it (DIR)."""
+    powershell.exe (CMD lines) and the directories passed to it (DIR).
+    `do_not_track_unset` is what powershell.exe says when it is asked whether
+    the User has no DO_NOT_TRACK."""
     home = tmp_path / "home"
     home.mkdir()
     appdata = tmp_path / "appdata"
@@ -266,7 +271,12 @@ def run_windows_harden(tmp_path: Path, script: Path) -> list[str]:
         (fake / name).chmod(0o755)
     log = tmp_path / "powershell.log"
     log.touch()
-    env = _env(home, APPDATA=str(appdata), FIXTURE_PS_LOG=str(log))
+    env = _env(
+        home,
+        APPDATA=str(appdata),
+        FIXTURE_PS_LOG=str(log),
+        FIXTURE_DO_NOT_TRACK_UNSET=do_not_track_unset,
+    )
     env["PATH"] = f"{fake}:{env['PATH']}"
     done = subprocess.run(
         [BASH, str(script)],
@@ -318,13 +328,36 @@ def _bash_major() -> int:
     return int(done.stdout.strip() or 0)
 
 
-@pytest.mark.skipif(
+FAKES_WIN = pytest.mark.skipif(
     sys.platform == "win32",
     reason="the fakes must win over the real powershell.exe; there a miss would write the real registry",
 )
-@pytest.mark.skipif(
+BASH_4 = pytest.mark.skipif(
     _bash_major() < 4,
     reason="the Windows branch needs bash 4 (${var,,}), as Git Bash has; macOS's /bin/bash is 3.2",
 )
+
+
+@FAKES_WIN
+@BASH_4
 def test_windows_harden_writes_the_user_scope_only(tmp_path: Path) -> None:
     check_windows_harden_writes_the_user_scope_only(tmp_path, HARDEN)
+
+
+@FAKES_WIN
+@BASH_4
+@pytest.mark.parametrize("answer", ["False", ""], ids=["set", "unreadable"])
+def test_windows_harden_keeps_the_do_not_track_of_the_user(
+    tmp_path: Path, answer: str
+) -> None:
+    """DO_NOT_TRACK=1 also switches off what Claude Code's Remote Control
+    needs, so a machine may have another value (ADR-0110). Only a clear "not
+    set" lets harden-env write it; the switches of rtk and headroom are
+    written on every run."""
+    calls = run_windows_harden(tmp_path, HARDEN, do_not_track_unset=answer)
+    written = [
+        name
+        for name in TELEMETRY_OFF
+        if any(f"SetEnvironmentVariable('{name}'" in call for call in calls)
+    ]
+    assert written == ["RTK_TELEMETRY_DISABLED", "HEADROOM_BEACON"], calls

@@ -122,11 +122,19 @@ if [ -n "${APPDATA:-}" ] && [ -z "${HARDEN_ENV_SKIP_WIN_PATH:-}" ] \
   done
   # rtk / headroom telemetry off for processes no shell starts (ADR 0047; the
   # same values live in mise's global [env] and the shared Claude settings env).
-  # DO_NOT_TRACK is the cross-vendor opt-out headroom also honours; its beacon
-  # fails open, so both switches are persisted.
   _powershell -NoProfile -Command \
-    "[Environment]::SetEnvironmentVariable('RTK_TELEMETRY_DISABLED', '1', 'User'); [Environment]::SetEnvironmentVariable('HEADROOM_BEACON', 'off', 'User'); [Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
-  echo "  - RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1: persisted for the User"
+    "[Environment]::SetEnvironmentVariable('RTK_TELEMETRY_DISABLED', '1', 'User'); [Environment]::SetEnvironmentVariable('HEADROOM_BEACON', 'off', 'User')"
+  echo "  - RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off: persisted for the User"
+  # DO_NOT_TRACK also turns off what Claude Code's Remote Control can need, so a
+  # value already set for the User is left alone, also an empty one (ADR-0110).
+  if [ "$(_powershell -NoProfile -Command \
+    "\$null -eq [Environment]::GetEnvironmentVariable('DO_NOT_TRACK','User')" | tr -d '\r')" = True ]; then
+    _powershell -NoProfile -Command \
+      "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
+    echo "  - DO_NOT_TRACK=1: persisted for the User"
+  else
+    echo "  - DO_NOT_TRACK: not written (a value is already set, or it could not be read)"
+  fi
   # Claude Code's Bash tool needs Git Bash. Where its own lookup finds none
   # (git through a scoop shim), point CLAUDE_CODE_GIT_BASH_PATH at ours; a value
   # already set for the User is left alone (`just doctor` checks it).
