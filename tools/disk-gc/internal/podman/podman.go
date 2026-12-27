@@ -57,11 +57,7 @@ func ImageIDs(list string) []string {
 // of its user is missing.
 func CheckVersion(printed, complaint string, code int) error {
 	if code != 0 {
-		problem := fmt.Sprintf("`podman --version` failed with %d", code)
-		if reason := Reason(complaint); reason != "" {
-			problem += ": " + reason
-		}
-		return errors.New(problem)
+		return Failure("--version", complaint, code)
 	}
 	version, ok := strings.CutPrefix(printed, "podman version ")
 	if !ok || major(version) < oldest {
@@ -224,6 +220,16 @@ func AddedName(seen, carried []string) string {
 func LastNameApart(names []string) (others, last []string) {
 	at := max(0, len(names)-1)
 	return names[:at], names[at:]
+}
+
+// Failure is the error of a command of Podman that failed. One that is stopped at
+// the time limit has nothing to complain about.
+func Failure(command, complaint string, code int) error {
+	problem := fmt.Sprintf("`podman %s` failed with %d", command, code)
+	if reason := Reason(complaint); reason != "" {
+		problem += ": " + reason
+	}
+	return errors.New(problem)
 }
 
 // Reason is what Podman complained about, as one line of the log: the first
