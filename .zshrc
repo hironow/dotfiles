@@ -207,7 +207,9 @@ wgo() {
 }
 
 # history settings
-export HISTFILE=~/.zsh_history
+# Not exported, and +x also ends the export of a parent: ksh keeps its own history
+# in the HISTFILE that it is given, and deletes a file there in another format.
+typeset -g +x HISTFILE=~/.zsh_history
 export HISTSIZE=10000
 export SAVEHIST=10000
 export HISTFILESIZE=10000
