@@ -14,6 +14,9 @@ embedded bytes with the working tree to detect a stale binary, so those files
 need the same pin: a CRLF checkout would report a stale build that does not
 exist. That set is derived from the `//go:embed` directives, so a new doctor is
 covered without editing this file.
+Four more kinds of file fail a check of `just ci` on an untouched CRLF checkout
+(issue 872), each for a reason of its own; the comments in `.gitattributes` say
+which.
 """
 
 from __future__ import annotations
@@ -97,6 +100,22 @@ def test_go_sources_are_lf_pinned() -> None:
         f"git check-attr returned {len(lines)} lines for {len(files)} files, "
         f"offenders: {offenders[:5]!r}"
     )
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        ":(glob).github/workflows/*.yaml",
+        ":(glob)site/*.js",
+        ":(glob)agents/*.toml",
+        ":(glob)tofu/**/*.hujson",
+    ],
+)
+def test_files_whose_check_rejects_crlf_are_lf_pinned(pattern: str) -> None:
+    files = _tracked(pattern)
+    assert files, f"no tracked file matches {pattern}: the pin guards nothing"
+    offenders = [line for line in _eol_attr_lines(files) if not line.endswith(": lf")]
+    assert not offenders, offenders
 
 
 _EMBED = re.compile(r"^//go:embed (.+)$", re.MULTILINE)
