@@ -51,6 +51,16 @@ func TestTheClipboardOfAWslSessionIsLookedForWhereItsVariablesSay(t *testing.T) 
 	wants(t, linesOf(r.doctor), "wsl-clipboard", report.OK, "socket present")
 }
 
+func TestTheRuntimeDirectoryOfAWslUserIsLookedForByTheirID(t *testing.T) {
+	t.Parallel()
+	r := newRig(map[string]string{"/run/user/1000/bus": ""})
+	r.host.WSL = true
+	r.uid = 1000
+	wants(t, linesOf(r.doctor), "wsl-runtime-dir", report.OK, "/run/user/1000")
+	r.uid = 1001
+	wants(t, linesOf(r.doctor), "wsl-runtime-dir", report.Warn, "/run/user/1001 is missing")
+}
+
 func TestAMacIsAskedForItsHomebrewPackages(t *testing.T) {
 	t.Parallel()
 	r := newRig(nil)

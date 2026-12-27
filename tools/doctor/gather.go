@@ -28,6 +28,8 @@ type doctor struct {
 	root string
 	home string
 	host machine.Host
+	// uid is the user who runs doctor; Windows has none.
+	uid int
 	// environ is the environment of this run, as NAME=value.
 	environ []string
 }
@@ -46,6 +48,7 @@ func newDoctor(root string) *doctor {
 		root:      root,
 		home:      home,
 		host:      machine.HostOf(runtime.GOOS, string(kernel)),
+		uid:       os.Getuid(),
 		environ:   homes.Readable(runtime.GOOS, os.Environ()),
 	}
 }
@@ -150,6 +153,7 @@ func (d *doctor) facts() diagnosis.Facts {
 		PathDuplicates: d.ask("just", "validate-path-duplicates"),
 		Zsh:            d.has("zsh"),
 		LoginShell:     d.env("SHELL"),
+		RuntimeDir:     d.runtimeDir(),
 		Clipboard:      d.clipboard(),
 		NpmRogue:       d.npmRogue(),
 		PythonRetired:  d.pythonRetired(),
@@ -168,6 +172,12 @@ func (d *doctor) facts() diagnosis.Facts {
 		facts.Windows = d.windows()
 	}
 	return facts
+}
+
+func (d *doctor) runtimeDir() machine.RuntimeDir {
+	dir := machine.RuntimeDir{UID: d.uid}
+	dir.Present = d.exists(dir.Path())
+	return dir
 }
 
 func (d *doctor) clipboard() machine.Clipboard {

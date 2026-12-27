@@ -31,7 +31,7 @@ func TestTheLinesOfAMachineComeInOneOrder(t *testing.T) {
 		{OS: machine.Linux}: slices.Concat(tools,
 			[]string{"gcloud", "pnpm", "npm", "rustc", "PATH", "zsh", "npm-rogue", "python-retired", "dump-host"}),
 		{OS: machine.Linux, WSL: true}: slices.Concat(tools,
-			[]string{"gcloud", "pnpm", "npm", "rustc", "PATH", "PATH-windows", "zsh", "wsl-clipboard", "npm-rogue", "python-retired", "dump-host"}),
+			[]string{"gcloud", "pnpm", "npm", "rustc", "PATH", "PATH-windows", "zsh", "wsl-runtime-dir", "wsl-clipboard", "npm-rogue", "python-retired", "dump-host"}),
 		{OS: machine.Darwin}: slices.Concat(tools,
 			[]string{"brew-docker", "gcloud", "pnpm", "npm", "rustc", "PATH", "npm-rogue", "python-retired", "dump-host"}),
 		{OS: machine.Windows}: slices.Concat(tools[:7],
@@ -47,7 +47,7 @@ func TestTheLinesOfAMachineComeInOneOrder(t *testing.T) {
 	for host, want := range cases {
 		tooling := AiTooling{Tools: aitools.Facts{Host: host}}
 		want = slices.Concat(want, names(AiToolLines(tooling)), []string{guards.Name})
-		findings := Findings(Facts{Host: host, Versions: versions, AiTooling: tooling})
+		findings := Findings(Facts{Host: host, Versions: versions, AiTooling: tooling, RuntimeDir: machine.RuntimeDir{UID: 1000}})
 		if got := names(findings); !slices.Equal(got, want) {
 			t.Errorf("%+v: lines = %q\nwant %q", host, got, want)
 		}

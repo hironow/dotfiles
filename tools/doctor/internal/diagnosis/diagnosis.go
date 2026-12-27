@@ -37,6 +37,7 @@ type Facts struct {
 	PathWindows    machine.Answer
 	Zsh            bool
 	LoginShell     string
+	RuntimeDir     machine.RuntimeDir
 	Clipboard      machine.Clipboard
 	NpmRogue       npmrogue.Found
 	PythonRetired  pythonretired.Found
@@ -76,6 +77,7 @@ func Findings(facts Facts) []machine.Finding {
 		machine.PathDuplicates(machine.ValidationFrom(facts.PathDuplicates)),
 		machine.PathWindows(facts.Host, machine.ValidationFrom(facts.PathWindows)),
 		machine.Zsh(facts.Host, facts.Zsh, facts.LoginShell),
+		machine.WslRuntimeDir(facts.Host, facts.RuntimeDir),
 		machine.WslClipboard(facts.Host, facts.Clipboard),
 		machine.NpmRogue(facts.NpmRogue.Sweep()),
 		machine.PythonRetired(facts.PythonRetired.Sweep()),

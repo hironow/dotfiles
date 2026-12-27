@@ -353,6 +353,32 @@ func TestTheClipboardCheckBelongsToWslAndNeverCopiesAnything(t *testing.T) {
 	}
 }
 
+func TestAWslUserWithoutARuntimeDirectoryIsToldWhyAndWhatToDo(t *testing.T) {
+	t.Parallel()
+	for _, host := range []machine.Host{linux, mac, windows} {
+		if findings := machine.WslRuntimeDir(host, machine.RuntimeDir{UID: 1000}); len(findings) != 0 {
+			t.Errorf("wsl-runtime-dir on %v = %+v, want no line", host.OS, findings)
+		}
+	}
+	// Root's Podman does not use /run/user.
+	if findings := machine.WslRuntimeDir(wsl, machine.RuntimeDir{}); len(findings) != 0 {
+		t.Errorf("wsl-runtime-dir of root = %+v, want no line", findings)
+	}
+	line := only(t, machine.WslRuntimeDir(wsl, machine.RuntimeDir{UID: 1000, Present: true}))
+	if line.Level != report.OK || !strings.Contains(line.Detail, "/run/user/1000") {
+		t.Errorf("wsl-runtime-dir that is there = %+v, want OK", line)
+	}
+	line = only(t, machine.WslRuntimeDir(wsl, machine.RuntimeDir{UID: 1}))
+	if line.Level != report.Warn {
+		t.Errorf("wsl-runtime-dir that is missing = %+v, want WARN", line)
+	}
+	for _, want := range []string{"/run/user/1 is missing", "no login session", "loginctl enable-linger"} {
+		if !strings.Contains(line.Detail, want) {
+			t.Errorf("wsl-runtime-dir = %q, want %q in it", line.Detail, want)
+		}
+	}
+}
+
 func TestAHalfSetWslgSessionIsAMissingSessionNotAMissingSocket(t *testing.T) {
 	t.Parallel()
 	for _, half := range []machine.Clipboard{

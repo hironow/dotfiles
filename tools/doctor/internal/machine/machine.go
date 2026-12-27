@@ -385,6 +385,32 @@ func shellName(path string) string {
 	return path
 }
 
+// RuntimeDir is the runtime directory of the user who runs doctor. Rootless
+// Podman and the user's own services need it.
+type RuntimeDir struct {
+	UID     int
+	Present bool
+}
+
+// Path is where systemd puts it.
+func (r RuntimeDir) Path() string { return "/run/user/" + strconv.Itoa(r.UID) }
+
+// WslRuntimeDir reports a WSL user without a runtime directory. Only a login
+// session or a user manager that lingers makes it, and what starts a distro in
+// the background does not log in. Root's Podman does not need it.
+func WslRuntimeDir(host Host, dir RuntimeDir) []Finding {
+	switch {
+	case !host.WSL || dir.UID == 0:
+		return nil
+	case dir.Present:
+		return one(report.OK, "wsl-runtime-dir", dir.Path()+" is there")
+	default:
+		return one(report.Warn, "wsl-runtime-dir", dir.Path()+
+			" is missing: there is no login session, so rootless Podman and the services of this user fail"+
+			` -- run: sudo loginctl enable-linger "$(id -un)"`)
+	}
+}
+
 // Clipboard is what was found about WSLg's clipboard tools. Nothing here
 // reads or writes the clipboard: presence is a prerequisite, not proof that a
 // copy works.
