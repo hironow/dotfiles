@@ -29,6 +29,12 @@ func program(name string) {
 		fmt.Printf("%s|%d|%s|%s|%s", filepath.Base(folder), len(input), os.Getenv("ONLY_THIS_RUN"), os.Getenv("FROM_THE_PARENT"), os.Args[1])
 		fmt.Fprint(os.Stderr, "a note")
 		os.Exit(3)
+	case "answer":
+		folder, _ := os.Getwd()
+		input, _ := io.ReadAll(os.Stdin)
+		fmt.Printf("%s|%s|%s|%s", filepath.Base(folder), filepath.Base(os.Getenv("XDG_STATE_HOME")), input, os.Args[1])
+		fmt.Fprint(os.Stderr, "a note")
+		os.Exit(2)
 	case "hang":
 		time.Sleep(time.Minute)
 		os.Exit(0)
