@@ -236,26 +236,30 @@ for a in "$@"; do last="$a"; done
 printf 'CMD %s\\n' "$last" >> "$FIXTURE_PS_LOG"
 [ -z "${HARDEN_ENV_DIR:-}" ] || printf 'DIR %s\\n' "$HARDEN_ENV_DIR" >> "$FIXTURE_PS_LOG"
 case "$last" in
-  *"GetEnvironmentVariable('Path','User') + "*) printf '%s\\r\\n' 'C:\\Windows;C:\\Program Files\\Git\\usr\\bin' ;;
+  *"GetEnvironmentVariable('Path','User') + "*) printf '%s\\r\\n' "$FIXTURE_PERSISTED_PATH" ;;
   *"-eq [Environment]::GetEnvironmentVariable('DO_NOT_TRACK','User')"*) printf '%s\\r\\n' "$FIXTURE_DO_NOT_TRACK_UNSET" ;;
 esac
 """
+# Like the real one, it names a folder below the version that is in use.
 FAKE_CYGPATH = """#!/bin/sh
-case "$1 $2" in
-  "-w /usr/bin") printf '%s\\n' 'C:\\Program Files\\Git\\usr\\bin' ;;
-  "-w /cmd") printf '%s\\n' 'C:\\Program Files\\Git\\cmd' ;;
+case "$1" in
+  -w) printf '%s%s\\n' "$FIXTURE_GIT_ROOT" "$(printf '%s' "${2#/}" | tr / '\\\\')" ;;
   *) printf '%s\\n' "$2" ;;
 esac
 """
 
 
 def run_windows_harden(
-    tmp_path: Path, script: Path, do_not_track_unset: str = "True"
+    tmp_path: Path,
+    script: Path,
+    do_not_track_unset: str = "True",
+    git_root: str = "C:\\Program Files\\Git\\",
+    persisted_path: str = "C:\\Windows;C:\\Program Files\\Git\\usr\\bin",
 ) -> list[str]:
     """Run harden_env.sh as on native Windows; return what reached
     powershell.exe (CMD lines) and the directories passed to it (DIR).
     `do_not_track_unset` is what powershell.exe says when it is asked whether
-    the User has no DO_NOT_TRACK."""
+    the User has no DO_NOT_TRACK, and `git_root` what cygpath says `/` is."""
     home = tmp_path / "home"
     home.mkdir()
     appdata = tmp_path / "appdata"
@@ -276,6 +280,8 @@ def run_windows_harden(
         APPDATA=str(appdata),
         FIXTURE_PS_LOG=str(log),
         FIXTURE_DO_NOT_TRACK_UNSET=do_not_track_unset,
+        FIXTURE_GIT_ROOT=git_root,
+        FIXTURE_PERSISTED_PATH=persisted_path,
     )
     env["PATH"] = f"{fake}:{env['PATH']}"
     done = subprocess.run(
@@ -342,6 +348,29 @@ BASH_4 = pytest.mark.skipif(
 @BASH_4
 def test_windows_harden_writes_the_user_scope_only(tmp_path: Path) -> None:
     check_windows_harden_writes_the_user_scope_only(tmp_path, HARDEN)
+
+
+@FAKES_WIN
+@BASH_4
+@pytest.mark.parametrize("on_path", ["current", "2.0", "1.0"])
+def test_windows_harden_adds_the_current_git_of_scoop_once(
+    tmp_path: Path, on_path: str
+) -> None:
+    """cygpath names the versioned folder of scoop, here 2.0. `current` is a link
+    to it, and the one name that an update of Git keeps."""
+    Path(f"{tmp_path}/git\\current").symlink_to("/")
+
+    def folders(version: str) -> list[str]:
+        return [f"{tmp_path}/git\\{version}\\{sub}" for sub in ("usr\\bin", "cmd")]
+
+    calls = run_windows_harden(
+        tmp_path,
+        HARDEN,
+        git_root=f"{tmp_path}/git\\2.0\\",
+        persisted_path=";".join(["C:\\Windows", *folders(on_path)]),
+    )
+    added = [c.removeprefix("DIR ") for c in calls if c.startswith("DIR ")]
+    assert added == (folders("current") if on_path == "1.0" else [])
 
 
 @FAKES_WIN

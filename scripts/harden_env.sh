@@ -107,11 +107,19 @@ if [ -n "${APPDATA:-}" ] && [ -z "${HARDEN_ENV_SKIP_WIN_PATH:-}" ] \
   _persisted="$(_powershell -NoProfile -Command \
     "[Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')" \
     | tr -d '\r')"
+  # cygpath names the versioned folder of a scoop install. Its `current` leads to
+  # the same folder, and is the one name that an update of Git keeps. So either
+  # name counts as present, and only `current` is ever added.
+  _git_version="$(cygpath -w /)"
+  _git_version="${_git_version%\\}"
+  _git_current="${_git_version%\\*}\\current"
+  [ "$_git_current" -ef / ] || _git_current="$_git_version"
   for _unix_dir in /usr/bin /cmd; do
-    _win_dir="$(cygpath -w "$_unix_dir")"
+    _version_dir="$(cygpath -w "$_unix_dir")"
+    _win_dir="${_git_current}${_version_dir#"$_git_version"}"
     # containment check in pure bash: MSYS grep -i can abort (core dump)
     # on registry PATH strings with non-UTF8 (cp932) bytes
-    if [[ "${_persisted,,}" == *"${_win_dir,,}"* ]]; then
+    if [[ "${_persisted,,}" == *"${_win_dir,,}"* || "${_persisted,,}" == *"${_version_dir,,}"* ]]; then
       echo "  - ${_win_dir}: already on persisted PATH"
     else
       # The directory travels as data in the environment, never in the script text
