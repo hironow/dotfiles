@@ -20,8 +20,8 @@ func (s *runnerSweep) podman() {
 		s.say("podman: not installed")
 		return
 	}
-	if !podman.NewEnough(s.askPodman("--version")) {
-		s.say("podman: version 5 or newer is needed; everything stays")
+	if err := podman.CheckVersion(s.Output(podmanLimit, "podman", "--version")); err != nil {
+		s.say("podman: %v; everything stays", err)
 		return
 	}
 	if err := podman.CheckEngine(s.askPodman("info", "--format", "json")); err != nil {

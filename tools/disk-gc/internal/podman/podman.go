@@ -52,10 +52,22 @@ func ImageIDs(list string) []string {
 	return slices.Compact(ids)
 }
 
-// NewEnough reads what `podman --version` printed.
-func NewEnough(printed string) bool {
+// CheckVersion reads the answer of `podman --version`. A Podman that failed
+// says nothing about its version: it fails, for one, when the runtime directory
+// of its user is missing.
+func CheckVersion(printed, complaint string, code int) error {
+	if code != 0 {
+		problem := fmt.Sprintf("`podman --version` failed with %d", code)
+		if reason := Reason(complaint); reason != "" {
+			problem += ": " + reason
+		}
+		return errors.New(problem)
+	}
 	version, ok := strings.CutPrefix(printed, "podman version ")
-	return ok && major(version) >= oldest
+	if !ok || major(version) < oldest {
+		return fmt.Errorf("version %d or newer is needed", oldest)
+	}
+	return nil
 }
 
 // major returns 5 for 5.6.2, and -1 for something else.

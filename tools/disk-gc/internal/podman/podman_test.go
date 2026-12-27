@@ -44,13 +44,32 @@ func TestIDsAreReadLineByLine(t *testing.T) {
 	}
 }
 
+// A Podman that fails says nothing about its version, so nobody is sent to
+// update it: the log carries what Podman complained about.
+func TestAPodmanThatFailsIsNotCalledOld(t *testing.T) {
+	const complaint = "Failed to obtain podman configuration: lstat /run/user/1000: no such file or directory"
+	for _, printed := range []string{"", "podman version 5.6.2\n", "podman version 4.9.0\n"} {
+		err := CheckVersion(printed, complaint+"\nmore\n", 1)
+		if want := "`podman --version` failed with 1: " + complaint; err == nil || err.Error() != want {
+			t.Errorf("printed %q: %v, want %s", printed, err, want)
+		}
+	}
+	// One that is stopped at the time limit says nothing.
+	if err := CheckVersion("", " \n", -1); err == nil || err.Error() != "`podman --version` failed with -1" {
+		t.Errorf("a silent Podman: %v", err)
+	}
+	if err := CheckVersion("podman version 4.9.0\n", "a warning", 0); err == nil || err.Error() != "version 5 or newer is needed" {
+		t.Errorf("an old Podman: %v", err)
+	}
+}
+
 func TestPodmanAndItsEngineAreVersionFive(t *testing.T) {
 	for text, want := range map[string]bool{
 		"podman version 5.0.0\n": true, "podman version 6.1.4": true, "podman version 10.0.0": true,
 		"podman version 4.9.0": false, "podman version bad": false, "docker version 27.0.1": false, "": false, "podman version 5": false,
 	} {
-		if got := NewEnough(text); got != want {
-			t.Errorf("%q: %v", text, got)
+		if err := CheckVersion(text, "", 0); (err == nil) != want {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 	engine := func(version, api, remote string) string {

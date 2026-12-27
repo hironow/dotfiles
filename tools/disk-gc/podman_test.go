@@ -209,7 +209,7 @@ func TestAnAnswerThatCannotBeTrustedKeepsEverything(t *testing.T) {
 		says    string
 	}{
 		"an old Podman":        {map[string]fake.Answer{"podman --version": {Out: "podman version 4.9.0\n"}}, "version 5 or newer is needed"},
-		"no version":           {map[string]fake.Answer{"podman --version": {Code: 127}}, "version 5 or newer is needed"},
+		"a Podman that fails":  {map[string]fake.Answer{"podman --version": {Err: "lstat /run/user/1000: no such file or directory\n", Code: 1}}, "podman: `podman --version` failed with 1: lstat /run/user/1000: no such file or directory; everything stays"},
 		"an old engine":        {map[string]fake.Answer{"podman info --format json": {Out: strings.ReplaceAll(engine, `"Version":"5`, `"Version":"4`)}}, "older than 5"},
 		"no engine":            {map[string]fake.Answer{"podman info --format json": {Code: 125}}, "does not say what it is"},
 		"no list":              {map[string]fake.Answer{"podman ps --all --quiet --no-trunc": {Code: 125}}, "cannot list the containers"},
