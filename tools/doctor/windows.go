@@ -24,8 +24,12 @@ func (d *doctor) windows() winhost.Facts {
 		UvToml:      d.exists(filepath.Join(d.env("APPDATA"), "uv", "uv.toml")),
 		Jq:          d.has("jq"),
 		Shellcheck:  d.has("shellcheck"),
+		Justfile:    string(d.text(d.path("justfile")).Body),
 		WinGetShims: d.names(filepath.Join(d.home, "AppData", "Local", "Microsoft", "WinGet", "Links")),
 		MiseWhich:   map[string]machine.Answer{},
+	}
+	for _, place := range d.everyOnPath("just") {
+		facts.Justs = append(facts.Justs, winhost.JustCopy{Place: place, Version: d.ask(place, "--version")})
 	}
 	for _, name := range winhost.ManagedCLIs() {
 		facts.MiseWhich[name] = d.ask("mise", "which", name)

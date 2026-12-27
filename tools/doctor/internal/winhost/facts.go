@@ -28,6 +28,10 @@ type Facts struct {
 	UvToml     bool
 	Jq         bool
 	Shellcheck bool
+	// Justfile is the text of the checkout's justfile, and Justs are all
+	// copies of just on PATH, in its order.
+	Justfile string
+	Justs    []JustCopy
 	// WinGetShims are the names in the folder that WinGet puts on PATH.
 	WinGetShims []string
 	// MiseWhich is the answer of `mise which <name>` for each managed CLI.
@@ -43,6 +47,7 @@ func Report(facts Facts) []machine.Finding {
 		Profile(facts.Profile),
 		UvHardening(facts.AppData != "" && facts.UvToml),
 		UnixClis(facts.Jq, facts.Shellcheck),
+		facts.Just(),
 		WinGetShadow(linked(facts.WinGetShims), managed(facts.MiseWhich)),
 	)
 }

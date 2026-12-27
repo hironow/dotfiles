@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +73,21 @@ func TestAWinGetCopyOfAManagedCliIsNamed(t *testing.T) {
 		r.commands.Install("mise", fake.Reply{Stdout: "/x"})
 		wants(t, linesOf(r.doctor), "winget-shadow", report.Warn, "on PATH: claude --")
 	}
+}
+
+func TestAJustThatOnlyAnotherShellFindsFirstIsAskedToo(t *testing.T) {
+	t.Parallel()
+	place := func(folder string) string { return filepath.FromSlash("/" + folder + "/just.exe") }
+	r := windowsRig(map[string]string{
+		"C:/checkout/justfile": "set minimum-version := \"1.59.0\"\n", "/mise/just.exe": "", "/scoop/shims/just.exe": "",
+	})
+	r.environ = append(r.environ, "PATH="+strings.Join([]string{"/mise", "/empty", "/scoop/shims"}, string(filepath.ListSeparator)))
+	r.commands.Install(place("mise"), fake.Reply{Stdout: "just 1.59.0\n"})
+	r.commands.Install(place("scoop/shims"), fake.Reply{Stdout: "just 1.58.0\n"})
+	wants(t, linesOf(r.doctor), "win-just", report.Warn, place("scoop/shims")+" (1.58.0)")
+
+	r.commands.Install(place("scoop/shims"), fake.Reply{Stdout: "just 1.59.0\n"})
+	wants(t, linesOf(r.doctor), "win-just", report.OK, "1.59.0")
 }
 
 func TestPowerShellIsFoundWhereWindowsKeepsItWhenPathLostIt(t *testing.T) {
