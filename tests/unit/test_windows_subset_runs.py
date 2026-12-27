@@ -16,6 +16,7 @@ Native Windows skips: the fake `uname` and the POSIX PATH do not apply there.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -230,6 +231,39 @@ def test_a_second_windows_deploy_adds_no_block(mingw: Host) -> None:
     assert text.count(END) == len(BEGIN)
 
 
+def test_a_current_profile_is_not_written_again(mingw: Host) -> None:
+    # Defender's controlled folder access refuses every write into Documents,
+    # a new modification time included.
+    mingw.seed(str(mingw.profile.relative_to(mingw.home)), OPERATOR_LINE + "\n")
+    _ok(mingw.run("deploy.sh"))
+    old = 1_000_000_000
+    os.utime(mingw.profile, (old, old))
+    deployed = mingw.profile.read_bytes()
+    _ok(mingw.run("deploy.sh"))
+    assert mingw.profile.read_bytes() == deployed
+    assert mingw.profile.stat().st_mtime == old
+
+
+def test_a_refused_profile_write_warns_and_the_deploy_goes_on(mingw: Host) -> None:
+    profile = mingw.seed(
+        str(mingw.profile.relative_to(mingw.home)), OPERATOR_LINE + "\n"
+    )
+    profile.chmod(0o444)
+    if os.access(profile, os.W_OK):
+        pytest.skip("this user writes a read-only file (root)")
+    _stub(mingw.bin, "mise", f'echo "mise $*" >> "{mingw.log}"\n')
+    _stub(mingw.bin, "just", f'echo "just $*" >> "{mingw.log}"\n')
+    done = mingw.run("deploy.sh")
+    _ok(done)
+    assert profile.read_text(encoding="utf-8") == OPERATOR_LINE + "\n"
+    assert "controlled folder access" in done.stdout
+    calls = mingw.calls()
+    assert "mise -C / install\n" in calls
+    assert "headroom-mcp-register" in calls
+    assert "doctor-build" in calls
+    assert mingw.gitconfig.read_text(encoding="utf-8").count(GIT_BLOCK) == 1
+
+
 def test_the_corepack_block_reaches_a_profile_with_the_older_blocks(
     mingw: Host,
 ) -> None:
@@ -312,7 +346,7 @@ def test_a_stale_mise_block_is_rewritten_in_place(mingw: Host) -> None:
 
 
 def test_an_old_jev_block_is_rewritten_with_the_new_launchers(mingw: Host) -> None:
-    # The Jev block is rewritten on every deploy, so a rename reaches profiles
+    # A Jev block that differs is rewritten, so a rename reaches profiles
     # that already carry it (ADR-0093 D4: a migration of the user's profile).
     old = (
         f"{BEGIN['jev']}\n"

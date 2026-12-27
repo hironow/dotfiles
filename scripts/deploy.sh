@@ -63,16 +63,19 @@ ps_marker_end="# <<< end dotfiles managed block <<<"
 # Microsoft.PowerShell_profile.ps1 pwsh actually loads — not always under
 # $HOME/Documents (OneDrive redirects it; scripts/ps_profile_lib.sh).
 deploy_ps_profile() {
-  local ps_profile="$1" ps_mise_marker_begin ps_marker_begin ps_corepack_marker_begin ps_jev_marker_begin
+  local ps_profile="$1" ps_mise_marker_begin ps_marker_begin ps_corepack_marker_begin ps_jev_marker_begin ps_jev_state
   mkdir -p "$(dirname "$ps_profile")"
-  touch "$ps_profile"
+  # Write only what changes: controlled folder access refuses even a new
+  # modification time. Each append returns its own failure: an older bash may
+  # not apply set -e to a refused redirect of a { } group.
+  [ -e "$ps_profile" ] || touch "$ps_profile"
   # Activate mise before starship. Replace stale blocks for the CI guard (ADR-0086),
   # but never rewrite an unclosed block: it may contain user settings.
   ps_mise_marker_begin="# >>> dotfiles managed block: mise activate >>>"
   if ps_profile_mise_unclosed "$ps_profile"; then
     echo "==> WARNING: PowerShell \$PROFILE has '${ps_mise_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
   elif ! grep -qF "$ps_mise_marker_begin" "$ps_profile"; then
-    { printf '\n'; ps_profile_mise_block; } >> "$ps_profile"
+    { printf '\n'; ps_profile_mise_block; } >> "$ps_profile" || return
     echo "==> PowerShell \$PROFILE updated with mise-activate block"
   elif ps_profile_mise_stale "$ps_profile"; then
     ps_profile_mise_upgrade "$ps_profile"
@@ -100,7 +103,7 @@ deploy_ps_profile() {
       printf '    Invoke-Expression (&starship init powershell)\n'
       printf '}\n'
       printf '%s\n' "$ps_marker_end"
-    } >> "$ps_profile"
+    } >> "$ps_profile" || return
     echo "==> PowerShell \$PROFILE updated with starship-init block"
   fi
   # PowerShell 7 $PROFILE — mise node corepack carve-out (Windows; ADR
@@ -122,21 +125,24 @@ deploy_ps_profile() {
       # shellcheck disable=SC2016  # $env: is PowerShell syntax for the target $PROFILE, not a shell expansion
       printf '$env:MISE_NODE_COREPACK = "0"\n'
       printf '%s\n' "$ps_marker_end"
-    } >> "$ps_profile"
+    } >> "$ps_profile" || return
     echo "==> PowerShell \$PROFILE updated with mise-corepack block"
   fi
   # Opt-in Jev commands (j-cc, j-pi) for the next PowerShell session. Keep the
   # key out of this profile; the operator supplies TYPESAFE_API_KEY as an env
-  # var (or ~/.config/jev/env). The block is rewritten on every deploy, so a rename
+  # var (or ~/.config/jev/env). A block that differs is rewritten, so a rename
   # reaches profiles that already carry it.
   ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"
-  if ps_profile_jev_unclosed "$ps_profile"; then
+  ps_jev_state="$(ps_profile_jev_state "$ps_profile")"
+  if [ "$ps_jev_state" = unclosed ]; then
     echo "==> WARNING: PowerShell \$PROFILE has '${ps_jev_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
+  elif [ "$ps_jev_state" = current ]; then
+    echo "==> PowerShell \$PROFILE Jev launchers already current (skip)"
   else
-    if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
+    if [ "$ps_jev_state" = stale ]; then
       ps_profile_drop_block "$ps_profile" 'Jev launchers'
     fi
-    { printf '\n'; ps_profile_jev_block; } >> "$ps_profile"
+    { printf '\n'; ps_profile_jev_block; } >> "$ps_profile" || return
     echo "==> PowerShell \$PROFILE updated with Jev launchers"
   fi
 }
@@ -151,7 +157,18 @@ case "$(uname -s)" in
     mkdir -p ~/.config/mise
     cp -f ~/dotfiles/config/mise/config.toml ~/.config/mise/config.toml
     ps_profile="$(resolve_ps_profile)"
-    deploy_ps_profile "$ps_profile"
+    # The profile lives under Documents, where Defender's controlled folder
+    # access can refuse a write. Warn and go on: just doctor (win-deploy) still
+    # reports what is missing. set -e does not stop a function called in `if`
+    # or after `||`, so the subshell turns it back on and its status is read.
+    set +e
+    (set -e; deploy_ps_profile "$ps_profile")
+    ps_profile_status=$?
+    set -e
+    if [ "$ps_profile_status" -ne 0 ]; then
+      echo "==> WARNING: cannot write the PowerShell \$PROFILE ($ps_profile); Windows Defender's controlled folder access may have refused it (event 1123). The other steps go on."
+      echo "==>   To finish it: turn controlled folder access off for a moment, run just deploy again, and turn it back on. just doctor (win-deploy) lists what is missing."
+    fi
     # Install the global mise toolset (ADR 0033). deploy copies the config
     # above; native Windows mise reads ~/.config/mise/config.toml (verified
     # via `mise config ls`). `-C /` scopes to the global config only.
