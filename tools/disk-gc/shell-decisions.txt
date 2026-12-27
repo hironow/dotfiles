@@ -73,7 +73,10 @@ main.go	sweep.reportModels	cleanup.ModelCacheLine(cache, folders.Measure(cache))
 main.go	sweep.reportModels	cleanup.ModelLines(models)	pingpong	The core picks the model folders, then sorts what was measured in them.
 podman.go	runnerSweep.askPodman	code != 0	branch	The exit code of Podman: what it printed before an error is no answer, and the core keeps what has none.
 podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error: an empty list would mean that no container uses an image.
-podman.go	runnerSweep.containers	podman.ReadContainer(id, s.askPodman("container", "inspect", id))	pingpong	Podman can be asked about a container only after its ID was read.
+podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error that carries its complaint: what it printed before that is no answer.
+podman.go	runnerSweep.containers	if code != 0	nesting	Every container is asked about on its own, and the first one without an answer ends the look.
+podman.go	runnerSweep.containers	podman.Failure("container inspect", problem, code)	pingpong	The core words the failure for the log; nothing is read after it.
+podman.go	runnerSweep.containers	podman.ReadContainer(id, inspected)	pingpong	Podman can be asked about a container only after its ID was read.
 podman.go	runnerSweep.mayRemoveImage	keptBy != ""	branch	Prints what the core found; the answer itself is the core's.
 podman.go	runnerSweep.podman	!s.Has("podman")	branch	A machine without Podman has nothing for this stage.
 podman.go	runnerSweep.podman	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.

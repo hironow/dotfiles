@@ -229,6 +229,21 @@ func TestAnAnswerThatCannotBeTrustedKeepsEverything(t *testing.T) {
 	}
 }
 
+func TestAContainerThatCannotBeReadSaysWhy(t *testing.T) {
+	for want, answer := range map[string]fake.Answer{
+		"failed with 125: Error: no such container": {Err: "Error: no such container\ndetails\n", Code: 125},
+		"failed with -1": {Code: -1}, // stopped at the limit, without a word
+	} {
+		h := engineHost(t, []fake.Container{container("c", "c", "running", aged)}, []fake.Image{image("a", aged)})
+		h.fakes.Answers["podman container inspect "+fake.ID("c")] = answer
+		out, code := h.run(t)
+		line := "podman: container " + fake.ID("c") + ": `podman container inspect` " + want + "; every image stays\n"
+		if code != 0 || h.left() != "container c, image a" || !strings.Contains(out, line) {
+			t.Errorf("exit %d, left %s, no %q in\n%s", code, h.left(), line, out)
+		}
+	}
+}
+
 func TestAnAnswerCountsForNothingWhenPodmanFailed(t *testing.T) {
 	for _, command := range []string{
 		"--version", "info --format json", "ps --all --quiet --no-trunc", "images --quiet --no-trunc",

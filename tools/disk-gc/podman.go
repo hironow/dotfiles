@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/folders"
@@ -71,7 +72,11 @@ func (s *runnerSweep) containers() (containers []podman.Container, err error) {
 		return nil, err
 	}
 	for _, id := range ids {
-		container, err := podman.ReadContainer(id, s.askPodman("container", "inspect", id))
+		inspected, problem, code := s.Output(podmanLimit, "podman", "container", "inspect", id)
+		if code != 0 {
+			return nil, fmt.Errorf("container %s: %w", id, podman.Failure("container inspect", problem, code))
+		}
+		container, err := podman.ReadContainer(id, inspected)
 		if err != nil {
 			return nil, err
 		}
