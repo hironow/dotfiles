@@ -38,6 +38,10 @@ func runnerGcFacts() Rule {
 		fact("test_installer_upserts_hook_without_duplicating",
 			matches(gcInstallSh, `grep -v "\^\$\{_key\}="`, `(?m)^\s*_upsert_env "\$_env" "\$_hook_key" "\$_dest"$`),
 			noLine(gcInstallSh, `^\s*(?:[^#]*[^#\w])?sed\s+-i\b`)),
+		// Without it nobody makes /run/user/<uid> after a restart of the distro,
+		// and the sweep of the rootless Podman stops without a word (#870).
+		fact("the installer lets the user of a runner linger",
+			matches(gcInstallSh, `(?m)^\s*_linger "\$_dir" \|\| _failed=1$`)),
 		fact("test_compaction_stays_advisory",
 			has(compactSh, "--shutdown"),
 			noMatch(compactSh, `(?m)^\s*[^#]*wsl\.exe --shutdown`, `(?m)^\s*[^#]*--allow-unsafe`, `(?m)^\s*[^#]*--set-sparse\s+(true|1)\b`)),

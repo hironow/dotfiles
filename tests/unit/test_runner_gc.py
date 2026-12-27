@@ -186,6 +186,48 @@ def test_the_hook_goes_on_without_its_program(tmp_path: Path) -> None:
     assert b"failed with 127" in proc.stdout
 
 
+@bashonly
+@pytest.mark.parametrize(
+    ("owner", "asked"), [("ci", ["enable-linger ci"]), ("root", [])]
+)
+def test_the_user_of_a_runner_lingers(
+    tmp_path: Path, owner: str, asked: list[str]
+) -> None:
+    """After a restart of the distro nobody logs in, so without linger there is
+    no /run/user/<uid>, and the rootless Podman of the sweep fails."""
+    calls = tmp_path / "calls"
+    calls.touch()
+    for name, body in {
+        "stat": f"echo {owner}",
+        "loginctl": f"echo \"$*\" >>'{calls}'",
+    }.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    said = _installer(
+        "_linger",
+        "/home/ci/actions-runner",
+        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert calls.read_text(encoding="utf-8").splitlines() == asked
+    assert (f"linger: {owner}" in said) == bool(asked)
+
+
+@bashonly
+def test_a_user_who_cannot_linger_is_reported(tmp_path: Path) -> None:
+    """The installer goes on with the rest, and ends with an error."""
+    for name, body in {"stat": "echo ci", "loginctl": "exit 1"}.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    said = _installer(
+        "! _linger 2>&1",
+        "/home/ci/actions-runner",
+        env={"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert "linger: cannot turn it on for ci" in said
+
+
 def _checkout_with_both_builds(tmp_path: Path) -> Path:
     """A checkout that Windows and a distro share: each made its own build."""
     installer = tmp_path / "scripts" / INSTALL.name

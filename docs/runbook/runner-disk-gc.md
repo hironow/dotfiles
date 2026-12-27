@@ -22,6 +22,7 @@ You cannot recover from that state on your own because WSL will not start to fre
 - **job-completed hook**: after every job
 - **hourly timer**: every hour (runs as root)
 - **journald cap**: bounds log growth (`RUNNER_GC_JOURNAL_MAX`, default `200M`)
+- **linger for the runner's user**: `/run/user/<uid>` is there from boot on, which rootless Podman needs (see "Podman reclamation")
 - **job `TMPDIR` on disk**: `/var/tmp/actions-runner-<user>` instead of the tmpfs `/tmp` (see "Job temporary files")
 - **`dotfiles-wsl-autostart`** (Windows logon task): restarts the distro's systemd (runner and GC timers) after reboot; logs to `%TEMP%\wsl-autostart.log`
 
@@ -70,6 +71,10 @@ Both operating systems take these steps.
 GC checks both the Podman CLI and target runtime separately and requires both to be version 5 or newer. If unavailable or version/info is unknown, it keeps Podman inventory and logs a diagnostic. It never falls back to Docker, guesses sockets, or initializes, starts, or updates machines. `version.Version` in `podman info --format json` is the target runtime version, not the CLI version. Local execution (`host.serviceIsRemote=false`) is also valid.
 
 Rootful and rootless inventories differ by owner. The root timer runs root reclamation and then re-runs reclamation as the runner directory owner (`runuser`, `HOME`, `XDG_RUNTIME_DIR`). It clears inherited `CONTAINER_HOST` and `CONTAINER_CONNECTION` so that user's connection config applies. The rootless pass covers only Podman and does not repeat workspace or apt cleanup.
+
+Rootless Podman needs `/run/user/<uid>`. Only a login session or a user manager that lingers makes it. After a restart of a WSL distro nobody logs in: the runner is a system service, and the keepalive of `dotfiles-wsl-autostart` opens no session.
+So the installer runs `loginctl enable-linger` for the user of each runner, but not for root (ADR 0111). The enabled user services of that user then start at every boot.
+When Podman itself fails, GC keeps everything and logs the exit code and what Podman complained about, such as `lstat /run/user/1000: no such file or directory`. `just doctor` in the distro reports the missing directory as `wsl-runtime-dir`.
 
 ### Deletion criteria
 

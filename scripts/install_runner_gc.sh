@@ -88,6 +88,22 @@ _runner_tmpfiles_line() {
   printf 'D %s 0700 %s %s -\n' "$(_runner_tmpdir "$1")" "$(stat -L -c '%U' "$1")" "$(stat -L -c '%G' "$1")"
 }
 
+# Rootless Podman of the runner's user needs /run/user/<uid>. Only a login
+# session or a user manager that lingers makes it, and after a restart of a WSL
+# distro nobody logs in: the runner is a system service, and the keepalive opens
+# no session. The Podman of root does not need it.
+_linger() { # <runner dir>
+  _user="$(stat -L -c '%U' "$1")"
+  if [ "$_user" != root ]; then
+    if ! loginctl enable-linger "$_user"; then
+      echo "ERROR: linger: cannot turn it on for ${_user}; rootless Podman then fails when nobody is logged in" >&2
+      return 1
+    fi
+    echo "[4/4] linger: ${_user}; the enabled services of this user now start at every boot"
+    echo "      list them as ${_user}: systemctl --user list-unit-files --state=enabled"
+  fi
+}
+
 # The unit tests source this file to call the functions above; stop here then.
 (return 0 2>/dev/null) && return 0
 
@@ -191,6 +207,7 @@ echo "[3/4] journald: SystemMaxUse=${JOURNAL_MAX}"
 # 4. runner job-completed hook ----------------------------------------------
 _hook_key="ACTIONS_RUNNER_HOOK_JOB_COMPLETED"
 _installed_hook=0
+_failed=0
 for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; do
   [ -d "$_dir" ] || continue
   [ -f "${_dir}/config.sh" ] || continue
@@ -205,6 +222,7 @@ for _dir in /home/*/actions-runner* /root/actions-runner* /opt/actions-runner*; 
   _upsert_env "$_env" TMPDIR "$_tmpdir"
   echo "[4/4] hook: ${_env} -> ${_hook_key}=${_dest}"
   echo "[4/4] tmpdir: ${_env} -> TMPDIR=${_tmpdir} (${_tmpconf})"
+  _linger "$_dir" || _failed=1
   _installed_hook=1
 done
 [ "$_installed_hook" -eq 1 ] || echo "[4/4] hook: no runner install found; skipped"
@@ -217,3 +235,7 @@ systemctl restart systemd-journald || true
 echo "--- ✅ Installed. Next run: $(systemctl list-timers runner-gc.timer --no-pager --no-legend 2>/dev/null | awk '{print $1" "$2}') ---"
 echo "NOTE: restart the runner service, while no job runs, to pick up the job hook and TMPDIR:"
 echo "      systemctl restart actions.runner.*.service"
+if [ "$_failed" -ne 0 ]; then
+  echo "ERROR: linger is still missing (see above); everything else is installed" >&2
+  exit 1
+fi

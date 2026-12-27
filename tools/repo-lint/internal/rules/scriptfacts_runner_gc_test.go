@@ -13,6 +13,7 @@ exit 0
 const installShFixture = `_dest="/usr/local/bin/runner-gc.sh"
 grep -v "^${_key}=" "$_file" > tmp
 _upsert_env "$_env" "$_hook_key" "$_dest"
+_linger "$_dir" || _failed=1
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' wsl.exe -d x -- bash /x
 powershell.exe -File install_runner_gc_win.ps1
 `
@@ -48,6 +49,7 @@ func TestRunnerGcFacts(t *testing.T) {
 		{"the launcher hands its exit code to the job", edit(w, "\n& $exe runner --job-end\nexit 0\n", "\n& $exe runner --job-end\n"), "the launcher never fails the job"},
 		{"the old line is not stripped", edit(is, `grep -v "^${_key}=" "$_file" > tmp`, `cat "$_file" > tmp`), "test_installer_upserts_hook_without_duplicating"},
 		{"the hook skips the upsert", edit(is, `_upsert_env "$_env" "$_hook_key" "$_dest"`, `echo "$_hook_key=$_dest" >>"$_env"`), "test_installer_upserts_hook_without_duplicating"},
+		{"the user of the runner does not linger", edit(is, "_linger \"$_dir\" || _failed=1\n", ""), "the installer lets the user of a runner linger"},
 		{"sed -i", edit(is, "_dest=", "sed -i 's/x/y/' .env\n_dest="), "test_installer_upserts_hook_without_duplicating"},
 		{"compaction stops WSL", edit(compactSh, "du -B1", "wsl.exe --shutdown\ndu -B1"), "test_compaction_stays_advisory"},
 		{"compaction forces sparse", edit(compactSh, "du -B1", "wsl --manage x --set-sparse true\ndu -B1"), "test_compaction_stays_advisory"},
