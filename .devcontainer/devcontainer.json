@@ -1,7 +1,7 @@
 // Dev Container Specification — https://containers.dev
 //
 // Single source of truth shared by two consumers:
-//   1. local IDE   — VS Code / Cursor / JetBrains "Reopen in Container"
+//   1. local IDE   — Cursor / JetBrains "Reopen in Container"
 //   2. CI sandbox  — host devcontainer CLI in test-just.yaml
 //
 // Trust policy (see ADR 0001):
@@ -98,23 +98,5 @@
     // a broader value like "/root" exposes too much under
     // GHSA-436v-8fw5-4mj8 / CVE-2026-35533.
     "MISE_TRUSTED_CONFIG_PATHS": "/root/dotfiles:/root/sandbox/dotfiles-fresh"
-  },
-
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "charliermarsh.ruff",
-        "timonwong.shellcheck",
-        "DavidAnson.vscode-markdownlint",
-        "skellock.just",
-        "hverlin.mise-vscode",
-        "tamasfe.even-better-toml",
-        "redhat.vscode-yaml"
-      ],
-      "settings": {
-        "terminal.integrated.defaultProfile.linux": "bash",
-        "files.eol": "\n"
-      }
-    }
   }
 }
