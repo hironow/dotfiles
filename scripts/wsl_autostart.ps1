@@ -109,8 +109,11 @@ if ($LASTEXITCODE -ne 0) {
 # --- contract: systemd must actually be up -----------------------------------
 # Without `[boot] systemd=true` in /etc/wsl.conf the distro starts, `true`
 # runs, and no service ever comes up while every log line stays green. Make
-# that a hard failure. is-system-running reports 'starting' during boot, so
-# poll briefly before judging.
+# that a hard failure. During the boot is-system-running reports
+# 'initializing', then 'starting', so poll briefly before judging. A boot that
+# still goes on after that is no failure: systemd is there, and only the
+# keepalive below keeps WSL from stopping the distro in the middle of it. The
+# units are loaded by then, so the next check works too.
 $state = ''
 foreach ($attempt in 1..12) {
     $state = (Get-CleanLines (& $WslExe -d $Distro -u root -e systemctl is-system-running 2>$null)) |
@@ -118,7 +121,9 @@ foreach ($attempt in 1..12) {
     if ($state -eq 'running' -or $state -eq 'degraded') { break }
     Start-Sleep -Seconds 5
 }
-if ($state -ne 'running' -and $state -ne 'degraded') {
+if ($state -eq 'initializing' -or $state -eq 'starting') {
+    Write-Log "WARN: systemd in '$Distro' is still booting (state: '$state') - going on, so that the keepalive lets it finish"
+} elseif ($state -ne 'running' -and $state -ne 'degraded') {
     Write-Log "FAIL: systemd is not up in '$Distro' (state: '$state') - run: just wsl-conf, then wsl --shutdown"
     exit 1
 }

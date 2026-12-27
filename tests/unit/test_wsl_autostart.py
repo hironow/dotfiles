@@ -23,8 +23,12 @@ comes back:
   (harmless) or garbles the status pipe (not harmless).
 - **systemd contract.** Without `[boot] systemd=true` the distro starts,
   `true` runs, and no service ever comes up — all green logs, no runner. The
-  payload must fail hard on `systemctl is-system-running` not reaching
-  running/degraded.
+  payload must fail hard unless `systemctl is-system-running` says that systemd
+  is up or still booting.
+- **A slow boot is no failure.** While the boot goes on, systemd says
+  `initializing` or `starting`. A payload that gives up then attaches no
+  keepalive: WSL stops the distro in the middle of its boot, and the task does
+  not run again before the next logon.
 - **Zero-match globs.** `systemctl is-active 'actions.runner.*'` exits 0
   when NO unit matches, so unit presence must be counted, not glob-checked.
 - **Exit-code purity.** A duplicate Runner.Listener (someone ran run.sh by
@@ -89,7 +93,11 @@ if ($line -like '*--list*--running*') {
     }
     exit [int]"0$($env:STUB_RUNNING_EXIT)"
 }
-if ($line -like '*is-system-running*') { 'running'; exit 0 }
+if ($line -like '*is-system-running*') {
+    if (-not $env:STUB_STATE) { 'running'; exit 0 }
+    if ($env:STUB_STATE -ne 'no answer') { $env:STUB_STATE }
+    exit 1
+}
 if ($line -like '*list-units*') { 'actions.runner.test.service loaded active running x'; exit 0 }
 if ($line -like '*keepaliv*' -and $line -like '*pgrep*') {
     if ($env:STUB_KEEPALIVE -eq '1') { exit 0 } else { exit 1 }
@@ -105,6 +113,7 @@ def _run_payload(
     *,
     stub_text: str = STUB,
     script: Path = AUTOSTART,
+    waits: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     stub = tmp_path / "wsl_stub.ps1"
     stub.write_text(stub_text, encoding="utf-8")
@@ -115,17 +124,17 @@ def _run_payload(
     overrides["STUB_LOG"] = str(log)
     # The payload logs to %TEMP%; a test must never write the real one.
     overrides["TEMP"] = overrides["TMP"] = str(tmp_path)
+    start = ["-File", str(script), "-Distro", "Ubuntu", "-WslExe", str(stub)]
+    if not waits:
+        # PowerShell takes a function before a cmdlet of the same name.
+        overrides |= {"PAYLOAD": str(script), "STUB": str(stub)}
+        payload = "& $env:PAYLOAD -Distro Ubuntu -WslExe $env:STUB"
+        start = [
+            "-Command",
+            f"function Start-Sleep {{ }}; {payload}; exit $LASTEXITCODE",
+        ]
     proc = subprocess.run(
-        [
-            str(PWSH),
-            "-NoProfile",
-            "-File",
-            str(script),
-            "-Distro",
-            "Ubuntu",
-            "-WslExe",
-            str(stub),
-        ],
+        [str(PWSH), "-NoProfile", *start],
         capture_output=True,
         text=True,
         env=overrides,
@@ -205,6 +214,30 @@ def test_duplicate_listeners_warn_but_do_not_fail(tmp_path: Path) -> None:
     proc, _ = _run_payload(tmp_path, {"STUB_LISTENERS": "3"})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "WARN" in proc.stdout
+
+
+@pwshonly
+@pytest.mark.parametrize("state", ["initializing", "starting"])
+def test_a_slow_boot_still_gets_its_keepalive(tmp_path: Path, state: str) -> None:
+    proc, calls = _run_payload(tmp_path, {"STUB_STATE": state}, waits=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "dotfiles-wsl-keepalive; while" in calls, proc.stdout
+    assert calls.count("is-system-running") > 1, "it must give the boot some time"
+    assert f"WARN: systemd in 'Ubuntu' is still booting (state: '{state}')" in (
+        proc.stdout
+    )
+    # systemd is on, so this advice would send the reader the wrong way.
+    assert "just wsl-conf" not in proc.stdout
+
+
+@pwshonly
+@pytest.mark.parametrize("state", ["no answer", "offline"])
+def test_a_distro_without_systemd_fails(tmp_path: Path, state: str) -> None:
+    proc, calls = _run_payload(tmp_path, {"STUB_STATE": state}, waits=False)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "FAIL: systemd is not up in 'Ubuntu'" in proc.stdout
+    assert "just wsl-conf" in proc.stdout
+    assert "dotfiles-wsl-keepalive; while" not in calls
 
 
 # --- behavioral: valve A, one keepalive per distro (ADR-0093 D4) -------------
