@@ -1777,8 +1777,6 @@ update-all:
     @if command -v tldr >/dev/null 2>&1; then tldr --update; else echo 'tldr not found; skip'; fi
     @echo "◆ gitignore..."
     @if command -v git >/dev/null 2>&1 && git ignore --help >/dev/null 2>&1; then git ignore --update; else echo 'git ignore helper not found; skip'; fi
-    @echo "◆ vscode extensions..."
-    @if command -v code >/dev/null 2>&1; then NODE_NO_WARNINGS=1 code --update-extensions; else echo 'code not found; skip'; fi
     @echo "◆ pi extensions..."
     @if command -v pi >/dev/null 2>&1; then pi update --extensions || echo 'WARN: pi update failed; on npm ETARGET run just harden-env (it lifts the 7-day quarantine for Pi packages) and retry'; else echo 'pi not found; skip'; fi
 
@@ -1795,8 +1793,6 @@ update-all-safe:
     @if command -v tldr >/dev/null 2>&1; then tldr --update; else echo 'tldr not found; skip'; fi
     @echo "◆ gitignore..."
     @if command -v git >/dev/null 2>&1 && git ignore --help >/dev/null 2>&1; then git ignore --update; else echo 'git ignore helper not found; skip'; fi
-    @echo "◆ vscode extensions..."
-    @if command -v code >/dev/null 2>&1; then NODE_NO_WARNINGS=1 code --update-extensions; else echo 'code not found; skip'; fi
     @echo "◆ pi extensions..."
     @if command -v pi >/dev/null 2>&1; then pi update --extensions || echo 'WARN: pi update failed; on npm ETARGET run just harden-env (it lifts the 7-day quarantine for Pi packages) and retry'; else echo 'pi not found; skip'; fi
 
@@ -2230,8 +2226,7 @@ prune-retired-cdr-symlinks:
 # ADR 0044: remove the Python tools the uv + ruff + ty trio retired -- mypy /
 # pyright executables (pyright as a rogue npm global), `uv tool` mypy / ruff,
 # Homebrew ruff / pyright, mise ruff / ty versions the config no longer pins.
-# `just doctor` lists them under `python-retired`; the mypy VS Code extension is
-# reported but left to the editor. Linewise like the recipe above.
+# `just doctor` lists them under `python-retired`. Linewise like the recipe above.
 [doc('Remove the Python tools the uv + ruff + ty trio retired')]
 [group('setup')]
 prune-retired-python-tools: doctor-build

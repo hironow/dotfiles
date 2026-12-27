@@ -230,7 +230,7 @@ The operator authenticates each CLI once per container.
 If the clone has `.git`, `postCreateCommand` installs hk hooks via `just install-hooks`.
 
 - Claude Code: `/devcontainer`
-- VS Code / Cursor: `Reopen in Container` via the Dev Containers extension
+- Cursor: `Reopen in Container` via the Dev Containers extension
 - JetBrains: `File > Remote Development > Dev Containers`
 
 ## MCP
@@ -266,16 +266,6 @@ cd tools/simple-server && sudo mise x -- go run main.go   # Verify HTTPS respons
 
 ```bash
 git config --global pull.rebase true   # Avoid merge commits on pull
-```
-
-### VS Code tunnel on WSL
-
-```bash
-curl -Lk 'https://code.visualstudio.com/sha/download?build=stable&os=cli-alpine-x64' -o vscode_cli.tar.gz
-tar -xzf vscode_cli.tar.gz && mv code ~/.local/bin/code-cli
-~/.local/bin/code-cli tunnel user login
-code-cli tunnel --accept-server-license-terms --name test-my-wsl   # Initial check
-code-cli tunnel service install && code-cli tunnel status
 ```
 
 ### Preventing reads of dotenvx keys without sudo
