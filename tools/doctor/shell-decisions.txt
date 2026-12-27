@@ -9,12 +9,11 @@ aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would 
 aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
-aitools.go	doctor.copies	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
-aitools.go	doctor.copies	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
-aitools.go	doctor.copies	copies.First()	pingpong	The copy that a shell would run is asked for its version once the copies are known.
-aitools.go	doctor.copies	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
-aitools.go	doctor.copies	if err == nil && info.Executable	nesting	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
-aitools.go	doctor.copies	range aitools.FileNames(tool)	nesting	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.everyOnPath	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.everyOnPath	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
+aitools.go	doctor.everyOnPath	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.everyOnPath	if err == nil && info.Executable	nesting	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
+aitools.go	doctor.everyOnPath	range aitools.FileNames(tool)	nesting	The core says which names to look for, and which of the files found are one copy.
 aitools.go	doctor.filesOf	if info.Exists && !info.IsDir	nesting	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
 aitools.go	doctor.filesOf	info.Exists && !info.IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.
 aitools.go	doctor.foldersOf	d.look(filepath.Join(place, name)).IsDir	branch	The core names the places; only the disk knows what stands there, and what is of the other kind does not count.

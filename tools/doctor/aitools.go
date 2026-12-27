@@ -60,6 +60,14 @@ func (d *doctor) aiTools() aitools.Facts {
 
 // copies are those of a tool on PATH, and the one mise would run.
 func (d *doctor) copies(tool string) aitools.Copies {
+	copies := aitools.Copies{Paths: d.everyOnPath(tool), MiseWhich: d.ask("mise", "which", tool)}
+	copies.Version = d.ask(copies.First(), "--version")
+	return copies
+}
+
+// everyOnPath are all copies of a tool on PATH, in its order, and not only
+// the first one, which this shell would run.
+func (d *doctor) everyOnPath(tool string) []string {
 	var files []string
 	for _, folder := range filepath.SplitList(d.env("PATH")) {
 		for _, name := range aitools.FileNames(tool) {
@@ -70,9 +78,7 @@ func (d *doctor) copies(tool string) aitools.Copies {
 			}
 		}
 	}
-	copies := aitools.Copies{Paths: aitools.Distinct(d.host, files), MiseWhich: d.ask("mise", "which", tool)}
-	copies.Version = d.ask(copies.First(), "--version")
-	return copies
+	return aitools.Distinct(d.host, files)
 }
 
 func (d *doctor) miseConfig() aitools.MiseConfig {

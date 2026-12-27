@@ -4,7 +4,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
@@ -88,7 +87,7 @@ func (c Copies) findings(host machine.Host, name, pkg string) []machine.Finding 
 
 // version is the version that the first copy says it has, or nothing.
 func (c Copies) version() string {
-	return regexp.MustCompile(`\d+\.\d+\.\d+`).FindString(c.Version.Said())
+	return c.Version.Version()
 }
 
 func (c Copies) shown() string {
@@ -118,7 +117,7 @@ func (f Facts) rtkExtension() []machine.Finding {
 		return fine
 	}
 	fix := "just rtk-pi-refresh"
-	switch slices.Compare(numbers(installed), numbers(vendored)) {
+	switch machine.CompareVersions(installed, vendored) {
 	case 0:
 		return fine
 	case -1:
@@ -127,13 +126,4 @@ func (f Facts) rtkExtension() []machine.Finding {
 		fix = "mise up rtk"
 	}
 	return one(report.Warn, name, RtkExtension+" is from rtk "+vendored+", installed is "+installed+": "+fix)
-}
-
-func numbers(version string) []int {
-	var numbers []int
-	for part := range strings.SplitSeq(version, ".") {
-		number, _ := strconv.Atoi(part) // the pattern lets only digits through
-		numbers = append(numbers, number)
-	}
-	return numbers
 }
