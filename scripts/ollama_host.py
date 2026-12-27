@@ -405,12 +405,15 @@ def backend_owned(data: dict) -> bool:
     )
 
 
-def windows_findings(data: dict) -> list[tuple[str, str, str]]:
-    rows = []
-    roots = data.get("full_paths") or [data.get("full_dir", "")]
-    listeners = data.get("listeners", [])
-    owners = {row.get("pid") for row in listeners}
-    duplicates = list(data.get("duplicates", []))
+def _canonical_roots(data: dict) -> list[str]:
+    return data.get("full_paths") or [data.get("full_dir", "")]
+
+
+def _other_installations(data: dict) -> list[str]:
+    """Every Ollama on Windows that is not Scoop extras/ollama-full."""
+    roots = _canonical_roots(data)
+    owners = {row.get("pid") for row in data.get("listeners", [])}
+    others = list(data.get("duplicates", []))
     for process in data.get("processes", []):
         path = process.get("path", "")
         if (
@@ -418,7 +421,23 @@ def windows_findings(data: dict) -> list[tuple[str, str, str]]:
             and not any(_inside(path, root) for root in roots)
             and not (process.get("trusted_shim") and process.get("pid") not in owners)
         ):
-            duplicates.append("running outside canonical full: " + path)
+            others.append("running outside canonical full: " + path)
+    return others
+
+
+def _exposed_listener(data: dict) -> bool:
+    return any(
+        not _loopback(row.get("address", ""))
+        for row in data.get("listeners", [])
+        if not _tailnet_forward(row)
+    )
+
+
+def windows_findings(data: dict) -> list[tuple[str, str, str]]:
+    rows = []
+    roots = _canonical_roots(data)
+    listeners = data.get("listeners", [])
+    duplicates = _other_installations(data)
     good_install = (
         data.get("full_dir") and data.get("full_bucket") == "extras" and not duplicates
     )
@@ -483,11 +502,7 @@ def windows_findings(data: dict) -> list[tuple[str, str, str]]:
                 "declared tailnet-only Tailscale forward of 11434 (no Funnel) is not a second backend",
             )
         )
-    exposed = data.get("conflicting_config", False) or any(
-        not _loopback(row.get("address", ""))
-        for row in listeners
-        if not _tailnet_forward(row)
-    )
+    exposed = data.get("conflicting_config", False) or _exposed_listener(data)
     rows.append(
         (
             "ERR" if exposed else "OK",
@@ -582,11 +597,8 @@ def _shared_loopback_row(
     )
 
 
-def wsl_findings(
-    data: dict,
-    windows_version: str | None = None,
-    windows_owned: bool | None = None,
-) -> list[tuple[str, str, str]]:
+def _wsl_copy_findings(data: dict) -> list[tuple[str, str, str]]:
+    """What WSL must never hold: an Ollama of its own, or models."""
     rows = []
     native = data.get("native", []) + data.get("services", [])
     rows.append(
@@ -606,6 +618,15 @@ def wsl_findings(
                 "WSL model storage exists; Windows must own model/authentication state (no automatic deletion)",
             )
         )
+    return rows
+
+
+def wsl_findings(
+    data: dict,
+    windows_version: str | None = None,
+    windows_owned: bool | None = None,
+) -> list[tuple[str, str, str]]:
+    rows = _wsl_copy_findings(data)
     if data.get("networking_mode", "nat") != "nat":
         rows.append(_shared_loopback_row(data, windows_version, windows_owned))
         # Nothing in WSL may listen; any listener is already an error above.
