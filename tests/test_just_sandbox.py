@@ -682,6 +682,17 @@ def devcontainer_session():
         config["containerEnv"][RUN_NONCE_ENV] = run_id
         config.setdefault("runArgs", []).append(f"--label={RUN_LABEL}={run_id}")
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        if "CONTAINERS_CONF_OVERRIDE" not in env:
+            # `devcontainer up` starts `podman events` and `podman run` together
+            # and waits, with no limit, for the start event. While the journal
+            # is not cached, the journald reader is ready too late and misses
+            # it. The file log is on tmpfs, so its reader is ready in time.
+            # The snapshot keeps this file as long as its containers exist.
+            events_conf = snapshot / ".devcontainer/podman-events.conf"
+            events_conf.write_text(
+                '[engine]\nevents_logger = "file"\n', encoding="utf-8"
+            )
+            env["CONTAINERS_CONF_OVERRIDE"] = str(events_conf)
         common = [
             "--workspace-folder",
             str(snapshot),

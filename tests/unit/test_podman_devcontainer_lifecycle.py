@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -496,6 +497,46 @@ def test_fresh_build_actual_up_exec_and_exact_owned_cleanup(runtime):
     assert ["podman", "rm", "-f", CONTAINER_ID] in commands
     assert ["podman", "untag", IMAGE_ID, state["tag"]] in commands
     assert not any("rmi" in cmd or "prune" in cmd for cmd in commands)
+
+
+def _container_conf_seen_by_up(module, monkeypatch):
+    """What the override file holds at the moment `devcontainer up` starts."""
+    process = module._run
+    seen = []
+
+    def run(cmd, **kwargs):
+        if cmd[:2] == ["devcontainer", "up"]:
+            path = Path(kwargs["env"]["CONTAINERS_CONF_OVERRIDE"])
+            seen.append((path, tomllib.loads(path.read_text(encoding="utf-8"))))
+        return process(cmd, **kwargs)
+
+    monkeypatch.setattr(module, "_run", run)
+    return seen
+
+
+def test_up_waits_for_the_start_event_in_a_file_log(runtime, monkeypatch):
+    module, _, _ = runtime
+    monkeypatch.delenv("CONTAINERS_CONF_OVERRIDE", raising=False)
+    seen = _container_conf_seen_by_up(module, monkeypatch)
+    with module.devcontainer_session():
+        pass
+    [(path, conf)] = seen
+    assert conf == {"engine": {"events_logger": "file"}}
+    assert not path.exists()
+
+
+def test_up_keeps_the_container_conf_override_of_the_operator(
+    runtime, monkeypatch, tmp_path
+):
+    module, _, _ = runtime
+    own = tmp_path / "operator.conf"
+    own.write_text('[engine]\nevents_logger = "none"\n', encoding="utf-8")
+    monkeypatch.setenv("CONTAINERS_CONF_OVERRIDE", str(own))
+    seen = _container_conf_seen_by_up(module, monkeypatch)
+    with module.devcontainer_session():
+        pass
+    assert seen == [(own, {"engine": {"events_logger": "none"}})]
+    assert own.exists()
 
 
 @pytest.mark.parametrize(
