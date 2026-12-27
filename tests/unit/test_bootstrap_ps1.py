@@ -1,7 +1,9 @@
 """Exercise bootstrap authorization with stubbed commands; nothing is deployed.
 
 An existing checkout needs the expected origin. Only a stricter execution policy
-may be lowered to CurrentUser RemoteSigned (ADR-0039).
+may be lowered to CurrentUser RemoteSigned (ADR-0039). The justfile of the
+checkout names the oldest `just` it accepts; with an older one no recipe runs, so
+the chain must not start.
 """
 
 from __future__ import annotations
@@ -101,7 +103,14 @@ function global:cmd {
 function global:just {
     if (($args -join ' ') -ne '--version') { throw 'UNEXPECTED just' }
     $global:LASTEXITCODE = 0
-    'just 1.59.0'
+    "just $($global:S.just)"
+}
+function global:Get-Content {
+    [CmdletBinding()]
+    param([string]$LiteralPath, [switch]$Raw)
+    if ($LiteralPath -notlike '*dotfiles?justfile') { throw "UNEXPECTED Get-Content $LiteralPath" }
+    Record 'Get-Content the justfile'
+    $global:S.justfile
 }
 function global:Test-Path {
     param([Parameter(Position = 0)][string]$Path)
@@ -120,7 +129,7 @@ function global:git {
 foreach ($n in @('Invoke-RestMethod', 'Invoke-Expression', 'Invoke-WebRequest', 'winget', 'Start-Process')) {
     Set-Item -Path "function:global:$n" -Value ([scriptblock]::Create("throw 'UNEXPECTED $n'"))
 }
-foreach ($n in @('Get-Command', 'podman', 'Get-ItemProperty', 'Get-ExecutionPolicy', 'Set-ExecutionPolicy', 'cmd', 'just', 'Test-Path', 'git', 'Invoke-RestMethod', 'Invoke-Expression', 'winget', 'Start-Process')) {
+foreach ($n in @('Get-Command', 'podman', 'Get-ItemProperty', 'Get-ExecutionPolicy', 'Set-ExecutionPolicy', 'cmd', 'just', 'Get-Content', 'Test-Path', 'git', 'Invoke-RestMethod', 'Invoke-Expression', 'winget', 'Start-Process')) {
     $c = Microsoft.PowerShell.Core\Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue
     if (-not $c -or $c.Module) { throw "SHADOW FAILED $n" }
 }
@@ -148,6 +157,8 @@ def run_bootstrap(
     cloned: bool = True,
     policy: str = "RemoteSigned",
     developer: int | None = 1,
+    just: str = "1.59.0",
+    justfile: str = 'set minimum-version := "1.59.0"\n',
 ) -> list[str]:
     """Run `script` (bootstrap.ps1 or a copy) and return the calls it made."""
     assert PWSH is not None
@@ -159,6 +170,8 @@ def run_bootstrap(
                 "cloned": cloned,
                 "policy": policy,
                 "developer": developer,
+                "just": just,
+                "justfile": justfile,
             }
         ),
         encoding="utf-8",
@@ -256,3 +269,44 @@ def test_a_strict_policy_is_lowered_to_remotesigned_for_the_user(
 @needs_pwsh
 def test_an_open_policy_is_left_alone(tmp_path: Path) -> None:
     check_open_policy_is_left_alone(tmp_path, BOOTSTRAP)
+
+
+@needs_pwsh
+@pytest.mark.parametrize(
+    ("needed", "just", "goes_on"),
+    [
+        ("1.59.0", "1.58.0", False),
+        ("1.59.0", "1.59.0", True),
+        ("1.59.0", "1.60.0", True),
+        ("1.9.0", "1.10.0", True),
+        ("2.0.0", "1.59.0", False),
+    ],
+)
+def test_the_justfile_says_how_old_just_may_be(
+    tmp_path: Path, needed: str, just: str, goes_on: bool
+) -> None:
+    justfile = f'# a comment\r\nset minimum-version := "{needed}"\r\n'
+    calls = run_bootstrap(
+        tmp_path, BOOTSTRAP, origin=OURS, just=just, justfile=justfile
+    )
+    if goes_on:
+        assert calls[-1] == "stopped at the Git Bash step", calls
+        return
+    assert calls[-1].startswith("error: "), calls
+    for part in (just, needed, "scoop update just"):
+        assert part in calls[-1]
+    assert "cmd /c scoop prefix git" not in calls, "the chain must not start"
+
+
+@needs_pwsh
+def test_a_new_machine_is_judged_by_the_justfile_it_cloned(tmp_path: Path) -> None:
+    calls = run_bootstrap(tmp_path, BOOTSTRAP, origin=OURS, cloned=False)
+    clone = next(i for i, call in enumerate(calls) if call.startswith("git clone "))
+    assert calls.index("Get-Content the justfile") > clone, calls
+    assert calls[-1] == "stopped at the Git Bash step", calls
+
+
+@needs_pwsh
+def test_an_old_checkout_that_names_no_version_must_be_pulled(tmp_path: Path) -> None:
+    calls = run_bootstrap(tmp_path, BOOTSTRAP, origin=OURS, justfile="default:\n")
+    assert calls[-1].startswith("error: ") and "pull" in calls[-1], calls

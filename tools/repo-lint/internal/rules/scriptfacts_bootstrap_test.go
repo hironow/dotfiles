@@ -9,7 +9,6 @@ import (
 // tests read only the code.
 const bootstrapFixture = `param([string]$SourceHost = $(if ($env:DOTFILES_HOST) { $env:DOTFILES_HOST } else { 'windows' }))
 $RepoUrl = 'https://github.com/hironow/dotfiles.git'
-$MinJust = [version]'1.51'
 function Update-PathFromRegistry {
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $registry = [Environment]::ExpandEnvironmentVariables("$machine")
@@ -27,6 +26,7 @@ cmd /c "scoop install $($missingTools -join ' ')"
 cmd /c 'scoop update just'
 # Never git@github.com here; the Submodule step is the operator's.
 $origin = git -C $RepoDir remote get-url origin
+if ($justfile -notmatch '(?m)^set minimum-version := "([0-9.]+)"') { throw 'no minimum-version' }
 $gitPrefix = cmd /c 'scoop prefix git' 2>$null
 if ($LASTEXITCODE -eq 0 -and $gitPrefix) { $bashCandidates += (Join-Path $gitPrefix 'bin\bash.exe') }
 & $gitBash -lc "cd ~/dotfiles && just $Recipe"
@@ -50,7 +50,7 @@ func TestBootstrapFacts(t *testing.T) {
 		{"a lone CR ends a comment", edit(b, "$origin = git", "# explanation\rgit submodule update --init\n$origin = git"), "test_no_submodule_update"},
 		{"Git Bash runs as a non-login shell", edit(b, "-lc", "-c"), "test_invokes_git_bash_as_login_shell"},
 		{"Git Bash is found from the shim", edit(b, "cmd /c 'scoop prefix git'", "Split-Path (Get-Command git).Source"), "test_resolves_git_bash_via_scoop_prefix"},
-		{"an old just passes", edit(b, "'1.51'", "'1.40'"), "test_gates_on_minimum_just_version"},
+		{"the floor of just is a second copy", edit(b, "if ($justfile -notmatch '(?m)^set minimum-version := \"([0-9.]+)\"')", "# minimum-version\nif ($justVersion -lt '1.51')"), "test_gates_on_minimum_just_version"},
 		{"pwsh is not in the base set", edit(b, ", 'pwsh')", ")"), "test_base_tool_set_membership"},
 		{"every tool is reinstalled", edit(b, "Get-Command $_", "Get-Command git"), "test_installs_only_missing_tools"},
 		{"the execution policy is left to chance", edit(b, "$policy = Get-ExecutionPolicy -Scope CurrentUser\n", ""), "test_handles_execution_policy"},

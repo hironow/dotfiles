@@ -23,7 +23,7 @@ func bootstrapFacts() Rule {
 		fact("test_no_submodule_update", onBootstrapCode(lacksFold(bootstrapPs1, "submodule"))),
 		fact("test_invokes_git_bash_as_login_shell", matches(bootstrapPs1, `bash\.exe`), has(bootstrapPs1, "-lc")),
 		fact("test_resolves_git_bash_via_scoop_prefix", has(bootstrapPs1, "scoop prefix git")),
-		fact("test_gates_on_minimum_just_version", has(bootstrapPs1, "scoop update just"), matches(bootstrapPs1, `1\.51`)),
+		fact("test_gates_on_minimum_just_version", has(bootstrapPs1, "scoop update just"), onBootstrapCode(matches(bootstrapPs1, `-notmatch '.*minimum-version`))),
 		fact("test_base_tool_set_membership", baseToolSet, onBootstrapCode(has(bootstrapPs1, "scoop install"))),
 		fact("test_installs_only_missing_tools", onBootstrapCode(matches(bootstrapPs1, `Get-Command\s+\$_`))),
 		fact("test_handles_execution_policy", has(bootstrapPs1, "ExecutionPolicy")),

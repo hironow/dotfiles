@@ -30,7 +30,6 @@ $ErrorActionPreference = 'Stop'
 
 $RepoUrl = 'https://github.com/hironow/dotfiles.git'
 $RepoDir = Join-Path $HOME 'dotfiles'
-$MinJust = [version]'1.51'
 
 function Write-Step([string]$msg) { Write-Host "==> $msg" }
 function Write-Warn2([string]$msg) { Write-Host "WARN $msg" -ForegroundColor Yellow }
@@ -234,18 +233,15 @@ if ($missingTools.Count -gt 0) {
 
 # A stale scoop just resolves bash to WSL (<=1.45) and rejects this repo's
 # justfile attributes; refresh the scoop copy when scoop owns one (even if a
-# newer mise just currently shadows it), then gate hard on whatever wins PATH.
+# newer mise just currently shadows it). The gate on whatever wins PATH comes
+# after the clone, because the justfile says how old just may be.
 $null = cmd /c 'scoop prefix just' 2>$null
 if ($LASTEXITCODE -eq 0) {
     cmd /c 'scoop update just'
     if ($LASTEXITCODE -ne 0) {
-        Write-Warn2 'just update via scoop reported errors - relying on the version gate below.'
+        Write-Warn2 'just update via scoop reported errors - relying on the version gate after the clone.'
     }
     Update-PathFromRegistry
-}
-$justVersion = [version]((just --version) -replace '[^0-9.]', '')
-if ($justVersion -lt $MinJust) {
-    throw "just $justVersion < $MinJust - update failed; remove and reinstall just via scoop, then re-run."
 }
 
 # --- 3. repo ---------------------------------------------------------------
@@ -260,6 +256,17 @@ if (-not (Test-Path (Join-Path $RepoDir '.git'))) {
         throw "$RepoDir exists but origin is '$origin' (expected hironow/dotfiles) - refusing to deploy from it."
     }
     Write-Step "Using existing clone at $RepoDir (not pulling; your tree is yours)"
+}
+
+# An older just runs no recipe of this justfile, so the chain could not start.
+$justfile = Get-Content -Raw -LiteralPath (Join-Path $RepoDir 'justfile')
+if ($justfile -notmatch '(?m)^set minimum-version := "([0-9.]+)"') {
+    throw "$RepoDir\justfile names no minimum-version - pull main there, then re-run."
+}
+$minJust = [version]$Matches[1]
+$justVersion = [version]((just --version) -replace '[^0-9.]', '')
+if ($justVersion -lt $minJust) {
+    throw "just $justVersion < $minJust (minimum-version of the justfile) - run: cmd /c scoop update just. If scoop's copy is new enough, remove the older one that PATH finds first. Then re-run."
 }
 
 # --- 4. Git Bash -----------------------------------------------------------
