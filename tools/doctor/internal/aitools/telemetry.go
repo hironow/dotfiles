@@ -16,6 +16,7 @@ import (
 const (
 	rtkSwitch    = "RTK_TELEMETRY_DISABLED"
 	beaconSwitch = "HEADROOM_BEACON"
+	doNotTrack   = "DO_NOT_TRACK"
 )
 
 // TelemetryOff are the variables that turn the telemetry of rtk and headroom
@@ -23,7 +24,7 @@ const (
 // tools honour. Its beacon sends on any value but "off", so neither stands in
 // for the other.
 func TelemetryOff() []string {
-	return []string{rtkSwitch + "=1", beaconSwitch + "=off", "DO_NOT_TRACK=1"}
+	return []string{rtkSwitch + "=1", beaconSwitch + "=off", doNotTrack + "=1"}
 }
 
 // TelemetryVariables are the names of TelemetryOff.
@@ -61,8 +62,19 @@ func (f Facts) telemetry(claude []settings) []machine.Finding {
 		places = append(places, fmt.Sprintf("%d Claude home(s)", len(claude)))
 	}
 	if f.Host.OS == machine.Windows {
-		if missing := lacking(f.UserEnv); len(missing) > 0 {
+		missing := lacking(f.UserEnv)
+		// harden-env writes DO_NOT_TRACK only where the User has none (ADR-0110).
+		own := slices.ContainsFunc(f.UserEnv, func(pair string) bool {
+			return strings.HasPrefix(pair, doNotTrack+"=") && pair != doNotTrack+"=1"
+		})
+		if own {
+			missing = slices.DeleteFunc(missing, func(pair string) bool { return pair == doNotTrack+"=1" })
+		}
+		if len(missing) > 0 {
 			gaps = append(gaps, "Windows User env lacks "+strings.Join(missing, ", ")+" (just harden-env)")
+		}
+		if own {
+			gaps = append(gaps, "Windows User env has its own "+doNotTrack+", which just harden-env leaves alone (delete the variable first to get "+doNotTrack+"=1 back)")
 		}
 		places = append(places, "the Windows User env")
 	}

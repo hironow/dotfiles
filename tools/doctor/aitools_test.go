@@ -166,6 +166,11 @@ func TestOnWindowsTheRegistryAndTheGitBashAreReadToo(t *testing.T) {
 		}
 	}
 
+	r.registry.Set(port.User, "DO_NOT_TRACK", "")
+	if want := "Windows User env has its own DO_NOT_TRACK"; !slices.ContainsFunc(tooling(r), func(line report.Line) bool { return strings.Contains(line.Detail, want) }) {
+		t.Errorf("an empty DO_NOT_TRACK: nothing says %q", want)
+	}
+
 	if got, err := r.gitBashToSet(); err != nil || got != bash {
 		t.Errorf("harden-env should set %q, %v; want %q", got, err, bash)
 	}

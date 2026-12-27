@@ -309,6 +309,30 @@ func TestTheTelemetryIsOffInEveryPlace(t *testing.T) {
 	}
 }
 
+// harden-env writes DO_NOT_TRACK only where the User has none, so doctor sends
+// nobody there to change a value.
+func TestADoNotTrackThatThePersonSetIsNotSentToHardenEnv(t *testing.T) {
+	const kept = "Windows User env has its own DO_NOT_TRACK, which just harden-env leaves alone (delete the variable first to get DO_NOT_TRACK=1 back)"
+	for name, c := range map[string]struct {
+		userEnv []string
+		want    string
+	}{
+		"empty":   {[]string{"RTK_TELEMETRY_DISABLED=1", "HEADROOM_BEACON=off", "DO_NOT_TRACK="}, "WARN telemetry - " + kept},
+		"zero":    {[]string{"RTK_TELEMETRY_DISABLED=1", "HEADROOM_BEACON=off", "DO_NOT_TRACK=0"}, "WARN telemetry - " + kept},
+		"not set": {[]string{"RTK_TELEMETRY_DISABLED=1", "HEADROOM_BEACON=off"}, "WARN telemetry - Windows User env lacks DO_NOT_TRACK=1 (just harden-env)"},
+		"with another gap": {
+			[]string{"RTK_TELEMETRY_DISABLED=1", "HEADROOM_BEACON=", "DO_NOT_TRACK=0"},
+			"WARN telemetry - Windows User env lacks HEADROOM_BEACON=off (just harden-env); " + kept,
+		},
+	} {
+		facts := complete()
+		facts.Host.OS, facts.UserEnv = machine.Windows, c.userEnv
+		if got := shown(aitools.Report(facts)); !slices.Contains(got, c.want) {
+			t.Errorf("%s: it does not say %q:\n%s", name, c.want, strings.Join(got, "\n"))
+		}
+	}
+}
+
 func TestTheToolsAreAskedAboutTheirOwnTelemetry(t *testing.T) {
 	rtk := func(answer machine.Answer) func(*aitools.Facts) {
 		return func(f *aitools.Facts) { f.RtkTelemetry = answer }

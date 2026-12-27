@@ -44,8 +44,8 @@ func (d *doctor) aiTools() aitools.Facts {
 		Jev: d.ask(d.path(aitools.Jev(d.host)), "facts", "--json", "--source", d.path(aitools.JevSource)),
 	}
 	for _, name := range aitools.TelemetryVariables() {
-		value, _, err := d.persisted.Get(port.User, name)
-		if err != nil {
+		value, set, err := d.persisted.Get(port.User, name)
+		if err != nil || !set {
 			continue // The check says that the switch is not there.
 		}
 		facts.UserEnv = append(facts.UserEnv, name+"="+value)
