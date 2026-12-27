@@ -57,6 +57,90 @@ build_doctor() {
     echo "==> WARN: doctor-build failed; run 'just doctor-build' after resolving the error"
 }
 
+ps_marker_end="# <<< end dotfiles managed block <<<"
+
+# PowerShell 7 $PROFILE managed blocks, in the profile $1: the
+# Microsoft.PowerShell_profile.ps1 pwsh actually loads — not always under
+# $HOME/Documents (OneDrive redirects it; scripts/ps_profile_lib.sh).
+deploy_ps_profile() {
+  local ps_profile="$1" ps_mise_marker_begin ps_marker_begin ps_corepack_marker_begin ps_jev_marker_begin
+  mkdir -p "$(dirname "$ps_profile")"
+  touch "$ps_profile"
+  # Activate mise before starship. Replace stale blocks for the CI guard (ADR-0086),
+  # but never rewrite an unclosed block: it may contain user settings.
+  ps_mise_marker_begin="# >>> dotfiles managed block: mise activate >>>"
+  if ps_profile_mise_unclosed "$ps_profile"; then
+    echo "==> WARNING: PowerShell \$PROFILE has '${ps_mise_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
+  elif ! grep -qF "$ps_mise_marker_begin" "$ps_profile"; then
+    { printf '\n'; ps_profile_mise_block; } >> "$ps_profile"
+    echo "==> PowerShell \$PROFILE updated with mise-activate block"
+  elif ps_profile_mise_stale "$ps_profile"; then
+    ps_profile_mise_upgrade "$ps_profile"
+    echo "==> PowerShell \$PROFILE mise-activate block rewritten in place (ADR 0086)"
+  else
+    echo "==> PowerShell \$PROFILE mise-activate block already current (skip)"
+  fi
+  # starship init block (ADR 0022), after mise activate. Profiles deployed
+  # with the old order carry it first, where it silently skips unless mise's
+  # shims are on the persisted PATH (runner hosts only); blocks already
+  # present are never rewritten, so drop it here to re-append it below.
+  if ps_profile_starship_before_mise "$ps_profile"; then
+    ps_profile_drop_block "$ps_profile" 'starship init'
+    echo "==> PowerShell \$PROFILE starship-init block moved after mise activate"
+  fi
+  ps_marker_begin="# >>> dotfiles managed block: starship init >>>"
+  if grep -qF "$ps_marker_begin" "$ps_profile"; then
+    echo "==> PowerShell \$PROFILE starship-init block already present (skip)"
+  else
+    {
+      printf '\n%s\n' "$ps_marker_begin"
+      # shellcheck disable=SC2016  # literal backticks: written verbatim into $PROFILE
+      printf '# Managed by `just deploy` (see ADR 0022). Edits inside this block are overwritten on next deploy.\n'
+      printf 'if (Get-Command starship -ErrorAction SilentlyContinue) {\n'
+      printf '    Invoke-Expression (&starship init powershell)\n'
+      printf '}\n'
+      printf '%s\n' "$ps_marker_end"
+    } >> "$ps_profile"
+    echo "==> PowerShell \$PROFILE updated with starship-init block"
+  fi
+  # PowerShell 7 $PROFILE — mise node corepack carve-out (Windows; ADR
+  # 0031). mise's global `[settings.node] corepack = true` runs corepack
+  # during `mise install node`, throwing `EPERM ...\Program Files\nodejs\
+  # pnpx.CMD` on Windows; since `mise exec` installs missing tools first,
+  # that blocks every mise-wrapped recipe. Node is bun-only on Windows
+  # (ADR 0027), so export MISE_NODE_COREPACK=0. Its own managed block
+  # (fresh marker) appends even on hosts that already carry the starship
+  # (0022) / mise-activate (0024) blocks.
+  ps_corepack_marker_begin="# >>> dotfiles managed block: mise node corepack >>>"
+  if grep -qF "$ps_corepack_marker_begin" "$ps_profile"; then
+    echo "==> PowerShell \$PROFILE mise-corepack block already present (skip)"
+  else
+    {
+      printf '\n%s\n' "$ps_corepack_marker_begin"
+      # shellcheck disable=SC2016  # literal backticks + PowerShell $env: syntax, both written verbatim
+      printf '# Managed by `just deploy`. Edits inside this block are overwritten on next deploy.\n'
+      # shellcheck disable=SC2016  # $env: is PowerShell syntax for the target $PROFILE, not a shell expansion
+      printf '$env:MISE_NODE_COREPACK = "0"\n'
+      printf '%s\n' "$ps_marker_end"
+    } >> "$ps_profile"
+    echo "==> PowerShell \$PROFILE updated with mise-corepack block"
+  fi
+  # Opt-in Jev commands (j-cc, j-pi) for the next PowerShell session. Keep the
+  # key out of this profile; the operator supplies TYPESAFE_API_KEY as an env
+  # var (or ~/.config/jev/env). The block is rewritten on every deploy, so a rename
+  # reaches profiles that already carry it.
+  ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"
+  if ps_profile_jev_unclosed "$ps_profile"; then
+    echo "==> WARNING: PowerShell \$PROFILE has '${ps_jev_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
+  else
+    if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
+      ps_profile_drop_block "$ps_profile" 'Jev launchers'
+    fi
+    { printf '\n'; ps_profile_jev_block; } >> "$ps_profile"
+    echo "==> PowerShell \$PROFILE updated with Jev launchers"
+  fi
+}
+
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "==> Deploy dotfiles (windows subset)..."
@@ -66,72 +150,8 @@ case "$(uname -s)" in
     cp -f ~/dotfiles/dump/gitignore-global ~/.config/git/ignore
     mkdir -p ~/.config/mise
     cp -f ~/dotfiles/config/mise/config.toml ~/.config/mise/config.toml
-    # PowerShell 7 $PROFILE managed blocks. The Microsoft.PowerShell_profile.ps1
-    # pwsh actually loads — not always under $HOME/Documents (OneDrive
-    # redirects it; scripts/ps_profile_lib.sh).
     ps_profile="$(resolve_ps_profile)"
-    ps_marker_end="# <<< end dotfiles managed block <<<"
-    mkdir -p "$(dirname "$ps_profile")"
-    touch "$ps_profile"
-    # Activate mise before starship. Replace stale blocks for the CI guard (ADR-0086),
-    # but never rewrite an unclosed block: it may contain user settings.
-    ps_mise_marker_begin="# >>> dotfiles managed block: mise activate >>>"
-    if ps_profile_mise_unclosed "$ps_profile"; then
-      echo "==> WARNING: PowerShell \$PROFILE has '${ps_mise_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
-    elif ! grep -qF "$ps_mise_marker_begin" "$ps_profile"; then
-      { printf '\n'; ps_profile_mise_block; } >> "$ps_profile"
-      echo "==> PowerShell \$PROFILE updated with mise-activate block"
-    elif ps_profile_mise_stale "$ps_profile"; then
-      ps_profile_mise_upgrade "$ps_profile"
-      echo "==> PowerShell \$PROFILE mise-activate block rewritten in place (ADR 0086)"
-    else
-      echo "==> PowerShell \$PROFILE mise-activate block already current (skip)"
-    fi
-    # starship init block (ADR 0022), after mise activate. Profiles deployed
-    # with the old order carry it first, where it silently skips unless mise's
-    # shims are on the persisted PATH (runner hosts only); blocks already
-    # present are never rewritten, so drop it here to re-append it below.
-    if ps_profile_starship_before_mise "$ps_profile"; then
-      ps_profile_drop_block "$ps_profile" 'starship init'
-      echo "==> PowerShell \$PROFILE starship-init block moved after mise activate"
-    fi
-    ps_marker_begin="# >>> dotfiles managed block: starship init >>>"
-    if grep -qF "$ps_marker_begin" "$ps_profile"; then
-      echo "==> PowerShell \$PROFILE starship-init block already present (skip)"
-    else
-      {
-        printf '\n%s\n' "$ps_marker_begin"
-        # shellcheck disable=SC2016  # literal backticks: written verbatim into $PROFILE
-        printf '# Managed by `just deploy` (see ADR 0022). Edits inside this block are overwritten on next deploy.\n'
-        printf 'if (Get-Command starship -ErrorAction SilentlyContinue) {\n'
-        printf '    Invoke-Expression (&starship init powershell)\n'
-        printf '}\n'
-        printf '%s\n' "$ps_marker_end"
-      } >> "$ps_profile"
-      echo "==> PowerShell \$PROFILE updated with starship-init block"
-    fi
-    # PowerShell 7 $PROFILE — mise node corepack carve-out (Windows; ADR
-    # 0031). mise's global `[settings.node] corepack = true` runs corepack
-    # during `mise install node`, throwing `EPERM ...\Program Files\nodejs\
-    # pnpx.CMD` on Windows; since `mise exec` installs missing tools first,
-    # that blocks every mise-wrapped recipe. Node is bun-only on Windows
-    # (ADR 0027), so export MISE_NODE_COREPACK=0. Its own managed block
-    # (fresh marker) appends even on hosts that already carry the starship
-    # (0022) / mise-activate (0024) blocks.
-    ps_corepack_marker_begin="# >>> dotfiles managed block: mise node corepack >>>"
-    if grep -qF "$ps_corepack_marker_begin" "$ps_profile"; then
-      echo "==> PowerShell \$PROFILE mise-corepack block already present (skip)"
-    else
-      {
-        printf '\n%s\n' "$ps_corepack_marker_begin"
-        # shellcheck disable=SC2016  # literal backticks + PowerShell $env: syntax, both written verbatim
-        printf '# Managed by `just deploy`. Edits inside this block are overwritten on next deploy.\n'
-        # shellcheck disable=SC2016  # $env: is PowerShell syntax for the target $PROFILE, not a shell expansion
-        printf '$env:MISE_NODE_COREPACK = "0"\n'
-        printf '%s\n' "$ps_marker_end"
-      } >> "$ps_profile"
-      echo "==> PowerShell \$PROFILE updated with mise-corepack block"
-    fi
+    deploy_ps_profile "$ps_profile"
     # Install the global mise toolset (ADR 0033). deploy copies the config
     # above; native Windows mise reads ~/.config/mise/config.toml (verified
     # via `mise config ls`). `-C /` scopes to the global config only.
@@ -143,20 +163,6 @@ case "$(uname -s)" in
       MISE_NODE_COREPACK=0 mise -C / install || echo "==> WARN: global mise tool install incomplete; re-run 'MISE_NODE_COREPACK=0 mise -C / install' (needs network; may need 'mise trust')"
     else
       echo "==> mise not on PATH; skipping global tool install (install mise via scoop, then re-run 'just deploy')"
-    fi
-    # Opt-in Jev commands (j-cc, j-pi) for the next PowerShell session. Keep the
-    # key out of this profile; the operator supplies TYPESAFE_API_KEY as an env
-    # var (or ~/.config/jev/env). The block is rewritten on every deploy, so a rename
-    # reaches profiles that already carry it.
-    ps_jev_marker_begin="# >>> dotfiles managed block: Jev launchers >>>"
-    if ps_profile_jev_unclosed "$ps_profile"; then
-      echo "==> WARNING: PowerShell \$PROFILE has '${ps_jev_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
-    else
-      if grep -qF "$ps_jev_marker_begin" "$ps_profile"; then
-        ps_profile_drop_block "$ps_profile" 'Jev launchers'
-      fi
-      { printf '\n'; ps_profile_jev_block; } >> "$ps_profile"
-      echo "==> PowerShell \$PROFILE updated with Jev launchers"
     fi
     if command -v mise >/dev/null 2>&1; then
       (export MISE_NODE_COREPACK=0 && run_agent_steps)
