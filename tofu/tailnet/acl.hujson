@@ -24,12 +24,16 @@
   //                         The host those proxies read is a shared machine
   //                         that stays logged in as its user, so no tag stands
   //                         for it: a tag would remove that identity.
+  //   tag:army              a private stack's machine that answers the owner's
+  //                         devices and calls nobody on the tailnet. So it is
+  //                         the source of no rule: default deny covers it.
   "tagOwners": {
     "tag:owner":            ["autogroup:admin"],
     "tag:steiner":          ["autogroup:admin"],
     "tag:steiner-upstream": ["autogroup:admin"],
     "tag:max-operator":     ["autogroup:admin"],
     "tag:max-egress":       ["tag:max-operator"],
+    "tag:army":             ["autogroup:admin"],
   },
 
   // ----- groups --------------------------------------------------------

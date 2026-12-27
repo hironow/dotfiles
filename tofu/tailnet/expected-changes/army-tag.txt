@@ -1,0 +1,7 @@
+# The reviewed change list for tag:army.
+# tag:army joins the tag owners, and only an admin may give it. It stands in no
+# rule, so a machine that carries it reaches nothing on the tailnet. Nothing
+# else changes. Read the policy's diff in the plan itself: this list names the
+# resource, not what changed inside it.
+#   just tailnet-plan && just tailnet-plan-summary --expect-changes expected-changes/army-tag.txt
+~ tailscale_acl.this

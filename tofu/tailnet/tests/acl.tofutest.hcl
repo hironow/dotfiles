@@ -181,3 +181,17 @@ run "the_policy_in_state_wins_over_the_console" {
     error_message = "overwrite_existing_content must be true, or an apply stalls on any edit made in the admin console."
   }
 }
+
+run "the_army_calls_nobody" {
+  command = plan
+
+  assert {
+    condition     = strcontains(tailscale_acl.this.acl, "\"tag:army\":             [\"autogroup:admin\"]")
+    error_message = "tag:army must exist, and only an admin may give it."
+  }
+
+  assert {
+    condition     = length(regexall("\"tag:army", tailscale_acl.this.acl)) == 1
+    error_message = "tag:army must stand in no rule: a program that runs under it must not reach another device."
+  }
+}
