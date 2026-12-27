@@ -1,7 +1,7 @@
 # 0049. headroom is mandatory base tooling: MCP in every home, the j-cc proxy as its canary, telemetry off
 
 **Date:** 2026-10-01
-**Status:** Accepted; partly superseded by [0108](./0108-rtk-and-headroom-are-optional.md) ("mandatory", and the proxy on every `j-cc` launch) (operator directive, 2026-09-29; integration and egress
+**Status:** Accepted; partly superseded by [0108](./0108-rtk-and-headroom-are-optional.md) ("mandatory", and the proxy on every `j-cc` launch) and [0110](./0110-harden-env-keeps-the-users-do-not-track.md) (`DO_NOT_TRACK` in the persisted Windows User env) (operator directive, 2026-09-29; integration and egress
 decided 2026-09-29, canary mechanism revised 2026-10-01).
 
 ## Context
