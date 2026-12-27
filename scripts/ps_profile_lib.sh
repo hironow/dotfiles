@@ -161,11 +161,6 @@ ps_profile_jev_state() {
   _ps_profile_block_state "$1" 'Jev launchers' "$(ps_profile_jev_block)"
 }
 
-# Succeeds when $1's Jev block has no end marker, like ps_profile_mise_unclosed.
-ps_profile_jev_unclosed() {
-  [ "$(ps_profile_jev_state "$1")" = unclosed ]
-}
-
 # Succeeds when $1 holds a closed mise block that differs from the current one.
 ps_profile_mise_stale() {
   [ "$(ps_profile_mise_state "$1")" = stale ]
