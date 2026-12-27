@@ -133,6 +133,7 @@ and what outlived it.
 | 0106 | [リポジトリの独自ツールを、やさしいものから順に Go へ移す](./0106-move-the-repository-tools-to-go.md) | Accepted (2026-12-23; partly supersedes [0052](./0052-renew-global-agent-instructions.md): D1 and D2, for this repository's own tools) | 2026-12-23 | `scripts/`、`tools/`、`justfile`、`docs/plan/go-cli-migration.md` |
 | 0107 | [Retire remember from the shared Claude plugin set](./0107-retire-remember-from-the-shared-plugins.md) | Accepted (2026-12-25); partial supersession of 0057 (D3, remember) | 2026-12-25 | `dump/harness/claude-plugins.json` |
 | 0108 | [rtk and headroom are optional, and the headroom proxy is off by default](./0108-rtk-and-headroom-are-optional.md) | Accepted (2026-12-27); partial supersession of 0047 (decision 1) and 0049 ("mandatory", the proxy by default) | 2026-12-27 | `tools/jev/internal/proxy/proxy.go`, `tools/jev/headroom.go`, `ROOT_AGENTS_docs_agents_rtk.md`, `ROOT_AGENTS_docs_agents_headroom.md` |
+| 0109 | [Only a machine that declares Ollama is held to the Ollama setup](./0109-only-a-declared-machine-is-held-to-the-ollama-setup.md) | Accepted (2026-12-27) | 2026-12-27 | `scripts/ollama_host.py`, `tests/unit/test_ollama_host.py`, `docs/runbook/ollama-windows-wsl.md` |
 
 ## Reading order for newcomers
 
@@ -271,3 +272,4 @@ and what outlived it.
 - 2026-12-25: Accepted [ADR-0107](./0107-retire-remember-from-the-shared-plugins.md) as written. ADR-0057 D3 is partly superseded (remember); its status line says so.
 - 2026-12-25: 所有者の指示で、dev container のテストを PR で走らせるのをやめた（[ADR-0089](./0089-dev-container-tests-off-pull-requests.md) の D1 のうち、PR の部分）。[ADR-0105](./0105-dotfiles-lands-changes-through-a-commit-queue.md) の D3 が決めた形を、commit queue の導入より先に効かせた。main への push と手動の実行は残る。0089 と [ADR-0085](./0085-slim-prek-hooks-to-check-only-guards.md) の状態の行も直した。
 - 2026-12-27: Accepted [ADR-0108](./0108-rtk-and-headroom-are-optional.md) ([issue #865](https://github.com/hironow/dotfiles/issues/865)). rtk and headroom are no longer mandatory, and `j-cc` and `j-pi` use the headroom proxy only with `JEV_HEADROOM=on`. The status lines of 0047 and 0049 say so.
+- 2026-12-27: Accepted [ADR-0109](./0109-only-a-declared-machine-is-held-to-the-ollama-setup.md) ([issue #860](https://github.com/hironow/dotfiles/issues/860)). `just doctor` holds only a machine that declares Ollama to the Ollama setup; other copies and exposure stay errors everywhere. It decides what ADR-0099 D4 left open.

@@ -5,6 +5,30 @@ Keep models and credentials on the Windows side as well.
 Do not install Scoop's CLI edition `main/ollama`, the WinGet edition, the standalone installer, or the WSL Linux edition alongside it.
 Installation on Linux without WSL and on macOS is unchanged.
 
+## Declare that a machine uses Ollama
+
+Only a machine that declares it has to have Ollama installed, running, and shared with WSL ([ADR-0109](../adr/0109-only-a-declared-machine-is-held-to-the-ollama-setup.md)).
+Declare it once, on the Windows side; WSL follows:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\dotfiles" | Out-Null
+New-Item -ItemType File -Force "$env:USERPROFILE\.config\dotfiles\ollama-enabled" | Out-Null
+```
+
+The file counts by being there; delete it to take the declaration back.
+A host with the `ollama-tailnet-forward` declaration below needs no second file.
+
+Without a declaration, `just doctor` says so in one INFO line and does not judge `OLLAMA_HOST`: the machine may be a client of an Ollama elsewhere.
+It still reports:
+
+- ERR for another copy of Ollama on Windows, a copy or models in WSL, and a listener outside loopback.
+- WARN when Ollama serves anyway: declare the machine, or stop Ollama.
+- WARN when the WSL bridge is left from earlier. It takes port 11434 on Windows too, through `wslrelay.exe`. Remove it inside WSL:
+
+```bash
+systemctl --user disable --now ollama-windows-bridge.service
+```
+
 ## Windows setup
 
 `dump/windows/scoop.json` declares `ollama-full`.
@@ -17,6 +41,8 @@ scoop install extras/ollama-full
 uv run scripts/ollama_host.py --setup
 just doctor
 ```
+
+Declare the machine first (above); otherwise the doctor does not check that the setup is complete.
 
 Configure the full Windows Ollama app to own `127.0.0.1:11434` on Windows.
 Do not bind to `0.0.0.0` or the WSL gateway, and do not add firewall exceptions or portproxy rules.
@@ -147,6 +173,7 @@ The tailnet ACL (`tofu/tailnet/acl.hujson`) permits Funnel on no machine.
 ## Doctor check scope
 
 `just doctor` calls `scripts/ollama_host.py --check`.
+The list below is for a declared machine; the section on the declaration says what is left without one.
 Checks are read-only and never remediate or start services.
 Because the Windows inspection script exceeds the Windows command-line length limit (32,767 characters), it is piped to PowerShell via stdin.
 

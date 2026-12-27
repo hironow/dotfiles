@@ -117,7 +117,7 @@ It is safe to run repeatedly; when done, open a new pwsh (where `$PROFILE` takes
 - **`just deploy` (Windows)**: Copies `starship.toml`, `gitignore-global`, and `config/mise/config.toml`, writes pwsh `$PROFILE` (`mise activate`, `starship init`, `MISE_NODE_COREPACK=0`, `j-cc` / `j-pi`), installs mise tools and Pi extensions, and loads `aliases.gitconfig` via `[include]`.
 - **`just harden-env` (Windows)**: Also configures `%APPDATA%\uv\uv.toml`, Git `usr\bin` and `cmd` in User PATH, telemetry-disabling environment variables, and `CLAUDE_CODE_GIT_BASH_PATH` when needed (details: [`docs/runbook/windows-host.md`](./docs/runbook/windows-host.md)).
 - **Scoop**: Records packages in `dump/<host>/scoop.json` and restores them with `just add-scoop`.
-- **Ollama**: On machines with both Windows and WSL, standardize on Windows Scoop `extras/ollama-full`. WSL uses a loopback bridge or shared loopback and does not keep a Linux binary or models. `just doctor` detects configuration violations (details: [`docs/runbook/ollama-windows-wsl.md`](./docs/runbook/ollama-windows-wsl.md)).
+- **Ollama**: On machines with both Windows and WSL, standardize on Windows Scoop `extras/ollama-full`; only a machine that declares its use has to have it. WSL uses a loopback bridge or shared loopback and does not keep a Linux binary or models. `just doctor` detects configuration violations (details: [`docs/runbook/ollama-windows-wsl.md`](./docs/runbook/ollama-windows-wsl.md)).
 
 After setting up SSH keys, switch the remote to SSH and fetch submodules.
 Because `.gitmodules` sets `update = none` on all submodules so Dependabot clones do not stall on them, pass `--checkout` when fetching.
