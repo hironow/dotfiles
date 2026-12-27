@@ -4,7 +4,8 @@ Read this when you run shell commands through `rtk`, check its token savings,
 or debug output that looks filtered when you did not expect it.
 
 `rtk` is a CLI proxy that cuts command output to save tokens (up to 90% of bash
-output). It is **mandatory base tooling**, and you cannot opt out (dotfiles ADR 0047).
+output). It is installed everywhere and its hooks are on by default, but it is
+not mandatory (dotfiles ADR 0108): `rtk proxy <cmd>` runs one command unfiltered.
 Each agent reaches it in one of these ways:
 
 - **Claude Code and Codex**: a PreToolUse hook (`rtk` of the `agent-hook`

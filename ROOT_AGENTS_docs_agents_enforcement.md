@@ -58,7 +58,7 @@ the program's, with the script in parentheses.
   also unwraps `rtk` (including `rtk proxy|run|err|test|summary|smart <cmd>`) so
   `rtk pnpm install` is blocked like `pnpm install`.
 - `rtk` (`rtk-hook-claude.sh` / `rtk-hook-codex.sh`; Bash): wraps `rtk hook` for
-  the mandatory output proxy (dotfiles ADR 0047). Fails open (`exit 0` on error).
+  the output proxy (dotfiles ADR 0047). Fails open (`exit 0` on error).
   For Claude it strips `permissionDecision`, so rewritten commands keep the
   normal permission flow; for Codex it forwards it, because Codex reads it only
   as the carrier of the rewrite and grants no approval with it. Details:

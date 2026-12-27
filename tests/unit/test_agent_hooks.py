@@ -122,14 +122,14 @@ def test_corepack_enable_is_allowed(tmp_path: Path) -> None:
     assert _run_hook("corepack enable", tmp_path) == EXIT_ALLOW
 
 
-# --- rtk, the mandatory output proxy, is a wrapper too (ADR 0047) -----------
+# --- rtk, the output proxy, is a wrapper too (ADR 0047) -----------
 #
 # rtk proxies commands (`rtk pnpm install`) and also runs arbitrary ones through
 # `proxy`/`run`/`err`/`test`/`summary`/`smart`. Its PreToolUse hook rewrites bare
 # commands into that form by default, so agents see the prefix constantly.
 # Measured before this was handled: `rtk pnpm install`, `rtk proxy pnpm install`,
 # `rtk err pip install foo` and `rtk make --version` all returned EXIT_ALLOW —
-# the ban was one prefix away. rtk is mandatory base tooling, so this is a known
+# the ban was one prefix away. rtk is on every machine, so this is a known
 # wrapper, not the accepted long tail enforcement.md describes.
 
 

@@ -1,7 +1,7 @@
 # 0047. rtk is mandatory base tooling and dotfiles owns its Claude hook
 
 **Date:** 2026-09-29
-**Status:** Accepted (operator directive, 2026-09-29). The decision below stands;
+**Status:** Accepted (operator directive, 2026-09-29); partly superseded by [0108](./0108-rtk-and-headroom-are-optional.md) (decision 1, "mandatory"). The rest of the decision below stands;
 its description of what rtk answers is corrected for 0.50.0 by
 [0049](./0049-headroom-mandatory-base-tooling.md) ("Superseding note on ADR
 0047") — rtk no longer sends `permissionDecision` for every rewrite, and the

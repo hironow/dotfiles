@@ -508,7 +508,7 @@ def test_missing_layers_noop(workspace: dict[str, Path]) -> None:
 # now has a dotfiles-managed replacement (hooks/rtk-hook-claude.sh), and
 # leaving both in place means rtk rewrites git again and the worktree carve-out
 # never fires. Retirement must also be repeatable, because rtk's installer can
-# re-add the entry on the next upgrade (rtk is mandatory base tooling, ADR 0047).
+# re-add the entry on the next upgrade (dotfiles owns the hook, ADR 0047).
 
 
 STRAY_RTK_BLOCK = {
