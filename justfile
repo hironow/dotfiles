@@ -921,7 +921,9 @@ dump:
     # skip the Brewfile dump with a WARN instead of aborting under `set -eu`.
     # Mirrors the Windows-subset branch, which already guards scoop/jq.
     if command -v brew >/dev/null 2>&1; then
-      rm -f "./dump/$host/Brewfile" && (cd "./dump/$host" && brew bundle dump)
+      # --no-vscode: Homebrew asks any editor on PATH (code, cursor, ...) for its
+      # extensions, and a restore would install VS Code to hold them.
+      rm -f "./dump/$host/Brewfile" && (cd "./dump/$host" && brew bundle dump --no-vscode)
     else
       echo "==> WARN: brew not on PATH; skipping Brewfile dump (dump/$host/Brewfile left as-is)" >&2
     fi

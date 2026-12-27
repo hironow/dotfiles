@@ -182,3 +182,21 @@ def test_a_dump_that_cannot_write_keeps_the_previous_record(sandbox: dict) -> No
     done = _run(sandbox, "dump", GCLOUD_OUT="alpha\\n")
     assert done.returncode != 0
     assert _record(sandbox).read_text(encoding="utf-8") == "core\nkubectl\n"
+
+
+def test_dump_leaves_the_extensions_of_an_editor_out(sandbox: dict) -> None:
+    # Homebrew asks any editor it finds, `cursor` too, and writes `vscode`
+    # lines. A restore from them installs VS Code on a machine without it.
+    brew = sandbox["repo"].parent / "bin/brew"
+    brew.write_text(
+        "#!/bin/sh\n"
+        '[ "$1 $2" = "bundle dump" ] || exit 1\n'
+        "echo 'brew \"jq\"' > Brewfile\n"
+        'case " $* " in *" --no-vscode "*) ;; *) echo \'vscode "a.b"\' >> Brewfile ;; esac\n',
+        encoding="utf-8",
+    )
+    brew.chmod(0o755)
+    done = _run(sandbox, "dump", GCLOUD_OUT="alpha\\n")
+    assert done.returncode == 0, done.stderr
+    record = sandbox["repo"] / "dump/testhost/Brewfile"
+    assert record.read_text(encoding="utf-8") == 'brew "jq"\n'
