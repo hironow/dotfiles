@@ -15,6 +15,7 @@ const (
 	// Windows takes both slashes, and only these work in a test on Linux too.
 	windowsHome = "C:/Users/x"
 	gitCurrent  = `C:\Users\x\scoop\apps\git\current`
+	gitVersion  = `C:\Users\x\scoop\apps\git\2.56.1`
 	// registry is what PowerShell prints for the Machine PATH.
 	registry = "[Environment]::GetEnvironmentVariable('Path','Machine')"
 )
@@ -37,13 +38,13 @@ func TestAWindowsHostThatIsDeployedHasNothingToWarnAbout(t *testing.T) {
 		// Another program's shim shadows nothing.
 		windowsHome + "/AppData/Local/Microsoft/WinGet/Links/ffmpeg.exe": "",
 	})
-	// The junction leads to the versioned folder, and the PATH names both.
-	r.files.Link(`C:\git-junction\bin`, gitCurrent+`\bin`)
-	path := `C:\git-junction\bin;C:\Windows\System32;` + gitCurrent + `\usr\bin;` + gitCurrent + `\cmd`
+	// The PATH names the junction of scoop, and git the versioned folder.
+	r.files.Link(gitCurrent, gitVersion)
+	path := gitCurrent + `\bin;C:\Windows\System32;` + gitCurrent + `\usr\bin;` + gitCurrent + `\cmd`
 	r.commands.Install("powershell.exe", fake.Reply{Stdout: path + "\r\n"})
 	// The fake finds git at a path that says nothing about an install, as a
 	// scoop shim does.
-	r.commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/current/mingw64/libexec/git-core\n"})
+	r.commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/2.56.1/mingw64/libexec/git-core\n"})
 	r.commands.Install("bash", fake.Reply{Stdout: profileAnswer})
 	for _, name := range []string{"jq", "shellcheck", "mise"} {
 		r.commands.Install(name, fake.Reply{})
@@ -51,8 +52,8 @@ func TestAWindowsHostThatIsDeployedHasNothingToWarnAbout(t *testing.T) {
 	byName := linesOf(r.doctor)
 	for name, text := range map[string]string{
 		"win-machine-path": "System32",
-		"win-cygpath":      gitCurrent + `\usr\bin`,
-		"win-git-cmd":      gitCurrent + `\cmd`,
+		"win-cygpath":      gitVersion + `\usr\bin`,
+		"win-git-cmd":      gitVersion + `\cmd`,
 		"win-bash-shadow":  `before System32`,
 		"win-deploy":       "in sync",
 		"win-uv-hardening": "quarantine active",
@@ -64,6 +65,17 @@ func TestAWindowsHostThatIsDeployedHasNothingToWarnAbout(t *testing.T) {
 	if lines := byName["win-git-install"]; lines != nil {
 		t.Errorf("win-git-install = %v, want no line for an install that was found", lines)
 	}
+}
+
+func TestAGitThatNamesItsLinkIsTheOneOnThePath(t *testing.T) {
+	t.Parallel()
+	r := windowsRig(nil)
+	r.files.Link(gitCurrent, gitVersion)
+	r.commands.Install("powershell.exe", fake.Reply{Stdout: gitCurrent + `\usr\bin;` + gitVersion + `\cmd` + "\r\n"})
+	r.commands.Install("git", fake.Reply{Stdout: "C:/Users/x/scoop/apps/git/current/mingw64/libexec/git-core\n"})
+	byName := linesOf(r.doctor)
+	wants(t, byName, "win-cygpath", report.OK, `\usr\bin`)
+	wants(t, byName, "win-git-cmd", report.OK, `\cmd`)
 }
 
 func TestAWinGetCopyOfAManagedCliIsNamed(t *testing.T) {

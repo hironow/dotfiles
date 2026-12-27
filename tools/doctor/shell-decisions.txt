@@ -165,6 +165,13 @@ internal/system/system.go	Files.Stat	!info.IsDir() && (runtime.GOOS == "windows"
 internal/system/system.go	Files.Stat	info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows"	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
 internal/system/system.go	Files.Stat	runtime.GOOS == "windows" || info.Mode()&0o111 != 0	branch	Windows has no execute permission; elsewhere the file's mode says whether it can run.
+internal/system/system.go	Files.Target	!found	branch	Without another junction in the path, EvalSymlinks does the rest.
+internal/system/system.go	Files.Target	if !found	nesting	Without another junction in the path, EvalSymlinks does the rest.
+internal/system/system.go	throughJunction	err == nil && info.Mode()&fs.ModeIrregular != 0	branch	A junction is a link that EvalSymlinks does not follow; its mode and what it says are the only signs.
+internal/system/system.go	throughJunction	if err == nil && info.Mode()&fs.ModeIrregular != 0	nesting	A junction is a link that EvalSymlinks does not follow; its mode and what it says are the only signs.
+internal/system/system.go	throughJunction	if parent == folder	nesting	The walk over the parents ends at the root of the volume.
+internal/system/system.go	throughJunction	info.Mode()&fs.ModeIrregular != 0	branch	A junction is a link that EvalSymlinks does not follow; its mode and what it says are the only signs.
+internal/system/system.go	throughJunction	parent == folder	branch	The walk over the parents ends at the root of the volume.
 leftovers.go	doctor.npmRogue	!where.Found	branch	Without mise there is no node version to look through.
 leftovers.go	doctor.npmRogue	npmrogue.Places(nodes)	pingpong	The core reads where the node versions are, and names the places to look at once they are listed.
 leftovers.go	doctor.pythonRetired	pythonretired.Executables()	pingpong	The core names the commands to look for, and judges once everything was looked at.
@@ -187,5 +194,6 @@ leftovers.go	pruner.stands	err != nil || !folder.IsDir	branch	Nothing stands in 
 leftovers.go	pruner.stands	err != nil || slices.Contains(names, path.Base(place))	branch	A link that leads nowhere is not there when the disk follows it, but its folder lists it.
 main.go	run	diagnosis.Findings(d.facts())	pingpong	The core parses the arguments before the machine is read, and judges the machine afterwards.
 windows.go	doctor.powershell	d.has("powershell.exe")	branch	PATH is asked first; a broken one still leaves the place that Windows keeps.
-windows.go	doctor.windows	winhost.Entries(facts.MachinePath)	pingpong	The core splits the PATH that PowerShell printed; only the disk knows where each entry leads.
+windows.go	doctor.windows	root != ""	branch	The core reads the root out of what git said; only the disk knows where it leads, and no root leads nowhere.
+windows.go	doctor.windows	winhost.GitRoot(facts.Git, d.ask("git", "--exec-path"))	pingpong	The core reads the root out of what git said; only the disk knows where it leads, and no root leads nowhere.
 windows.go	doctor.wslProbe	machine.RootOf(distro, d.ask("wsl.exe", "-d", distro, "-e", "findmnt", "-no", "FSTYPE,OPTIONS", "/"))	pingpong	The core reads which distros run, and only those are asked about their root.

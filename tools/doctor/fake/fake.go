@@ -146,8 +146,12 @@ func (f *Files) follow(name string, walked int) (string, error) {
 	return tidy, nil
 }
 
+// Target answers a path of Windows with the slashes that it came with.
 func (f *Files) Target(name string) (string, error) {
 	target, err := f.follow(name, 0)
+	if ofWindows(name) {
+		return strings.ReplaceAll(target, "/", `\`), err
+	}
 	return filepath.FromSlash(target), err
 }
 
@@ -208,7 +212,7 @@ func (f *Files) below(folder, name string) (string, error) {
 	if info, err := f.Stat(root); err != nil || !info.IsDir {
 		return "", fmt.Errorf("%s: %w", folder, fs.ErrNotExist)
 	}
-	direct := path.Join(root, clean(name))
+	direct := path.Join(root, filepath.ToSlash(name))
 	if place, err := f.place(direct); err != nil || place != direct || direct == root || !filepath.IsLocal(name) {
 		return "", fmt.Errorf("%s: a link on the way, or not below %s", name, folder)
 	}
@@ -218,7 +222,16 @@ func (f *Files) below(folder, name string) (string, error) {
 // clean makes one name of the ways to write a path: Windows takes both
 // slashes.
 func clean(name string) string {
+	if ofWindows(name) {
+		name = strings.ReplaceAll(name, `\`, "/")
+	}
 	return path.Clean(filepath.ToSlash(name))
+}
+
+// ofWindows says whether a path starts at a drive and has backslashes. A test
+// of Windows runs on Linux too, where filepath takes a backslash for a letter.
+func ofWindows(name string) bool {
+	return len(name) > 1 && name[1] == ':' && strings.Contains(name, `\`)
 }
 
 func (f *Files) ReadFile(name string) ([]byte, error) {

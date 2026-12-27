@@ -9,17 +9,17 @@ import (
 
 // Facts is what the shell read on a native Windows host.
 type Facts struct {
-	// PersistedPath is the User and the Machine PATH that the registry keeps,
-	// as PowerShell printed them, and MachinePath the Machine one alone.
-	PersistedPath machine.Answer
-	MachinePath   machine.Answer
-	// PathEntries are the entries of the Machine PATH and where they lead.
+	// PersistedPath has the entries of the User and the Machine PATH that the
+	// registry keeps, and where they lead.
+	PersistedPath []PathEntry
+	// MachinePath is the Machine PATH alone, as PowerShell printed it, and
+	// PathEntries its entries.
+	MachinePath machine.Answer
 	PathEntries []PathEntry
-	// Git is the git on PATH, and GitExecPath the answer of
-	// `git --exec-path`.
-	Git         string
-	GitExecPath machine.Answer
-	Wsl         machine.WslProbe
+	// Git is the git on PATH, and GitRoot where its install really is.
+	Git     string
+	GitRoot string
+	Wsl     machine.WslProbe
 	// Profile is the answer of scripts/ps_profile_facts.sh.
 	Profile machine.Answer
 	// AppData is where Windows keeps the settings of programs. UvToml says
@@ -53,22 +53,20 @@ func Report(facts Facts) []machine.Finding {
 }
 
 func (f Facts) git() []machine.Finding {
-	root := gitRoot(f.Git, f.GitExecPath)
-	if root == "" {
-		return GitInstall(f.Git, root)
+	if f.GitRoot == "" {
+		return GitInstall(f.Git, f.GitRoot)
 	}
-	persisted := pathOf(f.PersistedPath)
 	return slices.Concat(
-		Cygpath(persisted, root+`\usr\bin`),
-		GitCmd(persisted, root+`\cmd`),
-		BashShadow(f.PathEntries, root+`\bin`),
+		Cygpath(f.PersistedPath, f.GitRoot),
+		GitCmd(f.PersistedPath, f.GitRoot),
+		BashShadow(f.PathEntries, f.GitRoot+`\bin`),
 	)
 }
 
-// gitRoot is the Git for Windows install that owns the git on PATH. The path
+// GitRoot is the Git for Windows install that owns the git on PATH. The path
 // of a shim (scoop's, for one) says nothing about the install, so that git
-// says where its own programs are.
-func gitRoot(git string, execPath machine.Answer) string {
+// says where its own programs are: execPath is its answer to --exec-path.
+func GitRoot(git string, execPath machine.Answer) string {
 	if root := GitRootFrom(git); root != "" {
 		return root
 	}

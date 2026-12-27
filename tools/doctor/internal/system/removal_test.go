@@ -3,6 +3,7 @@ package system_test
 import (
 	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -38,6 +39,8 @@ func TestTheFakeRemovesWhatTheDiskRemoves(t *testing.T) {
 		"nothing in no folder":            {below("gone/x"), false, nil},
 		"through a link out":              {below("linked/x"), true, nil},
 		"over the folder":                 {below("../out/x"), true, nil},
+		"over the folder, as on Windows":  {below(`..\out/x`), runtime.GOOS == "windows", nil},
+		"over the folder, from a drive":   {below(`C:\..\..\out/x`), runtime.GOOS == "windows", nil},
 		"the folder itself":               {below("."), true, nil},
 		"an absolute name":                {below("/20/codex"), true, nil},
 		"an absolute name in the folder":  {func(r port.Removal, in string) error { return r.RemoveBelow(in, in+"/20/codex") }, true, nil},

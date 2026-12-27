@@ -52,42 +52,58 @@ func MachinePath(path string) []machine.Finding {
 // Cygpath reports whether the persisted PATH reaches Git's usr\bin, which is
 // where cygpath lives. just needs it for every shebang recipe, and a
 // PowerShell session sees only the persisted PATH.
-func Cygpath(persistedPath, usrBin string) []machine.Finding {
-	if contains(persistedPath, usrBin) {
-		return one(report.OK, "win-cygpath", "persisted PATH reaches "+usrBin)
+func Cygpath(persistedPath []PathEntry, gitRoot string) []machine.Finding {
+	const usrBin = `\usr\bin`
+	if reaches(persistedPath, gitRoot+usrBin) {
+		return one(report.OK, "win-cygpath", "persisted PATH reaches "+gitRoot+usrBin)
 	}
 	return one(report.Warn, "win-cygpath",
-		"just shebang recipes fail from PowerShell (cygpath not on persisted PATH)",
-		"    Fix: just harden-env   (or run in PowerShell, then open a new session:)",
-		"    [Environment]::SetEnvironmentVariable('Path', ([Environment]::GetEnvironmentVariable('Path','User')"+
-			".TrimEnd(';') + ';"+usrBin+"'), 'User')")
+		"just shebang recipes fail from PowerShell (cygpath not on persisted PATH)", appendToUserPath(gitRoot, usrBin)...)
 }
 
 // GitCmd reports whether the persisted PATH reaches Git\cmd, where git.exe
 // itself lives. usr\bin passing says nothing about git: without Git\cmd every
 // fresh non-Git-Bash session has no git at all.
-func GitCmd(persistedPath, gitCmd string) []machine.Finding {
-	if contains(persistedPath, gitCmd) {
-		return one(report.OK, "win-git-cmd", "persisted PATH reaches "+gitCmd)
+func GitCmd(persistedPath []PathEntry, gitRoot string) []machine.Finding {
+	const cmd = `\cmd`
+	if reaches(persistedPath, gitRoot+cmd) {
+		return one(report.OK, "win-git-cmd", "persisted PATH reaches "+gitRoot+cmd)
 	}
 	return one(report.Warn, "win-git-cmd",
-		`fresh (non-Git-Bash) sessions have no git (Git\cmd not on persisted PATH)`,
+		`fresh (non-Git-Bash) sessions have no git (Git\cmd not on persisted PATH)`, appendToUserPath(gitRoot, cmd)...)
+}
+
+// appendToUserPath is the advice for a folder of Git that no entry reaches.
+func appendToUserPath(gitRoot, folder string) []string {
+	return []string{
 		"    Fix: just harden-env   (or run in PowerShell, then open a new session:)",
-		"    [Environment]::SetEnvironmentVariable('Path', ([Environment]::GetEnvironmentVariable('Path','User')"+
-			".TrimEnd(';') + ';"+gitCmd+"'), 'User')")
+		"    [Environment]::SetEnvironmentVariable('Path', ([Environment]::GetEnvironmentVariable('Path','User')" +
+			".TrimEnd(';') + ';" + lasting(gitRoot) + folder + "'), 'User')",
+	}
 }
 
-// contains compares two Windows paths the way Windows does: case does not
+// lasting names an install of Git so that an update keeps the name: scoop
+// removes apps\git\<old version>, and leads apps\git\current to the new one.
+func lasting(gitRoot string) string {
+	above := gitRoot[:strings.LastIndex(gitRoot, `\`)+1]
+	if !strings.HasSuffix(strings.ToLower(above), `\apps\git\`) {
+		return gitRoot
+	}
+	return above + "current"
+}
+
+// reaches says whether an entry of a PATH leads to a folder.
+func reaches(entries []PathEntry, folder string) bool {
+	return slices.ContainsFunc(entries, func(entry PathEntry) bool { return normalize(entry.Resolved) == normalize(folder) })
+}
+
+// normalize names a Windows path the way Windows compares it: case does not
 // matter, and a trailing separator means nothing.
-func contains(path, want string) bool {
-	return strings.Contains(normalize(path), normalize(want))
-}
-
 func normalize(path string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(path)), `\`)
 }
 
-// PathEntry is one entry of the Machine PATH, as written and as it resolves.
+// PathEntry is one entry of a PATH, as written and as it resolves.
 // A scoop install reaches Git through a `current` junction, so only the
 // resolved path tells two entries apart.
 type PathEntry struct {

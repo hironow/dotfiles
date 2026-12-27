@@ -13,11 +13,10 @@ func (d *doctor) windows() winhost.Facts {
 	const machinePath = "[Environment]::GetEnvironmentVariable('Path','Machine')"
 	shell := d.powershell()
 	facts := winhost.Facts{
-		PersistedPath: d.ask(shell, "-NoProfile", "-Command",
-			"[Environment]::GetEnvironmentVariable('Path','User') + ';' + "+machinePath),
+		PersistedPath: d.pathEntries(d.ask(shell, "-NoProfile", "-Command",
+			"[Environment]::GetEnvironmentVariable('Path','User') + ';' + "+machinePath)),
 		MachinePath: d.ask(shell, "-NoProfile", "-Command", machinePath),
 		Git:         d.where("git"),
-		GitExecPath: d.ask("git", "--exec-path"),
 		Wsl:         d.wslProbe(),
 		Profile:     d.ask("bash", d.path("scripts", "ps_profile_facts.sh")),
 		AppData:     d.env("APPDATA"),
@@ -34,10 +33,20 @@ func (d *doctor) windows() winhost.Facts {
 	for _, name := range winhost.ManagedCLIs() {
 		facts.MiseWhich[name] = d.ask("mise", "which", name)
 	}
-	for _, entry := range winhost.Entries(facts.MachinePath) {
-		facts.PathEntries = append(facts.PathEntries, winhost.PathEntry{Raw: entry, Resolved: d.resolved(entry)})
+	facts.PathEntries = d.pathEntries(facts.MachinePath)
+	if root := winhost.GitRoot(facts.Git, d.ask("git", "--exec-path")); root != "" {
+		facts.GitRoot = d.resolved(root)
 	}
 	return facts
+}
+
+// pathEntries are the entries of a PATH that PowerShell printed, and where
+// they lead.
+func (d *doctor) pathEntries(path machine.Answer) (entries []winhost.PathEntry) {
+	for _, entry := range winhost.Entries(path) {
+		entries = append(entries, winhost.PathEntry{Raw: entry, Resolved: d.resolved(entry)})
+	}
+	return entries
 }
 
 // powershell is how doctor reads what the registry keeps.

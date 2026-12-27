@@ -77,7 +77,35 @@ func (Files) Stat(path string) (port.FileInfo, error) {
 	}, nil
 }
 
-func (Files) Target(path string) (string, error) { return filepath.EvalSymlinks(path) }
+// Target follows the junctions of Windows first. EvalSymlinks does not take
+// one for a link, and fails for a path that goes through one.
+func (Files) Target(path string) (string, error) {
+	const most = 255 // as many as EvalSymlinks follows
+	for range most {
+		next, found := throughJunction(path)
+		if !found {
+			break
+		}
+		path = next
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// throughJunction replaces the last junction in a path by where it leads.
+func throughJunction(path string) (next string, found bool) {
+	for folder, rest := filepath.Clean(path), ""; ; {
+		if info, err := os.Lstat(folder); err == nil && info.Mode()&fs.ModeIrregular != 0 {
+			if target, err := os.Readlink(folder); err == nil {
+				return filepath.Join(target, rest), true
+			}
+		}
+		parent := filepath.Dir(folder)
+		if parent == folder {
+			return "", false
+		}
+		folder, rest = parent, filepath.Join(filepath.Base(folder), rest)
+	}
+}
 
 func (Files) Glob(folder, pattern string) ([]string, error) {
 	return fs.Glob(os.DirFS(folder), pattern)

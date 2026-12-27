@@ -43,23 +43,53 @@ func TestAMachinePathWithoutSystem32IsAnIncident(t *testing.T) {
 
 func TestThePersistedPathDecidesWhatAFreshSessionCanRun(t *testing.T) {
 	t.Parallel()
-	persisted := `C:\Users\x\scoop\shims;C:\Program Files\Git\usr\bin;C:\Program Files\Git\cmd\`
-	cygpath := only(t, winhost.Cygpath(persisted, `C:\Program Files\Git\usr\bin`))
+	persisted := entries(`C:\Users\x\scoop\shims`, `C:\Program Files\Git\usr\bin`, `c:\program files\git\cmd\`)
+	cygpath := only(t, winhost.Cygpath(persisted, `C:\Program Files\Git`))
 	if cygpath.Level != report.OK {
 		t.Errorf("a persisted PATH that reaches usr\\bin = %+v, want OK", cygpath)
 	}
-	gitCmd := only(t, winhost.GitCmd(persisted, `C:\Program Files\Git\cmd`))
+	gitCmd := only(t, winhost.GitCmd(persisted, `C:\Program Files\Git`))
 	if gitCmd.Level != report.OK {
 		t.Errorf("a persisted PATH that reaches Git\\cmd = %+v, want OK", gitCmd)
 	}
-	withoutGit := winhost.GitCmd(`C:\WINDOWS\system32`, `C:\Program Files\Git\cmd`)
+	withoutGit := winhost.GitCmd(entries(`C:\WINDOWS\system32`, `C:\Program Files\Git\cmd-old`), `C:\Program Files\Git`)
 	line := only(t, withoutGit)
 	if line.Level != report.Warn || len(withoutGit[0].Notes) == 0 {
 		t.Errorf("a persisted PATH without Git\\cmd = %+v, want a WARN with the fix", withoutGit)
 	}
-	missingCygpath := only(t, winhost.Cygpath(`C:\WINDOWS\system32`, `C:\Program Files\Git\usr\bin`))
+	missingCygpath := only(t, winhost.Cygpath(entries(`C:\WINDOWS\system32`), `C:\Program Files\Git`))
 	if missingCygpath.Level != report.Warn {
 		t.Errorf("a persisted PATH without usr\\bin = %+v, want WARN", missingCygpath)
+	}
+}
+
+func TestThePersistedPathMayNameALinkToTheGitInUse(t *testing.T) {
+	t.Parallel()
+	const scoop = `C:\Users\x\scoop\apps\git\`
+	throughLink := func(sub string) []winhost.PathEntry {
+		return []winhost.PathEntry{{Raw: scoop + `current\` + sub, Resolved: scoop + `2.0\` + sub}}
+	}
+	for name, c := range map[string]struct {
+		check func([]winhost.PathEntry, string) []machine.Finding
+		sub   string
+	}{
+		"win-cygpath": {winhost.Cygpath, `usr\bin`}, "win-git-cmd": {winhost.GitCmd, "cmd"},
+	} {
+		if line := only(t, c.check(throughLink(c.sub), scoop+`2.0`)); line.Level != report.OK {
+			t.Errorf("%s through the link = %+v, want OK", name, line)
+		}
+		// An update of Git removes 1.0, so the command must not name a version
+		// of scoop. Any other install stays where it is.
+		for root, lasting := range map[string]string{
+			scoop + `2.0`: scoop + `current`, `C:\Scoop\Apps\Git\2.0`: `C:\Scoop\Apps\Git\current`,
+			`D:\apps\git`: `D:\apps\git`, `D:\git\2.0`: `D:\git\2.0`, `D:\apps\uv\2.0`: `D:\apps\uv\2.0`, `D:\Git`: `D:\Git`,
+		} {
+			stale := c.check(entries(scoop+`1.0\`+c.sub), root)
+			advice := strings.Join(stale[0].Notes, "\n")
+			if only(t, stale).Level != report.Warn || !strings.Contains(advice, `;`+lasting+`\`+c.sub+`'`) {
+				t.Errorf("%s of %s = %+v, want a WARN that names %s", name, root, stale, lasting)
+			}
+		}
 	}
 }
 
