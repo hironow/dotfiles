@@ -188,7 +188,6 @@ func oldMac() *rig {
 	r.commands.Install("uv", fake.Reply{Stdout: "/x/uv/tools\r\n"})
 	r.commands.Install("brew", fake.Reply{Stdout: "jq\nruff\n"})
 	r.commands.Install("mise", fake.Reply{Stdout: `{"ruff":[{"version":"0.12.7","installed":true}]}`})
-	r.commands.Install("code", fake.Reply{Stdout: "ms-python.mypy-type-checker\n"})
 	r.terminal.Do = func(command []string) int {
 		if slices.Equal(command, []string{"uv", "tool", "uninstall", "mypy"}) {
 			_ = r.files.Remove("/x/uv/tools/mypy")
@@ -204,7 +203,6 @@ func TestEveryToolIsAskedForWhatItBrought(t *testing.T) {
 	want := []string{
 		"uv-tool:mypy", "brew:ruff", "mise-unmanaged:ruff@0.12.7", "path:mypy:/fake/bin/mypy",
 		"path:pyright:/fake/bin/pyright", "path:pyright-langserver:/fake/bin/pyright-langserver",
-		"vscode:ms-python.mypy-type-checker",
 	}
 	if got := r.pythonRetired().Sweep(); !slices.Equal(got.Findings, want) || got.Unanswered != nil {
 		t.Errorf("sweep = %+v\nwant %q", got, want)
@@ -231,7 +229,6 @@ func TestAPruneTakesTheRetiredToolsAwayWithWhatBroughtThem(t *testing.T) {
 	for _, line := range []string{
 		"gone path:mypy:/fake/bin/mypy\n",
 		"removed path:pyright-langserver:/fake/bin/pyright-langserver\n",
-		"left vscode:ms-python.mypy-type-checker (an extension of the editor",
 	} {
 		if !strings.Contains(r.out.String(), line) {
 			t.Errorf("output = %q, want %q in it", r.out, line)

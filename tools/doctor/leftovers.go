@@ -38,10 +38,9 @@ func (d *doctor) npmRogue() npmrogue.Found {
 // pythonRetired asks every tool that may have brought a retired copy.
 func (d *doctor) pythonRetired() pythonretired.Found {
 	facts := pythonretired.Facts{
-		Uv:     d.ask("uv", "tool", "dir"),
-		Brew:   d.ask("brew", "list", "--formula", "-1"),
-		Mise:   d.ask("mise", "ls", "--json"),
-		VSCode: d.ask("code", "--list-extensions"),
+		Uv:   d.ask("uv", "tool", "dir"),
+		Brew: d.ask("brew", "list", "--formula", "-1"),
+		Mise: d.ask("mise", "ls", "--json"),
 	}
 	facts.UvTools = d.names(facts.Uv.Said())
 	for _, name := range pythonretired.Executables() {

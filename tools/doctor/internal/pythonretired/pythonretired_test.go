@@ -21,7 +21,6 @@ const (
   ],
   "ty": [{"version": "1.5.0", "installed": true, "source": {"type": "mise.toml", "path": "/x/mise.toml"}}]
 }`
-	extensions = "esbenp.prettier-vscode\r\nms-python.mypy-type-checker\r\n"
 )
 
 // oldMac is a machine from before the switch, with things that must stay.
@@ -35,7 +34,6 @@ func oldMac() Facts {
 		UvTools: []string{"marimo", "mypy", "ruff"},
 		Brew:    said("jq\nruff\nruff-lsp\n"),
 		Mise:    said(miseList),
-		VSCode:  said(extensions),
 	}
 }
 
@@ -52,7 +50,7 @@ func TestEveryRetiredCopyIsFoundAndNothingElse(t *testing.T) {
 	found := Find(oldMac())
 	want := []string{
 		"uv-tool:mypy", "uv-tool:ruff", "brew:ruff", "mise-unmanaged:ruff@0.12.7",
-		"path:mypy:/x/bin/mypy", "path:pyright:/p/bin/pyright", "vscode:ms-python.mypy-type-checker",
+		"path:mypy:/x/bin/mypy", "path:pyright:/p/bin/pyright",
 	}
 	if got := texts(found.Artefacts); !slices.Equal(got, want) {
 		t.Errorf("artefacts = %q\nwant        %q", got, want)
@@ -67,7 +65,7 @@ func TestEveryRetiredCopyIsFoundAndNothingElse(t *testing.T) {
 
 func TestAMachineWithoutTheToolsHasNothingRetired(t *testing.T) {
 	t.Parallel()
-	clean := Facts{Uv: said("/x"), UvTools: []string{"marimo"}, Brew: said("jq\n"), Mise: said("{}"), VSCode: said("")}
+	clean := Facts{Uv: said("/x"), UvTools: []string{"marimo"}, Brew: said("jq\n"), Mise: said("{}")}
 	for name, facts := range map[string]Facts{"only uv": {Uv: said("/x")}, "nothing retired": clean} {
 		if found := Find(facts); found.Artefacts != nil || found.Unanswered != nil {
 			t.Errorf("%s: Find = %+v, want nothing", name, found)
@@ -95,12 +93,12 @@ func TestAToolThatDidNotAnswerIsNamedAndNotTrusted(t *testing.T) {
 		return machine.Answer{Found: true, ExitCode: 1, Stdout: text, Stderr: "no"}
 	}
 	found := Find(Facts{
-		Uv: failed("/x"), UvTools: []string{"mypy"}, Brew: failed("ruff"), Mise: failed(miseList), VSCode: failed(extensions),
+		Uv: failed("/x"), UvTools: []string{"mypy"}, Brew: failed("ruff"), Mise: failed(miseList),
 	})
 	if found.Artefacts != nil {
 		t.Errorf("artefacts = %q, want none: a tool that failed proves nothing", texts(found.Artefacts))
 	}
-	want := []string{"uv: exit 1: no", "brew: exit 1: no", "mise: exit 1: no", "code: exit 1: no"}
+	want := []string{"uv: exit 1: no", "brew: exit 1: no", "mise: exit 1: no"}
 	if !slices.Equal(found.Unanswered, want) || !slices.Equal(found.Sweep().Unanswered, want) {
 		t.Errorf("unanswered = %q, want %q", found.Unanswered, want)
 	}
@@ -120,7 +118,6 @@ func TestWhatBroughtACopyTakesItAway(t *testing.T) {
 		{Artefact{Kind: uvTool, Name: "mypy"}, false, Removal{Command: []string{"uv", "tool", "uninstall", "mypy"}}},
 		{Artefact{Kind: brewFormula, Name: "ruff"}, false, Removal{Command: []string{"brew", "uninstall", "ruff"}}},
 		{Artefact{Kind: miseVersion, Name: "ruff@0.12.7"}, false, Removal{Command: []string{"mise", "uninstall", "ruff@0.12.7"}}},
-		{Artefact{Kind: extension, Name: "x"}, false, Removal{Remark: "left vscode:x (an extension of the editor -- uninstall it in VS Code)"}},
 		{
 			Artefact{Kind: executable, Name: "pyright", Path: "/p/bin/pyright", Target: "/p/lib/node_modules/pyright/index.js"},
 			true,

@@ -32,8 +32,6 @@ type Facts struct {
 	Brew machine.Answer
 	// Mise is the answer of `mise ls --json`.
 	Mise machine.Answer
-	// VSCode is the answer of `code --list-extensions`.
-	VSCode machine.Answer
 }
 
 // Executables are the commands to look for on PATH.
@@ -49,7 +47,6 @@ const (
 	brewFormula Kind = "brew"
 	miseVersion Kind = "mise-unmanaged"
 	executable  Kind = "path"
-	extension   Kind = "vscode"
 )
 
 // Artefact is one retired copy.
@@ -138,9 +135,6 @@ func Find(facts Facts) Found {
 		found.Artefacts = append(found.Artefacts,
 			Artefact{Kind: executable, Name: command.Name, Path: command.Path, Target: command.Target})
 	}
-	if answered("code", facts.VSCode) {
-		add(extension, among(strings.Fields(facts.VSCode.Stdout), "ms-python.mypy-type-checker")...)
-	}
 	return found
 }
 
@@ -197,8 +191,6 @@ func (a Artefact) Removal(there bool) Removal {
 		return Removal{Command: []string{"brew", "uninstall", a.Name}}
 	case miseVersion:
 		return Removal{Command: []string{"mise", "uninstall", a.Name}}
-	case extension:
-		return a.left("an extension of the editor -- uninstall it in VS Code")
 	}
 	const global = "/lib/node_modules/pyright"
 	prefix, _, isGlobal := strings.Cut(a.Target, global+"/")
