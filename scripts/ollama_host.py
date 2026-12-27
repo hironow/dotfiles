@@ -37,6 +37,9 @@ CLI_MARKER = "# dotfiles-managed: Windows Ollama CLI client v1"
 DURABLE_PYTHON = "/usr/bin/python3"
 LOOPBACK = "http://127.0.0.1:11434/api/version"
 MAX_CONNECTIONS = 8
+# ADR-0109: this file on the Windows side says that the machine uses Ollama.
+# WINDOWS_PROBE_FUNCTIONS reads it, for WSL too.
+USE_DECLARATION = r"%USERPROFILE%\.config\dotfiles\ollama-enabled"
 # ADR-0077: WSL distros the operator keeps stopped on purpose, one exact name
 # (as `wsl -l -q` prints it) per line; a line starting with `#` is a comment.
 # Read on the Windows side only.
@@ -161,6 +164,10 @@ function Test-DotfilesSignedBinary([string]$Path,[string]$Organization){
 }
 function Read-DotfilesTailnetDeclaration{
   try{return ([IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.config\dotfiles\ollama-tailnet-forward'))).Trim() -eq '11434'}catch{return $false}
+}
+function Read-DotfilesOllamaDeclaration{
+  # A declared tailnet forward of 11434 says the same.
+  return [IO.File]::Exists((Join-Path $env:USERPROFILE '.config\dotfiles\ollama-enabled')) -or (Read-DotfilesTailnetDeclaration)
 }
 function Invoke-DotfilesTailscale([string[]]$Arguments){
   $cli=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Tailscale\tailscale.exe'
@@ -318,7 +325,7 @@ foreach($scope in @('Process','User','Machine')){
   $hostValue=[Environment]::GetEnvironmentVariable('OLLAMA_HOST',$scope)
   if($hostValue -and $hostValue.TrimEnd('/') -notin $allowedHost){$conflictingConfig=$true}
 }
-@{full_dir=$physical;full_paths=@($aliases);full_bucket=$bucket;duplicates=@($duplicates);listeners=@($listeners);processes=@($processRows);python=$python;python_error=$pythonError;version=$version;conflicting_config=$conflictingConfig;tailnet_refusals=@($tailnetRefusals);errors=@($errorsList)}|ConvertTo-Json -Depth 5 -Compress
+@{declared=[bool](Read-DotfilesOllamaDeclaration);full_dir=$physical;full_paths=@($aliases);full_bucket=$bucket;duplicates=@($duplicates);listeners=@($listeners);processes=@($processRows);python=$python;python_error=$pythonError;version=$version;conflicting_config=$conflictingConfig;tailnet_refusals=@($tailnetRefusals);errors=@($errorsList)}|ConvertTo-Json -Depth 5 -Compress
 """
 WINDOWS_PROBE = (
     WINDOWS_FORWARDER_CLASSIFIER
@@ -433,6 +440,15 @@ def _exposed_listener(data: dict) -> bool:
     )
 
 
+def _install_violation(others: list[str]) -> tuple[str, str, str]:
+    return (
+        "ERR",
+        "ollama-install",
+        "require only Scoop extras/ollama-full; remove duplicate CLI/WinGet/standalone installations: "
+        + ", ".join(others),
+    )
+
+
 def windows_findings(data: dict) -> list[tuple[str, str, str]]:
     rows = []
     roots = _canonical_roots(data)
@@ -442,14 +458,9 @@ def windows_findings(data: dict) -> list[tuple[str, str, str]]:
         data.get("full_dir") and data.get("full_bucket") == "extras" and not duplicates
     )
     rows.append(
-        (
-            "OK" if good_install else "ERR",
-            "ollama-install",
-            "Scoop extras/ollama-full is the sole installation"
-            if good_install
-            else "require only Scoop extras/ollama-full; remove duplicate CLI/WinGet/standalone installations: "
-            + ", ".join(duplicates),
-        )
+        ("OK", "ollama-install", "Scoop extras/ollama-full is the sole installation")
+        if good_install
+        else _install_violation(duplicates)
     )
     backends = _backend_listeners(data)
     owned = (
@@ -531,6 +542,74 @@ def windows_findings(data: dict) -> list[tuple[str, str, str]]:
                 ),
             )
         )
+    if data.get("errors"):
+        rows.append(("WARN", "ollama-inspection", "; ".join(data["errors"])))
+    return rows
+
+
+def uses_ollama(data: dict) -> bool:
+    """Whether this machine is held to the whole Ollama setup (ADR-0109).
+
+    Only a probe that found no declaration says no. An answer that is missing,
+    as after a failed probe, gets the full check.
+    """
+    return data.get("declared") is not False
+
+
+def undeclared_windows_findings(data: dict) -> list[tuple[str, str, str]]:
+    """Windows on a machine that does not declare Ollama: nothing has to be
+    installed or running, but what no machine may have stays an error."""
+    rows = [
+        (
+            "INFO",
+            "ollama-policy",
+            (
+                f"this machine does not declare that it uses Ollama ({USE_DECLARATION}); "
+                "only other copies, exposure and leftovers are checked"
+            ),
+        )
+    ]
+    others = _other_installations(data)
+    if others or (data.get("full_dir") and data.get("full_bucket") != "extras"):
+        rows.append(_install_violation(others))
+    # A listener alone proves nothing: wslrelay.exe holds 11434 for a WSL bridge.
+    listening = {row.get("pid") for row in data.get("listeners", [])}
+    if any(process.get("pid") in listening for process in data.get("processes", [])):
+        rows.append(
+            (
+                "WARN",
+                "ollama-owner",
+                f"Ollama serves here, but the machine does not declare it: create {USE_DECLARATION}, or stop Ollama",
+            )
+        )
+    if _exposed_listener(data):
+        rows.append(
+            ("ERR", "ollama-exposure", "non-loopback Windows listener detected")
+        )
+    if data.get("errors"):
+        rows.append(("WARN", "ollama-inspection", "; ".join(data["errors"])))
+    return rows
+
+
+def undeclared_wsl_findings(data: dict) -> list[tuple[str, str, str]]:
+    """WSL on a machine that does not declare Ollama: no client and no bridge
+    has to be there, and a bridge that is left only holds the port."""
+    rows = _wsl_copy_findings(data)
+    if any(
+        data.get(key) for key in ("bridge_enabled", "bridge_running", "serve_running")
+    ):
+        rows.append(
+            (
+                "WARN",
+                "ollama-bridge",
+                (
+                    f"the dotfiles bridge is left here and takes 11434 when it runs: systemctl --user disable --now {UNIT} "
+                    f"(or create {USE_DECLARATION} if this machine uses Ollama)"
+                ),
+            )
+        )
+    if data.get("listening") and not data.get("loopback_only"):
+        rows.append(("ERR", "ollama-exposure", "non-loopback WSL listener on 11434"))
     if data.get("errors"):
         rows.append(("WARN", "ollama-inspection", "; ".join(data["errors"])))
     return rows
@@ -1532,7 +1611,11 @@ def check() -> list[tuple[str, str, str]]:
         ]
     try:
         data = windows_snapshot()
-        rows = windows_findings(data)
+        rows = (
+            windows_findings(data)
+            if uses_ollama(data)
+            else undeclared_windows_findings(data)
+        )
     except (
         OSError,
         ValueError,
@@ -1542,13 +1625,19 @@ def check() -> list[tuple[str, str, str]]:
     ) as error:
         rows = [("WARN", "ollama-inspection", str(error))]
         data = {}
-    if policy == "wsl-client":
-        local = wsl_snapshot()
-        owned = bool(data) and backend_owned(data)
-        local["loopback_version"] = mirrored_loopback_version(local, owned)
-        rows += wsl_findings(
+    owned = uses_ollama(data) and bool(data) and backend_owned(data)
+
+    def judge_wsl(local: dict) -> list[tuple[str, str, str]]:
+        if not uses_ollama(data):
+            return undeclared_wsl_findings(local)
+        return wsl_findings(
             local, windows_version=data.get("version", ""), windows_owned=owned
         )
+
+    if policy == "wsl-client":
+        local = wsl_snapshot()
+        local["loopback_version"] = mirrored_loopback_version(local, owned)
+        rows += judge_wsl(local)
     else:
         try:
             all_result = subprocess.run(
@@ -1625,10 +1714,8 @@ def check() -> list[tuple[str, str, str]]:
                 else:
                     rows += [
                         (severity, name, f"{distro}: {detail}")
-                        for severity, name, detail in wsl_findings(
-                            json.loads(result.stdout),
-                            windows_version=data.get("version", ""),
-                            windows_owned=bool(data) and backend_owned(data),
+                        for severity, name, detail in judge_wsl(
+                            json.loads(result.stdout)
                         )
                     ]
         except (

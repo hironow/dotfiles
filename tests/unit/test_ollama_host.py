@@ -1729,7 +1729,10 @@ def test_the_platform_managed_distro_is_shown_as_info(
 
 
 def _distro_inventory(
-    monkeypatch: pytest.MonkeyPatch, listed: str, running: str
+    monkeypatch: pytest.MonkeyPatch,
+    listed: str,
+    running: str,
+    wsl: dict | None = None,
 ) -> list[list[str]]:
     monkeypatch.setattr(host, "host_policy", lambda: "windows-full")
     monkeypatch.setattr(host, "windows_snapshot", _windows)
@@ -1742,7 +1745,11 @@ def _distro_inventory(
 
     def run_text(command, **kwargs):
         calls.append(command)
-        output = "/mapped/checker.py" if "wslpath" in command else json.dumps(_wsl())
+        output = (
+            "/mapped/checker.py"
+            if "wslpath" in command
+            else json.dumps(_wsl() if wsl is None else wsl)
+        )
         return subprocess.CompletedProcess(command, 0, output, "")
 
     monkeypatch.setattr(host.subprocess, "run", run)
@@ -2117,3 +2124,259 @@ def test_wsl_snapshot_reads_the_mode_and_never_asks_a_bridge_when_mirrored(
     )
     assert local["service_inventory_ok"] and local["process_inventory_ok"]
     assert _has(host.wsl_findings(local, "0.40.10", True), "ERR", "ollama-loopback")
+
+
+def _undeclared(**change: object) -> dict:
+    """A Windows machine without Ollama and without a declaration (ADR-0109)."""
+    data = {
+        "declared": False,
+        "full_dir": "",
+        "full_bucket": "",
+        "duplicates": [],
+        "listeners": [],
+        "processes": [],
+        "python": "",
+        "python_error": "no validated Windows mise Python >=3.12 available",
+        "version": "",
+        "errors": [],
+    }
+    return data | change
+
+
+def _bare_wsl(**change: object) -> dict:
+    """A WSL that no one ever set up as an Ollama client."""
+    data = _wsl() | {
+        "client_managed": False,
+        "bridge_managed": False,
+        "bridge_active": False,
+        "bridge_owned": False,
+        "loopback_only": False,
+        "version": "",
+        "networking_mode": "nat",
+        "listening": False,
+        "bridge_enabled": False,
+        "bridge_running": False,
+        "serve_running": False,
+    }
+    return data | change
+
+
+_RELAY = r"C:\Program Files\WSL\wslrelay.exe"
+_RELAYED = [
+    {"address": "127.0.0.1", "port": 11434, "pid": 7, "path": _RELAY},
+    {
+        "address": "::1",
+        "port": 11434,
+        "pid": 7,
+        "path": _RELAY,
+        "windows_forwarder": True,
+    },
+]
+
+
+def _doctor(
+    monkeypatch: pytest.MonkeyPatch, policy: str, windows: dict, wsl: dict
+) -> list:
+    """The rows of the whole check, on Windows (with one running distro) or in WSL."""
+    if policy == "windows-full":
+        _distro_inventory(monkeypatch, "Ubuntu\n", "Ubuntu\n", wsl)
+    monkeypatch.setattr(host, "host_policy", lambda: policy)
+    monkeypatch.setattr(host, "windows_snapshot", lambda: windows)
+    monkeypatch.setattr(host, "wsl_snapshot", lambda **kwargs: wsl)
+    monkeypatch.setattr(host, "_version", lambda: pytest.fail("asked the network"))
+    return host.check()
+
+
+both_doctors = pytest.mark.parametrize("policy", ["windows-full", "wsl-client"])
+
+
+@both_doctors
+@pytest.mark.parametrize("mode", ["nat", "mirrored", "unknown"])
+def test_a_machine_that_does_not_use_ollama_has_nothing_to_fix(
+    monkeypatch: pytest.MonkeyPatch, policy: str, mode: str
+) -> None:
+    rows = _doctor(monkeypatch, policy, _undeclared(), _bare_wsl(networking_mode=mode))
+    assert not [row for row in rows if row[0] in {"ERR", "WARN"}]
+    said = [row for row in rows if row[:2] == ("INFO", "ollama-policy")]
+    assert len(said) == 1 and "ollama-enabled" in said[0][2]
+
+
+@both_doctors
+def test_a_client_of_another_machine_is_not_a_conflict(
+    monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    """Without an Ollama of its own, a machine may point OLLAMA_HOST elsewhere."""
+    rows = _doctor(
+        monkeypatch,
+        policy,
+        _undeclared(conflicting_config=True),
+        _bare_wsl(conflicting_config=True),
+    )
+    assert not [row for row in rows if row[0] in {"ERR", "WARN"}]
+
+
+@both_doctors
+def test_a_bridge_left_behind_is_named_with_the_command_that_removes_it(
+    monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    """Issue 860: the bridge in WSL makes wslrelay.exe hold Windows' 11434. No
+    Ollama runs, so nothing may say that one does."""
+    rows = _doctor(
+        monkeypatch,
+        policy,
+        _undeclared(listeners=_RELAYED),
+        _bare_wsl(
+            bridge_managed=True,
+            bridge_enabled=True,
+            bridge_running=True,
+            serve_running=True,
+            listening=True,
+            loopback_only=True,
+        ),
+    )
+    assert not [row for row in rows if row[0] == "ERR"]
+    assert [row[1] for row in rows if row[0] == "WARN"] == ["ollama-bridge"]
+    assert any(
+        f"systemctl --user disable --now {host.UNIT}" in row[2]
+        for row in rows
+        if row[1] == "ollama-bridge"
+    )
+
+
+@pytest.mark.parametrize("sign", ["bridge_enabled", "bridge_running", "serve_running"])
+def test_each_sign_of_a_bridge_counts(sign: str) -> None:
+    rows = host.undeclared_wsl_findings(_bare_wsl(**{sign: True}))
+    assert _has(rows, "WARN", "ollama-bridge")
+
+
+def test_ollama_that_runs_undeclared_is_a_warning_that_names_the_declaration() -> None:
+    running = _windows()
+    server = running["listeners"][0]
+    data = _undeclared(
+        full_dir=running["full_dir"],
+        full_bucket="extras",
+        listeners=[server],
+        processes=[{"pid": server["pid"], "path": server["path"]}],
+    )
+    rows = host.undeclared_windows_findings(data)
+    assert not [row for row in rows if row[0] == "ERR"]
+    warned = [row for row in rows if row[0] == "WARN"]
+    assert [row[1] for row in warned] == ["ollama-owner"]
+    assert "ollama-enabled" in warned[0][2]
+
+
+def test_ollama_that_is_installed_but_stopped_needs_no_action() -> None:
+    data = _undeclared(full_dir=_windows()["full_dir"], full_bucket="extras")
+    rows = host.undeclared_windows_findings(data)
+    assert {row[0] for row in rows} == {"INFO"}
+
+
+@pytest.mark.parametrize(
+    "change,name",
+    [
+        ({"duplicates": [r"C:\Program Files\Ollama"]}, "ollama-install"),
+        (
+            {"processes": [{"pid": 9, "path": r"C:\Program Files\Ollama\ollama.exe"}]},
+            "ollama-install",
+        ),
+        (
+            {"full_dir": _windows()["full_dir"], "full_bucket": "main"},
+            "ollama-install",
+        ),
+        (
+            {"listeners": [{"address": "0.0.0.0", "port": 11434, "pid": 9}]},
+            "ollama-exposure",
+        ),
+    ],
+)
+def test_what_no_windows_machine_may_have_stays_an_error(
+    change: dict, name: str
+) -> None:
+    assert _has(host.undeclared_windows_findings(_undeclared(**change)), "ERR", name)
+
+
+@pytest.mark.parametrize(
+    "change,name",
+    [
+        ({"native": ["/usr/local/bin/ollama"]}, "ollama-wsl-native"),
+        ({"services": ["--system:LoadState=loaded"]}, "ollama-wsl-native"),
+        ({"models": True}, "ollama-wsl-models"),
+        ({"listening": True, "loopback_only": False}, "ollama-exposure"),
+    ],
+)
+def test_what_no_wsl_may_have_stays_an_error(change: dict, name: str) -> None:
+    assert _has(host.undeclared_wsl_findings(_bare_wsl(**change)), "ERR", name)
+
+
+def test_an_inventory_that_failed_is_said_without_a_declaration_too() -> None:
+    failed = {"errors": ["inventory unavailable"]}
+    windows = host.undeclared_windows_findings(_undeclared(**failed))
+    wsl = host.undeclared_wsl_findings(_bare_wsl(**failed))
+    assert _has(windows, "WARN", "ollama-inspection")
+    assert _has(wsl, "WARN", "ollama-inspection")
+
+
+@pytest.mark.parametrize("change", [{}, {"declared": None}, {"declared": True}])
+def test_only_a_clear_no_is_undeclared(
+    monkeypatch: pytest.MonkeyPatch, change: dict
+) -> None:
+    """An answer that is missing or unclear gets the full check."""
+    broken = _bare_wsl(client_managed=False)
+    rows = _doctor(monkeypatch, "wsl-client", _windows() | change, broken)
+    assert _has(rows, "OK", "ollama-owner")
+    assert _has(rows, "ERR", "ollama-bridge")
+
+
+def test_a_failed_windows_probe_gets_the_full_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unavailable() -> dict:
+        raise RuntimeError("interop unavailable")
+
+    monkeypatch.setattr(host, "host_policy", lambda: "wsl-client")
+    monkeypatch.setattr(host, "windows_snapshot", unavailable)
+    monkeypatch.setattr(host, "wsl_snapshot", lambda **kwargs: _bare_wsl())
+    rows = host.check()
+    assert _has(rows, "WARN", "ollama-inspection")
+    assert _has(rows, "ERR", "ollama-bridge")
+
+
+@windows_only
+@pytest.mark.parametrize(
+    "name,content,declared",
+    [
+        (None, "", False),
+        ("ollama-enabled", "", True),
+        ("ollama-enabled", "anything\r\n", True),
+        ("ollama-tailnet-forward", "11434\r\n", True),
+        ("ollama-tailnet-forward", "11435\r\n", False),
+    ],
+)
+def test_powershell_reads_the_declaration_of_use(
+    tmp_path: Path, name: str | None, content: str, declared: bool
+) -> None:
+    if name is not None:
+        (tmp_path / ".config/dotfiles").mkdir(parents=True)
+        (tmp_path / ".config/dotfiles" / name).write_text(content, encoding="utf-8")
+    script = (
+        host.WINDOWS_FORWARDER_CLASSIFIER
+        + host.WINDOWS_TAILNET_CLASSIFIER
+        + host.WINDOWS_PROBE_FUNCTIONS
+        + f"\n$env:USERPROFILE='{tmp_path}'\nRead-DotfilesOllamaDeclaration|ConvertTo-Json"
+    )
+    assert json.loads(_powershell(script)) is declared
+
+
+@windows_only
+@pytest.mark.parametrize("declared", [True, False])
+def test_windows_probe_reports_the_declaration_of_use(declared: bool) -> None:
+    script = (
+        host.WINDOWS_FORWARDER_CLASSIFIER
+        + host.WINDOWS_TAILNET_CLASSIFIER
+        + host.WINDOWS_PROBE_FUNCTIONS
+        + PROBE_STUBS
+        + f"function Read-DotfilesOllamaDeclaration{{${str(declared).lower()}}}\n"
+        + host.WINDOWS_PROBE_BODY
+    )
+    data = json.loads(_powershell(script).strip().splitlines()[0].lstrip("\ufeff"))
+    assert data["declared"] is declared
