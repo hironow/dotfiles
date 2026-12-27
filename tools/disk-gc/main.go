@@ -96,6 +96,7 @@ type machine struct {
 	// linux is the build of this program for the WSL distro.
 	linux string
 	env   func(name string) string
+	clock func() time.Time
 	free  func(path string) (free, total uint64, err error)
 
 	// processes lists the processes of this machine, each system in its own
@@ -125,8 +126,9 @@ func main() {
 	built := filepath.Dir(self) // output/disk-gc of the checkout, on Windows
 	os.Exit(run(os.Args[1:], machine{
 		programs: installed{}, goos: runtime.GOOS, home: home, localAppData: os.Getenv("LOCALAPPDATA"),
-		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, free: diskFree, processes: systemProcesses,
-		self: self, pid: os.Getpid(), user: os.Getuid(), lookUp: lookUp,
+		linux: filepath.Join(built, "disk-gc-linux"), env: os.Getenv, clock: time.Now, free: diskFree,
+		processes: systemProcesses,
+		self:      self, pid: os.Getpid(), user: os.Getuid(), lookUp: lookUp,
 		installsAt: runner.InstallsAt(runtime.GOOS, filepath.ToSlash(home)),
 	}, os.Stdout, os.Stderr))
 }

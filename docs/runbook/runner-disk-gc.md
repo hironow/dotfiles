@@ -19,7 +19,7 @@ You cannot recover from that state on your own because WSL will not start to fre
 
 `just runner-gc-install` configures GC with `RUNNER_GC_RETENTION` (default 2 hours). Containers and images are judged by creation time, and workspaces by the usage stamp described below. Build and mount caches are not automatically reclaimed; the earlier cache-growth cap guarantee is not carried forward, so disk space monitoring remains necessary:
 
-- **job-completed hook**: after every job
+- **job-completed hook**: after every job, within a time budget (see "The time budget of the hook")
 - **hourly timer**: every hour (runs as root)
 - **journald cap**: bounds log growth (`RUNNER_GC_JOURNAL_MAX`, default `200M`)
 - **linger for the runner's user**: `/run/user/<uid>` is there from boot on, which rootless Podman needs (see "Podman reclamation")
@@ -37,6 +37,16 @@ Check status with `just status`, which runs `disk-gc status` and only reads.
 It shows the timers, tasks, services and hooks of both sides, says whether the runner accepts the hook and whether it refused one since the hook was last set, and then asks GitHub what it sees.
 On Windows it reads Task Scheduler with `schtasks` and the services with `sc`, and takes only the numbers they carry: the words beside them are written in the language of the machine.
 The distro answers for its own side: `disk-gc status --side` runs inside it and prints only that side, and `disk-gc status --identities` hands over its runners, so that the server is asked once per owner.
+
+## The time budget of the hook
+
+The runner counts the time of the hook as time of the job. A hook that deletes for minutes can push a job over its `timeout-minutes`.
+So a sweep with `--job-end` starts deletions for 60 seconds only (issue #879). All stages share this one budget.
+
+- After that it starts no further deletion, logs `out of time:` once, and ends with 0 as always.
+- A deletion that has started is finished, never cut off. The hook can therefore take longer than 60 seconds, by its last deletion or by a call of Podman that is slow to answer.
+- What is left goes with the next hook or with the hourly timer.
+- The timer, `just runner-gc` and a dry run have no budget.
 
 ## Hook registration
 

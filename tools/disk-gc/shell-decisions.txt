@@ -76,17 +76,22 @@ podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman become
 podman.go	runnerSweep.containers	podman.ReadContainer(id, s.askPodman("container", "inspect", id))	pingpong	Podman can be asked about a container only after its ID was read.
 podman.go	runnerSweep.mayRemoveImage	keptBy != ""	branch	Prints what the core found; the answer itself is the core's.
 podman.go	runnerSweep.podman	!s.Has("podman")	branch	A machine without Podman has nothing for this stage.
+podman.go	runnerSweep.podman	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podman	code != 0	branch	The exit code of Podman: without the list nothing is deleted.
+podman.go	runnerSweep.podman	if !s.inTime()	nesting	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podman	podman.CheckEngine(s.askPodman("info", "--format", "json"))	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
-podman.go	runnerSweep.podmanContainers	if s.podmanMayGoOn()	nesting	A last look for a job right before each removal; the core gives the answer.
-podman.go	runnerSweep.podmanContainers	s.podmanMayGoOn()	branch	A last look for a job right before each removal; the core gives the answer.
+podman.go	runnerSweep.podmanContainers	if s.inTime() && s.podmanMayGoOn()	nesting	The time that is left, and a last look for a job, right before each removal; the core gives both answers.
+podman.go	runnerSweep.podmanContainers	s.inTime() && s.podmanMayGoOn()	branch	The time that is left, and a last look for a job, right before each removal; the core gives both answers.
 podman.go	runnerSweep.podmanImage	!ok	branch	The core says whether the image may go; when it may not, nothing happens.
 podman.go	runnerSweep.podmanImage	!s.podmanMayGoOn()	branch	The last wait: the core read the job check, and the second look comes after it.
 podman.go	runnerSweep.podmanImage	added != ""	branch	The core names a name that the look did not see; then no name of that image goes.
 podman.go	runnerSweep.podmanImage	podman.InUse(containers, id) || !ok	branch	Both answers are the core's, read again after the wait and before the first name goes.
+podman.go	runnerSweep.podmanImage	s.inTime()	branch	Asked again after the second look, which can take long; the core gives the answer.
 podman.go	runnerSweep.podmanMayGoOn	s.settings.PodmanIgnoresJobs() || s.mayGoOn("podman")	branch	The core says when a job does not matter; otherwise the processes are read.
+podman.go	runnerSweep.podmanOfOwners	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podmanOfOwners	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
+podman.go	runnerSweep.podmanOfOwners	if !s.inTime()	nesting	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podmanOfOwners	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 podman.go	runnerSweep.podmanOfOwners	runner.PodmanArgsFor(name, owner, home, s.self)	pingpong	The system names the user only after the core picked whom to ask for.
 podman.go	runnerSweep.podmanRemove	code != 0	branch	Podman refuses what a job took meanwhile; that is reported and stops nothing.
@@ -97,14 +102,12 @@ podman.go	runnerSweep.removeImage	if code != 0	nesting	The exit code of a progra
 podman.go	runnerSweep.removeImage	s.settings.DryRun	branch	A dry run says what would go and runs no command of Podman.
 runner.go	runRunner	!s.settings.PodmanOnly	branch	The core read the setting; the other stages are left out as asked.
 runner.go	runRunner	range installs	nesting	Every runner of the machine is swept in turn.
-runner.go	runRunner	s.settings.ExitCodeOfAMistake()	pingpong	The hook stamps its workspace even when a setting is wrong, and then nothing is deleted.
-runner.go	runRunner	s.settings.Skips(check)	pingpong	The processes are read only after the hook stamped its workspace.
 runner.go	runnerSweep.bunLitter	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
 runner.go	runnerSweep.bunLitter	len(stale) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.bunLitter	len(stale) > 0 && (s.settings.DryRun || s.mayGoOn("bun"))	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.bunLitter	s.settings.DryRun || s.mayGoOn("bun")	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
 runner.go	runnerSweep.clearTrash	!s.settings.DryRun	branch	A dry run says what is left and deletes nothing.
-runner.go	runnerSweep.clearTrash	tree.HasTrash()	branch	A dry run says what is left and deletes nothing.
+runner.go	runnerSweep.clearTrash	!tree.HasTrash() || !s.inTime()	branch	Without a trash there is nothing to start; the core says whether the time of the sweep is over.
 runner.go	runnerSweep.coldWorkspaces	!install.HasFile(".runner")	branch	Without the file .runner the folder is no install, and its work folder is somebody's own.
 runner.go	runnerSweep.coldWorkspaces	entry.Kind != runner.Folder	branch	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
 runner.go	runnerSweep.coldWorkspaces	if entry.Kind != runner.Folder	nesting	Reads the stamp of the hook where there is one; the core compares the times. An unreadable stamp counts as in use.
@@ -114,10 +117,16 @@ runner.go	runnerSweep.installs	range s.installsAt	nesting	Looks for installs in 
 runner.go	runnerSweep.installs	runner.InstallMark(s.goos)	pingpong	The system is asked for the installs only after the core named the file that marks one.
 runner.go	runnerSweep.installs	runner.MaySweep(s.user, install.Owner())	pingpong	The owner is known only once the folder is open.
 runner.go	runnerSweep.installs	s.settings.Install == ""	branch	Looks for installs in the usual places when none was named.
+runner.go	runnerSweep.remove	!goOn	branch	The sweep ends here: the core answered the job check, and the answer is passed on.
+runner.go	runnerSweep.remove	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 runner.go	runnerSweep.remove	cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)	pingpong	The size is measured before the folder goes, and written as du does.
-runner.go	runnerSweep.remove	range names	nesting	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.remove	if !goOn	nesting	The sweep ends here: the core answered the job check, and the answer is passed on.
+runner.go	runnerSweep.remove	if !s.inTime()	nesting	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
+runner.go	runnerSweep.remove	if s.settings.DryRun	nesting	A dry run says what it would delete; the core decided what goes.
+runner.go	runnerSweep.remove	range gone	nesting	Each folder is measured, deleted and named before the next one starts.
 runner.go	runnerSweep.remove	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.removeFiles	len(names) == 0	branch	Without a file there is nothing to say.
+runner.go	runnerSweep.removeFiles	len(names) == 0 || !s.inTime()	branch	Without a file there is nothing to start; the core says whether the time of the sweep is over.
 runner.go	runnerSweep.removeFiles	s.settings.DryRun	branch	A dry run says what it would delete; the core decided what goes.
 runner.go	runnerSweep.scratch	at == ""	branch	The core names what this system has; a system without it has nothing for this stage.
 runner.go	runnerSweep.scratch	len(oldFiles) > 0	branch	A dry run says what it would delete; otherwise one last look for a job before the files go. The core picked them.
@@ -131,8 +140,10 @@ runner.go	runnerSweep.sweep	!s.settings.DryRun	branch	A dry run changes nothing,
 runner.go	runnerSweep.sweep	runner.StagedUpdate(s.list(work, "."), current, s.now)	pingpong	The stages run in turn, and each lists what the last one left.
 runner.go	runnerSweep.sweep	s.settings.AllowBusy	branch	The core allows this only for one named install; its workspaces then need no look for a job.
 runner.go	runnerSweep.system	!s.Has(command[0])	branch	A tool that is not installed has nothing to free.
+runner.go	runnerSweep.system	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 runner.go	runnerSweep.system	code != 0	branch	The exit code of a program; a failure is reported and stops nothing else.
 runner.go	runnerSweep.system	if !s.Has(command[0])	nesting	A tool that is not installed has nothing to free.
+runner.go	runnerSweep.system	if !s.inTime()	nesting	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 runner.go	runnerSweep.system	if code != 0	nesting	The exit code of a program; a failure is reported and stops nothing else.
 runner.go	runnerSweep.system	if s.settings.DryRun	nesting	A dry run says what it would run.
 runner.go	runnerSweep.system	s.settings.DryRun	branch	A dry run says what it would run.

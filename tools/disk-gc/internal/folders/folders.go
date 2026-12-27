@@ -117,8 +117,8 @@ func Measure(path string) cleanup.Folder {
 	return found
 }
 
-// List names what is in a folder of the tree, and refuses a link. A folder that
-// is not there holds nothing.
+// List names what is in a folder of the tree, in the order of the names, and
+// refuses a link. A folder that is not there holds nothing.
 func (t *Tree) List(name string) ([]runner.Entry, error) {
 	if place, err := t.look(name); err != nil {
 		return nil, err
@@ -137,6 +137,7 @@ func (t *Tree) List(name string) ([]runner.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	slices.Sort(names)
 	var entries []runner.Entry
 	for _, each := range names {
 		info, err := t.root.Lstat(path.Join(name, each))

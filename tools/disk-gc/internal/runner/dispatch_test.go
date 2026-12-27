@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
 )
@@ -89,6 +90,27 @@ func TestAUserSweepsTheirOwnInstallsAndRootAll(t *testing.T) {
 	}{{0, 0, true}, {0, 1000, true}, {1000, 1000, true}, {1000, 0, false}, {1000, 1001, false}, {-1, -1, true}} {
 		if got := MaySweep(c.user, c.owner); got != c.want {
 			t.Errorf("user %d, install of %d: %v", c.user, c.owner, got)
+		}
+	}
+}
+
+// The hook at the end of a job runs in the time of that job, which has a limit.
+func TestOnlyTheSweepAtTheEndOfAJobRunsOutOfTime(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, c := range map[string]struct {
+		settings Settings
+		running  time.Duration
+		want     bool
+	}{
+		"at the start":              {Settings{JobEnd: true}, 0, false},
+		"just before a minute":      {Settings{JobEnd: true}, time.Minute - time.Nanosecond, false},
+		"after a minute":            {Settings{JobEnd: true}, time.Minute, true},
+		"after a minute, forced":    {Settings{JobEnd: true, Force: true, AllowBusy: true}, time.Minute, true},
+		"a dry run deletes nothing": {Settings{JobEnd: true, DryRun: true}, day, false},
+		"the timer, or a person":    {Settings{}, day, false},
+	} {
+		if got := c.settings.OutOfTime(c.running); got != c.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

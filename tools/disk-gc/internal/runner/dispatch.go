@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
 )
@@ -12,6 +13,10 @@ const (
 	defaultRetention = "2h"
 	defaultKeepTag   = "keep/"
 )
+
+// JobEndBudget is how long the sweep at the end of a job starts deletions. Its
+// time counts for the job, which has a limit of its own.
+const JobEndBudget = time.Minute
 
 // MaySweep says whether a user may sweep the install of an owner. Root sweeps
 // all of them.
@@ -40,6 +45,12 @@ func (s Settings) SystemCommands(user int) [][]string {
 // Skips says whether the sweep does nothing at all after this answer. A forced
 // one goes on, and each stage but that of Podman asks again.
 func (s Settings) Skips(check cleanup.JobCheck) bool { return check.Stops() && !s.Force }
+
+// OutOfTime says whether a sweep that has been running this long may start no
+// further deletion. A dry run starts none, so it says everything.
+func (s Settings) OutOfTime(running time.Duration) bool {
+	return s.JobEnd && !s.DryRun && running >= JobEndBudget
+}
 
 // PodmanIgnoresJobs says whether the Podman stage goes on under a job.
 func (s Settings) PodmanIgnoresJobs() bool { return s.Force || s.DryRun }

@@ -39,6 +39,9 @@ func (s *runnerSweep) podman() {
 		return
 	}
 	for _, id := range podman.ImageIDs(list) {
+		if !s.inTime() {
+			return
+		}
 		if err := s.podmanImage(rules, id); err != nil {
 			s.say("podman: %v; the other images stay", err)
 			return
@@ -83,7 +86,7 @@ func (s *runnerSweep) podmanContainers(rules podman.Rules) error {
 		return err
 	}
 	for _, id := range rules.Removable(containers) {
-		if s.podmanMayGoOn() {
+		if s.inTime() && s.podmanMayGoOn() {
 			s.podmanRemove("container", id, "rm", id)
 		}
 	}
@@ -113,7 +116,9 @@ func (s *runnerSweep) podmanImage(rules podman.Rules, id string) error {
 		s.say("podman: image %s stays: it carries the name %s, which the look did not see", id, added)
 		return nil
 	}
-	s.removeImage(id, carried)
+	if s.inTime() {
+		s.removeImage(id, carried)
+	}
 	return nil
 }
 
@@ -176,6 +181,9 @@ func (s *runnerSweep) podmanOfOwners(installs []*folders.Tree) {
 		owners = append(owners, install.Owner())
 	}
 	for _, owner := range runner.OtherOwners(s.user, owners) {
+		if !s.inTime() {
+			return
+		}
 		name, home, err := s.lookUp(owner)
 		if err != nil {
 			s.say("podman: the user %d is unknown: %v", owner, err)

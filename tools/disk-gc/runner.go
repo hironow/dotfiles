@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/hironow/dotfiles/tools/disk-gc/internal/cleanup"
@@ -27,6 +28,7 @@ type runnerSweep struct {
 	settings runner.Settings
 	out      io.Writer
 	now      time.Time
+	timeOver sync.Once // to say it once
 }
 
 func (s *runnerSweep) say(format string, args ...any) {
@@ -38,7 +40,7 @@ func runRunner(args []string, m machine, out io.Writer) int {
 	for _, name := range runner.Variables() {
 		env[name] = m.env(name)
 	}
-	s := runnerSweep{machine: m, out: out, now: time.Now()}
+	s := runnerSweep{machine: m, out: out, now: m.clock()}
 	var mistake error
 	s.settings, mistake = runner.ReadSettings(args, env, s.now)
 	installs := s.installs()
@@ -151,6 +153,18 @@ func (s *runnerSweep) mayGoOn(stage string) bool {
 	return !check.Stops()
 }
 
+// inTime says whether one more deletion may start. It is asked before each one,
+// and never during one: what has started is finished.
+func (s *runnerSweep) inTime() bool {
+	if !s.settings.OutOfTime(s.clock().Sub(s.now)) {
+		return true
+	}
+	s.timeOver.Do(func() {
+		s.say("out of time: after %s the end of a job starts no further deletion; the rest waits for the next sweep", runner.JobEndBudget)
+	})
+	return false
+}
+
 // at is the disk that this sweep frees.
 func (s *runnerSweep) at() string { return runner.DiskPath(s.goos, filepath.ToSlash(s.home)) }
 
@@ -205,37 +219,42 @@ func (s *runnerSweep) sweep(install *folders.Tree) {
 }
 
 func (s *runnerSweep) clearTrash(steps steps, tree *folders.Tree) {
+	if !tree.HasTrash() || !s.inTime() {
+		return
+	}
 	if !s.settings.DryRun {
 		steps.clearTrash(tree)
 		return
 	}
-	if tree.HasTrash() {
-		trash := filepath.Join(tree.Path(), cleanup.Trash)
-		s.say("DRY-RUN: would clear %s (%s)", trash, cleanup.Size(folders.Measure(trash).Bytes))
-	}
+	trash := filepath.Join(tree.Path(), cleanup.Trash)
+	s.say("DRY-RUN: would clear %s (%s)", trash, cleanup.Size(folders.Measure(trash).Bytes))
 }
 
-// remove deletes folders of one stage, or says what it would delete.
+// remove deletes the folders of one stage, one after the other, or says what it
+// would delete.
 func (s *runnerSweep) remove(steps steps, tree *folders.Tree, stage string, names []string) {
-	sizes := map[string]string{}
 	for _, name := range names {
-		sizes[name] = cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)
-	}
-	if s.settings.DryRun {
-		for _, name := range names {
-			s.say("DRY-RUN: %s: would remove %s (%s)", stage, name, sizes[name])
+		if !s.inTime() {
+			return
 		}
-		return
-	}
-	gone, _ := steps.remove(tree, stage, names)
-	for _, name := range gone {
-		s.say("%s: removed %s (%s)", stage, name, sizes[name])
+		size := cleanup.Size(folders.Measure(filepath.Join(tree.Path(), filepath.FromSlash(name))).Bytes)
+		if s.settings.DryRun {
+			s.say("DRY-RUN: %s: would remove %s (%s)", stage, name, size)
+			continue
+		}
+		gone, goOn := steps.remove(tree, stage, []string{name})
+		for _, name := range gone {
+			s.say("%s: removed %s (%s)", stage, name, size)
+		}
+		if !goOn {
+			return
+		}
 	}
 }
 
 // removeFiles deletes files that no job opens.
 func (s *runnerSweep) removeFiles(tree *folders.Tree, stage string, names []string) {
-	if len(names) == 0 {
+	if len(names) == 0 || !s.inTime() {
 		return
 	}
 	if s.settings.DryRun {
@@ -353,6 +372,9 @@ func (s *runnerSweep) system() {
 	for _, command := range s.settings.SystemCommands(s.user) {
 		if !s.Has(command[0]) {
 			continue
+		}
+		if !s.inTime() {
+			return
 		}
 		if s.settings.DryRun {
 			s.say("DRY-RUN: would run %q", command)

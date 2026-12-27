@@ -38,6 +38,7 @@ type host struct {
 	install string
 	old     []string // what an idle sweep deletes, from the folder of the runner
 	kept    []string
+	elapsed time.Duration // how far the clock of the machine is ahead
 }
 
 func age(t *testing.T, path string, by time.Duration) {
@@ -61,6 +62,7 @@ func newHost(t *testing.T) *host {
 		programs: h.fakes, goos: "linux", self: "/usr/local/bin/disk-gc", pid: sweepPID, user: os.Getuid(),
 		processes:  askProcesses,
 		env:        func(name string) string { return h.env[name] },
+		clock:      func() time.Time { return time.Now().Add(h.elapsed) },
 		free:       func(string) (free, total uint64, err error) { return 3 << 30, 9 << 30, nil },
 		lookUp:     func(int) (name, home string, err error) { return "", "", errors.New("nobody asked") },
 		installsAt: []string{filepath.Join(root, "home", "*", "actions-runner*"), filepath.Join(root, "opt", "actions-runner*")},
@@ -179,10 +181,10 @@ func TestAJobThatStartsDuringASweepLosesNothing(t *testing.T) {
 	idle := newHost(t)
 	idle.run(t)
 	last := idle.fakes.Checks
-	if last != 9 { // one before the start, and two for each of four stages
+	if last != 11 { // one before the start, and two for each of five folders
 		t.Fatalf("%d checks", last)
 	}
-	folderOf := map[string]int{"bin.2.1": 3, "externals.2.1": 3, "_work/_tool/go/1.25.0": 5, "_work/_update": 7, "_work/cold": 9}
+	folderOf := map[string]int{"bin.2.1": 3, "externals.2.1": 5, "_work/_tool/go/1.25.0": 7, "_work/_update": 9, "_work/cold": 11}
 	for start := 2; start <= last; start++ {
 		t.Run(strconv.Itoa(start), func(t *testing.T) {
 			h := newHost(t)

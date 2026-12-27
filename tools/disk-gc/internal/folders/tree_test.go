@@ -123,6 +123,24 @@ func TestListTellsFoldersFilesAndLinksApart(t *testing.T) {
 	}
 }
 
+// Linux gives the names of a folder in no order that a person knows.
+func TestAListComesInTheOrderOfTheNames(t *testing.T) {
+	parent := t.TempDir()
+	want := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	fill(t, parent, "d", "h", "a", "f", "c", "g", "b", "e")
+	entries, err := treeAt(t, parent).List(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, want) {
+		t.Errorf("listed %q", names)
+	}
+}
+
 func TestFilesAreFoundAtAnyDepth(t *testing.T) {
 	parent, elsewhere := t.TempDir(), t.TempDir()
 	fill(t, elsewhere, "outside.log")

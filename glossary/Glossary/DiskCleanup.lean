@@ -17,7 +17,7 @@ inductive Term where
   | scratchFile | renamedProgram
   | folderUse | lastUsedMark | retention
   | container | image | imageName | keepTag
-  | sweep | jobEndSweep | hourlySweep | dryRun | force
+  | sweep | jobEndSweep | hourlySweep | dryRun | timeBudget | force
   | sweepInterruption | tornFolder
   | trash | sweepLock | retirement
   deriving DecidableEq, Repr
@@ -154,6 +154,12 @@ def terms : List (Entry Term Ctx) := [
     defDeps := [sweep],
     anchors := ["tools/disk-gc/internal/runner/settings.go#env[varDryRun] == \"1\"",
                 "tools/disk-gc/runner.go#DRY-RUN: %s: would remove %s"] },
+  { id := timeBudget, label := "時間の予算", context := .cleanup,
+    gloss := "job の終わりの掃除が、新しい削除を始めてよい長さ。掃除が始まってから 60 秒で、Podman とフォルダーのどの段も、同じ 1 つの予算を使う。過ぎたら新しい削除を始めず、残りは次の掃除に任せる。始めた削除は止めないので、掃除はその分だけ長くなりうる。毎時の掃除と、人が動かした掃除には無い。何も消さない dry run も、この予算では止まらない",
+    defDeps := [jobEndSweep, dryRun],
+    anchors := ["tools/disk-gc/internal/runner/dispatch.go#const JobEndBudget = time.Minute",
+                "tools/disk-gc/internal/runner/dispatch.go#func (s Settings) OutOfTime(running time.Duration) bool {",
+                "tools/disk-gc/runner.go#func (s *runnerSweep) inTime() bool {"] },
   { id := force, label := "強制", context := .cleanup,
     gloss := "job がいても掃除を進める指定(`RUNNER_GC_FORCE`)。どちらの OS でも、Podman の段だけに効く。フォルダーの段には効かない。`disk-gc caches` は、この指定を持たない。別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`)",
     defDeps := [sweep, jobCheck],
