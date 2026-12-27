@@ -129,6 +129,7 @@ TARGETS = (
             "aitools",
             "codexhooks",
             "diagnosis",
+            "guards",
             "homes",
             "machine",
             "mcp",

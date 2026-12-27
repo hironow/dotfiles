@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/aitools"
+	"github.com/hironow/dotfiles/tools/doctor/internal/guards"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/npmrogue"
 	"github.com/hironow/dotfiles/tools/doctor/internal/pythonretired"
@@ -45,7 +46,7 @@ func TestTheLinesOfAMachineComeInOneOrder(t *testing.T) {
 	}
 	for host, want := range cases {
 		tooling := AiTooling{Tools: aitools.Facts{Host: host}}
-		want = slices.Concat(want, names(AiToolLines(tooling)))
+		want = slices.Concat(want, names(AiToolLines(tooling)), []string{guards.Name})
 		findings := Findings(Facts{Host: host, Versions: versions, AiTooling: tooling})
 		if got := names(findings); !slices.Equal(got, want) {
 			t.Errorf("%+v: lines = %q\nwant %q", host, got, want)

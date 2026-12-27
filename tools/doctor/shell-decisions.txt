@@ -150,6 +150,9 @@ gather.go	doctor.facts	d.host.WSL	branch	The recipe looks for Windows folders in
 gather.go	doctor.facts	diagnosis.Checkers(d.host, filepath.ToSlash(d.root), d.env("CA_DOCTOR_OFFLINE"))	pingpong	The core says which checkers to start; what they say goes back to it with everything else.
 gather.go	doctor.facts	diagnosis.Versioned()	pingpong	The core names the tools; what they say goes back to it with everything else.
 gather.go	newDoctor	homes.Readable(runtime.GOOS, os.Environ())	pingpong	The core makes the names of this run's environment comparable before anything is looked up in it.
+guards.go	doctor.guardedHomes	problem != ""	branch	The homes are declared in one file; when it cannot be read, the core names it like a home whose hooks cannot be read.
+guards.go	doctor.guards	facts.Plan.Questions(folder)	pingpong	The core reads the registrations and names the questions, the shell starts each guard once per question, and the core judges the answers.
+guards.go	doctor.guards	guards.Read(d.guardedHomes(), shell)	pingpong	The core reads the registrations and names the questions, the shell starts each guard once per question, and the core judges the answers.
 integrity.go	sources	range names	nesting	Reads every file of every pattern; comparing them is one call at the end.
 internal/system/folders.go	Folders.Copy	!info.IsDir()	branch	Copies a file as a file and walks into a folder.
 internal/system/folders.go	Folders.Fingerprint	runtime.GOOS == "windows"	branch	The file names of Windows have no case; the core sorts by it.

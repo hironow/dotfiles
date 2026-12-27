@@ -17,6 +17,7 @@ type rig struct {
 	commands *fake.Commands
 	terminal *fake.Terminal
 	registry *fake.PersistedEnv
+	hooks    *fake.Hooks
 	out      *strings.Builder
 }
 
@@ -26,11 +27,12 @@ func newRig(contents map[string]string) *rig {
 		commands: fake.NewCommands(),
 		terminal: &fake.Terminal{},
 		registry: fake.NewPersistedEnv(),
+		hooks:    fake.NewHooks(),
 		out:      &strings.Builder{},
 	}
 	r.pruner = pruner{
 		doctor: &doctor{
-			commands: r.commands, files: r.files, persisted: r.registry, home: "/home/x",
+			commands: r.commands, files: r.files, persisted: r.registry, hooks: r.hooks, home: "/home/x",
 			host: machine.Host{OS: machine.Linux},
 		},
 		removal: r.files, terminal: r.terminal, out: r.out,

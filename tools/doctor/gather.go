@@ -22,6 +22,7 @@ type doctor struct {
 	commands  port.Commands
 	files     port.Files
 	persisted port.PersistedEnv
+	hooks     port.Hooks
 	// root is the checkout doctor reports about: where its scripts, its
 	// built child tools and the declared configuration live.
 	root string
@@ -41,6 +42,7 @@ func newDoctor(root string) *doctor {
 		commands:  system.Commands{},
 		files:     system.Files{},
 		persisted: system.PersistedEnv{},
+		hooks:     system.Hooks{},
 		root:      root,
 		home:      home,
 		host:      machine.HostOf(runtime.GOOS, string(kernel)),
@@ -153,6 +155,7 @@ func (d *doctor) facts() diagnosis.Facts {
 		PythonRetired:  d.pythonRetired(),
 		DumpHost:       d.ask("bash", d.path("scripts", "dump_host.sh"), "resolve-restore", ""),
 		AiTooling:      d.aiTooling(),
+		Guards:         d.guards(),
 		Checked:        d.checked(diagnosis.Checkers(d.host, filepath.ToSlash(d.root), d.env("CA_DOCTOR_OFFLINE"))),
 	}
 	for _, name := range diagnosis.Versioned() {

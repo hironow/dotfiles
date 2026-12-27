@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hironow/dotfiles/tools/doctor/internal/guards"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/npmrogue"
 	"github.com/hironow/dotfiles/tools/doctor/internal/pythonretired"
@@ -43,6 +44,7 @@ type Facts struct {
 	DumpHost  machine.Answer
 	Windows   winhost.Facts
 	AiTooling AiTooling
+	Guards    guards.Facts
 	Checked   []Checked
 }
 
@@ -83,6 +85,7 @@ func Findings(facts Facts) []machine.Finding {
 		findings = append(findings, winhost.Report(facts.Windows)...)
 	}
 	findings = append(findings, AiToolLines(facts.AiTooling)...)
+	findings = append(findings, guards.Report(facts.Guards)...)
 	for _, checked := range facts.Checked {
 		findings = append(findings, checked.findings()...)
 	}

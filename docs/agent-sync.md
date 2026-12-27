@@ -242,6 +242,7 @@ Each query to app-server waits up to 15 seconds, exiting 1 with WARN if there is
 sync waits up to 120 seconds per step and kills the step's entire process group (including app-server) on timeout.
 On Windows, it then runs `scripts/codex_sandbox_tools.py` so Codex's sandbox can execute mise tools such as rtk (`docs/runbook/windows-host.md`).
 `just doctor` and `just status` include the same check.
+`just doctor` also starts every registered guard of every Claude and Codex home, once with an input it must block and once with a harmless one (`agent-guards`).
 
 ## What sync does not distribute
 
