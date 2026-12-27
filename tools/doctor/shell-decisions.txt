@@ -9,6 +9,8 @@ aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would 
 aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
+aitools.go	doctor.aiTools	err != nil || !set	branch	The registry tells a variable that is not there from an empty one; the core judges the ones that are.
+aitools.go	doctor.aiTools	if err != nil || !set	nesting	The registry tells a variable that is not there from an empty one; the core judges the ones that are.
 aitools.go	doctor.everyOnPath	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
 aitools.go	doctor.everyOnPath	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
 aitools.go	doctor.everyOnPath	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
