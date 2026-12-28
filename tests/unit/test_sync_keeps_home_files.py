@@ -685,7 +685,9 @@ def test_what_a_killed_run_left_is_neither_copied_nor_named(
     run: Callable[..., str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # given: a synced home, and a leftover in the same folder of both sides
+    # given: a synced home that is an import source, and a leftover in the same
+    # folder of both sides
+    gemini.is_import_source = True
     run("--yes", "g")
     pack = _files(gemini.directory / "agents/pack")
     lefts = {
@@ -695,6 +697,7 @@ def test_what_a_killed_run_left_is_neither_copied_nor_named(
     for modes in (["--orphans"], ["--preview", "--override"], ["--override"]):
         out = run(*modes, "g")
         assert not [left for left in lefts if left in out]
+        assert "conflict" not in out.lower()
         assert "--orphans" in modes or "already in sync" in out
     _write(dotfiles / "agents/pack/agent.md", "newer\n")
     run("--yes", "g")
