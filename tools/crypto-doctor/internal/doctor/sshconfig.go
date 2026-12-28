@@ -118,6 +118,55 @@ const (
 	fileEnd
 )
 
+const blanks = " \t"
+
+// splitLine splits a setting line as ssh does (strdelim and argv_split in
+// OpenSSH's misc.c): the keyword, blanks or one =, and the arguments.
+func splitLine(line string) (key string, args []string) {
+	end := strings.IndexAny(line, blanks+"=")
+	if end < 0 {
+		end = len(line)
+	}
+	key = strings.ToLower(strings.Trim(line[:end], `"`))
+	rest := strings.TrimPrefix(strings.TrimLeft(line[end:], blanks), "=")
+	for {
+		rest = strings.TrimLeft(rest, blanks)
+		if rest == "" || rest[0] == '#' {
+			return key, args
+		}
+		var arg string
+		arg, rest = cutArg(rest)
+		args = append(args, arg)
+	}
+}
+
+// cutArg takes the first argument off s and removes its quotes. A backslash
+// escapes a quote, a backslash and, outside quotes, a space.
+func cutArg(s string) (arg, rest string) {
+	var b strings.Builder
+	quote := byte(0)
+	for i := 0; i < len(s); i++ {
+		c, escapable := s[i], `'"\`
+		if quote == 0 {
+			escapable += " "
+		}
+		switch {
+		case c == '\\' && i+1 < len(s) && strings.IndexByte(escapable, s[i+1]) >= 0:
+			i++
+			b.WriteByte(s[i])
+		case quote == 0 && strings.IndexByte(blanks, c) >= 0:
+			return b.String(), s[i:]
+		case quote == 0 && (c == '"' || c == '\''):
+			quote = c
+		case quote != 0 && c == quote:
+			quote = 0
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String(), ""
+}
+
 // configReader reads the ssh_config files the way ssh does, splicing each
 // Include in place. It reads only; what it cannot read is recorded, with the
 // position in the stream, so a later verdict knows whether it mattered.
@@ -159,15 +208,14 @@ func (r *configReader) read(file, base string, depth int) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		key, value, _ := strings.Cut(strings.Replace(line, "=", " ", 1), " ")
-		key, value = strings.ToLower(key), strings.TrimSpace(value)
+		key, args := splitLine(line)
 		if key == "include" {
-			for _, pattern := range strings.Fields(value) {
+			for _, pattern := range args {
 				r.include(pattern, base, depth)
 			}
 			continue
 		}
-		r.lines = append(r.lines, cfgLine{key: key, value: value, file: file})
+		r.lines = append(r.lines, cfgLine{key: key, value: strings.Join(args, " "), file: file})
 	}
 	if len(b) >= host.MaxHead {
 		r.skip(fmt.Sprintf("%s after its first %d KiB", where, host.MaxHead>>10))

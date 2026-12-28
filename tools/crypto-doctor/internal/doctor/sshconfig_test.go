@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,6 +63,12 @@ func TestKexAlgorithmsInTheUserConfig(t *testing.T) {
 		{"prepending the hybrid", "KexAlgorithms ^mlkem768x25519-sha256\n", "OK"},
 		{"the first value wins", "KexAlgorithms mlkem768x25519-sha256\nKexAlgorithms curve25519-sha256\n", "OK"},
 		{"a comment is not a setting", "# KexAlgorithms curve25519-sha256\n", "OK"},
+		{"a tab after the keyword", "KexAlgorithms\tcurve25519-sha256\n", "WARN"},
+		{"a quoted value", "KexAlgorithms \"+diffie-hellman-group14-sha256\"\n", "OK"},
+		{"a tab after Host", "Host foo\nHost\t*\n  KexAlgorithms curve25519-sha256\n", "WARN"},
+		{"a tab after Match", "Host foo\nMatch\tall\n  KexAlgorithms curve25519-sha256\n", "WARN"},
+		{"a quoted *", "Host \"*\"\n  KexAlgorithms curve25519-sha256\n", "WARN"},
+		{"a comment after Host *", "Host * # every host\n  KexAlgorithms curve25519-sha256\n", "WARN"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -298,6 +305,7 @@ func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
 		{"a Host block ends with its file", "Include config.d/*\n" + classical, "Host work\n", "", "WARN", ""},
 		{"a Match block ends with its file", "Include config.d/*\n" + classical, "Match user x\n", "", "WARN", ""},
 		{"it ends before the next file of the same Include", "Include config.d/*\n", "Host work\n", classical, "WARN", ""},
+		{"a tab and quotes in the Include line", "Include\t\"config.d/*\"\n", classical, "", "WARN", ""},
 		{"Host * in a Host block is for that host", "Host foo\nInclude config.d/*\n", "Host *\n" + classical, "", "OK", "Host foo: KexAlgorithms"},
 		{"Match all in a Host block is for that host", "Host foo\nInclude config.d/*\n", "Match all\n" + classical, "", "OK", "Host foo: KexAlgorithms"},
 		{"both blocks have to match", "Host foo*\nInclude config.d/*\n", "Host *bar\n" + classical, "", "OK", "Host foo* and Host *bar: KexAlgorithms"},
@@ -319,5 +327,34 @@ func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
 				t.Errorf("for some hosts: %+v, want %q", f, c.specific)
 			}
 		})
+	}
+}
+
+// The answers are those of OpenSSH 10.6 (ssh -F <file> -G).
+func TestSplitLine(t *testing.T) {
+	cases := []struct {
+		line, key string
+		args      []string
+	}{
+		{"User", "user", nil},
+		{"Host a\tb  c", "host", []string{"a", "b", "c"}},
+		{"User\t=\tx", "user", []string{"x"}},
+		{"User==x", "user", []string{"=x"}},
+		{"Include a=b", "include", []string{"a=b"}},
+		{`"User" x`, "user", []string{"x"}},
+		{`Include "my dir/a" 'my dir/b'`, "include", []string{"my dir/a", "my dir/b"}},
+		{`Include my" dir/a"`, "include", []string{"my dir/a"}},
+		{`Include "it's"`, "include", []string{"it's"}},
+		{`Include my\ dir/a\"b\'c\\d`, "include", []string{`my dir/a"b'c\d`}},
+		{`Include "my\ dir"`, "include", []string{`my\ dir`}},
+		{`Include C:\ssh\`, "include", []string{`C:\ssh\`}},
+		{"Host a#b # c", "host", []string{"a#b"}},
+		{`Host "#a"`, "host", []string{"#a"}},
+		{`Host "" a`, "host", []string{"", "a"}},
+	}
+	for _, c := range cases {
+		if key, args := splitLine(c.line); key != c.key || !slices.Equal(args, c.args) {
+			t.Errorf("splitLine(%q) = %q, %q; want %q, %q", c.line, key, args, c.key, c.args)
+		}
 	}
 }
