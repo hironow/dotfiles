@@ -136,6 +136,7 @@ and what outlived it.
 | 0109 | [Only a machine that declares Ollama is held to the Ollama setup](./0109-only-a-declared-machine-is-held-to-the-ollama-setup.md) | Accepted (2026-12-27) | 2026-12-27 | `scripts/ollama_host.py`, `tests/unit/test_ollama_host.py`, `docs/runbook/ollama-windows-wsl.md` |
 | 0110 | [harden-env leaves a DO_NOT_TRACK that the User already has](./0110-harden-env-keeps-the-users-do-not-track.md) | Accepted (2026-12-27); partial supersession of 0049 (`DO_NOT_TRACK` in the persisted Windows User env) | 2026-12-27 | `scripts/harden_env.sh`, `tools/doctor/aitools.go`, `tools/doctor/internal/aitools/telemetry.go` |
 | 0111 | [The user of a Linux runner lingers](./0111-the-user-of-a-runner-lingers.md) | Accepted (2026-12-27) | 2026-12-28 | `scripts/install_runner_gc.sh`, `tools/disk-gc/podman.go`, `tools/disk-gc/internal/podman/podman.go`, `tools/doctor/gather.go`, `tools/doctor/internal/machine/machine.go` |
+| 0112 | [Scan for forbidden tokens before a push and in the queue](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) | Proposed (deadline 2027-01-11) | 2026-12-28 | `.tbd/config.yaml`, `.github/workflows/forbidden-tokens.yaml`, `.github/workflows/tbd-queue.yaml`, `tools/forbidden-tokens/` |
 
 ## Reading order for newcomers
 
@@ -277,3 +278,4 @@ and what outlived it.
 - 2026-12-27: Accepted [ADR-0109](./0109-only-a-declared-machine-is-held-to-the-ollama-setup.md) ([issue #860](https://github.com/hironow/dotfiles/issues/860)). `just doctor` holds only a machine that declares Ollama to the Ollama setup; other copies and exposure stay errors everywhere. It decides what ADR-0099 D4 left open.
 - 2026-12-27: Accepted [ADR-0110](./0110-harden-env-keeps-the-users-do-not-track.md) ([issue #869](https://github.com/hironow/dotfiles/issues/869)). On Windows, `just harden-env` writes `DO_NOT_TRACK=1` only where the User has no such variable. The status line of 0049 says so.
 - 2026-12-28: Accepted [ADR-0111](./0111-the-user-of-a-runner-lingers.md) ([issue #870](https://github.com/hironow/dotfiles/issues/870)). `just runner-gc-install` turns on linger for the user of each Linux runner, so rootless Podman works after a restart without a login.
+- 2026-12-28: Proposed [ADR-0112](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) ([issue #889](https://github.com/hironow/dotfiles/issues/889)). The scan for forbidden tokens would run before every push to the queue, which alone prevents a leak, and once more on GitHub, which keeps a word off `main`.
