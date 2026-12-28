@@ -550,6 +550,14 @@ def _has_all(item: Path, copy: Path) -> bool:
     )
 
 
+def _written_over(item: Path, copy: Path) -> list[Path]:
+    """The files in a home's copy of a folder that get another content."""
+    if item.is_dir():
+        pairs = [(child, copy / child.name) for child in sorted(item.iterdir())]
+        return [path for pair in pairs for path in _written_over(*pair)]
+    return [copy] if copy.exists() and not _compare_files(item, copy) else []
+
+
 def _only_in_copy(item: Path, copy: Path) -> list[Path]:
     """What only this copy of a folder has in it. A file that dotfiles gave a
     home once and then dropped from the folder is among them: nothing tells it
@@ -1999,6 +2007,10 @@ def _print_plan(
             elif action.status == "changed":
                 print(f"  📝 {icon} {action.relative_path} [CHANGED]")
                 has_changes = True
+                if action.is_directory:
+                    for path in _written_over(action.source, action.target):
+                        name = path.relative_to(plan.agent.directory).as_posix()
+                        print(f"  📝 📄 {name} [OVERWRITTEN]")
             elif verbose:
                 print(f"  ✅ {icon} {action.relative_path} [SYNCED]")
 

@@ -661,11 +661,23 @@ def test_a_home_that_is_no_folder_stops_the_run(
     assert not other.directory.exists()
 
 
-def test_a_homes_own_edit_is_announced_before_it_is_written_over(
+def test_every_file_of_a_home_that_is_written_over_is_named_by_preview_and_run(
     gemini: sync.AgentTarget, run: Callable[..., str]
 ) -> None:
+    # given: edits of the home's own, and agents/pack/agent.md without one
     run("--yes", "g")
-    edited = _write(gemini.directory / "agents/pack/agent.md", "edit\n")
-    assert "agents/pack [CHANGED]" in run("--preview", "g")
-    run("--yes", "g")
-    assert edited.read_text(encoding="utf-8") == "pack\n"
+    before = _files(gemini.directory)
+    edited = {"GEMINI.md", "agents/reviewer.md", "docs/agents/guide.md"}
+    edited |= {"agents/pack/shared/part.md"}
+    for name in edited:
+        _write(gemini.directory / name, "edit\n")
+
+    # when
+    outputs = run("--preview", "g"), run("--yes", "g")
+
+    # then
+    for out in outputs:
+        lines = [line.split() for line in out.splitlines()]
+        named = {x[2] for x in lines if x[-1:] in (["[CHANGED]"], ["[OVERWRITTEN]"])}
+        assert named == edited | {"agents/pack"}
+    assert _files(gemini.directory) == before
