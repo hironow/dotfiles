@@ -47,7 +47,9 @@ Only the first one can prevent a leak. A push to `queue/` already publishes the 
 - Positive: a push with a listed word stops while it is still private, on each machine with the hooks of `tbd` and the list.
 - Negative: a machine without the list cannot push to the queue. `DOTFILES_FORBIDDEN_TOKENS_TEXT` can hold the text there.
 - Negative: what GitHub finds is already public. The owner has to treat it as leaked: to take the branch away does not take the commits off GitHub. The public log of the check also points at the commit and the file.
-- Negative: `git push --no-verify`, a clone without the hooks, and the push of a tag are not checked on the machine. The scan before a push reads `HEAD`, so a push of another ref by hand is not read. The check there runs the code of the pushed commit, so it guards against a mistake, not against someone who wants to get round it.
+- Negative: `git push --no-verify` and a clone without the hooks are not checked on the machine. The check there runs the code of the pushed commit, so it guards against a mistake, not against someone who wants to get round it.
+- Neutral: the scan before a push reads the commits up to `HEAD`. A push of another branch, or of several, by hand does not get past it: the pre-push check of `tbd` refuses a commit that is not checked out, and every branch that is not allowed.
+- Negative: that check lets a tag, a release branch of the release manager, and `queue/line`, the state of the queue, pass without a scan. No scan reads the text of an annotated tag. `tbd land` pushes no tag, so this concerns a tag that somebody makes and pushes by hand.
 - Negative: an address on the list stops every commit that has it as author or committer. An address that is not on the list stops nothing.
 - Negative: a change that rewrites `tbd-queue.yaml` can take the waiting job out (see below).
 - Neutral: the scan knows only the words on the list, in plain text. It does not see one in a compressed file or in UTF-16.
