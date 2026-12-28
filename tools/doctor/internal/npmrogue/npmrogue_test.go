@@ -136,7 +136,7 @@ func TestACopyIsRemovedOnlyWhenEveryPartIsKnownAndInTheFolder(t *testing.T) {
 			}
 			continue
 		}
-		if want := "left @openai/codex in node 20: " + c.left; got.Names != nil || !strings.HasPrefix(got.Remark, want) {
+		if want := "left @openai/codex in node 20 and removed nothing of it: " + c.left; got.Names != nil || !strings.HasPrefix(got.Remark, want) {
 			t.Errorf("%s: Removal() = %+v, want %q", c.name, got, want)
 		}
 		if got := c.part.Direct(installs); got != c.direct {

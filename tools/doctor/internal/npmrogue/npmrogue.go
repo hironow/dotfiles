@@ -145,7 +145,7 @@ type Removal struct {
 // one outside the folder of the node versions: what is there is not mise's.
 func (c Copy) Removal(installs string, parts []Part) Removal {
 	var names []string
-	left := fmt.Sprintf("left %s in node %s: ", c.Package, c.Node)
+	left := fmt.Sprintf("left %s in node %s and removed nothing of it: ", c.Package, c.Node)
 	for _, part := range parts {
 		switch {
 		case part.Unseen != "":

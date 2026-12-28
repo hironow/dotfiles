@@ -242,7 +242,7 @@ func TestAPruneLeavesACopyThatALinkKeepsOutsideTheFolderOfMise(t *testing.T) {
 				t.Errorf("the prune went through the link: %v", err)
 			}
 			text := r.out.String()
-			if exit != 1 || !strings.Contains(text, "left @openai/codex in node 20: a link leads to "+filepath.ToSlash(codex)+",") ||
+			if exit != 1 || !strings.Contains(text, "left @openai/codex in node 20 and removed nothing of it: a link leads to "+filepath.ToSlash(codex)+",") ||
 				!strings.HasSuffix(text, "0 removed, 1 still there\n") {
 				t.Errorf("prune = %d, %q", exit, text)
 			}
