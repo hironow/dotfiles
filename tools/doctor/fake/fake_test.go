@@ -165,12 +165,12 @@ func TestARemovalBelowAFolderGoesThroughNoLink(t *testing.T) {
 			t.Errorf("RemoveBelow(%s) = nil, want an error", name)
 		}
 	}
-	for _, name := range []string{"linked/gone", "20"} {
+	for _, name := range []string{"linked/gone", "20", "20/gone"} {
 		if err := files.RemoveEmptyBelow("/m", name); err == nil {
 			t.Errorf("RemoveEmptyBelow(%s) = nil, want an error", name)
 		}
 	}
-	if err := errors.Join(files.RemoveBelow("/alias", "20/x"), files.RemoveBelow("/alias", "20/last"), files.RemoveEmptyBelow("/alias", "20/gone"), files.RemoveEmptyBelow("/m", "20/scope")); err != nil {
+	if err := errors.Join(files.RemoveBelow("/alias", "20/x"), files.RemoveBelow("/alias", "20/last"), files.RemoveEmptyBelow("/m", "20/scope")); err != nil {
 		t.Error(err)
 	}
 	for name, want := range map[string]bool{"/m/20/x": false, "/m/20/last": false, "/m/20/scope": false, "/m/20/y": true, "/out/x": true} {

@@ -6,6 +6,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"path/filepath"
@@ -191,6 +192,9 @@ func (f *Files) RemoveEmptyBelow(folder, name string) error {
 	if names, err := f.ListDir(place); err == nil {
 		return fmt.Errorf("%s: holds %d name(s)", name, len(names))
 	}
+	if beside, _ := f.ListDir(path.Dir(place)); !slices.Contains(beside, path.Base(place)) {
+		return fmt.Errorf("%s: %w", name, fs.ErrNotExist)
+	}
 	return f.Remove(place)
 }
 
@@ -200,6 +204,9 @@ func (f *Files) below(folder, name string) (string, error) {
 	root, err := f.follow(folder, 0)
 	if err != nil {
 		return "", err
+	}
+	if info, err := f.Stat(root); err != nil || !info.IsDir {
+		return "", fmt.Errorf("%s: %w", folder, fs.ErrNotExist)
 	}
 	direct := path.Join(root, clean(name))
 	if place, err := f.place(direct); err != nil || place != direct || !strings.HasPrefix(direct, root+"/") {
