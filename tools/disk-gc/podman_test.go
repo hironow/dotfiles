@@ -386,3 +386,31 @@ func TestWhatPodmanComplainedAboutIsInTheLog(t *testing.T) {
 		t.Errorf("the reason is not one line\n%s", out)
 	}
 }
+
+// Podman can refuse to take a name away, for one because the disk is full. The
+// sweep then leaves the image with that name and with every name after it. It
+// must not even ask for the image: Podman would refuse only because two names
+// are left.
+func TestARefusedUntagKeepsTheImageAndTheNamesThatAreLeft(t *testing.T) {
+	names := []string{"one:1", "two:2", "three:3", "four:4"} // the last one would go with the image
+	const reason = "Error: open images.json: no space left on device"
+	for at, which := range []string{"the first", "a middle one", "the last"} {
+		t.Run(which, func(t *testing.T) {
+			h := engineHost(t, nil, []fake.Image{image("a", aged, slices.Clone(names)...)})
+			h.fakes.Answers["podman untag "+fake.ID("a")+" "+names[at]] = fake.Answer{Err: reason + "\n", Code: 125}
+			out, code := h.run(t)
+			if h.left() != "image a" {
+				t.Fatalf("exit %d, left %q\n%s", code, h.left(), out)
+			}
+			if tags := h.fakes.Podman.Images[0].Tags; !slices.Equal(tags, names[at:]) {
+				t.Errorf("the image stays with the names %q, not with %q\n%s", tags, names[at:], out)
+			}
+			if slices.ContainsFunc(h.fakes.Ran, func(line string) bool { return strings.HasPrefix(line, "podman rmi ") }) {
+				t.Errorf("asked Podman to remove the image: %q", h.fakes.Ran)
+			}
+			if said := "image " + fake.ID("a") + " keeps the name " + names[at] + " and stays; Podman: " + reason + "\n"; !strings.Contains(out, said) {
+				t.Errorf("no %q in\n%s", said, out)
+			}
+		})
+	}
+}
