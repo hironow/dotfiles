@@ -1908,10 +1908,30 @@ class _ImportPlan:
     items: list[_ImportAction]
 
 
+def _plan_imports(
+    dotfiles_dir: Path, agents: list[AgentTarget], manifest: _SyncManifest
+) -> list[_ImportPlan]:
+    """What each home in turn brings to dotfiles. A home is compared with what
+    the ones before it bring, so of two versions of an item the newest wins,
+    whether the plans are then applied or only shown."""
+    brought: dict[str, Path] = {}
+    plans = []
+    for agent in agents:
+        plan = _build_import_plan(dotfiles_dir, agent, manifest, brought)
+        brought |= {
+            action.relative_path: action.resolved_path
+            for action in plan.items
+            if action.status == "import"
+        }
+        plans.append(plan)
+    return plans
+
+
 def _build_import_plan(
     dotfiles_dir: Path,
     agent: AgentTarget,
     manifest: _SyncManifest,
+    brought: Mapping[str, Path] | None = None,
 ) -> _ImportPlan:
     """Build import plan: detect importable items in target's SYNC_DIRECTORIES.
 
@@ -1921,6 +1941,7 @@ def _build_import_plan(
     dotfiles is public.
     """
     actions: list[_ImportAction] = []
+    brought = brought or {}
 
     for dir_name in agent.get_sync_directories():
         target_dir = agent.directory / dir_name
@@ -1968,26 +1989,19 @@ def _build_import_plan(
                 path.is_symlink() and path.is_dir() for path in child.rglob("*")
             ):
                 status = "linked"
-            elif child.name in dotfiles_items:
-                # Already exists in dotfiles
-                if _clashes(dotfiles_dest, resolved):
+            elif child.name in dotfiles_items or rel_path in brought:
+                # Already exists in dotfiles, or will by then
+                present = brought.get(rel_path, dotfiles_dest)
+                same = _compare_directories if resolved.is_dir() else _compare_files
+                if _clashes(present, resolved):
                     status = "conflict"
-                elif resolved.is_dir():
-                    if _compare_directories(dotfiles_dest, resolved):
-                        status = "exists"
-                    elif _get_newest_mtime(resolved) > _get_newest_mtime(dotfiles_dest):
-                        # Import source is newer: update dotfiles
-                        status = "import"
-                    else:
-                        # Dotfiles is newer or same age: keep dotfiles
-                        status = "conflict"
-                elif _compare_files(dotfiles_dest, resolved):
+                elif same(present, resolved):
                     status = "exists"
-                elif resolved.stat().st_mtime > dotfiles_dest.stat().st_mtime:
-                    # Import source file is newer: update dotfiles
+                elif _get_newest_mtime(resolved) > _get_newest_mtime(present):
+                    # Import source is newer: update dotfiles
                     status = "import"
                 else:
-                    # Dotfiles file is newer or same age: keep dotfiles
+                    # Dotfiles is newer or same age: keep dotfiles
                     status = "conflict"
             elif child.name in manifest_items:
                 # Was managed but removed from dotfiles: intentional deletion
@@ -2114,12 +2128,11 @@ def import_only_mode(
     manifest = _load_manifest(dotfiles_dir)
 
     has_imports = False
-    for agent in agents:
-        plan = _build_import_plan(dotfiles_dir, agent, manifest)
+    for plan in _plan_imports(dotfiles_dir, agents, manifest):
         if not plan.items:
             continue
 
-        print(f"\n⬅️  Import from {agent.name}: {agent.directory}")
+        print(f"\n⬅️  Import from {plan.agent.name}: {plan.agent.directory}")
         if preview:
             if _print_import_plan(plan, verbose=True):
                 has_imports = True
@@ -2237,10 +2250,10 @@ def _preview_files(
     # Phase 1: Import preview (only from selected import sources)
     imports: dict[str, _SyncItem] = {}
     import_sources = [a for a in agents if a.is_import_source]
-    for agent in import_sources:
-        import_plan = _build_import_plan(dotfiles_dir, agent, manifest)
+    for import_plan in _plan_imports(dotfiles_dir, import_sources, manifest):
         if import_plan.items:
-            print(f"\n⬅️  Import from {agent.name}: {agent.directory}")
+            home = import_plan.agent
+            print(f"\n⬅️  Import from {home.name}: {home.directory}")
             _print_import_plan(import_plan, verbose=True)
         for item in import_plan.items:
             if item.status == "import":
@@ -2383,10 +2396,9 @@ def _sync_mode_files(
     # Phase 1: Import from selected import sources into dotfiles
     import_sources = [a for a in agents if a.is_import_source]
     has_imports = False
-    for agent in import_sources:
-        import_plan = _build_import_plan(dotfiles_dir, agent, manifest)
+    for import_plan in _plan_imports(dotfiles_dir, import_sources, manifest):
         if any(a.status == "import" for a in import_plan.items):
-            print(f"\n⬅️  Importing from {agent.name}...")
+            print(f"\n⬅️  Importing from {import_plan.agent.name}...")
         if _apply_import(import_plan, manifest):
             has_imports = True
 

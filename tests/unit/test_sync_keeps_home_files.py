@@ -321,6 +321,54 @@ def test_the_preview_announces_what_the_sync_does_after_its_import(
     assert (("Gemini", "agents/mine.md") in announced) == override
 
 
+@pytest.mark.parametrize("item", ["new.md", "new/agent.md"])
+@pytest.mark.parametrize("newest", ["One", "Two", "neither"])
+@pytest.mark.parametrize("import_only", [False, True], ids=["sync", "import only"])
+def test_the_preview_takes_the_same_one_of_two_copies_as_the_import(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    import_only: bool,
+    newest: str,
+    item: str,
+) -> None:
+    # given: two import sources, each with its own version of a new item
+    homes = [
+        replace(gemini, directory=tmp_path / name, name=name, is_import_source=True)
+        for name in ("One", "Two")
+    ]
+    for home in homes:
+        mtime = 1_800_000_000 + 60 * (home.name == newest)
+        os.utime(
+            _write(home.directory / "agents" / item, f"{home.name}\n"), (mtime, mtime)
+        )
+
+    def brought() -> list[str]:
+        """What the output says of the item, home by home: imported, or not."""
+        lines = [line.split() for line in capsys.readouterr().out.splitlines()]
+        return [
+            words[0]
+            for words in lines
+            if words[:1] in (["⬅️"], ["⚠️"]) and any("agents/new" in x for x in words)
+        ]
+
+    # when
+    if import_only:
+        sync.import_only_mode(dotfiles, homes, preview=True)
+        announced = brought()
+        sync.import_only_mode(dotfiles, homes)
+    else:
+        sync.preview_mode(dotfiles, homes)
+        announced = brought()
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+
+    # then: the newest wins, and the first of two of the same age
+    assert announced == brought() == ["⬅️", "⬅️" if newest == "Two" else "⚠️"]
+    winner = "Two" if newest == "Two" else "One"
+    assert _files(dotfiles / "agents")[item] == f"{winner}\n"
+
+
 @requires_symlinks
 @pytest.mark.parametrize("mode", ["--yes", "--override"])
 @pytest.mark.parametrize("leads_to", ["outside", "the home", "nowhere"])
