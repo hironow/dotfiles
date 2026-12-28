@@ -553,6 +553,13 @@ def _linked_folder(agent: AgentTarget, folder: Path) -> Path | None:
     return None
 
 
+def _drop_file_link(path: Path) -> None:
+    """Before a write: a symlink gives way to a file of the home's own. Writing
+    through it would change a file that is not the home's."""
+    if path.is_symlink():
+        path.unlink()
+
+
 def _build_deletion_plan(
     dotfiles_dir: Path, agent: AgentTarget, manifest: _SyncManifest
 ) -> list[_DeleteAction]:
@@ -686,11 +693,9 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
 
     Rendered actions (base/overlay/spokes) are written as text with
     docs/agents/ references rewritten to the agent's absolute path; everything
-    else is a byte-for-byte file or directory copy. A symlink gives way to the
-    copy: writing through it would change a file outside the home.
+    else is a byte-for-byte file or directory copy.
     """
-    if action.target.is_symlink():
-        action.target.unlink()
+    _drop_file_link(action.target)
     if action.render:
         action.target.parent.mkdir(parents=True, exist_ok=True)
         action.target.write_text(
@@ -1475,6 +1480,7 @@ def _compose_settings_fragments(
 
 def _write_settings(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    _drop_file_link(path)
     path.write_text(
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
