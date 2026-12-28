@@ -89,6 +89,8 @@ func TestCollectGPGFindsTheSigningKeyByEachSpecOfGPG(t *testing.T) {
 		{"short key id with 0x and !", "0xBBBB2222!", true},
 		{"another fingerprint with the same key id", "1" + fpr[1:], false},
 		{"half a fingerprint", fpr[20:], false},
+		{"12 digits of a key id with !", "1111BBBB2222!", false},
+		{"12 digits of a key id", "1111BBBB2222", false},
 		{"mail address with !, which is a user id", "owner@example.com!", false},
 	}
 	for _, c := range cases {

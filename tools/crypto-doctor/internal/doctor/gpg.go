@@ -173,8 +173,9 @@ func addKey(g *group, f []string) bool {
 }
 
 // ownGroup returns the primary key id whose key id, fingerprint or user id
-// matches user.signingkey. A short spec (under 8 characters) matches nothing,
-// and a fingerprint has to match whole, as in gpg.
+// matches user.signingkey. A short spec (under 8 characters) matches nothing. As
+// in gpg, a key id has its 16 digits or the last 8 of them, and a fingerprint has
+// to match whole.
 func ownGroup(all []group, spec string, exact bool) string {
 	if len(spec) < 8 {
 		return ""
@@ -185,7 +186,7 @@ func ownGroup(all []group, spec string, exact bool) string {
 			continue // revoked or expired as a whole: gpg cannot sign with it
 		}
 		for _, id := range g.ids {
-			if id == want || len(id) == 16 && strings.HasSuffix(id, want) {
+			if id == want || len(id) == 16 && len(want) == 8 && strings.HasSuffix(id, want) {
 				return g.id
 			}
 		}
