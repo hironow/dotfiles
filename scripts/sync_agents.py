@@ -31,6 +31,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -753,7 +754,7 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     """
     if action.render:
         action.target.parent.mkdir(parents=True, exist_ok=True)
-        _drop_file_link(action.target)
+        action.target.unlink(missing_ok=True)  # it can be read-only
         action.target.write_text(
             _render_for_agent(action.source.read_text(encoding="utf-8"), agent),
             encoding="utf-8",
@@ -1775,6 +1776,149 @@ def _items_for(
     return items
 
 
+# --- What a run may touch ---
+
+FILE, FOLDER, NOTHING = "a file", "a folder", "nothing"
+
+
+def _kind(path: Path) -> str:
+    """What is proven to be at a path; any other text says why sync has to stop."""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return NOTHING
+    except OSError as exc:
+        return f"unknown ({exc.strerror})"
+    if path.is_junction():
+        return "a junction"
+    if stat.S_ISREG(mode):
+        return FILE if os.access(path, os.R_OK) else "a file that cannot be read"
+    if stat.S_ISDIR(mode):
+        usable = os.access(path, os.R_OK | os.W_OK | os.X_OK)
+        return FOLDER if usable else "a folder that cannot be read and written"
+    return "a symlink" if stat.S_ISLNK(mode) else "a special file"
+
+
+def _unlike(kind: str, needed: str) -> str:
+    """Why a place is not plain; empty when it is, or when nothing is there."""
+    if kind in (needed, NOTHING):
+        return ""
+    return f"{kind} where sync needs {needed}" if kind in (FILE, FOLDER) else kind
+
+
+def _way_down(root: Path, folder: Path) -> dict[Path, str]:
+    """The first folder below a root, down to this one, that is not plain."""
+    way = [place for place in (folder, *folder.parents) if root in place.parents]
+    for place in reversed(way):
+        if reason := _unlike(_kind(place), FOLDER):
+            return {place: reason}
+    return {}
+
+
+def _not_plain(root: Path, path: Path, like: Path | None = None) -> dict[Path, str]:
+    """All that is not plain, with the reason: on the way from a root down to a
+    path, the path itself, and everything in it. `like` is what dotfiles gives
+    there, and tells which kind it has to be."""
+    if blocked := _way_down(root, path.parent):
+        return blocked
+    kind = _kind(path)
+    needed = kind if kind in (FILE, FOLDER) else ""
+    if like is not None and like.exists():
+        needed = FOLDER if like.is_dir() else FILE
+    if reason := _unlike(kind, needed):
+        return {path: reason}
+    found: dict[Path, str] = {}
+    if kind == FOLDER:
+        for child in path.iterdir():
+            found |= _not_plain(path, child, like and like / child.name)
+    return found
+
+
+def _places_not_plain(
+    dotfiles_dir: Path, agents: list[AgentTarget], *, override: bool, import_only: bool
+) -> dict[Path, str]:
+    """All that is not plain where a run would import from, write or delete.
+    What a home has beside those places is its own, and is not looked at. The
+    home itself may be reached through a link."""
+    base = dotfiles_dir / BASE_FILE
+    found = _not_plain(dotfiles_dir, dotfiles_dir / MANIFEST_FILE, base)
+    manifest = _SyncManifest() if found else _load_manifest(dotfiles_dir)
+    # What dotfiles gives, or will give after the import
+    given = {item.relative_path: item for item in _get_additional_sources(dotfiles_dir)}
+    homes, held = [], []
+    for agent in agents:
+        home = agent.directory
+        try:
+            kind = _kind(home.resolve(strict=True))
+        except (OSError, RuntimeError):
+            kind = _kind(home)  # nothing, or a link that leads nowhere
+        if reason := _unlike(kind, FOLDER):
+            found[home] = reason
+            continue
+        homes.append(agent)
+        synced = agent.get_sync_directories()
+        others = [] if import_only else ["docs/agents"]
+        if not import_only and _wired([agent]):
+            others.append("hooks")
+        for folder in [*synced, *others]:
+            if blocked := _way_down(home, home / folder):
+                found |= blocked
+                continue
+            children = (home / folder).iterdir() if (home / folder).exists() else ()
+            for child in children:
+                name = f"{folder}/{child.name}"
+                if child.name.startswith("."):
+                    continue
+                if folder in synced and (import_only or agent.is_import_source):
+                    given.setdefault(name, _SyncItem(child, name, child.is_dir()))
+                    found |= _not_plain(dotfiles_dir, dotfiles_dir / name)
+                gone = folder in others or child.name in manifest.items.get(folder, [])
+                held.append((home, child, name, gone or override))
+    for home, child, name, deleted in held:
+        if name in given:
+            found |= _not_plain(home, child, given[name].source)
+        elif deleted and not (
+            name.startswith("hooks/") and _is_third_party_hook(child)
+        ):
+            found |= _not_plain(home, child)
+    for agent in [] if import_only else homes:
+        home = agent.directory
+        for item in _items_for(dotfiles_dir, agent, list(given.values())):
+            found |= _not_plain(home, home / item.relative_path, item.source)
+        merged = ["settings.json", SETTINGS_STATE_FILE] if agent.receives_hooks else []
+        if agent.receives_codex_hooks:
+            merged.append("hooks.json")
+        for path in (home / name for name in merged):
+            found |= _not_plain(home, path, base)
+            if _kind(path) == FILE and not os.access(path, os.W_OK):
+                found[path] = "a file that cannot be written"
+    return found
+
+
+def _stop_unless_plain(
+    dotfiles_dir: Path,
+    agents: list[AgentTarget],
+    *,
+    override: bool = False,
+    import_only: bool = False,
+) -> None:
+    """End a run before it changes anything, unless every place that it touches
+    is a plain file or folder of the kind that dotfiles has there.
+
+    So nothing leads a copy or a deletion out of a home, no file behind a link
+    reaches dotfiles, which is public, and no home is left half written."""
+    found = _places_not_plain(
+        dotfiles_dir, agents, override=override, import_only=import_only
+    )
+    if found:
+        print("❌ Error: Nothing was changed. Sync touches only plain files and")
+        print("   folders of the kind that dotfiles has there, and these are not:")
+        for path in sorted(found):
+            print(f"  ⛔ {path}: {found[path]}")
+        print("   Move them away (what a link leads to stays) and sync again.")
+        sys.exit(1)
+
+
 def _print_header(text: str) -> None:
     """Print a header."""
     print(f"\n{'=' * 60}")
@@ -2125,6 +2269,8 @@ def import_only_mode(
     if agents is None:
         agents = _select_agents(list(_DEFAULT_TARGETS))
 
+    _stop_unless_plain(dotfiles_dir, agents, import_only=True)
+
     header = "Import Preview (Dry Run)" if preview else "Import (target -> dotfiles)"
     _print_header(header)
     print(f"🎯 Targets: {', '.join(a.key for a in agents) or '(none)'}")
@@ -2174,6 +2320,7 @@ def preview_mode(
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
     wired = _wired(agents)
+    _stop_unless_plain(dotfiles_dir, agents, override=override)
     if not wired:
         _preview_files(dotfiles_dir, agents, override=override, system=system)
         return
@@ -2307,6 +2454,7 @@ def sync_mode(
         sys.exit(1)
     selected_env = dict(os.environ if env is None else env)
     try:
+        _stop_unless_plain(dotfiles_dir, agents, override=override)
         if not wired:
             _sync_mode_files(
                 dotfiles_dir, auto_yes, agents, override=override, system=system
@@ -2662,6 +2810,7 @@ def orphans_mode(dotfiles_dir: Path, agents: list[AgentTarget] | None = None) ->
     """
     if agents is None:
         agents = _select_agents(list(_DEFAULT_TARGETS))
+    _stop_unless_plain(dotfiles_dir, agents, override=True)
     _print_header("Target-Only Items (Orphans)")
     print(f"🎯 Targets: {', '.join(a.key for a in agents) or '(none)'}")
 

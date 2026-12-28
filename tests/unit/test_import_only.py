@@ -5,6 +5,7 @@ Tests that:
 2. The is_import_source filter is dropped when running import-only:
    ALL selected agents become import candidates.
 3. In a sync, a home's copy replaces the one in dotfiles only when it is newer.
+4. A symlink in what a home could give stops the run, and no edit is lost.
 """
 
 import os
@@ -12,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _symlinks import requires_symlinks
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
@@ -20,6 +22,7 @@ from sync_agents import (
     _build_import_plan,
     _SyncManifest,
     import_only_mode,
+    preview_mode,
     sync_mode,
 )
 
@@ -128,3 +131,48 @@ def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
     # then: both sides hold the same version
     texts = {side: path.read_text(encoding="utf-8") for side, path in copies.items()}
     assert texts == {"dotfiles": f"{winner}\n", "home": f"{winner}\n"}
+
+
+@requires_symlinks
+@pytest.mark.parametrize("link", ["agents", "agents/kit", "agents/kit/more.md"])
+@pytest.mark.parametrize("mode", ["sync", "preview", "import", "import preview"])
+def test_a_symlink_stops_the_import_and_no_edit_is_lost(
+    workspace: dict[str, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    link: str,
+    mode: str,
+) -> None:
+    # given: the home has a newer edit, and a link on the way to it or beside it
+    dotfiles, home, _ = workspace.values()
+    old = dotfiles / "agents/kit/agent.md"
+    old.parent.mkdir(parents=True)
+    old.write_text("old\n", encoding="utf-8")
+    real = home if link.endswith(".md") else tmp_path / "away"
+    edit = real / "agents/kit/agent.md"
+    edit.parent.mkdir(parents=True)
+    edit.write_text("edit\n", encoding="utf-8")
+    os.utime(edit, (4_000_000_000, 4_000_000_000))
+    (home / link).parent.mkdir(parents=True, exist_ok=True)
+    leads_to = tmp_path / "secret" if real == home else real / link
+    (home / link).symlink_to(leads_to, target_is_directory=real != home)
+    agents = [AgentTarget(home, name="A", key="a", is_import_source=True)]
+
+    # when
+    with pytest.raises(SystemExit) as stopped:
+        if mode == "sync":
+            sync_mode(dotfiles, auto_yes=True, agents=agents)
+        elif mode == "preview":
+            preview_mode(dotfiles, agents=agents)
+        else:
+            import_only_mode(dotfiles, agents=agents, preview=mode != "import")
+
+    # then
+    assert stopped.value.code == 1
+    assert f"{home / link}: a symlink" in capsys.readouterr().out
+    assert edit.read_text(encoding="utf-8") == "edit\n"
+    assert old.read_text(encoding="utf-8") == "old\n"
+    assert sorted(path.name for path in dotfiles.iterdir()) == [
+        "ROOT_AGENTS.md",
+        "agents",
+    ]

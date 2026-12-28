@@ -4,6 +4,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -194,14 +195,16 @@ def test_a_folder_item_keeps_what_only_the_home_has_in_it(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows deletes no read-only file")
-@pytest.mark.parametrize("item", ["agents/reviewer.md", "agents/pack/agent.md"])
+@pytest.mark.parametrize(
+    "item", ["GEMINI.md", "agents/reviewer.md", "agents/pack/agent.md"]
+)
 def test_a_read_only_copy_is_replaced(
     dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str], item: str
 ) -> None:
-    source, copy = dotfiles / item, gemini.directory / item
-    source.chmod(0o444)
+    source = dotfiles / item.replace("GEMINI", "ROOT_AGENTS")
+    copy = gemini.directory / item
     run("--yes", "g")
-    source.unlink()
+    copy.chmod(0o444)
     _write(source, "newer\n")
     run("--yes", "g")
     assert copy.read_text(encoding="utf-8") == "newer\n"
@@ -328,3 +331,179 @@ def test_a_home_may_itself_be_behind_a_link(
     sync.sync_mode(dotfiles, auto_yes=True, agents=[agent])
     assert _files(agent.directory / "agents") == _files(dotfiles / "agents")
     assert not stale.exists()
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    """All that is below a folder: a file's text, where a link leads, or the kind."""
+
+    def held(path: Path) -> str:
+        if path.is_symlink():
+            return f"-> {path.readlink()}"
+        if path.is_file():
+            readable = os.access(path, os.R_OK)
+            return path.read_text(encoding="utf-8") if readable else "unreadable"
+        return "folder" if path.is_dir() else "special"
+
+    return {str(path): held(path) for path in sorted(root.rglob("*"))}
+
+
+def _spoil(place: Path, how: str, away: Path, patch: pytest.MonkeyPatch) -> str:
+    """Put something that is not plain at a place; returns how sync calls it."""
+    if not os.path.lexists(place):
+        _write(place if place.suffix else place / "mine.md", "mine\n")
+    if how == "junction":  # no real one: what a Windows machine would answer
+        patch.setattr(Path, "is_junction", lambda path: path == place)
+        return "a junction"
+    if how == "no permission":
+        place.chmod(0)
+        return "a file that cannot be read" if place.suffix else "a folder that cannot"
+    was_folder = place.is_dir()
+    place.rename(away)
+    if how == "fifo":
+        os.mkfifo(place)
+        return "a special file"
+    if how == "other kind":
+        _write(place if was_folder else place / place.name, "mine\n")
+        kinds = ("a file", "a folder")
+        return f"{kinds[not was_folder]} where sync needs {kinds[was_folder]}"
+    leads_to = away if how == "symlink" else away.with_name("nowhere")
+    place.symlink_to(leads_to, target_is_directory=was_folder)
+    return "a symlink"
+
+
+# What sync compares, looks through and writes; what it deletes, or finds beside
+GIVEN = ["GEMINI.md", "agents", "agents/reviewer.md", "agents/pack"]
+GIVEN += ["agents/pack/agent.md", "agents/pack/shared", "commands", "docs"]
+GIVEN += ["docs/agents", "docs/agents/guide.md"]
+OTHERS = ["agents/pack/own.md", "agents/retired.md", "docs/agents/retired.md"]
+IMPORTED = ["agents/new.md", "agents/new/more.md", "agents/pack/agent.md"]
+posix_user = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX, and not root"
+)
+CASES = [
+    *[
+        pytest.param(home, place, "symlink", marks=requires_symlinks)
+        for home, places in (("Two", GIVEN + OTHERS), ("One", IMPORTED))
+        for place in places
+    ],
+    *[("Two", place, "other kind") for place in GIVEN],
+    *[("Two", place, "junction") for place in ("agents", "agents/pack/shared")],
+    *[("One", place, "junction") for place in ("agents", "agents/new")],
+    *[
+        pytest.param("Two", place, how, marks=posix_user)
+        for place in ("agents", "agents/reviewer.md")
+        for how in ("dangling symlink", "fifo", "no permission")
+    ],
+]
+
+
+@pytest.mark.parametrize(("home", "place", "how"), CASES)
+def test_one_place_that_is_not_plain_stops_the_run_before_any_change(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home: str,
+    place: str,
+    how: str,
+) -> None:
+    # given: three synced homes, with something to import, to write, and to delete
+    homes = [
+        replace(gemini, directory=tmp_path / name, name=name)
+        for name in ("One", "Two", "Three")
+    ]
+    homes[0].is_import_source = True
+    _write(dotfiles / "agents/retired.md", "retired\n")
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_retired.md", "retired\n")
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    (dotfiles / "agents/retired.md").unlink()
+    (dotfiles / "ROOT_AGENTS_docs_agents_retired.md").unlink()
+    _write(dotfiles / "agents/reviewer.md", "newer\n")
+    _write(tmp_path / "One/agents/brought.md", "brought\n")
+    edit = _write(tmp_path / "One/agents/pack/shared/part.md", "edit\n")
+    os.utime(edit, (4_000_000_000, 4_000_000_000))
+    # and: one place in one of them
+    bad = tmp_path / home / place
+    reason = _spoil(bad, how, tmp_path / "away", monkeypatch)
+    before = _snapshot(tmp_path)
+    capsys.readouterr()
+
+    # when
+    said = []
+    try:
+        for run in (sync.preview_mode, partial(sync.sync_mode, auto_yes=True)):
+            for override in (False, True):
+                with pytest.raises(SystemExit) as stopped:
+                    run(dotfiles, agents=homes, override=override)
+                assert stopped.value.code == 1
+                said.append(capsys.readouterr().out)
+        after = _snapshot(tmp_path)
+    finally:
+        if how == "no permission":
+            bad.chmod(0o700)  # so that pytest can delete it
+
+    # then: every run names it, and says the same; nothing has changed anywhere
+    assert after == before and said == [said[0]] * 4
+    [line] = [line for line in said[0].splitlines() if "⛔" in line]
+    assert f"{bad}: {reason}" in line
+
+
+@requires_symlinks
+def test_every_place_that_is_not_plain_is_named_at_once(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    homes = [replace(gemini, directory=tmp_path / name) for name in ("One", "Two")]
+    links = [tmp_path / "One/GEMINI.md", tmp_path / "Two/agents/pack/agent.md"]
+    links += [tmp_path / "Two/docs", tmp_path / "Two/agents/pack/shared/own.md"]
+    for link in links:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(tmp_path / "away")
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    out = capsys.readouterr().out
+    assert [f"{link}: a symlink" in out for link in links] == [True] * 4
+
+
+@requires_symlinks
+def test_a_link_of_the_homes_own_stops_only_a_run_that_would_delete_it(
+    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
+) -> None:
+    link = gemini.directory / "agents/mine"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "away")
+    sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
+    assert link.is_symlink() and (gemini.directory / "agents/reviewer.md").exists()
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini], override=True)
+    assert link.is_symlink()
+
+
+@requires_symlinks
+@pytest.mark.parametrize("how", ["dangling symlink", "other kind"])
+def test_a_home_that_is_no_folder_stops_the_run(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+) -> None:
+    other = replace(gemini, directory=tmp_path / "other")
+    gemini.directory.mkdir()
+    _spoil(gemini.directory, how, tmp_path / "away", monkeypatch)
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=[other, gemini])
+    assert not other.directory.exists()
+
+
+def test_a_homes_own_edit_is_announced_before_it_is_written_over(
+    gemini: sync.AgentTarget, run: Callable[..., str]
+) -> None:
+    run("--yes", "g")
+    edited = _write(gemini.directory / "agents/pack/agent.md", "edit\n")
+    assert "agents/pack [CHANGED]" in run("--preview", "g")
+    run("--yes", "g")
+    assert edited.read_text(encoding="utf-8") == "pack\n"
