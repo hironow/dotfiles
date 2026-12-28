@@ -149,11 +149,16 @@ def _clean(
             "DOTFILES_PS_PROFILE": (home / PROFILE).as_posix(),
         },
         check=False,
+        timeout=60,
     )
 
 
 def _files(home: Path) -> dict[Path, bytes]:
     return {path: path.read_bytes() for path in home.rglob("*") if path.is_file()}
+
+
+def _links(home: Path) -> dict[Path, Path]:
+    return {path: path.readlink() for path in home.rglob("*") if path.is_symlink()}
 
 
 def _label(home: Path, path: Path) -> str:
@@ -309,9 +314,51 @@ def test_clean_keeps_the_links_and_the_mode(tmp_path: Path, host: str) -> None:
     assert {path.stat().st_mode & 0o777 for path in left} == {0o640}
 
 
+# `$(...)` drops the newlines at the end of what it reads. For each case: the
+# links from ~/.zprofile on, the file they lead to, and the file that they seem
+# to lead to when a name loses its newline.
+NEWLINE_LINKS = {
+    "file": ({".zprofile": "config\n"}, "config\n", "config"),
+    "folder": (
+        {".zprofile": "folder\n/link", "folder\n/link": "config"},
+        "folder\n/config",
+        "folder/config",
+    ),
+}
+
+
+@posix_only
+@pytest.mark.parametrize("beside", ["a-file", "a-link-to-itself"])
+@pytest.mark.parametrize("case", NEWLINE_LINKS)
+def test_clean_follows_a_link_to_a_name_that_ends_in_a_newline(
+    tmp_path: Path, case: str, beside: str
+) -> None:
+    links, real, other = NEWLINE_LINKS[case]
+    home = tmp_path / "home"
+    left = {home / real: _seed(home / real, ONE_BLOCK, "login PATH")}
+    for link, target in links.items():
+        (home / link).symlink_to(target)
+        left[home / link] = left[home / real]
+    lost = home / other
+    if beside == "a-file":
+        _seed(lost, ["other 1", *ONE_BLOCK, "other 2"], "login PATH")
+        left[lost] = lost.read_bytes()
+    else:
+        lost.parent.mkdir(exist_ok=True)
+        lost.symlink_to(lost.name)
+    before = _links(home)
+
+    done = _clean(tmp_path, "Linux")
+
+    assert done.returncode == 0, done.stderr
+    assert _files(home) == left
+    assert _links(home) == before
+
+
 # What can go wrong while a block is removed: a tool that fails, some after
 # they wrote a part, or a file that may not be written or read.
 FAILURES = {
+    "readlink": {"readlink": "echo half\nexit 1\n"},
     "awk": {"awk": "echo 1,1d\nexit 2\n"},
     "mktemp": {"mktemp": "exit 1\n"},
     "cp": {"cp": "exit 1\n"},
@@ -335,6 +382,8 @@ def test_a_failure_keeps_the_file_and_is_reported(
     before = {}
     for path, name in files.items():
         _seed(path, ONE_BLOCK, name)
+        if failure == "readlink":  # which runs only for a link
+            path.symlink_to(path.rename(path.with_name(f"own {path.name}")).name)
         before[path] = path.read_bytes()
         if isinstance(broken, int):
             path.chmod(broken)

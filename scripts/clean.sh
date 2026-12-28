@@ -10,6 +10,12 @@ set -eu
 
 failed=0
 
+# The file called $1 in messages keeps its blocks; clean.sh goes on, and fails.
+report_uncleaned() {
+  echo "==> ERROR: $1 cannot be read or rewritten, so its managed blocks stay (left as is)" >&2
+  failed=1
+}
+
 # Removes the managed blocks named $3... from the file $1, called $2 in messages.
 # A file that does not show where each of them ends stays as it is (ADR-0086 D2).
 # One call for each file: the blocks share their end marker, so once one block is
@@ -18,6 +24,19 @@ remove_managed_blocks() {
   local file="$1" label="$2" cut rc=0 link new='' binary=''
   shift 2
   [ -f "$file" ] || return 0
+  # Follow a link first: the file that awk judges must be the one that is
+  # rewritten, and the link itself stays. $(...) drops the newlines at the end of
+  # a name, which would lead to another file: the x keeps them, and the folder of
+  # the link, with its slash, comes from an expansion instead of dirname. With -n,
+  # since macOS adds its own newline only to a name that does not end in one.
+  while [ -L "$file" ]; do
+    link="$(readlink -n "$file" && echo x)" || { report_uncleaned "$label"; return 0; }
+    link="${link%x}"
+    case "$link" in
+      /*) file="$link" ;;
+      *) file="${file%"${file##*/}"}$link" ;;
+    esac
+  done
   # awk decides and prints the lines to delete as a sed script, or, with exit
   # code 3, the begin marker whose block has no clear end. A block ends at the
   # next end marker, before another block begins, and each marker is alone on its
@@ -50,27 +69,19 @@ remove_managed_blocks() {
   if [ "$rc" -eq 0 ] && [ -z "$cut" ]; then
     return 0
   fi
-  # A finished copy takes the place of the file, or of the file that a link
-  # leads to, so a failure on the way leaves it whole.
-  while [ -L "$file" ]; do
-    link="$(readlink "$file")"
-    case "$link" in
-      /*) file="$link" ;;
-      *) file="$(dirname "$file")/$link" ;;
-    esac
-  done
   # Git Bash's sed drops the CR of a CRLF line unless --binary forbids it; the
   # sed of macOS has no such option.
   if sed --binary '' /dev/null >/dev/null 2>&1; then
     binary=--binary
   fi
+  # A finished copy takes the place of the file, so a failure on the way leaves
+  # it whole.
   if [ "$rc" -eq 0 ] && new="$(mktemp "$file.XXXXXX")" && cp -p "$file" "$new" &&
     sed ${binary:+"$binary"} "$cut" "$file" >"$new" && mv -f "$new" "$file"; then
     echo "==> $label: managed blocks removed"
   else
     [ -z "$new" ] || rm -f "$new"
-    echo "==> ERROR: $label cannot be read or rewritten, so its managed blocks stay (left as is)" >&2
-    failed=1
+    report_uncleaned "$label"
   fi
 }
 
