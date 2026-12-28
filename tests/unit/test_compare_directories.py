@@ -10,11 +10,16 @@ the e2e suite) was reported identical, so sync silently skipped the update.
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from sync_agents import _compare_directories
+from sync_agents import _compare_directories, _has_all
+
+both_comparisons = pytest.mark.parametrize("same", [_compare_directories, _has_all])
 
 
 def _write(path: Path, content: str) -> None:
@@ -22,8 +27,9 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+@both_comparisons
 def test_same_size_same_mtime_different_content_is_a_difference(
-    tmp_path: Path,
+    tmp_path: Path, same: Callable[[Path, Path], bool]
 ) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"
@@ -34,20 +40,26 @@ def test_same_size_same_mtime_different_content_is_a_difference(
     os.utime(source / "SKILL.md", stamp)
     os.utime(target / "SKILL.md", stamp)
 
-    assert _compare_directories(source, target) is False
+    assert same(source, target) is False
 
 
-def test_identical_directories_compare_equal(tmp_path: Path) -> None:
+@both_comparisons
+def test_identical_directories_compare_equal(
+    tmp_path: Path, same: Callable[[Path, Path], bool]
+) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"
     for root in (source, target):
         _write(root / "SKILL.md", "# Same\n")
         _write(root / "nested" / "ref.md", "ref\n")
 
-    assert _compare_directories(source, target) is True
+    assert same(source, target) is True
 
 
-def test_nested_same_size_change_is_detected(tmp_path: Path) -> None:
+@both_comparisons
+def test_nested_same_size_change_is_detected(
+    tmp_path: Path, same: Callable[[Path, Path], bool]
+) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"
     for root, marker in ((source, "aa"), (target, "bb")):
@@ -57,4 +69,4 @@ def test_nested_same_size_change_is_detected(tmp_path: Path) -> None:
     os.utime(source / "nested" / "ref.md", stamp)
     os.utime(target / "nested" / "ref.md", stamp)
 
-    assert _compare_directories(source, target) is False
+    assert same(source, target) is False

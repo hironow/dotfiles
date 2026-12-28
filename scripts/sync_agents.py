@@ -579,6 +579,38 @@ def _clashes(item: Path, copy: Path) -> list[Path]:
     ]
 
 
+def _has_all(item: Path, copy: Path) -> bool:
+    """Whether the home has its own copy of all that an item holds. What else
+    it has in a folder does not count."""
+    return all(
+        not there.is_symlink()
+        and (there.is_dir() if here.is_dir() else _compare_files(here, there))
+        for here, there in _pairs(item, copy)
+    )
+
+
+def _home_only_in_folders(
+    agent: AgentTarget, items: list[_SyncItem]
+) -> list[_DeleteAction]:
+    """What only the home has in the folders that dotfiles gives. A file that
+    dotfiles gave once and then dropped from the folder is among them: nothing
+    tells it from the user's own."""
+    return [
+        _DeleteAction(
+            target=child,
+            relative_path=child.relative_to(agent.directory).as_posix(),
+            is_directory=child.is_dir() and not child.is_symlink(),
+            reason="orphan",
+        )
+        for item in items
+        if not _linked_folder(agent, (agent.directory / item.relative_path).parent)
+        for here, there in _pairs(item.source, agent.directory / item.relative_path)
+        if here.is_dir() and there.is_dir() and not there.is_symlink()
+        for child in sorted(there.iterdir())
+        if not (here / child.name).exists()
+    ]
+
+
 def _build_deletion_plan(
     dotfiles_dir: Path, agent: AgentTarget, manifest: _SyncManifest
 ) -> list[_DeleteAction]:
@@ -697,14 +729,18 @@ def _detect_managed_dir_orphans(
 def _sync_file(source: Path, target: Path) -> None:
     """Sync a single file."""
     target.parent.mkdir(parents=True, exist_ok=True)
+    _drop_file_link(target)
     shutil.copy2(source, target)
 
 
 def _sync_directory(source: Path, target: Path) -> None:
-    """Sync a directory (copy with overwrite)."""
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(source, target)
+    """Copy what a folder holds over the home's; what only the home has stays."""
+    _drop_file_link(target)
+    target.mkdir(parents=True, exist_ok=True)
+    for child in source.iterdir():
+        copy = _sync_directory if child.is_dir() else _sync_file
+        copy(child, target / child.name)
+    shutil.copystat(source, target)
 
 
 def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
@@ -714,9 +750,9 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     docs/agents/ references rewritten to the agent's absolute path; everything
     else is a byte-for-byte file or directory copy.
     """
-    _drop_file_link(action.target)
     if action.render:
         action.target.parent.mkdir(parents=True, exist_ok=True)
+        _drop_file_link(action.target)
         action.target.write_text(
             _render_for_agent(action.source.read_text(encoding="utf-8"), agent),
             encoding="utf-8",
@@ -1593,23 +1629,19 @@ def _merge_settings_fragment(
 def _plan_item(item: _SyncItem, agent: AgentTarget) -> _SyncAction:
     """Compare one item with the home's copy of it."""
     target = agent.directory / item.relative_path
-    text = (
-        _render_for_agent(item.source.read_text(encoding="utf-8"), agent)
-        if item.render
-        else None
-    )
-    status: Literal["new", "changed", "synced"] = "changed"
-    # A symlink always gives way to a real copy
-    if not target.is_symlink():
-        if not target.exists():
-            status = "new"
-        elif text is not None:
-            if target.read_text(encoding="utf-8") == text:
-                status = "synced"
-        elif (_compare_directories if item.is_directory else _compare_files)(
-            item.source, target
-        ):
-            status = "synced"
+    linked = target.is_symlink()  # it always gives way to a real copy
+    if item.render:
+        text = _render_for_agent(item.source.read_text(encoding="utf-8"), agent)
+        same = (
+            target.exists()
+            and not linked
+            and target.read_text(encoding="utf-8") == text
+        )
+    else:
+        same = _has_all(item.source, target)
+    status: Literal["new", "changed", "synced"] = "synced" if same else "changed"
+    if not target.exists() and not linked:
+        status = "new"
     return _SyncAction(
         source=item.source,
         target=target,
@@ -1695,7 +1727,7 @@ def _plan_agents(
             item
             for item in _detect_target_only_items(dotfiles_dir, agent, manifest)
             if item.relative_path not in imports
-        ]
+        ] + _home_only_in_folders(agent, items)
         plan.kept = [] if override else target_only
         plan.deletions = [
             *_build_deletion_plan(dotfiles_dir, agent, manifest),
@@ -2609,10 +2641,14 @@ def orphans_mode(dotfiles_dir: Path, agents: list[AgentTarget] | None = None) ->
     print(f"🎯 Targets: {', '.join(a.key for a in agents) or '(none)'}")
 
     manifest = _load_manifest(dotfiles_dir)
+    sources = _get_additional_sources(dotfiles_dir)
     total = 0
 
     for agent in agents:
         orphans = _detect_target_only_items(dotfiles_dir, agent, manifest)
+        orphans += _home_only_in_folders(
+            agent, _items_for(dotfiles_dir, agent, sources)
+        )
         if not orphans:
             continue
 

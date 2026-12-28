@@ -34,6 +34,7 @@ def dotfiles(tmp_path: Path) -> Path:
     _write(folder / "ROOT_AGENTS_docs_agents_guide.md", "See docs/agents/guide.md\n")
     _write(folder / "agents/reviewer.md", "reviewer\n")
     _write(folder / "agents/pack/agent.md", "pack\n")
+    _write(folder / "agents/pack/shared/part.md", "part\n")
     return folder
 
 
@@ -186,6 +187,79 @@ def test_the_preview_names_the_files_that_the_sync_deletes(
     assert named == before - _left(lived_in)
 
 
+@pytest.mark.parametrize("mode", ["--yes", "--override"])
+@pytest.mark.parametrize("newer", [False, True], ids=["same folder", "newer folder"])
+@pytest.mark.parametrize(
+    ("own", "named"),
+    [
+        ("own.md", "own.md"),
+        (".own", ".own"),
+        ("own/note.md", "own"),
+        ("shared/own.md", "shared/own.md"),
+    ],
+)
+def test_a_folder_item_keeps_what_only_the_home_has_in_it(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    own: str,
+    named: str,
+    newer: bool,
+    mode: str,
+) -> None:
+    # given: a synced folder with a file of the home's own in it
+    run("--yes", "g")
+    pack = gemini.directory / "agents/pack"
+    _write(pack / own, "mine\n")
+    if newer:
+        _write(dotfiles / "agents/pack/shared/part.md", "newer\n")
+
+    def said(out: str) -> list[str]:
+        return [line for line in out.splitlines() if f" agents/pack/{named} [" in line]
+
+    # when
+    listed = run("--orphans", "g")
+    preview, out = run("--preview", mode, "g"), run(mode, "g")
+
+    # then: only an override deletes it, and every mode names it
+    mine = {own: "mine\n"} if mode == "--yes" else {}
+    assert _files(pack) == _files(dotfiles / "agents/pack") | mine
+    [line] = said(preview)
+    assert said(out) == [line] and f" agents/pack/{named}\n" in listed
+    assert ("kept" if mode == "--yes" else "will be removed") in line
+    assert ("agents/pack [CHANGED]" in preview) == newer
+    again = run("--yes", "g")
+    assert "already in sync" in again and said(again) == ([line] if mine else [])
+
+
+@requires_symlinks
+@pytest.mark.parametrize("mode", ["--yes", "--override"])
+def test_links_in_a_folder_item_give_way_and_what_they_lead_to_stays(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    mode: str,
+) -> None:
+    # given: a file and a folder of the folder item are links to somewhere else
+    note = _write(tmp_path / "away/note.md", "note\n")
+    _write(tmp_path / "away/folder/part.md", "mine\n")
+    _write(tmp_path / "away/folder/own.md", "mine\n")
+    before = _files(tmp_path / "away")
+    pack = gemini.directory / "agents/pack"
+    pack.mkdir(parents=True)
+    (pack / "agent.md").symlink_to(note)
+    (pack / "shared").symlink_to(tmp_path / "away/folder", target_is_directory=True)
+
+    # when
+    said = run("--preview", mode, "g") + run(mode, "g")
+
+    # then
+    assert _files(pack) == _files(dotfiles / "agents/pack")
+    assert not (pack / "agent.md").is_symlink() and not (pack / "shared").is_symlink()
+    assert _files(tmp_path / "away") == before and "own.md" not in said
+
+
 def _announced(preview: str) -> dict[tuple[str, str], str]:
     """What a preview says will happen, by home and item; no entry: it stays."""
     outcomes, home = {}, ""
@@ -266,6 +340,7 @@ def test_a_home_with_a_link_for_a_folder_is_left_as_it_is(
     for source in SOURCES.values():
         if source.endswith(".md"):
             _write(dotfiles / source, "newer\n")
+    _write(gemini.directory / "agents/pack/own.md", "mine\n")
     link = gemini.directory / folder
     place = (gemini.directory if leads_to == "the home" else tmp_path) / "away"
     link.rename(tmp_path / "lost" if leads_to == "nowhere" else place)
@@ -283,6 +358,7 @@ def test_a_home_with_a_link_for_a_folder_is_left_as_it_is(
     assert refusal in out.splitlines() and f": {folder}." in refusal
     assert _announced(preview) == {} and stopped.value.code == 1
     assert link.is_symlink() and _files(tmp_path) == before
+    assert ("pack/own.md" in run("--orphans", "g")) == (folder != "agents")
 
 
 @requires_symlinks
