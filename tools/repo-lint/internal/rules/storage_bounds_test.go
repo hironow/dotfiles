@@ -47,7 +47,7 @@ const (
 `
 	generationRule = `  lifecycle_rule {
     action {
-      type = "SetStorageClass"
+      type = "Delete"
     }
     condition {
       num_newer_versions = 5
@@ -153,6 +153,7 @@ func TestStorageBoundsOfABucket(t *testing.T) {
 		{"a second soft delete policy", editStack(softDelete, softDelete+strings.Replace(softDelete, "= 0", "= var.days", 1)), "retention_duration_seconds = 0; it has var.days"},
 		{"no lifecycle rule", editStack(deleteRule, ""), `google_storage_bucket "ops" is unbounded`},
 		{"a storage class bounds nothing", editStack(deleteRule, storageClassRule), "is unbounded"},
+		{"a storage class for old generations bounds nothing", editStack(deleteRule, strings.Replace(generationRule, "Delete", "SetStorageClass", 1)), "is unbounded"},
 		{"a delete from a variable is not proven", editStack(`"Delete"`, "var.action"), "is unbounded"},
 		{"snapshots by label", snapshot("exe_SNAPSHOTS", `"exe-ops"`), "is a snapshot bucket, so it must have no delete lifecycle rule"},
 		{"snapshots by name", snapshot("ops", `"${var.prefix}-Snapshot-store"`), "is a snapshot bucket"},

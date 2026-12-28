@@ -145,22 +145,18 @@ func (s sink) checkBucket() {
 	for _, policy := range softDeletes {
 		s.requireLiteral(policy, "retention_duration_seconds", "soft_delete_policy.retention_duration_seconds", "0", "any other value bills deleted objects")
 	}
-	deletes, capped := false, false
+	deletes := false
 	for _, rule := range s.body.Children("lifecycle_rule") {
 		for _, action := range rule.Children("action") {
 			kind, _ := hclString(action.Attributes["type"])
 			deletes = deletes || strings.EqualFold(kind, "Delete")
 		}
-		for _, condition := range rule.Children("condition") {
-			_, generations := condition.Attributes["num_newer_versions"]
-			capped = capped || generations
-		}
 	}
 	switch snapshots := s.holdsSnapshots(); {
 	case snapshots && deletes:
 		s.add("is a snapshot bucket, so it must have no delete lifecycle rule: a rule cannot tell a referenced snapshot from an abandoned one, and deleting a referenced one makes a suspended task impossible to resume")
-	case !snapshots && !deletes && !capped:
-		s.add("is unbounded: it needs a lifecycle_rule that deletes, or a num_newer_versions cap")
+	case !snapshots && !deletes:
+		s.add("is unbounded: it needs a lifecycle_rule whose action is Delete; a condition such as num_newer_versions deletes nothing by itself")
 	}
 }
 
