@@ -178,14 +178,13 @@ leftovers.go	pruner.npmGlobals	if removal.Remark != ""	nesting	The core said why
 leftovers.go	pruner.npmGlobals	len(found.Copies) > 0	branch	Shims change only when a copy was there.
 leftovers.go	pruner.npmGlobals	removal.Remark != ""	branch	The core said why this copy is left; the person reads it.
 leftovers.go	pruner.npmGlobals	rogue.Removal(installs, p.parts(installs, rogue))	pingpong	The core found the copies first; what the disk has of a copy is read for those only, and the core judges it.
-leftovers.go	pruner.parts	if p.stands(path.Join(installs, name))	nesting	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
-leftovers.go	pruner.parts	p.stands(path.Join(installs, name))	branch	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
 leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.
 leftovers.go	pruner.pythonTools	if removal.Remark != ""	nesting	The core said why this one is not removed; the person reads it.
 leftovers.go	pruner.pythonTools	removal.Remark != ""	branch	The core said why this one is not removed; the person reads it.
 leftovers.go	pruner.removeCopy	range p.names(path.Join(installs, scope))	nesting	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
 leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
-leftovers.go	pruner.stands	p.exists(place) || slices.Contains(p.names(path.Dir(place)), path.Base(place))	branch	A link that leads nowhere is not there when the disk follows it, but its folder lists it.
+leftovers.go	pruner.stands	err != nil || !folder.IsDir	branch	Nothing stands in a folder that is not there; a disk that does not answer is passed on to the core.
+leftovers.go	pruner.stands	err != nil || slices.Contains(names, path.Base(place))	branch	A link that leads nowhere is not there when the disk follows it, but its folder lists it.
 main.go	run	diagnosis.Findings(d.facts())	pingpong	The core parses the arguments before the machine is read, and judges the machine afterwards.
 windows.go	doctor.powershell	d.has("powershell.exe")	branch	PATH is asked first; a broken one still leaves the place that Windows keeps.
 windows.go	doctor.windows	winhost.Entries(facts.MachinePath)	pingpong	The core splits the PATH that PowerShell printed; only the disk knows where each entry leads.

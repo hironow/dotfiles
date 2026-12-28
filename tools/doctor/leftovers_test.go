@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/hironow/dotfiles/tools/doctor/fake"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
 	"github.com/hironow/dotfiles/tools/doctor/internal/system"
+	"github.com/hironow/dotfiles/tools/doctor/port"
 )
 
 // rig is a machine in memory, with a prune that writes to out.
@@ -326,6 +328,64 @@ func TestAPruneRemovesAPackageThatIsALinkAndNotWhatIsBehindIt(t *testing.T) {
 	}
 	if got := r.npmRogue().Sweep(); got.Findings != nil || got.Unanswered != nil {
 		t.Errorf("sweep = %+v, want nothing left", got)
+	}
+}
+
+// secretive is a disk with a folder that this user may not open, and one where
+// nobody can follow the links.
+type secretive struct {
+	*fake.Files
+	closed, tangled string
+}
+
+func (s secretive) Stat(name string) (port.FileInfo, error) {
+	if strings.HasPrefix(name, s.closed+"/") {
+		return port.FileInfo{}, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrPermission}
+	}
+	return s.Files.Stat(name)
+}
+
+func (s secretive) ListDir(name string) ([]string, error) {
+	if strings.HasPrefix(name+"/", s.closed+"/") {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+	}
+	return s.Files.ListDir(name)
+}
+
+func (s secretive) Target(name string) (string, error) {
+	if strings.HasPrefix(name+"/", s.tangled+"/") {
+		return "", errors.New("not a directory")
+	}
+	return s.Files.Target(name)
+}
+
+func TestACopyThatTheDiskDoesNotShowInFullStaysAsAWhole(t *testing.T) {
+	t.Parallel()
+	const node = nodes + "22.9.0"
+	for name, c := range map[string]struct {
+		disk secretive
+		said string
+	}{
+		"a starter": {secretive{closed: node + "/bin", tangled: "-"}, "22.9.0/bin/claude is there (open " + node + "/bin: permission denied)"},
+		"a folder":  {secretive{closed: node + "/node_modules", tangled: "-"}, "22.9.0/node_modules/@anthropic-ai/claude-code is there (stat "},
+		"the place": {secretive{closed: "-", tangled: node + "/bin"}, "22.9.0/bin/claude really is (not a directory)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := roguesOnBothSystems()
+			c.disk.Files = r.files
+			r.doctor.files = c.disk
+			exit, text := r.npmGlobals(), r.out.String()
+			if exit != 1 || !strings.Contains(text, "left @anthropic-ai/claude-code in node 22.9.0") || !strings.Contains(text, c.said) ||
+				!strings.HasSuffix(text, "1 removed, 1 still there\n") {
+				t.Errorf("prune = %d, %q; want %q", exit, text, c.said)
+			}
+			for _, kept := range []string{"/bin/claude", "/lib/node_modules/@anthropic-ai/claude-code/package.json"} {
+				if got, err := r.files.Stat(node + kept); err != nil || !got.Exists {
+					t.Errorf("%s is gone (%v)", kept, err)
+				}
+			}
+		})
 	}
 }
 

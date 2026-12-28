@@ -105,37 +105,42 @@ func TestACopyIsThereWhenOneOfItsTwoFoldersIs(t *testing.T) {
 	}
 }
 
-func TestACopyIsLeftWhenAPartIsKnownToBeOutsideTheFolder(t *testing.T) {
+func TestACopyIsRemovedOnlyWhenEveryPartIsKnownAndInTheFolder(t *testing.T) {
 	t.Parallel()
 	const installs = "/m/installs/node"
 	codex := candidates([]string{"20"})[0]
-	inside := Part{Name: "24/bin/codex", Folder: installs + "/24/bin"}
+	inside := Part{Name: "24/bin/codex", There: true, Folder: installs + "/24/bin"}
+	at := func(folder string) Part { return Part{Name: "20/bin/codex", There: true, Folder: folder} }
 	cases := []struct {
-		name              string
-		part              Part
-		elsewhere, direct string
+		name string
+		part Part
+		// left is why the copy stays; without it the part goes by the name direct.
+		left, direct string
 	}{
-		{"in its own folder", inside, "", "24/bin/codex"},
-		{"behind a link in the folder", Part{Name: "20/bin/codex", Folder: installs + "/store/20/bin"}, "", "store/20/bin/codex"},
-		{"behind a link to the folder itself", Part{Name: "20/bin/codex", Folder: installs}, "", "codex"},
-		{"behind a link out", Part{Name: "20/bin/codex", Folder: "/opt/node/bin"}, "/opt/node/bin/codex", "20/bin/codex"},
-		{"in a folder with a longer name", Part{Name: "20/codex", Folder: installs + "-old/20"}, installs + "-old/20/codex", "20/codex"},
-		{"at the root", Part{Name: "20/bin/codex", Folder: "/"}, "/codex", "20/bin/codex"},
-		{"nobody knows where", Part{Name: "20/bin/codex"}, "", "20/bin/codex"},
+		{"behind a link in the folder", at(installs + "/store/20/bin"), "", "store/20/bin/codex"},
+		{"behind a link to the folder itself", at(installs), "", "codex"},
+		{"behind a link out", at("/opt/node/bin"), "a link leads to /opt/node/bin/codex,", "20/bin/codex"},
+		{"in a folder with a longer name", at(installs + "-old/20"), "a link leads to " + installs + "-old/20/codex,", "20/bin/codex"},
+		{"at the root", at("/"), "a link leads to /codex,", "20/bin/codex"},
+		{"not there", Part{Name: "20/bin/codex", Unfollowed: "gone"}, "", ""},
+		{"not there, in a folder outside", Part{Name: "20/bin/codex", Folder: "/opt/node/bin"}, "", ""},
+		{"closed", Part{Name: "20/bin/codex", Unseen: "denied"}, "cannot tell whether 20/bin/codex is there (denied)", "20/bin/codex"},
+		{"nobody knows where", Part{Name: "20/bin/codex", There: true, Unfollowed: "tangled"}, "cannot tell where 20/bin/codex really is (tangled)", "20/bin/codex"},
 	}
 	for _, c := range cases {
-		if got := c.part.Direct(installs); got != c.direct {
-			t.Errorf("%s: Direct() = %q, want %q", c.name, got, c.direct)
-		}
 		got := codex.Removal(installs, []Part{inside, c.part, inside})
-		if c.elsewhere == "" {
-			if want := []string{"24/bin/codex", c.direct, "24/bin/codex"}; got.Remark != "" || !slices.Equal(got.Names, want) {
+		if c.left == "" {
+			want := "24/bin/codex " + c.direct + " 24/bin/codex"
+			if names := strings.Join(got.Names, " "); got.Remark != "" || names != strings.Join(strings.Fields(want), " ") {
 				t.Errorf("%s: Removal() = %+v, want %q", c.name, got, want)
 			}
 			continue
 		}
-		if want := "left @openai/codex in node 20: a link leads to " + c.elsewhere + ","; got.Names != nil || !strings.HasPrefix(got.Remark, want) {
+		if want := "left @openai/codex in node 20: " + c.left; got.Names != nil || !strings.HasPrefix(got.Remark, want) {
 			t.Errorf("%s: Removal() = %+v, want %q", c.name, got, want)
+		}
+		if got := c.part.Direct(installs); got != c.direct {
+			t.Errorf("%s: Direct() = %q, want its own name", c.name, got)
 		}
 	}
 	if got := codex.Removal(installs, nil); got.Names != nil || got.Remark != "" {

@@ -123,31 +123,52 @@ func (p pruner) reshim() {
 	}
 }
 
-// parts are the folders and the starters of a copy that are there.
+// parts ask the disk about every folder and starter that a copy can have.
 func (p pruner) parts(installs string, rogue npmrogue.Copy) []npmrogue.Part {
 	var parts []npmrogue.Part
 	for _, name := range slices.Concat(rogue.Folders(), rogue.Starters()) {
-		if p.stands(path.Join(installs, name)) {
-			parts = append(parts, p.part(installs, name))
-		}
+		parts = append(parts, p.part(installs, name))
 	}
 	return parts
-}
-
-// stands says that something is at a path, be it a link that leads nowhere.
-func (p pruner) stands(place string) bool {
-	return p.exists(place) || slices.Contains(p.names(path.Dir(place)), path.Base(place))
 }
 
 // part follows the links on the way to a name, but not the name itself: when
 // that is a link, the link is what a prune removes.
 func (p pruner) part(installs, name string) npmrogue.Part {
-	return npmrogue.Part{Name: name, Folder: filepath.ToSlash(p.target(path.Join(installs, path.Dir(name))))}
+	place := path.Join(installs, name)
+	part := npmrogue.Part{Name: name}
+	there, err := p.stands(place)
+	if err != nil {
+		part.Unseen = err.Error()
+	}
+	folder, err := p.files.Target(path.Dir(place))
+	if err != nil {
+		part.Unfollowed = err.Error()
+	}
+	part.There, part.Folder = there, filepath.ToSlash(folder)
+	return part
+}
+
+// stands says whether something is at a path, be it a link that leads nowhere,
+// or why the disk does not tell.
+func (p pruner) stands(place string) (bool, error) {
+	folder, err := p.files.Stat(path.Dir(place))
+	if err != nil || !folder.IsDir {
+		return false, err
+	}
+	names, err := p.files.ListDir(path.Dir(place))
+	if err != nil || slices.Contains(names, path.Base(place)) {
+		return err == nil, err
+	}
+	// A disk that takes both cases lists the name in the one it has.
+	info, err := p.files.Stat(place)
+	return info.Exists, err
 }
 
 // direct is a name without a link on the way to it, which a removal refuses.
 func (p pruner) direct(installs, name string) string {
-	return p.part(installs, name).Direct(installs)
+	folder := p.target(path.Join(installs, path.Dir(name)))
+	return npmrogue.Part{Name: name, Folder: filepath.ToSlash(folder)}.Direct(installs)
 }
 
 func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, names []string) error {

@@ -119,12 +119,17 @@ func (c Copy) IsLeftover(name string) bool {
 	return strings.HasPrefix(name, "."+path.Base(c.Package)+"-")
 }
 
-// Part is something of a copy: its name below the folder of the node
-// versions, and the folder it is really in, after every link on the way, or
-// nothing when that is not known.
+// Part is a name that a copy can have below the folder of the node versions,
+// and what the disk answered about it.
 type Part struct {
-	Name   string
-	Folder string
+	Name  string
+	There bool
+	// Unseen is why the disk did not say whether something is there.
+	Unseen string
+	// Folder is the one that the name is really in, after every link on the
+	// way, and Unfollowed why nobody knows it.
+	Folder     string
+	Unfollowed string
 }
 
 func (p Part) real() string { return path.Join(p.Folder, path.Base(p.Name)) }
@@ -136,17 +141,26 @@ type Removal struct {
 	Remark string
 }
 
-// Removal leaves a copy when a link keeps a part of it outside the folder of
-// the node versions. What is there is not mise's.
+// Removal leaves a copy when a part of it is not known, or when a link keeps
+// one outside the folder of the node versions: what is there is not mise's.
 func (c Copy) Removal(installs string, parts []Part) Removal {
 	var names []string
+	left := fmt.Sprintf("left %s in node %s: ", c.Package, c.Node)
 	for _, part := range parts {
-		if part.Folder != "" && !strings.HasPrefix(part.real(), installs+"/") {
-			return Removal{Remark: fmt.Sprintf("left %s in node %s: a link leads to %s, which is not mise's -- "+
-				"remove it there with what installed it, or take the link away, and run this again",
-				c.Package, c.Node, part.real())}
+		switch {
+		case part.Unseen != "":
+			return Removal{Remark: left + fmt.Sprintf("cannot tell whether %s is there (%s) -- "+
+				"give yourself access to it and run this again", part.Name, part.Unseen)}
+		case !part.There:
+		case part.Folder == "":
+			return Removal{Remark: left + fmt.Sprintf("cannot tell where %s really is (%s) -- "+
+				"look where its links lead and remove it by hand", part.Name, part.Unfollowed)}
+		case !strings.HasPrefix(part.real(), installs+"/"):
+			return Removal{Remark: left + fmt.Sprintf("a link leads to %s, which is not mise's -- "+
+				"remove it there with what installed it, or take the link away, and run this again", part.real())}
+		default:
+			names = append(names, part.Direct(installs))
 		}
-		names = append(names, part.Direct(installs))
 	}
 	return Removal{Names: names}
 }
