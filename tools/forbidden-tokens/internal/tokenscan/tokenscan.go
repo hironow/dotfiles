@@ -337,12 +337,17 @@ func (t Tokens) lines(label, text string) []string {
 
 var errOtherCommits = errors.New("the log of the changes and the log of the messages do not hold the same commits, so the scan is not complete")
 
+// BranchLog is what git prints about the commits of a branch.
+type BranchLog struct {
+	Changes  string // what additions reads
+	Messages string // of each commit: the id, a line end, the message and NUL
+	Shallow  string // the ids of the commits whose parents this clone lacks
+}
+
 // Branch scans what every commit of a branch adds, and every message in it. A
 // finding is a commit, a file or the message, and how often it matches: this
-// report goes into the public log of a CI run. changes is what additions reads.
-// Each record of messages is a commit id, a line end and the message, and ends
-// in NUL.
-func (t Tokens) Branch(changes, messages string) (Result, error) {
+// report goes into the public log of a CI run.
+func (t Tokens) Branch(log BranchLog) (Result, error) {
 	var places []string
 	matches := map[string]int{}
 	note := func(place string) {
@@ -353,9 +358,14 @@ func (t Tokens) Branch(changes, messages string) (Result, error) {
 	}
 	// A merge is compared with each parent. Only what no parent has is new.
 	seen := map[addition]int{}
-	added, ids, err := additions(changes)
+	added, ids, err := additions(log.Changes)
 	if err != nil {
 		return Result{}, err
+	}
+	for id := range strings.FieldsSeq(log.Shallow) {
+		if ids[id] {
+			return Result{}, fmt.Errorf("this is a shallow clone without the commits behind %.12s, so the scan is not complete (get them with: git fetch --unshallow)", id)
+		}
 	}
 	for _, added := range added {
 		if len(t.matches(added.text)) == 0 {
@@ -365,7 +375,7 @@ func (t Tokens) Branch(changes, messages string) (Result, error) {
 			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.redact(added.file)))
 		}
 	}
-	recorded := records(messages)
+	recorded := records(log.Messages)
 	if len(recorded) != len(ids) {
 		return Result{}, errOtherCommits
 	}

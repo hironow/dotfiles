@@ -77,11 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	result, err := scan(mode, *base, flags.Args(), tokens)
-	switch {
-	case errors.Is(err, errNoBase):
-		fmt.Fprintf(stdout, "check-forbidden-tokens: %v; branch scan skipped.\n", err)
-		return 0
-	case err != nil:
+	if err != nil {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
 	}
@@ -178,7 +174,24 @@ func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) 
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	return tokens.Branch(changes, messages)
+	cut, err := shallow()
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	return tokens.Branch(tokenscan.BranchLog{Changes: changes, Messages: messages, Shallow: cut})
+}
+
+// shallow is the ids of the commits whose parents a shallow clone lacks.
+func shallow() (string, error) {
+	name, err := output("rev-parse", "--git-path", "shallow")
+	if err != nil {
+		return "", err
+	}
+	ids, err := os.ReadFile(strings.TrimSuffix(name, "\n")) //nolint:gosec // G304: git names its own file.
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return string(ids), err
 }
 
 // branchBase is the commit to scan from. A named base must exist: a typo must

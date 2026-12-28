@@ -161,7 +161,36 @@ func TestBranch(t *testing.T) {
 	expect(t, 0, "OK", "branch")
 	command(t, "update-ref", "-d", "refs/remotes/origin/main")
 	command(t, "branch", "-q", "-D", "main")
-	expect(t, 0, "branch scan skipped", "branch")
+	expect(t, 2, "pass --base REF", "branch")
+}
+
+// A shallow clone lacks the commits behind its oldest ones. git shows such a
+// range without a word about them.
+func TestBranchNeedsEveryCommitOfTheRange(t *testing.T) {
+	root := repository(t)
+	commit(t, "b.md", "clean\n", "chore: the tip of main")
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "a.md", secret+"\n", "feat: a")
+	added := head(t)
+	commit(t, "a.md", "clean\n", "fix: take it out")
+	commit(t, "a.md", "clean too\n", "feat: more")
+	declare(t, secret)
+	for depth, want := range map[string]struct {
+		code int
+		text string
+	}{
+		"1": {2, "git fetch --unshallow"},
+		"2": {2, "git fetch --unshallow"},
+		"4": {1, "\n  - commit " + added + `, file "a.md": 1` + "\n"}, // cut behind the tip of main
+		"9": {1, "\n  - commit " + added + `, file "a.md": 1` + "\n"}, // not cut
+	} {
+		t.Run(depth, func(t *testing.T) {
+			clone := filepath.Join(t.TempDir(), "clone")
+			command(t, "clone", "-q", "--no-local", "--no-single-branch", "--depth", depth, root, clone)
+			t.Chdir(clone)
+			expect(t, want.code, want.text, "branch")
+		})
+	}
 }
 
 func head(t *testing.T) string {

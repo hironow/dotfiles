@@ -269,7 +269,7 @@ func TestBranchCountsPerCommitAndFile(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got, err := tokens.Branch(c.changes, c.messages); err != nil || !slices.Equal(got.Findings, c.want) || got.Refused != nil {
+			if got, err := tokens.Branch(BranchLog{Changes: c.changes, Messages: c.messages, Shallow: "1234123412341234\n"}); err != nil || !slices.Equal(got.Findings, c.want) || got.Refused != nil {
 				t.Errorf("Branch = %q, %v, want %q", got, err, c.want)
 			}
 		})
@@ -295,7 +295,7 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		"a cut end":                            diffOf("alpha", "@@ -0,0 +1 @@\n+y\n") + "comm",
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := tokens.Branch(diff, "")
+			got, err := tokens.Branch(BranchLog{Changes: diff})
 			if err == nil || !strings.Contains(err.Error(), "cannot read line ") || strings.Contains(err.Error(), "alpha") {
 				t.Errorf("Branch = %q, %v, want an error without the text", got, err)
 			}
@@ -304,12 +304,17 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 	if got, err := tokens.Staged(StagedChange{Diff: diffOf("alpha", "@@ -1 +x @@\n+y\n")}, false); err == nil || strings.Contains(err.Error(), "alpha") {
 		t.Errorf("Staged = %q, %v, want an error without the text", got, err)
 	}
-	for name, logs := range map[string][2]string{
-		"no changes of a commit": {header, id + "\nx\n\x00fedcba9876543210\ny\n\x00"},
-		"no message of a commit": {header + "\ncommit fedcba9876543210\n", id + "\nx\n\x00"},
-		"other commits":          {header, "fedcba9876543210\nx\n\x00"},
+	const other = "do not hold the same commits"
+	for name, c := range map[string]struct {
+		log  BranchLog
+		want string
+	}{
+		"no changes of a commit":           {BranchLog{Changes: header, Messages: id + "\nx\n\x00fedcba9876543210\ny\n\x00"}, other},
+		"no message of a commit":           {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00"}, other},
+		"other commits":                    {BranchLog{Changes: header, Messages: "fedcba9876543210\nx\n\x00"}, other},
+		"no commits behind one of a range": {BranchLog{Changes: header, Messages: id + "\nx\n\x00", Shallow: "fedcba9876543210\n" + id + "\n"}, "without the commits behind 0123456789ab"},
 	} {
-		if got, err := tokens.Branch(logs[0], logs[1]); err == nil || !strings.Contains(err.Error(), "do not hold the same commits") {
+		if got, err := tokens.Branch(c.log); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Branch = %q, %v", name, got, err)
 		}
 	}
