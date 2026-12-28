@@ -1672,6 +1672,8 @@ def _refusal(agent: AgentTarget, items: list[_SyncItem]) -> str:
         if link := _linked_folder(agent, copy.parent):
             linked.add(link)
         else:
+            way = [path for path in copy.parents if path.is_relative_to(home)]
+            clashing.update(path for path in way if path.is_file())
             clashing.update(_clashes(item.source, copy))
     if linked:
         # Replacing the link would hide the files behind it from the home
@@ -1679,12 +1681,13 @@ def _refusal(agent: AgentTarget, items: list[_SyncItem]) -> str:
         remedy = "Remove the link (the files that it leads to stay)"
     elif clashing:
         # A copy would land in the folder, or have to delete what is there
-        problem = "a folder where dotfiles has a file, or the reverse"
+        problem = "a folder where sync needs a file, or the reverse"
         remedy = "Move it away"
     else:
         return ""
     places = ", ".join(
-        sorted(path.relative_to(home).as_posix() for path in linked or clashing)
+        "the home itself" if path == home else path.relative_to(home).as_posix()
+        for path in sorted(linked or clashing)
     )
     return (
         f"{agent.name} stopped: {home} has {problem}: {places}."

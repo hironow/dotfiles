@@ -495,15 +495,42 @@ def test_a_folder_with_the_name_of_a_file_is_left_as_it_is(
     assert _files(other.directory / "agents") == _files(dotfiles / "agents")
 
 
+@pytest.mark.parametrize("override", [False, True], ids=["plain", "override"])
+@pytest.mark.parametrize(
+    ("place", "named"),
+    [
+        ("agents/pack", "agents/pack"),
+        ("agents", "agents"),
+        ("docs", "docs"),
+        ("docs/agents", "docs/agents"),
+        (".", "the home itself"),
+    ],
+)
 def test_a_file_with_the_name_of_a_folder_is_left_as_it_is(
-    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    place: str,
+    named: str,
+    override: bool,
 ) -> None:
     homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
-    _write(gemini.directory / "agents/pack", "mine\n")
+    _write(gemini.directory / place, "mine\n")
+    before = _files(gemini.directory)
+
+    # when
+    sync.preview_mode(dotfiles, homes, override=override)
+    preview = capsys.readouterr().out
     with pytest.raises(SystemExit):
-        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-    assert _files(gemini.directory) == {"agents/pack": "mine\n"}
+        sync.sync_mode(dotfiles, True, homes, override=override)
+    out = capsys.readouterr().out
+
+    # then: both say the same, and only the other home is synced
+    assert _files(gemini.directory) == before
     assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
+    [refusal] = [line for line in preview.splitlines() if "⛔" in line]
+    assert refusal in out.splitlines() and f": {named}." in refusal
 
 
 @requires_symlinks
