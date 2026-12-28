@@ -6,10 +6,29 @@ import (
 	"testing"
 )
 
-func TestJustCommandsAreWhatJustHandsToTheShell(t *testing.T) {
-	text := "  # note\n\n    echo ready  \n    echo a \\\n\t  b # c\n    # note \\\n    echo lost\n    echo 'a\\n b'\n"
-	if got, want := justCommands(text), []string{"echo ready", "echo a b", `echo 'a\n b'`}; !slices.Equal(got, want) {
-		t.Errorf("commands = %q, want %q", got, want)
+// What just 1.60.0 runs: it joins a continued line of a plain recipe, a comment
+// too, and gives a script to the shell as it is.
+func TestRecipeCommandsAreWhatTheShellRuns(t *testing.T) {
+	const body = "    # skip \\\n    exit 0\n\n    echo a \\\n    b # c\n    echo 'a\\n b'  \n"
+	joined := []string{"echo a b", `echo 'a\n b'`}
+	script := []string{"exit 0", "echo a     b", `echo 'a\n b'`}
+	for _, c := range []struct {
+		name, recipe string
+		want         []string
+	}{
+		{"plain", "x:\n", joined},
+		{"a script", "[script]\nx:\n", script},
+		{"a script for an interpreter", "[script(\"bash\")]\n[private]\nx:\n", script},
+		{"a script in a list", "[no-cd, script]\nx:\n", script},
+		{"a script behind a doc", "[doc('a')] # it's quiet\n[script]\n[group('b')]\nx:\n", script},
+		{"a shebang", "x:\n    #!/usr/bin/env bash\n", script},
+		{"a doc that names a script", "[doc('a, script, b')]\nx:\n", joined},
+		{"the script is the recipe above", "[script]\ny:\n    a\n\nx:\n", joined},
+		{"no such recipe", "[script]\ny:\n", nil},
+	} {
+		if got := recipeCommands(c.recipe+body, "x"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: commands = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

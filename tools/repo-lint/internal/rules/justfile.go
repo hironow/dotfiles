@@ -61,11 +61,11 @@ func dependsOn(header, recipe string) bool {
 	return slices.Contains(strings.Fields(dropShellComment(header)), recipe)
 }
 
-// runsLeg reports whether a command of the text starts with the leg, and only
+// runsLeg reports whether one of the commands starts with the leg, and only
 // arguments follow. In any other place (a string, behind another command) the
 // leg may not run, and `|| true` or just's - prefix hides its failure.
-func runsLeg(text, leg string) bool {
-	return slices.ContainsFunc(justCommands(text), regexp.MustCompile(`^@?`+regexp.QuoteMeta(leg)+`(?: [^;&|]*)?$`).MatchString)
+func runsLeg(commands []string, leg string) bool {
+	return slices.ContainsFunc(commands, regexp.MustCompile(`^@?`+regexp.QuoteMeta(leg)+`(?: [^;&|]*)?$`).MatchString)
 }
 
 // justfileGateLegs: the gates keep their legs, and a leg that is gone fails
@@ -126,14 +126,15 @@ func justfileGateLegs() Rule {
 					}
 					continue
 				}
-				checkGateLeg(r, leg, header, body)
+				checkGateLeg(r, leg, header, body, recipeCommands(text, leg.recipe))
 			}
 			for _, gate := range bareGates {
 				if header, _, ok := recipeBlock(text, gate); ok && strings.TrimSpace(header) != "" {
 					r.add("recipe %s must stand on a line of its own name, with no dependency: %q", gate, header)
 				}
 			}
-			if _, body, ok := recipeBlock(text, "check"); ok && !runsLeg(body, "just go-lint") && !runsLeg(body, "golangci-lint run") {
+			check := recipeCommands(text, "check")
+			if _, _, ok := recipeBlock(text, "check"); ok && !runsLeg(check, "just go-lint") && !runsLeg(check, "golangci-lint run") {
 				r.add("recipe check must run the Go lint gate (go-lint or golangci-lint run)")
 			}
 			checkFileWideLegs(r, text)
@@ -155,15 +156,16 @@ func checkCIScansTheBranch(r *report, text string) {
 	}
 }
 
-// checkGateLeg checks one row against the recipe's header line and body.
-func checkGateLeg(r *report, leg gateLeg, header, body string) {
+// checkGateLeg checks one row against the recipe's header line, body and
+// commands.
+func checkGateLeg(r *report, leg gateLeg, header, body string, commands []string) {
 	block := header + "\n" + body
 	switch {
 	case leg.header != "" && !dependsOn(header, leg.header):
 		r.add("recipe %s must depend on %s", leg.recipe, leg.header)
-	case leg.has != "" && !runsLeg(body, leg.has):
+	case leg.has != "" && !runsLeg(commands, leg.has):
 		r.add("recipe %s must run %s", leg.recipe, leg.has)
-	case leg.headerOrHas != "" && !dependsOn(header, leg.headerOrHas) && !runsLeg(body, "just "+leg.headerOrHas):
+	case leg.headerOrHas != "" && !dependsOn(header, leg.headerOrHas) && !runsLeg(commands, "just "+leg.headerOrHas):
 		r.add("recipe %s must run %s", leg.recipe, leg.headerOrHas)
 	case leg.blockHasNot != "" && strings.Contains(block, leg.blockHasNot):
 		r.add("recipe %s must not hold %s", leg.recipe, leg.blockHasNot)
@@ -184,18 +186,20 @@ func checkFileWideLegs(r *report, text string) {
 	goTools := newGoTools()
 
 	// supply-chain hardening is one recipe away
-	if _, _, ok := recipeBlock(text, "harden-env"); !ok {
+	header, _, ok := recipeBlock(text, "harden-env")
+	if !ok {
 		r.add("recipe harden-env must exist")
 	}
-	if !runsLeg(text, "bash scripts/harden_env.sh") {
+	if !slices.ContainsFunc(append(strings.Fields(dropShellComment(header)), "harden-env"), func(recipe string) bool {
+		return runsLeg(recipeCommands(text, recipe), "bash scripts/harden_env.sh")
+	}) {
 		r.add("the harden-env recipe must invoke scripts/harden_env.sh")
 	}
 	for _, g := range goTools {
-		_, body, ok := recipeBlock(text, g.recipe)
-		if !ok {
+		if _, _, ok := recipeBlock(text, g.recipe); !ok {
 			r.add("recipe %s must exist", g.recipe)
 		}
-		if !slices.ContainsFunc(justCommands(body), g.pattern.MatchString) {
+		if !slices.ContainsFunc(recipeCommands(text, g.recipe), g.pattern.MatchString) {
 			r.add("%s must invoke %s", g.recipe, g.call)
 		}
 	}

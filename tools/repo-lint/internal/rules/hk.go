@@ -18,25 +18,31 @@ func recipeHeader(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `:(.*)$`)
 }
 
-// recipeCommands is the recipe's command lines, trimmed, with the shell's
-// comments (from a # that starts a word, outside quotes) and blank lines
-// dropped.
+// recipeCommands is the recipe's command lines as its shell reads them,
+// trimmed, with the comments (from a # that starts a word, outside quotes) and
+// blank lines dropped. just joins a line that ends with a backslash to the next
+// one, in a comment too; a script reaches the shell as it is.
 func recipeCommands(justfile, name string) []string {
 	body, _ := recipeBody(justfile, name)
-	return justCommands(body)
-}
-
-// justCommands is recipeCommands for a text. A backslash at the end of a line
-// joins the next line to it, in a comment too: just joins them before the
-// shell reads them.
-func justCommands(text string) []string {
+	lines := commandLines(body)
+	if !isScript(justfile, name, body) {
+		lines = strings.Split(regexp.MustCompile(`\\\n[ \t]*`).ReplaceAllString(body, ""), "\n")
+	}
 	var out []string
-	for line := range strings.SplitSeq(regexp.MustCompile(`\\\n[ \t]*`).ReplaceAllString(text, ""), "\n") {
+	for _, line := range lines {
 		if line = strings.TrimSpace(dropShellComment(line)); line != "" {
 			out = append(out, line)
 		}
 	}
 	return out
+}
+
+// isScript reports whether just runs the recipe as one file: it has a shebang
+// or a script attribute, alone, in a list or with an interpreter.
+func isScript(justfile, name, body string) bool {
+	attributes := regexp.MustCompile(`(?m)(?:^\[.*\n)+^` + regexp.QuoteMeta(name) + `:`).FindString(justfile)
+	attributes = regexp.MustCompile(`'[^'\n]*'|"[^"\n]*"`).ReplaceAllString(attributes, "")
+	return strings.HasPrefix(strings.TrimSpace(body), "#!") || regexp.MustCompile(`[\[,]\s*script\s*[\],(:]`).MatchString(attributes)
 }
 
 // dropShellComment cuts a line at a # that starts a word outside quotes.

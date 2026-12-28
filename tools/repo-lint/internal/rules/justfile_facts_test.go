@@ -136,6 +136,8 @@ func TestJustfileRecipeFacts(t *testing.T) {
 	runCases(t, justfileRecipeFacts(), base, []ruleCase{
 		{"install-hooks skips the commit-msg hook", edit(j, "hk install", "hk install --global"), "commit-msg"},
 		{"install-hooks skips the pre-commit hook", edit(j, "hk install", "hk check"), "pre-commit"},
+		{"install-hooks is a script that exits first", edit(j, "install-hooks:\n", "[script]\ninstall-hooks:\n    # skip \\\n    exit 0\n"), "commit-msg"},
+		{"install-hooks has a shebang and exits first", edit(j, "install-hooks:\n", "install-hooks:\n    #!/bin/sh\n    # skip \\\n    exit 0\n"), "commit-msg"},
 		{"the staged scan loses the gate", edit(j, "staged {{ FORBIDDEN_TOKEN_GATE }}", "staged"), "FORBIDDEN_TOKEN_GATE"},
 		{"ci-audit splits its arguments", edit(j, "[positional-arguments]\nci-audit", "ci-audit"), "positional-arguments"},
 		{"ci-audit reads its arguments otherwise", edit(j, `args=("$@")`, "args={{ args }}"), `args=("$@")`},

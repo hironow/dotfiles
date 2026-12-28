@@ -178,6 +178,18 @@ func TestHKConfidentialityGuards(t *testing.T) {
 	})
 }
 
+func TestHKReadsTheVersionCheckScript(t *testing.T) {
+	const script = "[script]\nmise-versions-check *args:\n"
+	base := func() Inputs {
+		in := hkInputs()
+		in[justfilePath] = "FORBIDDEN_TOKEN_GATE := \"" + gateFlags + "\"\n\n" + script + "    " + strings.ReplaceAll(fastArgsRecipe, "\n", "\n    ") + "\n"
+		return in
+	}
+	runCases(t, hkCheckOnlyHooks(), base, []ruleCase{
+		{"an exit below a comment that ends with a backslash", edit(justfilePath, script, script+"    # skip \\\n    exit 0\n"), `"exit 0"`},
+	})
+}
+
 func TestHKReadOnly(t *testing.T) {
 	runCases(t, hkCheckOnlyHooks(), hkInputs, []ruleCase{
 		{"dependencies", edit(justfilePath, "mise-versions-check:", "mise-versions-check: lint"), "dependencies"},

@@ -118,6 +118,7 @@ func TestJustfileGateLegs(t *testing.T) {
 		{"RTTM tests leave the lint group", edit(j, "--group lint python -m pytest", "python -m pytest"), "--group lint python -m pytest"},
 		{"RTTM types mention the project-less mode", edit(j, "    @{{ UV_RUN }} --group lint ty check\n", "    # never --only-group lint ty\n    @{{ UV_RUN }} --group lint ty check\n"), "--only-group lint ty"},
 		{"harden-env runs something else", edit(j, "bash scripts/harden_env.sh", "bash scripts/other.sh"), "scripts/harden_env.sh"},
+		{"harden-env only mentions the recipe that hardens", edit(j, "harden-env:\n    bash scripts/harden_env.sh", "harden-env: # harden-inner\n    @echo skip\n\nharden-inner:\n    bash scripts/harden_env.sh"), "scripts/harden_env.sh"},
 		{"harden-env is gone", edit(j, "harden-env:\n", "harden-it:\n"), "harden-env"},
 		{"go-fmt stops using golangci-lint", edit(j, "golangci-lint fmt ./...", "go fmt ./..."), "golangci-lint fmt"},
 		{"go-lint stops using golangci-lint", edit(j, "golangci-lint run ./...", "go vet ./..."), "golangci-lint run"},
@@ -131,15 +132,17 @@ func TestJustfileGateLegs(t *testing.T) {
 			edit(j, "golangci-lint fmt ./...", "go fmt ./...")(in)
 			edit(j, "    golangci-lint run ./...\n", "    golangci-lint run ./...\n    golangci-lint fmt --diff ./...\n")(in)
 		}, "go-fmt must invoke golangci-lint fmt"},
+		{"a script only names its tool on a continued line", edit(j, "go-fmt:\n", "[script]\ngo-fmt:\n    echo skip \\\n"), "go-fmt must invoke golangci-lint fmt"},
 		{"an RTTM recipe is gone", edit(j, "rttm-fmt:\n    @{{ UV_RUN }} --only-group lint ruff format .\n", ""), "rttm-fmt"},
 	})
 	// What the replaced tests accepted stays accepted.
 	for name, change := range map[string]func(Inputs){
-		"check runs golangci-lint directly": edit(j, "    just go-lint\n", "    golangci-lint run ./...\n"),
-		"harden-env delegates to a recipe":  edit(j, "harden-env:\n    bash scripts/harden_env.sh", "harden-env: harden-inner\n\nharden-inner:\n    bash scripts/harden_env.sh"),
-		"an echo of --fix is not a fix":     edit(j, "    @just rttm-check\n", "    @just rttm-check\n    echo 'run ruff --fix yourself'\n"),
-		"rttm-check names its type check":   edit(j, "rttm-check: rttm-lint rttm-typecheck", "rttm-check: rttm-lint\n    @just rttm-typecheck"),
-		"a comment behind a leg":            edit(j, "    just js-lint\n", "    just js-lint # oxlint\n"),
+		"check runs golangci-lint directly":      edit(j, "    just go-lint\n", "    golangci-lint run ./...\n"),
+		"harden-env delegates to a recipe":       edit(j, "harden-env:\n    bash scripts/harden_env.sh", "harden-env: harden-inner\n\nharden-inner:\n    bash scripts/harden_env.sh"),
+		"an echo of --fix is not a fix":          edit(j, "    @just rttm-check\n", "    @just rttm-check\n    echo 'run ruff --fix yourself'\n"),
+		"rttm-check names its type check":        edit(j, "rttm-check: rttm-lint rttm-typecheck", "rttm-check: rttm-lint\n    @just rttm-typecheck"),
+		"a comment behind a leg":                 edit(j, "    just js-lint\n", "    just js-lint # oxlint\n"),
+		"a comment in a script ends at its line": edit(j, "go-fmt:\n", "[script]\ngo-fmt:\n    # each module \\\n"),
 		"the Go recipes visit each module": func(in Inputs) {
 			const visit = `    (cd "$dir" && mise exec aqua:golangci/golangci-lint -- golangci-lint fmt --config "$config" ./...)`
 			edit(j, "    golangci-lint fmt ./...", visit)(in)
