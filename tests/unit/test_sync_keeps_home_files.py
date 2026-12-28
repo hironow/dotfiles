@@ -318,6 +318,56 @@ def test_what_is_behind_a_link_does_not_stop_the_other_homes(
     assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
 
 
+@pytest.mark.parametrize("override", [False, True], ids=["plain", "override"])
+@pytest.mark.parametrize("imports", [False, True], ids=["home", "import source"])
+@pytest.mark.parametrize(
+    "item",
+    ["GEMINI.md", "docs/agents/guide.md", "agents/reviewer.md", "agents/pack/agent.md"],
+)
+def test_a_folder_with_the_name_of_a_file_is_left_as_it_is(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    item: str,
+    imports: bool,
+    override: bool,
+) -> None:
+    # given: in the folder, a newer file with the name that a copy into it takes
+    home = replace(gemini, is_import_source=imports)
+    other = replace(gemini, directory=tmp_path / "other", name="Other")
+    source = dotfiles / SOURCES.get(item, item)
+    mine = _write(home.directory / item / source.name, "mine\n")
+    os.utime(mine, (4_000_000_000, 4_000_000_000))
+    before = _files(home.directory), _files(dotfiles)
+
+    # when
+    sync.preview_mode(dotfiles, [home, other], override=override)
+    preview = capsys.readouterr().out
+    with pytest.raises(SystemExit) as stopped:
+        sync.sync_mode(dotfiles, True, [home, other], override=override)
+    out = capsys.readouterr().out
+
+    # then: both say the same, and only the other home is synced
+    [refusal] = [line for line in preview.splitlines() if "⛔" in line]
+    assert refusal in out.splitlines() and f": {item}." in refusal
+    assert stopped.value.code == 1
+    (dotfiles / sync.MANIFEST_FILE).unlink()
+    assert (_files(home.directory), _files(dotfiles)) == before
+    assert _files(other.directory / "agents") == _files(dotfiles / "agents")
+
+
+def test_a_file_with_the_name_of_a_folder_is_left_as_it_is(
+    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
+) -> None:
+    homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
+    _write(gemini.directory / "agents/pack", "mine\n")
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    assert _files(gemini.directory) == {"agents/pack": "mine\n"}
+    assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
+
+
 @requires_symlinks
 @pytest.mark.parametrize("home", [".", "home"])
 def test_a_home_may_itself_be_behind_a_link(

@@ -32,7 +32,7 @@ import platform
 import re
 import shutil
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -559,6 +559,24 @@ def _drop_file_link(path: Path) -> None:
     through it would change a file that is not the home's."""
     if path.is_symlink():
         path.unlink()
+
+
+def _pairs(item: Path, copy: Path) -> Iterator[tuple[Path, Path]]:
+    """An item and all that is in it, each with its place in the home's copy.
+    What the home has behind a symlink is left out: it is not the home's."""
+    yield item, copy
+    if item.is_dir() and copy.is_dir() and not copy.is_symlink():
+        for child in item.iterdir():
+            yield from _pairs(child, copy / child.name)
+
+
+def _clashes(item: Path, copy: Path) -> list[Path]:
+    """Where the home has a folder and dotfiles has a file, or the reverse."""
+    return [
+        there
+        for here, there in _pairs(item, copy)
+        if there.exists() and not there.is_symlink() and here.is_dir() != there.is_dir()
+    ]
 
 
 def _build_deletion_plan(
@@ -1614,22 +1632,31 @@ def _retirement(
 def _refusal(agent: AgentTarget, items: list[_SyncItem]) -> str:
     """Why a sync leaves the whole home as it is; empty when it does not. It
     comes before any comparison, which would read what is behind a link."""
-    linked = {
-        link.relative_to(agent.directory).as_posix()
-        for item in items
-        if (
-            link := _linked_folder(agent, (agent.directory / item.relative_path).parent)
-        )
-    }
+    home = agent.directory
+    linked, clashing = set(), set()
+    for item in items:
+        copy = home / item.relative_path
+        if link := _linked_folder(agent, copy.parent):
+            linked.add(link)
+        else:
+            clashing.update(_clashes(item.source, copy))
     if linked:
         # Replacing the link would hide the files behind it from the home
-        return (
-            f"{agent.name} stopped: {agent.directory} has a symlink where sync"
-            f" needs a folder of its own: {', '.join(sorted(linked))}. The home"
-            " stays as it is. Remove the link (the files that it leads to stay)"
-            " and sync again."
-        )
-    return ""
+        problem = "a symlink where sync needs a folder of its own"
+        remedy = "Remove the link (the files that it leads to stay)"
+    elif clashing:
+        # A copy would land in the folder, or have to delete what is there
+        problem = "a folder where dotfiles has a file, or the reverse"
+        remedy = "Move it away"
+    else:
+        return ""
+    places = ", ".join(
+        sorted(path.relative_to(home).as_posix() for path in linked or clashing)
+    )
+    return (
+        f"{agent.name} stopped: {home} has {problem}: {places}."
+        f" The home stays as it is. {remedy} and sync again."
+    )
 
 
 def _plan_agents(
@@ -1891,11 +1918,12 @@ def _build_import_plan(
 
             if child.name in dotfiles_items:
                 # Already exists in dotfiles
-                if resolved.is_dir():
+                status: Literal["import", "conflict", "exists", "deleted"]
+                if _clashes(dotfiles_dest, resolved):
+                    status = "conflict"
+                elif resolved.is_dir():
                     if _compare_directories(dotfiles_dest, resolved):
-                        status: Literal["import", "conflict", "exists", "deleted"] = (
-                            "exists"
-                        )
+                        status = "exists"
                     elif _get_newest_mtime(resolved) > _get_newest_mtime(dotfiles_dest):
                         # Import source is newer: update dotfiles
                         status = "import"
