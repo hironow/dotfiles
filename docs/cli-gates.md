@@ -86,8 +86,8 @@ This gate checks named units, not every file in their modules.
   rendering and CLI I/O, `logline` uses package state and codecs, and
   `selftest` stores a machine factory in each case. They are not included as
   pure cores or excused by entries in the launcher's decision list.
-- `tools/agent-hooks/cmd/homesync` is checked for Linux only. What it starts on
-  Windows to try Codex's shell (`codexshell_windows.go`) is not.
+- `tools/agent-hooks/cmd/homesync` has to pass, but it is judged for Linux only,
+  and four decisions of its Windows build (`codexshell_windows.go`) are in no list.
 - Seven emulator Go commands, both bundled plugin Go commands, the Brotli,
   CA and kernel doctors, run-hidden and simple-server each combine shell and
   decisions in one production package. The crypto doctor's internal doctor
