@@ -559,9 +559,11 @@ def test_a_write_that_fails_half_way_leaves_the_old_file_and_no_scrap(
         full = Path(source).name == target.name and Path(to).parent == target.parent
         return fail_half_way(Path(to)) if full else copy2(source, to)
 
-    def write(path: Path, *args, **options) -> object:
+    def write(path: Path, text: str, encoding: str) -> object:
         full = path.parent == target.parent
-        return fail_half_way(path) if full else write_text(path, *args, **options)
+        return (
+            fail_half_way(path) if full else write_text(path, text, encoding=encoding)
+        )
 
     monkeypatch.setattr(shutil, "copy2", copy)
     monkeypatch.setattr(Path, "write_text", write)
