@@ -349,6 +349,7 @@ func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
 		`Host "a`,
 		`Host a ""`,
 		`Match ""`,
+		`Match user ""`,
 		`Include ""`,
 	} {
 		for _, rest := range []string{hybrid, classical} {
@@ -372,6 +373,12 @@ func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
 	} {
 		if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "ssh refuses "+where+" ") {
 			t.Errorf("%s: %+v", where, f)
+		}
+	}
+	// The real ssh 10.6 takes an empty tag and an empty command.
+	for _, line := range []string{`Match tagged ""`, `Match !Tagged "" host x`, `Match command ""`} {
+		if f := userConfig(sshWith(t, hybrid+line+"\nUser x\n", "", defaults10, supported10)); f == nil || f.Level != "OK" {
+			t.Errorf("%q: %+v, want OK", line, f)
 		}
 	}
 	// Without the list of ssh -Q kex no name is refused.

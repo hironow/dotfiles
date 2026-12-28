@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -180,13 +181,22 @@ type configReader struct {
 	known   []string // the key exchanges ssh supports; nil when that is not known
 }
 
+// takesNone is a criterion of Match for which "" is a value: no tag, no command.
+var takesNone = regexp.MustCompile(`(?i)^!?(tagged|command)$`)
+
 // refuses reports a line at which ssh stops with an error, also in a block for
 // another host. It knows only these refusals: ssh stops at other lines too, such
 // as one with a keyword that it does not know.
 func (r *configReader) refuses(key string, args []string, whole bool) bool {
 	switch key {
-	case "host", "match", "include":
+	case "host", "include":
 		return !whole || slices.Contains(args, "")
+	case "match":
+		for i, arg := range args {
+			if arg == "" && (i == 0 || !takesNone.MatchString(args[i-1])) {
+				return true
+			}
+		}
 	case "kexalgorithms":
 		return !whole || len(args) != 1 || !r.takesKex(args[0])
 	}
