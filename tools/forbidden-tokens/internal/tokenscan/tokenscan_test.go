@@ -336,6 +336,7 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		"a count below zero":                   diffOf("alpha", "@@ -1 +1,-1 @@\n+y\n"),
 		"a combined hunk":                      diffOf("alpha", "@@@ -1 -1 +1 @@@\n++y\n"),
 		"a hunk without a file":                "diff --git a/alpha b/alpha\nindex 1..2 100644\n@@ -0,0 +1 @@\n+y\n",
+		"a second file without its name":       diffOf("alpha", "@@ -0,0 +1 @@\n+y\n") + "diff --git a/b b/b\n@@ -0,0 +1 @@\n+y\n",
 		"a line without a sign":                diffOf("alpha", "@@ -0,0 +1 @@\nalpha\n"),
 		"an added line outside a hunk":         diffOf("alpha", "+y\n"),
 		"a colour":                             "\x1b[1mdiff --git a/alpha b/alpha\x1b[m\n",
