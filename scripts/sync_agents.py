@@ -656,9 +656,7 @@ def _sync_file(source: Path, target: Path) -> None:
 
 def _sync_directory(source: Path, target: Path) -> None:
     """Sync a directory (copy with overwrite)."""
-    if target.is_symlink():
-        target.unlink()
-    elif target.exists():
+    if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target)
 
@@ -668,8 +666,11 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
 
     Rendered actions (base/overlay/spokes) are written as text with
     docs/agents/ references rewritten to the agent's absolute path; everything
-    else is a byte-for-byte file or directory copy.
+    else is a byte-for-byte file or directory copy. A symlink gives way to the
+    copy: writing through it would change a file outside the home.
     """
+    if action.target.is_symlink():
+        action.target.unlink()
     if action.render:
         action.target.parent.mkdir(parents=True, exist_ok=True)
         action.target.write_text(
@@ -1549,8 +1550,11 @@ def _plan_text_file(
 ) -> _SyncAction:
     """Plan a rendered text file: status uses the rendered expected content."""
     rendered = _render_for_agent(source.read_text(encoding="utf-8"), agent)
-    if not target.exists():
-        status: Literal["new", "changed", "synced"] = "new"
+    status: Literal["new", "changed", "synced"]
+    if target.is_symlink():
+        status = "changed"
+    elif not target.exists():
+        status = "new"
     elif target.read_text(encoding="utf-8") == rendered:
         status = "synced"
     else:
