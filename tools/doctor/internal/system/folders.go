@@ -198,4 +198,23 @@ func (Folders) Remove(path string) error { return os.RemoveAll(path) }
 
 func (Folders) RemoveEmpty(path string) error { return os.Remove(path) }
 
+func (Folders) RemoveBelow(folder, name string) error {
+	return below(folder, func(root *os.Root) error { return root.RemoveAll(name) })
+}
+
+func (Folders) RemoveEmptyBelow(folder, name string) error {
+	return below(folder, func(root *os.Root) error { return root.Remove(name) })
+}
+
+// below opens a folder for a removal that cannot leave it. os.Root checks each
+// link when it comes to it, a junction of Windows too, and refuses every
+// absolute one.
+func below(folder string, remove func(*os.Root) error) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	return errors.Join(remove(root), root.Close())
+}
+
 func (Folders) Lock(path string) (release func(), err error) { return lockFile(path) }

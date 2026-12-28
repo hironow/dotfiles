@@ -151,6 +151,41 @@ func TestRemoveNeverFollowsALink(t *testing.T) {
 	}
 }
 
+func TestARemovalBelowAFolderNeverLeavesIt(t *testing.T) {
+	root := tree(t, map[string]string{"out/codex/x": "", "in/20/codex/x": "", "in/20/keep/x": ""})
+	in, out := filepath.Join(root, "in"), filepath.Join(root, "out")
+	must(t, os.MkdirAll(filepath.Join(out, "empty"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(in, "20", "empty"), 0o755))
+	link(t, out, filepath.Join(in, "linked"))
+	link(t, filepath.Join(out, "codex"), filepath.Join(in, "20", "last"))
+	link(t, in, filepath.Join(root, "alias"))
+	for _, name := range []string{"linked/codex", "../out/codex"} {
+		if err := disk.RemoveBelow(in, name); err == nil {
+			t.Errorf("it removed %s", name)
+		}
+	}
+	for _, name := range []string{"linked/empty", "../out/empty", "20/keep"} {
+		if err := disk.RemoveEmptyBelow(in, name); err == nil {
+			t.Errorf("it removed %s", name)
+		}
+	}
+	alias := filepath.Join(root, "alias")
+	must(t, errors.Join(
+		disk.RemoveBelow(alias, "20/codex"), disk.RemoveBelow(alias, "20/last"), disk.RemoveBelow(alias, "20/gone/x"),
+		disk.RemoveEmptyBelow(alias, "20/empty"),
+	))
+	for folder, wanted := range map[string][]string{
+		out: {"codex", "empty"}, filepath.Join(out, "codex"): {"x"}, filepath.Join(in, "20"): {"keep"},
+	} {
+		if names, err := disk.List(folder); err != nil || !slices.Equal(names, wanted) {
+			t.Errorf("%s holds %q (%v), want %q", filepath.Base(folder), names, err, wanted)
+		}
+	}
+	if err := disk.RemoveBelow(filepath.Join(root, "gone"), "x"); err == nil {
+		t.Error("it removed something below a folder that is not there")
+	}
+}
+
 func TestRenameNeverReplaces(t *testing.T) {
 	root := tree(t, map[string]string{"a/x": "a", "b/x": "b", "file": ""})
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")

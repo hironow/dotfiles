@@ -182,6 +182,36 @@ func (f *Files) RemoveEmpty(name string) error {
 	return nil
 }
 
+func (f *Files) RemoveBelow(folder, name string) error {
+	place, err := f.below(folder, name)
+	if err != nil {
+		return err
+	}
+	return f.Remove(place)
+}
+
+func (f *Files) RemoveEmptyBelow(folder, name string) error {
+	place, err := f.below(folder, name)
+	if err != nil {
+		return err
+	}
+	return f.RemoveEmpty(place)
+}
+
+// below is the path of a name below a folder. It refuses every link on the
+// way, which the port allows, so a test sees a caller that relies on one.
+func (f *Files) below(folder, name string) (string, error) {
+	root, err := f.follow(folder, 0)
+	if err != nil {
+		return "", err
+	}
+	direct := path.Join(root, clean(name))
+	if place, err := f.place(direct); err != nil || place != direct || !strings.HasPrefix(direct, root+"/") {
+		return "", fmt.Errorf("%s: a link on the way, or not below %s", name, folder)
+	}
+	return direct, nil
+}
+
 // clean makes one name of the ways to write a path: Windows takes both
 // slashes.
 func clean(name string) string {

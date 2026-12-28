@@ -52,6 +52,12 @@ type Removal interface {
 	Remove(path string) error
 	// RemoveEmpty removes a folder only when nothing is in it.
 	RemoveEmpty(path string) error
+	// RemoveBelow is Remove for a name below a folder, and never leaves that
+	// folder: a link on the way that leads out of it is an error, also when it
+	// was put there a moment ago. Any other link on the way may be one too.
+	RemoveBelow(folder, name string) error
+	// RemoveEmptyBelow is RemoveEmpty with the same limit.
+	RemoveEmptyBelow(folder, name string) error
 }
 
 // FileInfo is the little doctor needs to know about a path.
