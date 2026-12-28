@@ -1,5 +1,6 @@
 """A sync leaves alone what a home's user put there (#886)."""
 
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -182,3 +183,64 @@ def test_the_preview_names_the_files_that_the_sync_deletes(
     before = _left(lived_in)
     run(mode, "g")
     assert named == before - _left(lived_in)
+
+
+def _announced(preview: str) -> dict[tuple[str, str], str]:
+    """What a preview says will happen, by home and item; no entry: it stays."""
+    outcomes, home = {}, ""
+    for line in preview.splitlines():
+        if line.startswith("📋 "):
+            home = line.removeprefix("📋 ").split(":")[0]
+        for mark, outcome in (("🗑️", "gone"), ("[NEW]", "new"), ("[CHANGED]", "other")):
+            if home and mark in line:
+                outcomes[home, line.split()[2]] = outcome
+    return outcomes
+
+
+def _happened(before: dict, after: dict) -> dict[tuple[str, str], str]:
+    return {
+        key: "gone" if key not in after else "new" if key not in before else "other"
+        for key in before | after
+        if before.get(key) != after.get(key)
+    }
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_the_preview_announces_what_the_sync_does_after_its_import(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    override: bool,
+) -> None:
+    # given: two synced homes; one is an import source with a new file, a new
+    # folder, and a newer version, and the other has files of its own
+    claude = sync.AgentTarget(
+        tmp_path / "claude", name="Claude", key="claude", is_import_source=True
+    )
+    homes = [claude, gemini]
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    _write(claude.directory / "agents/new.md", "new\n")
+    _write(claude.directory / "agents/kit/agent.md", "kit\n")
+    newer = _write(claude.directory / "agents/reviewer.md", "newer\n")
+    os.utime(newer, (4_000_000_000, 4_000_000_000))
+    _write(gemini.directory / "agents/new.md", "another new\n")
+    _write(gemini.directory / "agents/mine.md", "mine\n")
+
+    def items() -> dict[tuple[str, str], dict[str, str]]:
+        return {
+            (home.name, f"agents/{path.name}"): _files(path)
+            for home in homes
+            for path in (home.directory / "agents").iterdir()
+        }
+
+    # when
+    before = items()
+    capsys.readouterr()
+    sync.preview_mode(dotfiles, homes, override=override)
+    announced = _announced(capsys.readouterr().out)
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes, override=override)
+
+    # then
+    assert announced == _happened(before, items())
+    assert (("Gemini", "agents/mine.md") in announced) == override

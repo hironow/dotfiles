@@ -1587,10 +1587,16 @@ def _plan_agents(
     hook_session: hook_sync.HookSession | None,
     *,
     override: bool,
+    imports: Mapping[str, _SyncItem],
 ) -> list[_SyncPlan]:
     """What to copy into each agent's home, and what to delete there. Only an
-    override deletes what the home alone has."""
-    additional = _get_additional_sources(dotfiles_dir)
+    override deletes what the home alone has. `imports` is what dotfiles will
+    hold after an import that a preview does not make, by relative path."""
+    additional = [
+        item
+        for item in _get_additional_sources(dotfiles_dir)
+        if item.relative_path not in imports
+    ] + list(imports.values())
     plans = []
     for agent in agents:
         retirement = _retirement(hook_session, agent)
@@ -1602,7 +1608,11 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         plan = _build_sync_plan(dotfiles_dir, agent, placed)
-        target_only = _detect_target_only_items(dotfiles_dir, agent, manifest)
+        target_only = [
+            item
+            for item in _detect_target_only_items(dotfiles_dir, agent, manifest)
+            if item.relative_path not in imports
+        ]
         plan.kept = [] if override else target_only
         plan.deletions = [
             *_build_deletion_plan(dotfiles_dir, agent, manifest),
@@ -2145,25 +2155,34 @@ def _preview_files(
     manifest = _load_manifest(dotfiles_dir)
 
     # Phase 1: Import preview (only from selected import sources)
-    has_imports = False
+    imports: dict[str, _SyncItem] = {}
     import_sources = [a for a in agents if a.is_import_source]
     for agent in import_sources:
         import_plan = _build_import_plan(dotfiles_dir, agent, manifest)
         if import_plan.items:
             print(f"\n⬅️  Import from {agent.name}: {agent.directory}")
-            if _print_import_plan(import_plan, verbose=True):
-                has_imports = True
+            _print_import_plan(import_plan, verbose=True)
+        for item in import_plan.items:
+            if item.status == "import":
+                imports[item.relative_path] = _SyncItem(
+                    item.resolved_path, item.relative_path, item.is_directory
+                )
 
     # Phase 2-3: Forward sync + deletion + orphan preview
     plans = _plan_agents(
-        dotfiles_dir, agents, manifest, hook_session, override=override
+        dotfiles_dir,
+        agents,
+        manifest,
+        hook_session,
+        override=override,
+        imports=imports,
     )
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=True, hook_session=hook_session, system=system
     )
 
-    if has_imports or has_changes:
+    if imports or has_changes:
         print("\n💡 Run without --preview to apply changes")
     else:
         print("\n✅ All files are already in sync!")
@@ -2310,7 +2329,7 @@ def _sync_mode_files(
 
     # Phase 2-3: Plan and apply forward sync + deletions + orphans
     plans = _plan_agents(
-        dotfiles_dir, agents, manifest, hook_session, override=override
+        dotfiles_dir, agents, manifest, hook_session, override=override, imports={}
     )
 
     has_changes = _print_plan(
