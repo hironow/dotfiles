@@ -224,6 +224,29 @@ small-checks:
     fi
     echo '✅ small checks passed'
 
+# The commit is the pin: `go install` takes exactly this source, and Go's
+# checksum database refuses other bytes for it. Move it together with the
+# core-shell-gate skill (dump/harness/skill-lock.json).
+CORE_SHELL_GATE_TOOL := "github.com/hironow/skills/core-shell-gate/assets/core-shell-gate@cc17eda0258561db323460e9b3dc88d389148dce"
+
+# The core/shell gate (docs/cli-gates.md); `just core-shell-gate check` judges the
+# targets that do not pass yet too. Not `go run`: it turns the checker's exit code
+# 2 (cannot judge) into 1, and the script wants the path and hash of one executable.
+[doc('Check: judge the core/shell targets that have to pass, and find code outside them')]
+[group('gate')]
+[script]
+[unix]
+core-shell-gate mode="check-required":
+    set -euo pipefail
+    bin="$(mktemp -d)"
+    trap 'rm -rf "$bin"' EXIT
+    # mise sets GOBIN, so this one goes behind it.
+    mise exec -- env GOWORK=off GOFLAGS= GOTOOLCHAIN=local GOBIN="$bin" go install {{ quote(CORE_SHELL_GATE_TOOL) }}
+    export CORE_SHELL_GATE="$bin/core-shell-gate"
+    CORE_SHELL_GATE_SHA256="$(shasum -a 256 "$CORE_SHELL_GATE" | cut -d' ' -f1)"
+    export CORE_SHELL_GATE_SHA256
+    {{ UV_RUN }} python scripts/cli_boundary.py {{ quote(mode) }}
+
 # Install: setup tools via mise
 [group('setup')]
 install:
