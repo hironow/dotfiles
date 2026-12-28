@@ -138,6 +138,7 @@ and what outlived it.
 | 0111 | [The user of a Linux runner lingers](./0111-the-user-of-a-runner-lingers.md) | Accepted (2026-12-27) | 2026-12-28 | `scripts/install_runner_gc.sh`, `tools/disk-gc/podman.go`, `tools/disk-gc/internal/podman/podman.go`, `tools/doctor/gather.go`, `tools/doctor/internal/machine/machine.go` |
 | 0112 | [Scan for forbidden tokens before a push and in the queue](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) | Proposed (deadline 2027-01-11) | 2026-12-28 | `.tbd/config.yaml`, `.github/workflows/forbidden-tokens.yaml`, `.github/workflows/tbd-queue.yaml`, `tools/forbidden-tokens/` |
 | 0113 | [終わった計画は、条件がそろったら消す](./0113-delete-finished-plans.md) | Proposed (deadline 2027-01-11) | 2026-12-28 | `docs/plan/`、`docs/adr/README.md` |
+| 0114 | [name が複数の image も、使われていなければ消す](./0114-delete-old-images-that-have-several-names.md) | Proposed (deadline 2027-01-11) | 2026-12-28 | `tools/disk-gc/podman.go`、`tools/disk-gc/internal/podman/podman.go` |
 
 ## Reading order for newcomers
 
@@ -290,3 +291,4 @@ and what outlived it.
 - 2026-12-28: Accepted [ADR-0111](./0111-the-user-of-a-runner-lingers.md) ([issue #870](https://github.com/hironow/dotfiles/issues/870)). `just runner-gc-install` turns on linger for the user of each Linux runner, so rootless Podman works after a restart without a login.
 - 2026-12-28: Proposed [ADR-0112](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) ([issue #889](https://github.com/hironow/dotfiles/issues/889)). The scan for forbidden tokens would run before every push to the queue, which alone prevents a leak, and once more on GitHub, which keeps a word off `main`.
 - 2026-12-28: Proposed [ADR-0113](./0113-delete-finished-plans.md) ([issue #896](https://github.com/hironow/dotfiles/issues/896)). A finished plan may be deleted once every fact to keep has a checked new place; the table above keeps its name and the last commit that has it. An exception for this repository only.
+- 2026-12-28: Proposed [ADR-0114](./0114-delete-old-images-that-have-several-names.md) ([issue #896](https://github.com/hironow/dotfiles/issues/896)). It records the owner's decision of 2026-12-24, whose full text was only in a plan: the runner GC deletes an old, unused image also when it has several names.
