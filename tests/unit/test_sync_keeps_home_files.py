@@ -366,6 +366,8 @@ def _spoil(place: Path, how: str, away: Path, patch: pytest.MonkeyPatch) -> str:
     was_folder = place.is_dir()
     place.rename(away)
     if how == "fifo":
+        # For the type checker: posix_user keeps these cases off Windows.
+        assert sys.platform != "win32"
         os.mkfifo(place)
         return "a special file"
     if how == "other kind":
