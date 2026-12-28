@@ -7,6 +7,32 @@
 set -eu
 # shellcheck source=scripts/ps_profile_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/ps_profile_lib.sh"
+
+# Removes from the file $1, called $2 in messages, the managed blocks named $3.
+remove_managed_blocks() {
+  local file="$1" label="$2" begin="# >>> dotfiles managed block: $3 >>>"
+  if [ ! -f "$file" ] || ! grep -qF "$begin" "$file"; then
+    return 0
+  fi
+  # sed deletes up to the next end marker, or to the end of the file. So every
+  # such block must end before the file does, or another block begins (ADR-0086
+  # D2). awk finds the markers anywhere in a line, as sed does; two in one line
+  # do not say what is inside.
+  if awk -v b="$begin" '
+    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
+    begins + ends > 1 || (begins && inside) { unclear = 1; exit }
+    begins { inside = index($0, b) }
+    ends { inside = 0 }
+    END { exit (unclear || inside > 0) }
+  ' "$file"; then
+    # `-i.bak` works with both GNU and BSD (macOS) sed.
+    sed -i.bak "/$begin/,/# <<< end dotfiles managed block <<</d" "$file"
+    rm -f "$file.bak"
+  else
+    echo "==> WARNING: $label does not show where '$begin' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
+  fi
+}
+
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "==> Remove dotfiles (windows subset)..."
@@ -51,27 +77,8 @@ esac
 echo "==> Remove dotfiles in your home directory..."
 rm -vrf ~/.zshrc
 # deploy appended a block to ~/.zprofile; the user's own lines stay.
-# `-i.bak` works with both GNU and BSD (macOS) sed.
-zprofile="$HOME/.zprofile"
-zprofile_begin="# >>> dotfiles managed block: login PATH >>>"
-if [ -f "$zprofile" ] && grep -qF "$zprofile_begin" "$zprofile"; then
-  # sed deletes up to the next end marker, or to the end of the file. So every
-  # such block must end before the file does, or another block begins (ADR-0086
-  # D2). awk finds the markers anywhere in a line, as sed does; two in one line
-  # do not say what is inside.
-  if awk -v b="$zprofile_begin" '
-    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
-    begins + ends > 1 || (begins && inside) { unclear = 1; exit }
-    begins { inside = index($0, b) }
-    ends { inside = 0 }
-    END { exit (unclear || inside > 0) }
-  ' "$zprofile"; then
-    sed -i.bak '/# >>> dotfiles managed block: login PATH >>>/,/# <<< end dotfiles managed block <<</d' "$zprofile"
-    rm -f "$zprofile.bak"
-  else
-    echo "==> WARNING: ~/.zprofile does not show where '$zprofile_begin' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
-  fi
-fi
+# shellcheck disable=SC2088 # the name in messages, not a path
+remove_managed_blocks "$HOME/.zprofile" "~/.zprofile" 'login PATH'
 rm -vrf ~/.config/sheldon/plugins.toml
 rm -vrf ~/.config/starship.toml
 rm -vrf ~/.tmux.conf

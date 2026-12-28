@@ -51,6 +51,8 @@ func TestPSProfileFacts(t *testing.T) {
 		{"empty written set", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "test_clean_removes_every_block_deploy_writes"},
 		{"untrimmed capture", edit(cleanScriptPath, "Jev launchers >>>", "Jev launchers  >>>"), "test_clean_removes_every_block_deploy_writes"},
 		{"Unicode strip and splitlines", edit(cleanScriptPath, "sed -i", "\u0085\u2003sed -i"), ""},
+		{"removed by the function", edit(cleanScriptPath, "sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'", `remove_managed_blocks "$f" "$f" 'starship init' 'Jev launchers'`), ""},
+		{"function without Jev", edit(cleanScriptPath, "sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'", `remove_managed_blocks "$f" "$f" 'starship init'`), "test_clean_removes_every_block_deploy_writes"},
 	}
 	for _, p := range []string{deployScriptPath, cleanScriptPath, psProfileFactsScript} {
 		cases = append(cases,

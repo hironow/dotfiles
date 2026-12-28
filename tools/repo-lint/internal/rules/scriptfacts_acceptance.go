@@ -91,6 +91,7 @@ func profileResolution(files map[string]string) []string {
 
 func profileBlockRemovals(files map[string]string) []string {
 	profileBlockMarker := regexp.MustCompile(`# >>> dotfiles managed block: ([^>]+?) >>>`)
+	quotedName := regexp.MustCompile(`'([^']+)'`)
 
 	written := profileBlockMarker.FindAllStringSubmatch(files[deployScriptPath], -1)
 	if len(written) == 0 {
@@ -98,10 +99,15 @@ func profileBlockRemovals(files map[string]string) []string {
 	}
 	removed := map[string]bool{}
 	for _, line := range pySplitlines(files[cleanScriptPath]) {
-		if strings.HasPrefix(pyStrip(line), "sed -i") {
-			for _, m := range profileBlockMarker.FindAllStringSubmatch(line, -1) {
-				removed[m[1]] = true
-			}
+		var names [][]string
+		switch call := pyStrip(line); {
+		case strings.HasPrefix(call, "sed -i"):
+			names = profileBlockMarker.FindAllStringSubmatch(call, -1)
+		case strings.HasPrefix(call, "remove_managed_blocks "):
+			names = quotedName.FindAllStringSubmatch(call, -1)
+		}
+		for _, m := range names {
+			removed[m[1]] = true
 		}
 	}
 	var out []string
