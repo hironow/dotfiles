@@ -33,7 +33,7 @@ import re
 import shutil
 import stat
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -387,7 +387,6 @@ class _SyncPlan:
     items: list[_SyncAction]
     deletions: list[_DeleteAction] = field(default_factory=list)
     kept: list[_DeleteAction] = field(default_factory=list)  # only in the home
-    refusal: str = ""  # why the run leaves the whole home as it is
 
 
 # --- Private helper functions ---
@@ -540,75 +539,41 @@ def _get_newest_mtime(path: Path) -> float:
     return newest
 
 
-def _linked_folder(agent: AgentTarget, folder: Path) -> Path | None:
-    """The first symlink on the way from the home down to one of its folders.
-
-    Sync writes and deletes only in the home's own folders, never behind such a
-    link, wherever it leads: what is there is not the home's. The home itself
-    may be behind one.
-    """
-    place = agent.directory
-    for part in folder.relative_to(place).parts:
-        place /= part
-        if place.is_symlink():
-            return place
-    return None
-
-
-def _drop_file_link(path: Path) -> None:
-    """Before a write: a symlink gives way to a file of the home's own. Writing
-    through it would change a file that is not the home's."""
-    if path.is_symlink():
-        path.unlink()
-
-
-def _pairs(item: Path, copy: Path) -> Iterator[tuple[Path, Path]]:
-    """An item and all that is in it, each with its place in the home's copy.
-    What the home has behind a symlink is left out: it is not the home's."""
-    yield item, copy
-    if item.is_dir() and copy.is_dir() and not copy.is_symlink():
-        for child in item.iterdir():
-            yield from _pairs(child, copy / child.name)
-
-
-def _clashes(item: Path, copy: Path) -> list[Path]:
-    """Where the home has a folder and dotfiles has a file, or the reverse."""
-    return [
-        there
-        for here, there in _pairs(item, copy)
-        if there.exists() and not there.is_symlink() and here.is_dir() != there.is_dir()
-    ]
-
-
 def _has_all(item: Path, copy: Path) -> bool:
-    """Whether the home has its own copy of all that an item holds. What else
-    it has in a folder does not count."""
-    return all(
-        not there.is_symlink()
-        and (there.is_dir() if here.is_dir() else _compare_files(here, there))
-        for here, there in _pairs(item, copy)
+    """Whether the home has all that an item holds, with the same content. What
+    else it has in a folder does not count."""
+    if not item.is_dir():
+        return _compare_files(item, copy)
+    return copy.is_dir() and all(
+        _has_all(child, copy / child.name) for child in item.iterdir()
     )
+
+
+def _home_only(item: Path, copy: Path) -> list[Path]:
+    """What only the home's copy of a folder has in it. A file that dotfiles
+    gave once and then dropped from the folder is among them: nothing tells it
+    from the user's own."""
+    found: list[Path] = []
+    if item.is_dir() and copy.is_dir():
+        for child in sorted(copy.iterdir()):
+            twin = item / child.name
+            found += _home_only(twin, child) if twin.exists() else [child]
+    return found
 
 
 def _home_only_in_folders(
     agent: AgentTarget, items: list[_SyncItem]
 ) -> list[_DeleteAction]:
-    """What only the home has in the folders that dotfiles gives. A file that
-    dotfiles gave once and then dropped from the folder is among them: nothing
-    tells it from the user's own."""
+    """What only the home has in the folders that dotfiles gives."""
     return [
         _DeleteAction(
-            target=child,
-            relative_path=child.relative_to(agent.directory).as_posix(),
-            is_directory=child.is_dir() and not child.is_symlink(),
+            target=path,
+            relative_path=path.relative_to(agent.directory).as_posix(),
+            is_directory=path.is_dir(),
             reason="orphan",
         )
         for item in items
-        if not _linked_folder(agent, (agent.directory / item.relative_path).parent)
-        for here, there in _pairs(item.source, agent.directory / item.relative_path)
-        if here.is_dir() and there.is_dir() and not there.is_symlink()
-        for child in sorted(there.iterdir())
-        if not (here / child.name).exists()
+        for path in _home_only(item.source, agent.directory / item.relative_path)
     ]
 
 
@@ -619,8 +584,6 @@ def _build_deletion_plan(
     deletions: list[_DeleteAction] = []
 
     for dir_name in agent.get_sync_directories():
-        if _linked_folder(agent, agent.directory / dir_name):
-            continue
         manifest_items = set(manifest.items.get(dir_name, []))
         dotfiles_dir_path = dotfiles_dir / dir_name
         dotfiles_items: set[str] = set()
@@ -662,7 +625,7 @@ def _detect_target_only_items(
         target_dir = agent.directory / dir_name
         source_dir = dotfiles_dir / dir_name
 
-        if not target_dir.is_dir() or _linked_folder(agent, target_dir):
+        if not target_dir.is_dir():
             continue
 
         # All source names (including symlinks — they represent valid items)
@@ -713,7 +676,7 @@ def _detect_managed_dir_orphans(
         if item.relative_path.startswith(prefix)
     }
     target_dir = agent.directory / prefix
-    if not target_dir.is_dir() or _linked_folder(agent, target_dir):
+    if not target_dir.is_dir():
         return []
     return [
         _DeleteAction(
@@ -728,8 +691,7 @@ def _detect_managed_dir_orphans(
 
 
 def _sync_file(source: Path, target: Path) -> None:
-    """Sync a single file. It replaces the home's: writing into that one would go
-    through a symlink, and fail when it is read-only."""
+    """Sync a single file. It replaces the home's, which can be read-only."""
     target.parent.mkdir(parents=True, exist_ok=True)
     target.unlink(missing_ok=True)
     shutil.copy2(source, target)
@@ -737,7 +699,6 @@ def _sync_file(source: Path, target: Path) -> None:
 
 def _sync_directory(source: Path, target: Path) -> None:
     """Copy what a folder holds over the home's; what only the home has stays."""
-    _drop_file_link(target)
     target.mkdir(parents=True, exist_ok=True)
     for child in source.iterdir():
         copy = _sync_directory if child.is_dir() else _sync_file
@@ -1195,7 +1156,7 @@ def hook_scripts(agent: AgentTarget) -> list[Path]:
     """What is in the home's hooks folder, except hidden files and a
     third-party installer's."""
     folder = agent.directory / "hooks"
-    if not folder.is_dir() or _linked_folder(agent, folder):
+    if not folder.is_dir():
         return []
     return sorted(
         path
@@ -1537,7 +1498,6 @@ def _compose_settings_fragments(
 
 def _write_settings(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    _drop_file_link(path)
     path.write_text(
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -1631,19 +1591,14 @@ def _merge_settings_fragment(
 def _plan_item(item: _SyncItem, agent: AgentTarget) -> _SyncAction:
     """Compare one item with the home's copy of it."""
     target = agent.directory / item.relative_path
-    linked = target.is_symlink()  # it always gives way to a real copy
     if item.render:
         text = _render_for_agent(item.source.read_text(encoding="utf-8"), agent)
-        same = (
-            target.exists()
-            and not linked
-            and target.read_text(encoding="utf-8") == text
-        )
+        same = target.exists() and target.read_text(encoding="utf-8") == text
     else:
         same = _has_all(item.source, target)
-    status: Literal["new", "changed", "synced"] = "synced" if same else "changed"
-    if not target.exists() and not linked:
-        status = "new"
+    status: Literal["new", "changed", "synced"] = (
+        "synced" if same else "changed" if target.exists() else "new"
+    )
     return _SyncAction(
         source=item.source,
         target=target,
@@ -1661,39 +1616,6 @@ def _retirement(
     if hook_session is None or agent.key not in hook_session.plans:
         return None
     return hook_session.retirement
-
-
-def _refusal(agent: AgentTarget, items: list[_SyncItem]) -> str:
-    """Why a sync leaves the whole home as it is; empty when it does not. It
-    comes before any comparison, which would read what is behind a link."""
-    home = agent.directory
-    linked, clashing = set(), set()
-    for item in items:
-        copy = home / item.relative_path
-        if link := _linked_folder(agent, copy.parent):
-            linked.add(link)
-        else:
-            way = [path for path in copy.parents if path.is_relative_to(home)]
-            clashing.update(path for path in way if path.is_file())
-            clashing.update(_clashes(item.source, copy))
-    if linked:
-        # Replacing the link would hide the files behind it from the home
-        problem = "a symlink where sync needs a folder of its own"
-        remedy = "Remove the link (the files that it leads to stay)"
-    elif clashing:
-        # A copy would land in the folder, or have to delete what is there
-        problem = "a folder where sync needs a file, or the reverse"
-        remedy = "Move it away"
-    else:
-        return ""
-    places = ", ".join(
-        "the home itself" if path == home else path.relative_to(home).as_posix()
-        for path in sorted(linked or clashing)
-    )
-    return (
-        f"{agent.name} stopped: {home} has {problem}: {places}."
-        f" The home stays as it is. {remedy} and sync again."
-    )
 
 
 def _plan_agents(
@@ -1724,9 +1646,6 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         items = _items_for(dotfiles_dir, agent, placed)
-        if refusal := _refusal(agent, items):
-            plans.append(_SyncPlan(agent, [], refusal=refusal))
-            continue
         plan = _SyncPlan(agent, [_plan_item(item, agent) for item in items])
         target_only = [
             item
@@ -1952,11 +1871,6 @@ def _print_plan(
     for plan in plans:
         print(f"\n📋 {plan.agent.name}: {plan.agent.directory}")
 
-        if plan.refusal:
-            print(f"  ⛔ {plan.refusal}")
-            has_changes = True
-            continue
-
         for action in plan.items:
             icon = "📁" if action.is_directory else "📄"
 
@@ -2040,12 +1954,10 @@ class _ImportAction:
     """Single import action: item in target to import into dotfiles."""
 
     source_path: Path
-    resolved_path: Path
     dotfiles_dest: Path
     relative_path: str
     is_directory: bool
-    is_symlink: bool
-    status: Literal["import", "conflict", "exists", "deleted", "linked"]
+    status: Literal["import", "conflict", "exists", "deleted"]
 
 
 @dataclass
@@ -2067,7 +1979,7 @@ def _plan_imports(
     for agent in agents:
         plan = _build_import_plan(dotfiles_dir, agent, manifest, brought)
         brought |= {
-            action.relative_path: action.resolved_path
+            action.relative_path: action.source_path
             for action in plan.items
             if action.status == "import"
         }
@@ -2084,9 +1996,6 @@ def _build_import_plan(
     """Build import plan: detect importable items in target's SYNC_DIRECTORIES.
 
     Uses manifest to distinguish genuinely new items from previously deleted ones.
-    Both symlinks and regular directories/files are considered for import. What
-    is behind any other symlink, on the way to an item or in it, is not: it is
-    not the home's, and dotfiles is public.
     """
     actions: list[_ImportAction] = []
     brought = brought or {}
@@ -2094,19 +2003,6 @@ def _build_import_plan(
     for dir_name in agent.get_sync_directories():
         target_dir = agent.directory / dir_name
         if not target_dir.is_dir():
-            continue
-        if _linked_folder(agent, target_dir):
-            actions.append(
-                _ImportAction(
-                    source_path=target_dir,
-                    resolved_path=target_dir,
-                    dotfiles_dest=dotfiles_dir / dir_name,
-                    relative_path=dir_name,
-                    is_directory=True,
-                    is_symlink=True,
-                    status="linked",
-                )
-            )
             continue
 
         manifest_items = set(manifest.items.get(dir_name, []))
@@ -2125,25 +2021,14 @@ def _build_import_plan(
 
             rel_path = f"{dir_name}/{child.name}"
             dotfiles_dest = dotfiles_dir / rel_path
-            is_symlink = child.is_symlink()
-            resolved = child.resolve() if is_symlink else child
-
-            if not resolved.exists():
-                # Broken symlink, skip
-                continue
-
-            status: Literal["import", "conflict", "exists", "deleted", "linked"]
-            if any(path.is_symlink() for path in resolved.rglob("*")):
-                status = "linked"
-            elif child.name in dotfiles_items or rel_path in brought:
+            status: Literal["import", "conflict", "exists", "deleted"]
+            if child.name in dotfiles_items or rel_path in brought:
                 # Already exists in dotfiles, or will by then
                 present = brought.get(rel_path, dotfiles_dest)
-                same = _compare_directories if resolved.is_dir() else _compare_files
-                if _clashes(present, resolved):
-                    status = "conflict"
-                elif same(present, resolved):
+                same = _compare_directories if child.is_dir() else _compare_files
+                if same(present, child):
                     status = "exists"
-                elif _get_newest_mtime(resolved) > _get_newest_mtime(present):
+                elif _get_newest_mtime(child) > _get_newest_mtime(present):
                     # Import source is newer: update dotfiles
                     status = "import"
                 else:
@@ -2159,11 +2044,9 @@ def _build_import_plan(
             actions.append(
                 _ImportAction(
                     source_path=child,
-                    resolved_path=resolved,
                     dotfiles_dest=dotfiles_dest,
                     relative_path=rel_path,
-                    is_directory=resolved.is_dir(),
-                    is_symlink=is_symlink,
+                    is_directory=child.is_dir(),
                     status=status,
                 )
             )
@@ -2186,18 +2069,13 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
             action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
             if action.dotfiles_dest.exists():
                 shutil.rmtree(action.dotfiles_dest)
-            shutil.copytree(
-                action.resolved_path,
-                action.dotfiles_dest,
-                symlinks=False,
-            )
+            shutil.copytree(action.source_path, action.dotfiles_dest)
         else:
             action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(action.resolved_path, action.dotfiles_dest)
+            shutil.copy2(action.source_path, action.dotfiles_dest)
 
-        source_type = "symlink" if action.is_symlink else "directory"
         verb = "Updated (newer)" if is_update else "Imported"
-        print(f"  ⬅️  {icon} {action.relative_path}: {verb} ({source_type})")
+        print(f"  ⬅️  {icon} {action.relative_path}: {verb}")
 
         dir_name, item_name = action.relative_path.split("/", 1)
         manifest.items.setdefault(dir_name, [])
@@ -2209,8 +2087,6 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
     for c in (a for a in plan.items if a.status == "conflict"):
         print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
-    for link in (a for a in plan.items if a.status == "linked"):
-        print(f"  ⛔ {link.relative_path}: Skipped (content behind a symlink)")
     return has_imports
 
 
@@ -2220,12 +2096,10 @@ def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
 
     for action in plan.items:
         icon = "📁" if action.is_directory else "📄"
-        source_note = "(symlink)" if action.is_symlink else "(regular)"
 
         if action.status == "import":
             print(
-                f"  ⬅️  {icon} {action.relative_path} [IMPORT] {source_note}"
-                f" <- {action.resolved_path}"
+                f"  ⬅️  {icon} {action.relative_path} [IMPORT] <- {action.source_path}"
             )
             has_imports = True
         elif action.status == "deleted":
@@ -2235,10 +2109,6 @@ def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
                 )
         elif action.status == "conflict":
             print(f"  ⚠️  {icon} {action.relative_path} [CONFLICT] (skipped)")
-        elif action.status == "linked":
-            print(
-                f"  ⛔ {icon} {action.relative_path} [SKIP: content behind a symlink]"
-            )
         elif verbose:
             print(f"  ✅ {icon} {action.relative_path} [EXISTS]")
 
@@ -2409,7 +2279,7 @@ def _preview_files(
         for item in import_plan.items:
             if item.status == "import":
                 imports[item.relative_path] = _SyncItem(
-                    item.resolved_path, item.relative_path, item.is_directory
+                    item.source_path, item.relative_path, item.is_directory
                 )
 
     # Phase 2-3: Forward sync + deletion + orphan preview
@@ -2584,9 +2454,6 @@ def _sync_mode_files(
     stopped: list[str] = []
     finished: list[_SyncPlan] = []
     for plan in plans:
-        if plan.refusal:
-            stopped.append(plan.refusal)
-            continue
         print(f"\n📋 Processing {plan.agent.name}...")
 
         plan.agent.directory.mkdir(parents=True, exist_ok=True)
