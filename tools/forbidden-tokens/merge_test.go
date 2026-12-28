@@ -91,20 +91,19 @@ func TestBranchReadsAMergeAndTheCommitsBehindIt(t *testing.T) {
 			commit(t, "both.md", "base\n", "chore: base")
 			command(t, "checkout", "-q", "-b", "feat")
 			commit(t, "a.md", secret+"\n", "feat: a")
-			behind := "\n  - commit " + head(t) + `, file "a.md": 1` + "\n"
+			want := "\n  - commit " + head(t) + `, file "a.md": 1` + "\n"
 			commit(t, "both.md", c.ours, "feat: ours")
 			command(t, "checkout", "-q", "main")
 			commit(t, "both.md", c.theirs, "chore: theirs, already public")
 			command(t, "checkout", "-q", "feat")
 			merge(t, root, "main")
 			commit(t, "both.md", c.merged, "chore: merge main")
-			merged := "\n  - commit " + head(t) + ", " + c.want + "\n"
+			if c.want != "" {
+				want = "\n  - commit " + head(t) + ", " + c.want + want
+			}
 			commit(t, "both.md", "clean\n", "fix: take it out")
 			declare(t, secret)
-			expect(t, 1, behind, "branch")
-			if c.want != "" {
-				expect(t, 1, merged, "branch")
-			}
+			expect(t, 1, ":"+want+"The", "branch") // these findings and no other
 		})
 	}
 }
@@ -124,19 +123,36 @@ func TestStagedReadsTheIndexDuringAConflict(t *testing.T) {
 	expect(t, 1, "staged added line a.md:1 matches", "staged")
 }
 
+// The parent "one" is public already, so only the merge can be at fault.
 func TestBranchReadsAMergeOfThreeParents(t *testing.T) {
-	root := repository(t)
-	for _, name := range []string{"one", "two", "feat"} {
-		command(t, "checkout", "-q", "-b", name, "main")
-		commit(t, name+".md", "clean\n", "feat: "+name)
+	for _, c := range []struct{ name, one, merged, want string }{
+		{"new for all of them", "clean\n", "clean\n b/other.md\n " + secret + "\n" + secret + "\n", `file "README.md": 2`},
+		{"one of them has the line", "clean\n" + secret + "\n", "clean\n" + secret + "\n", ""},
+		{"one has a line, and another one is new", "clean\n" + secret + "\n", "clean\n" + secret + "\nx " + secret + "\n", `file "README.md": 1`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := repository(t)
+			for _, name := range []string{"one", "two", "feat"} {
+				command(t, "checkout", "-q", "-b", name, "main")
+				commit(t, name+".md", "clean\n", "feat: "+name)
+			}
+			command(t, "checkout", "-q", "one")
+			commit(t, "README.md", c.one+"one\n", "feat: one")
+			command(t, "update-ref", "refs/remotes/origin/main", "one")
+			command(t, "checkout", "-q", "feat")
+			merge(t, root, "one", "two")
+			commit(t, "README.md", c.merged, "chore: merge both")
+			if parents := strings.Fields(command(t, "rev-list", "--parents", "-1", "HEAD"))[1:]; len(parents) != 3 {
+				t.Fatalf("the merge has %d parents", len(parents))
+			}
+			merged := head(t)
+			commit(t, "README.md", "clean\n", "fix: take it out")
+			declare(t, secret)
+			if c.want == "" {
+				expect(t, 0, "OK", "branch")
+				return
+			}
+			expect(t, 1, ":\n  - commit "+merged+", "+c.want+"\nThe", "branch")
+		})
 	}
-	merge(t, root, "one", "two")
-	commit(t, "README.md", "clean\n b/other.md\n "+secret+"\n"+secret+"\n", "chore: merge both")
-	if parents := strings.Fields(command(t, "rev-list", "--parents", "-1", "HEAD"))[1:]; len(parents) != 3 {
-		t.Fatalf("the merge has %d parents", len(parents))
-	}
-	merged := head(t)
-	commit(t, "README.md", "clean\n", "fix: take it out")
-	declare(t, secret)
-	expect(t, 1, ":\n  - commit "+merged+`, file "README.md": 2`+"\nThe", "branch")
 }
