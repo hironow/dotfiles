@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -141,6 +142,44 @@ def test_next_target_without_results_file_starts_with_first_category(
     assert "no iteration logged yet" in reason
 
 
+@pytest.mark.parametrize("categories", [["naming", "security"], ["security", "naming"]])
+def test_next_target_scans_an_unlogged_category_before_known_findings(
+    tmp_path: Path, categories: list[str]
+) -> None:
+    _setup(tmp_path, _config(categories), [_row("naming", "a.py", 10, 9, "keep")])
+    assert _next(tmp_path).stdout.startswith("security\t-\tno iteration logged yet")
+
+
+def test_next_target_ranks_a_category_by_the_sum_over_its_files(
+    tmp_path: Path,
+) -> None:
+    _setup(
+        tmp_path,
+        _config(["naming", "security"]),
+        [
+            _row("naming", "a.py", 4, 3, "keep"),
+            _row("naming", "b.py", 4, 3, "keep"),
+            _row("security", "c.py", 6, 5, "keep"),
+        ],
+    )
+    assert _next(tmp_path).stdout.startswith("naming\ta.py\t6 findings remaining")
+
+
+def test_next_target_picks_the_file_with_most_remaining_findings(
+    tmp_path: Path,
+) -> None:
+    _setup(
+        tmp_path,
+        _config(["naming"], max_iter=5),
+        [
+            _row("naming", "a.py", 3, 2, "keep"),
+            _row("naming", "b.py", 6, 5, "keep"),
+            _row("naming", "c.py", 4, 3, "keep"),
+        ],
+    )
+    assert _next(tmp_path).stdout.startswith("naming\tb.py\t10 findings remaining")
+
+
 def test_next_target_retires_category_at_iteration_cap(tmp_path: Path) -> None:
     _setup(
         tmp_path,
@@ -172,6 +211,45 @@ def test_next_target_reports_done_on_oscillation(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("DONE\t")
     assert "skip: naming: keep/revert oscillation" in result.stderr
+
+
+def test_next_target_sees_oscillation_only_when_statuses_alternate(
+    tmp_path: Path,
+) -> None:
+    # given one category for each order of three keeps and reverts
+    histories = {"-".join(h): h for h in product(("keep", "revert"), repeat=3)}
+    _setup(
+        tmp_path,
+        _config(list(histories), max_iter=10, max_stall=10),
+        [_row(name, "a.py", 5, 4, s) for name, h in histories.items() for s in h],
+    )
+    # when the next target is picked, then only the alternating ones retire
+    retired = _next(tmp_path).stderr.splitlines()
+    assert [line.split(": ")[1] for line in retired] == [
+        "keep-revert-keep",
+        "revert-keep-revert",
+    ]
+
+
+def test_next_target_counts_only_the_stalls_since_the_last_keep(
+    tmp_path: Path,
+) -> None:
+    histories = {
+        "once": ["revert"],
+        "improved-between": ["revert", "keep", "keep", "revert"],
+        "twice": ["keep", "revert", "revert"],
+        "beyond-the-cap": ["revert", "revert", "revert"],
+    }
+    _setup(
+        tmp_path,
+        _config(list(histories), max_iter=10, max_stall=2),
+        [_row(name, "a.py", 5, 4, s) for name, h in histories.items() for s in h],
+    )
+    retired = _next(tmp_path).stderr.splitlines()
+    assert [line.split(" consecutive")[0] for line in retired] == [
+        "skip: twice: 2",
+        "skip: beyond-the-cap: 3",
+    ]
 
 
 def test_next_target_retires_category_after_consecutive_stalls(tmp_path: Path) -> None:
