@@ -377,7 +377,7 @@ func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
 	}
 	// The real ssh 10.6 takes an empty tag and an empty command.
 	for _, line := range []string{`Match tagged ""`, `Match !Tagged "" host x`, `Match command ""`} {
-		if f := userConfig(sshWith(t, hybrid+line+"\nUser x\n", "", defaults10, supported10)); f == nil || f.Level != "OK" {
+		if f := userConfig(sshWith(t, line+"\nUser x\nHost *\n"+hybrid, "", defaults10, supported10)); f == nil || f.Level != "OK" {
 			t.Errorf("%q: %+v, want OK", line, f)
 		}
 	}
