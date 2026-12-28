@@ -340,10 +340,13 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		log  BranchLog
 		want string
 	}{
-		"no changes of a commit":           {BranchLog{Changes: header, Messages: id + "\nx\n\x00fedcba9876543210\ny\n\x00"}, other},
-		"no message of a commit":           {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00"}, other},
-		"other commits":                    {BranchLog{Changes: header, Messages: "fedcba9876543210\nx\n\x00"}, other},
-		"no commits behind one of a range": {BranchLog{Changes: header, Messages: id + "\nx\n\x00", Shallow: "fedcba9876543210\n" + id + "\n"}, "without the commits behind 0123456789ab"},
+		"no changes of a commit":                 {BranchLog{Changes: header, Messages: id + "\nx\n\x00fedcba9876543210\ny\n\x00"}, other},
+		"no message of a commit":                 {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00"}, other},
+		"other commits":                          {BranchLog{Changes: header, Messages: "fedcba9876543210\nx\n\x00"}, other},
+		"a message twice, another one never":     {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00" + id + "\nx\n\x00"}, other},
+		"a commit twice":                         {BranchLog{Changes: header + header, Messages: id + "\nx\n\x00"}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
+		"a merge more often than it has parents": {BranchLog{Changes: strings.Repeat("commit "+id+" aaaa bbbb\n", 3), Messages: id + "\nx\n\x00"}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
+		"no commits behind one of a range":       {BranchLog{Changes: header, Messages: id + "\nx\n\x00", Shallow: "fedcba9876543210\n" + id + "\n"}, "without the commits behind 0123456789ab"},
 	} {
 		if got, err := tokens.Branch(c.log); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Branch = %q, %v", name, got, err)

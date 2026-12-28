@@ -277,8 +277,9 @@ type addition struct {
 // of every commit in the log.
 //
 // A line that is none of these is an error, never skipped: what follows it
-// would go unread. The error does not show the line.
-func additions(diff string) ([]addition, map[string]bool, error) {
+// would go unread. So is a commit that comes once more than it has parents.
+// The error does not show the line.
+func additions(diff string) ([]addition, map[string]int, error) {
 	commit := regexp.MustCompile(`^commit ([0-9a-f]+) ?((?:[0-9a-f]+ ?)*)\n$`)
 	// The mode and the id before and after, the status, and for a rename the old name first.
 	file := regexp.MustCompile(`^:\d+ \d+ [0-9a-f]+ [0-9a-f]+ ([A-Z])\d*\t(?:[^\t]+\t)?([^\t]+)\n$`)
@@ -287,8 +288,11 @@ func additions(diff string) ([]addition, map[string]bool, error) {
 	// Only the diff of the index has these: a binary, which Staged refuses, and a file in conflict.
 	contentless := regexp.MustCompile(`^(?:Binary files |\* Unmerged path )`)
 
+	// One for each parent, and one for a commit without any.
+	diffs := func(parents string) int { return max(1, len(strings.Fields(parents))) }
+
 	var out []addition
-	ids := map[string]bool{}
+	ids := map[string]int{}
 	at := addition{parents: 1}
 	inHunk, read := false, 0
 	for line := range strings.Lines(diff) {
@@ -304,9 +308,9 @@ func additions(diff string) ([]addition, map[string]bool, error) {
 			continue
 		}
 		inHunk = false
-		if m := commit.FindStringSubmatch(line); m != nil {
-			at = addition{commit: m[1], parents: max(1, len(strings.Fields(m[2])))}
-			ids[at.commit] = true
+		if m := commit.FindStringSubmatch(line); m != nil && ids[m[1]] < diffs(m[2]) {
+			at = addition{commit: m[1], parents: diffs(m[2])}
+			ids[at.commit]++
 		} else if m := file.FindStringSubmatch(line); m != nil {
 			if name := unquoted(m[2]); m[1] != "D" {
 				out = append(out, addition{commit: at.commit, parents: at.parents, file: name, text: name})
@@ -417,7 +421,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 		return Result{}, err
 	}
 	for id := range strings.FieldsSeq(log.Shallow) {
-		if ids[id] {
+		if ids[id] > 0 {
 			return Result{}, fmt.Errorf("this is a shallow clone without the commits behind %.12s, so the scan is not complete (get them with: git fetch --unshallow)", id)
 		}
 	}
@@ -435,9 +439,10 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 	}
 	for _, record := range recorded {
 		id, message, _ := strings.Cut(record, "\n")
-		if !ids[id] {
+		if ids[id] == 0 {
 			return Result{}, errOtherCommits
 		}
+		delete(ids, id) // a second message of this commit would hide the missing one of another
 		for line := range strings.Lines(message) {
 			if len(t.matches(line)) > 0 {
 				note(fmt.Sprintf("commit %.12s, message", id))
