@@ -125,8 +125,7 @@ func scan(mode, base string, files []string, tokens tokenscan.Tokens) (tokenscan
 	case "staged":
 		return scanStaged(tokens)
 	case "commit-msg":
-		text, err := os.ReadFile(files[0])
-		return tokens.Message(string(text)), err
+		return scanMessage(files[0], tokens)
 	case "branch":
 		return scanBranch(base, tokens)
 	case "tree":
@@ -150,6 +149,18 @@ func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	}
 	change := tokenscan.StagedChange{Names: string(names), Numstat: string(numstat), Diff: diff}
 	return tokens.Staged(change, os.Getenv("DOTFILES_ALLOW_BINARY") == "1")
+}
+
+func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	text, err := os.ReadFile(name) //nolint:gosec // G304: git names the file of its message.
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	config, err := output("config", "--list", "-z")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
+	return tokens.Message(tokenscan.CommitMessage{Text: string(text), Editor: os.Getenv("GIT_EDITOR"), Config: config}), nil
 }
 
 func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) {

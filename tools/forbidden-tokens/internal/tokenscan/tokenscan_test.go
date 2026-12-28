@@ -201,21 +201,33 @@ func TestStagedRefusesBinaries(t *testing.T) {
 }
 
 func TestMessageScansWhatGitRecords(t *testing.T) {
+	const cut = " ------------------------ >8 ------------------------\n"
+	line := func(number string) []string {
+		return []string{"commit message line " + number + " matches forbidden token #1"}
+	}
 	for _, c := range []struct {
-		name, raw string
-		want      []string
+		name, text, editor, config string
+		want                       []string
 	}{
-		{"the subject", "feat: alpha-secret\n", []string{"commit message line 1 matches forbidden token #1"}},
-		{"the body", "feat: x\n\nsee alpha-secret\n", []string{"commit message line 3 matches forbidden token #1"}},
-		{"a comment", "feat: x\n# On branch alpha-secret\n", nil},
-		{"lines are counted without comments", "# x\nfeat: x\n# x\nalpha-secret", []string{"commit message line 2 matches forbidden token #1"}},
-		{"below the scissors", "feat: x\n# ------------------------ >8 ------------------------\n+alpha-secret\n", nil},
-		{"below scissors with CRLF", "feat: x\r\n# --- >8 ---\r\n+alpha-secret\r\n", nil},
-		{"no scissors", "feat: x\n---- >8 ----\nalpha-secret\n", []string{"commit message line 3 matches forbidden token #1"}},
-		{"clean", "feat: x\n", nil},
+		{"the subject", "feat: alpha-secret\n", "", "", line("1")},
+		{"the body", "feat: x\n\nsee alpha-secret\n", "", "", line("3")},
+		{"a comment", "feat: x\n# On branch alpha-secret\n", "vi", "user.name\nx\x00", nil},
+		{"a comment without an editor", "feat: x\n# alpha-secret\n", ":", "commit.cleanup\nstrip\x00", line("2")},
+		{"lines are counted without comments", "# x\nfeat: x\n# x\nalpha-secret", "", "", line("2")},
+		{"below the scissors", "feat: x\n#" + cut + "+alpha-secret\n", "", "", nil},
+		{"scissors without an editor", "feat: x\n#" + cut + "+alpha-secret\n", ":", "", line("3")},
+		{"almost scissors", "feat: x\n# --- >8 ---\nalpha-secret\n", "", "commit.cleanup\nscissors\x00", line("3")},
+		{"strip", "feat: x\n# alpha-secret\n", "", "commit.cleanup\nwhitespace\x00commit.cleanup\nstrip\x00", nil},
+		{"whitespace", "feat: x\n# alpha-secret\n#" + cut + "alpha-secret\n", "", "commit.cleanup\nstrip\x00commit.cleanup\nwhitespace\x00", line("2")},
+		{"another character", "feat: x\n; alpha-secret\n;" + cut + "alpha-secret\n", "", "core.commentchar\n;\x00", nil},
+		{"no comment with another character", "feat: x\n# alpha-secret\n", "", "core.commentchar\n;\x00", line("2")},
+		{"the last setting counts", "feat: x\n// alpha-secret\n", "", "core.commentchar\n;\x00core.commentstring\n//\x00", nil},
+		{"a character that git chooses", "feat: x\n# alpha-secret\n", "", "core.commentchar\nAuto\x00", line("2")},
+		{"no character", "feat: x\n# alpha-secret\n", "", "core.commentchar\x00", line("2")},
+		{"clean", "feat: x\n", "", "", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := tokens.Message(c.raw); !slices.Equal(got.Findings, c.want) || got.Refused != nil {
+			if got := tokens.Message(CommitMessage{c.text, c.editor, c.config}); !slices.Equal(got.Findings, c.want) || got.Refused != nil {
 				t.Errorf("Message = %q, want %q", got, c.want)
 			}
 		})

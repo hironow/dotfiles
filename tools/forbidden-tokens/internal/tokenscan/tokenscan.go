@@ -307,17 +307,38 @@ func unquoted(name string) string {
 	return name
 }
 
-// Message scans the file of a commit-msg hook as git will record it: without
-// the comment lines and what is below the scissors. Those name the branch and
-// repeat the diff, which the staged scan covers.
-func (t Tokens) Message(raw string) Result {
-	scissors := regexp.MustCompile(`^#\s*-+\s*>8\s*-+`)
+// CommitMessage is what a commit-msg hook can know of a message.
+type CommitMessage struct {
+	Text   string
+	Editor string // $GIT_EDITOR, which git sets to ":" when it opens no editor
+	Config string // `git config --list -z`
+}
+
+// Message scans a message without what git takes out of it: after an editor,
+// that is the comment lines, which name the branch, and what is below the
+// scissors, which repeats the diff. The staged scan covers both.
+//
+// A hook does not see the options --cleanup and --verbose. The scan of the
+// branch reads the message that git recorded in the end.
+func (t Tokens) Message(m CommitMessage) Result {
+	comment, cleanup := "#", "default"
+	for _, setting := range records(m.Config) {
+		switch name, value, _ := strings.Cut(setting, "\n"); name {
+		case "core.commentchar", "core.commentstring":
+			comment = value
+		case "commit.cleanup":
+			cleanup = value
+		}
+	}
+	// With "auto", git chooses a character that the message does not use.
+	edited := m.Editor != ":" && comment != "" && !strings.EqualFold(comment, "auto")
+	uncommented := edited && (cleanup == "default" || cleanup == "strip")
 	var kept []string
-	for line := range strings.Lines(raw) {
-		if scissors.MatchString(line) {
+	for line := range strings.Lines(m.Text) {
+		if edited && line == comment+" ------------------------ >8 ------------------------\n" {
 			break
 		}
-		if !strings.HasPrefix(line, "#") {
+		if !uncommented || !strings.HasPrefix(line, comment) {
 			kept = append(kept, line)
 		}
 	}

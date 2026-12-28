@@ -25,8 +25,8 @@ func repository(t *testing.T) string {
 	} {
 		t.Setenv(name, value)
 	}
-	// Inside a commit hook, git points these at the real repository.
-	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"} {
+	// Inside a commit hook, git sets these for the real repository.
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_EDITOR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
