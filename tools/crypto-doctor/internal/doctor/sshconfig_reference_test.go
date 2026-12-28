@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -48,10 +49,10 @@ func TestSSHIsNotStartedForAFolderItCouldMisread(t *testing.T) {
 	}
 }
 
-// sshReads is the list of key exchanges that the real ssh takes for name when
-// file is its only configuration. -v names each configuration file that ssh
-// opens: one outside dir fails the test.
-func sshReads(t *testing.T, ssh, dir, file, name string) []string {
+// runSSH runs ssh with file as its only configuration and returns what it
+// prints; refused is an exit with an error. -v names each configuration file
+// that ssh opens: one outside dir fails the test.
+func runSSH(t *testing.T, ssh, dir, file, name string) (printed, said string, refused bool) {
 	t.Helper()
 	cmd, err := sshCommand(t.Context(), ssh, dir, file, name)
 	if err != nil {
@@ -59,8 +60,9 @@ func sshReads(t *testing.T, ssh, dir, file, name string) []string {
 	}
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("ssh -G -F %s %s: %v\n%s", file, name, err, stderr.String())
+	err = cmd.Run()
+	if exit := new(exec.ExitError); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
 	}
 	opened := 0
 	for line := range strings.Lines(stderr.String()) {
@@ -74,12 +76,22 @@ func sshReads(t *testing.T, ssh, dir, file, name string) []string {
 	if opened == 0 {
 		t.Fatalf("ssh -v did not say which configuration it read:\n%s", stderr.String())
 	}
-	for line := range strings.Lines(stdout.String()) {
+	return stdout.String(), stderr.String(), err != nil
+}
+
+// sshReads is the list of key exchanges that the real ssh takes for name.
+func sshReads(t *testing.T, ssh, dir, file, name string) []string {
+	t.Helper()
+	printed, said, refused := runSSH(t, ssh, dir, file, name)
+	if refused {
+		t.Fatalf("ssh refuses %s:\n%s", file, said)
+	}
+	for line := range strings.Lines(printed) {
 		if list, ok := strings.CutPrefix(line, "kexalgorithms "); ok {
 			return strings.Split(strings.TrimSpace(list), ",")
 		}
 	}
-	t.Fatalf("ssh -G printed no kexalgorithms:\n%s", stdout.String())
+	t.Fatalf("ssh -G printed no kexalgorithms:\n%s", printed)
 	return nil
 }
 
@@ -114,10 +126,9 @@ func labelNames(label, name string) bool {
 	return true
 }
 
-// The reference is the ssh on this machine, not a copy of its answers. DIR is a
-// temporary folder, and each Include names it: ssh looks for a relative path in
-// the real ~/.ssh.
-func TestTheRealSSHReadsTheSameKeyExchange(t *testing.T) {
+// realSSH is the reference: the ssh on this machine, not a copy of its answers.
+func realSSH(t *testing.T) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a path with a drive letter can count as relative there, and ssh looks for a relative Include in the real ~/.ssh")
 	}
@@ -125,6 +136,36 @@ func TestTheRealSSHReadsTheSameKeyExchange(t *testing.T) {
 	if err != nil {
 		t.Skip("no ssh on PATH, and its answers are the reference of this test")
 	}
+	return ssh
+}
+
+// ssh and crypto-doctor have to agree on which line stops ssh.
+func TestTheRealSSHRefusesTheSameLines(t *testing.T) {
+	ssh, dir := realSSH(t), t.TempDir()
+	config := path.Join(dir, "config")
+	for _, text := range []string{
+		"KexAlgorithms \"ecdh-sha2-nistp256", "KexAlgorithms 'ecdh-sha2-nistp256", "KexAlgorithms \"\"", "KexAlgorithms", "KexAlgorithms =", "KexAlgorithms # none",
+		"KexAlgorithms ecdh-sha2-nistp256 x", "KexAlgorithms ecdh-sha2-nistp256, ecdh-sha2-nistp384", "KexAlgorithms ecdh-sha2-nistp256,", "KexAlgorithms ,ecdh-sha2-nistp256",
+		"KexAlgorithms +", "KexAlgorithms ^", "KexAlgorithms -", "KexAlgorithms nothing", "KexAlgorithms +nothing", "KexAlgorithms ^ecdh-sha2-nistp384,nothing", "KexAlgorithms -nothing", "KexAlgorithms +ecdh*", "KexAlgorithms -ecdh*",
+		"Host foo\nKexAlgorithms nothing", "Host foo\nUser \"x",
+		"User \"x", "User", "User x # don't", "ProxyCommand sh -c 'x", "ProxyCommand sh -c it\\'s",
+		"Host \"a", "Host", "Host \"\"", "Host a \"\"", "Host # none", "Match host \"a", "Match", "Match \"\"",
+		"Include \"DIR/none", "Include DIR/none", "Include DIR/none \"\"",
+	} {
+		writeConfigs(t, dir, map[string]string{"config": text + "\n"})
+		_, said, want := runSSH(t, ssh, dir, config, "other")
+		r := &configReader{in: host.OS{HomeDir: dir}, unread: map[int][]string{}, known: []string{"ecdh-sha2-nistp256", "ecdh-sha2-nistp384"}}
+		r.read(config, dir, 0)
+		if got := len(r.unread) > 0; got != want {
+			t.Errorf("%q: ssh refuses it: %t, crypto-doctor: %t\n%s", text, want, got, said)
+		}
+	}
+}
+
+// DIR is a temporary folder, and each Include names it: ssh looks for a relative
+// path in the real ~/.ssh.
+func TestTheRealSSHReadsTheSameKeyExchange(t *testing.T) {
+	ssh := realSSH(t)
 	const (
 		p256 = "KexAlgorithms ecdh-sha2-nistp256\n"
 		p384 = "KexAlgorithms ecdh-sha2-nistp384\n"

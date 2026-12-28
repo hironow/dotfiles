@@ -15,7 +15,7 @@ import (
 // What OpenSSH 10 offers by default (ssh -F none -G) and supports (ssh -Q kex).
 const (
 	defaults10  = "kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,ecdh-sha2-nistp256\n"
-	supported10 = "mlkem768x25519-sha256\nsntrup761x25519-sha512\nsntrup761x25519-sha512@openssh.com\ncurve25519-sha256\necdh-sha2-nistp256\n"
+	supported10 = "mlkem768x25519-sha256\nsntrup761x25519-sha512\nsntrup761x25519-sha512@openssh.com\ncurve25519-sha256\necdh-sha2-nistp256\ndiffie-hellman-group14-sha256\ndiffie-hellman-group14-sha1\n"
 	// A release that supports sntrup761 but does not use it by default (as
 	// before 9.0, which made it the default).
 	defaults89  = "kexalgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,sntrup761x25519-sha512@openssh.com\n"
@@ -330,13 +330,61 @@ func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
 	}
 }
 
+// ssh stops with an error at each of these lines, in whatever block they are.
+func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
+	const hybrid, classical = "KexAlgorithms mlkem768x25519-sha256\n", "KexAlgorithms curve25519-sha256\n"
+	for _, line := range []string{
+		`KexAlgorithms "mlkem768x25519-sha256`,
+		"KexAlgorithms 'curve25519-sha256",
+		`KexAlgorithms ""`,
+		"KexAlgorithms",
+		"KexAlgorithms =",
+		"KexAlgorithms # none",
+		"KexAlgorithms +",
+		"KexAlgorithms mlkem768x25519-sha256, curve25519-sha256",
+		"KexAlgorithms mlkem768x25519-sha265",
+		"KexAlgorithms ^mlkem768x25519-sha265",
+		`User "x`,
+		"User",
+		`Host "a`,
+		`Host a ""`,
+		`Match ""`,
+		`Include ""`,
+	} {
+		for _, rest := range []string{hybrid, classical} {
+			f := userConfig(sshWith(t, "Host foo\n"+line+"\nHost *\n"+rest, "", defaults10, supported10))
+			if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "~/.ssh/config from line 2 on (ssh refuses that line)") || !strings.Contains(f.Detail, "not checked") {
+				t.Errorf("%q before %q: %+v", line, rest, f)
+			}
+		}
+	}
+	// After the value, as with a file that was not read, the line does not count.
+	for config, level := range map[string]string{hybrid + "User \"x\n": "OK", classical + "KexAlgorithms \"\"\n": "WARN"} {
+		if f := userConfig(sshWith(t, config, "", defaults10, supported10)); f == nil || f.Level != level {
+			t.Errorf("%q: %+v, want %s", config, f, level)
+		}
+	}
+	// Without the list of ssh -Q kex no name is refused.
+	if f := userConfig(sshWith(t, classical, "", defaults10, "")); f == nil || strings.Contains(f.Detail, "refuses") {
+		t.Errorf("a name is refused though the names that ssh knows are not known: %+v", f)
+	}
+}
+
+func TestTheLineAtTheReadLimitIsNotAValue(t *testing.T) {
+	const cut = "KexAlgorithms mlkem768x25519"
+	f := userConfig(sshWith(t, strings.Repeat("#", host.MaxHead-len(cut)-1)+"\n"+cut+"-sha256,x\n", "", defaults10, supported10))
+	if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "16 KiB") {
+		t.Errorf("a line that is cut at the read limit was judged: %+v", f)
+	}
+}
+
 // The answers are those of OpenSSH 10.6 (ssh -F <file> -G).
 func TestSplitLine(t *testing.T) {
 	cases := []struct {
 		line, key string
 		args      []string
 	}{
-		{"User", "user", nil},
+		{"Host # none", "host", nil},
 		{"Host a\tb  c", "host", []string{"a", "b", "c"}},
 		{"User\t=\tx", "user", []string{"x"}},
 		{"User==x", "user", []string{"=x"}},
@@ -353,8 +401,13 @@ func TestSplitLine(t *testing.T) {
 		{`Host "" a`, "host", []string{"", "a"}},
 	}
 	for _, c := range cases {
-		if key, args := splitLine(c.line); key != c.key || !slices.Equal(args, c.args) {
-			t.Errorf("splitLine(%q) = %q, %q; want %q, %q", c.line, key, args, c.key, c.args)
+		if key, args, whole := splitLine(c.line); key != c.key || !slices.Equal(args, c.args) || !whole {
+			t.Errorf("splitLine(%q) = %q, %q, %t; want %q, %q, true", c.line, key, args, whole, c.key, c.args)
+		}
+	}
+	for _, line := range []string{"User", "User = ", `User "x`, "User 'x", `User x "`, `User "x\"`} {
+		if _, _, whole := splitLine(line); whole {
+			t.Errorf("splitLine(%q) is whole, and ssh refuses it", line)
 		}
 	}
 }

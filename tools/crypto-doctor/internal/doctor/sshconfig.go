@@ -121,28 +121,29 @@ const (
 const blanks = " \t"
 
 // splitLine splits a setting line as ssh does (strdelim and argv_split in
-// OpenSSH's misc.c): the keyword, blanks or one =, and the arguments.
-func splitLine(line string) (key string, args []string) {
+// OpenSSH's misc.c): the keyword, blanks or one =, and the arguments. It is not
+// whole when nothing follows the keyword or a quote stays open.
+func splitLine(line string) (key string, args []string, whole bool) {
 	end := strings.IndexAny(line, blanks+"=")
 	if end < 0 {
 		end = len(line)
 	}
 	key = strings.ToLower(strings.Trim(line[:end], `"`))
-	rest := strings.TrimPrefix(strings.TrimLeft(line[end:], blanks), "=")
-	for {
-		rest = strings.TrimLeft(rest, blanks)
-		if rest == "" || rest[0] == '#' {
-			return key, args
-		}
+	rest := strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(line[end:], blanks), "="), blanks)
+	whole = rest != ""
+	for rest != "" && rest[0] != '#' {
 		var arg string
-		arg, rest = cutArg(rest)
+		arg, rest, whole = cutArg(rest)
 		args = append(args, arg)
+		rest = strings.TrimLeft(rest, blanks)
 	}
+	return key, args, whole
 }
 
 // cutArg takes the first argument off s and removes its quotes. A backslash
-// escapes a quote, a backslash and, outside quotes, a space.
-func cutArg(s string) (arg, rest string) {
+// escapes a quote, a backslash and, outside quotes, a space. It is not whole
+// when a quote stays open.
+func cutArg(s string) (arg, rest string, whole bool) {
 	var b strings.Builder
 	quote := byte(0)
 	for i := 0; i < len(s); i++ {
@@ -155,7 +156,7 @@ func cutArg(s string) (arg, rest string) {
 			i++
 			b.WriteByte(s[i])
 		case quote == 0 && strings.IndexByte(blanks, c) >= 0:
-			return b.String(), s[i:]
+			return b.String(), s[i:], true
 		case quote == 0 && (c == '"' || c == '\''):
 			quote = c
 		case quote != 0 && c == quote:
@@ -164,7 +165,7 @@ func cutArg(s string) (arg, rest string) {
 			b.WriteByte(c)
 		}
 	}
-	return b.String(), ""
+	return b.String(), "", quote == 0
 }
 
 // configReader reads the ssh_config files the way ssh does, splicing each
@@ -175,6 +176,39 @@ type configReader struct {
 	lines []cfgLine
 	// unread[i] is why something was not read just before lines[i].
 	unread map[int][]string
+	known  []string // the key exchanges ssh supports; nil when that is not known
+}
+
+// refuses reports a line at which ssh stops with an error, also in a block for
+// another host.
+func (r *configReader) refuses(key string, args []string, whole bool) bool {
+	switch key {
+	case "host", "match", "include":
+		return !whole || slices.Contains(args, "")
+	case "kexalgorithms":
+		return !whole || len(args) != 1 || !r.takesKex(args[0])
+	}
+	return !whole
+}
+
+// takesKex follows OpenSSH: a list that only removes holds patterns, which are
+// not checked, and an empty name ends any other list.
+func (r *configReader) takesKex(list string) bool {
+	if strings.HasPrefix(list, "-") {
+		return true
+	}
+	if strings.HasPrefix(list, "+") || strings.HasPrefix(list, "^") {
+		list = list[1:]
+	}
+	for _, name := range strings.Split(list, ",") {
+		if name == "" {
+			break
+		}
+		if r.known != nil && !slices.Contains(r.known, name) {
+			return false
+		}
+	}
+	return list != ""
 }
 
 func (r *configReader) skip(why string) {
@@ -203,12 +237,20 @@ func (r *configReader) read(file, base string, depth int) {
 		r.skip(where + " (" + reason(err) + ")")
 		return
 	}
-	for _, line := range strings.Split(string(b), "\n") {
+	lines := strings.Split(string(b), "\n")
+	if len(b) >= host.MaxHead {
+		lines = lines[:len(lines)-1] // it may be cut
+	}
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		key, args := splitLine(line)
+		key, args, whole := splitLine(line)
+		if r.refuses(key, args, whole) {
+			r.skip(fmt.Sprintf("%s from line %d on (ssh refuses that line)", where, i+1))
+			return
+		}
 		if key == "include" {
 			for _, pattern := range args {
 				r.include(pattern, base, depth)
@@ -336,7 +378,7 @@ func judgeLines(r *configReader) sshConfig {
 func sshConfigFindings(in host.Inspector, k sshKex) []Finding {
 	user := path.Join(in.Home(), ".ssh", "config")
 	system := in.SystemSSHConfig()
-	r := &configReader{in: in, unread: map[int][]string{}}
+	r := &configReader{in: in, unread: map[int][]string{}, known: k.supported}
 	r.splice(user, path.Join(in.Home(), ".ssh"), 0)
 	if system == "" {
 		r.skip("the system ssh_config (its location is not known here)")
