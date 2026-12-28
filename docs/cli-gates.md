@@ -42,6 +42,9 @@ in `scripts/`, and prints how many there are. It is red unless each of them is
 - or both, for a target that does not pass yet. Then each of its packages has a
   line.
 
+A path that is no regular file, for example a link whose target is missing, is
+red too: nobody can say what code it hides.
+
 A target without a line has to pass. When a target with lines is green, `check`
 says that they are no longer needed.
 
@@ -73,8 +76,8 @@ This gate checks named units, not every file in their modules.
 - Only review holds the settings of a target: its platforms, the imports it
   allows, and whether a package is a core or a shell.
 - New code inside a package that has a line is not judged.
-- Go code outside the two folders, and Python in a folder below `scripts/`, is
-  not found.
+- Go code outside the two folders, Python in a folder below `scripts/`, and a
+  file that `.gitignore` hides and nobody added are not found.
 - The registration plans do not cover the entire sync transaction in
   `agent_hook_sync.py`.
 - In `tools/agent-hooks/internal`, `process.Search` accepts an executable

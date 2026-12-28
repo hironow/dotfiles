@@ -396,10 +396,16 @@ def find_code() -> set[str]:
     listing = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
     names = subprocess.check_output([*listing, "--", *folders], cwd=ROOT)
     code = set()
-    for name in os.fsdecode(names).split("\0"):
+    for name in filter(None, os.fsdecode(names).split("\0")):
         path = PurePosixPath(name)
+        try:
+            mode = (ROOT / path).lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # It was deleted, and the index still has it.
+        if stat.S_ISDIR(mode):
+            continue  # Another repository, such as a submodule.
         if not (ROOT / path).is_file():
-            continue
+            raise ValueError(f"{name}: no regular file, and no link to one")
         if path.suffix == ".go" and not path.name.endswith("_test.go"):
             code.add(str(path.parent))
         elif path.suffix == ".py" and str(path.parent) == "scripts":

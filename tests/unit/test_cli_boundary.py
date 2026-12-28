@@ -264,6 +264,46 @@ def test_deleted_code_needs_no_line(gate, capsys):
     assert gate.run("check-required", 1) == 0
 
 
+@pytest.mark.parametrize("added", [False, True], ids=["not added", "added"])
+@pytest.mark.parametrize(
+    ("path", "target", "found"),
+    [
+        ("tools/alpha/new.go", "code.go", True),
+        ("tools/alpha/new.go", "gone.go", False),
+        ("scripts/new.py", "gone.py", False),
+        ("tools/new", "gone", False),
+        ("tools/new", "alpha", False),
+    ],
+    ids=["a file", "no file", "no script", "no folder", "a folder"],
+)
+def test_a_link_that_leads_to_no_file_is_red(gate, capsys, path, target, found, added):
+    try:
+        (gate.ROOT / path).symlink_to(target)
+    except OSError as error:
+        pytest.skip(f"symlink privilege unavailable: {error}")
+    if added:
+        _git(gate, "add", path)
+
+    assert gate.run("check-required", 1) == int(not found)
+
+    red = _red(capsys)
+    assert len(red) == int(not found)
+    assert found or red[0].startswith(f"RED inventory: not judged: {path}: ")
+
+
+def test_a_submodule_needs_no_line(gate, capsys):
+    _write(gate.ROOT, "tools/other/main.go")
+    entry = f"160000,{'1' * 40},tools/other"
+    _git(gate, "update-index", "--add", "--cacheinfo", entry)
+
+    assert gate.run("check-required", 1) == 0
+
+    # The same folder without the entry is code of this repository.
+    _git(gate, "update-index", "--force-remove", "tools/other")
+    assert gate.run("check-required", 1) == 1
+    assert _red(capsys)[0].startswith("RED inventory: tools/other: in no target")
+
+
 def test_moved_code_is_told_what_to_do(gate, capsys):
     (gate.ROOT / "tools/alpha/internal/rules").rename(gate.ROOT / "tools/alpha/moved")
 
