@@ -2260,11 +2260,16 @@ def test_a_codex_crash_before_the_file_write_leaves_hooks_json_as_it_was(
 @pytest.mark.parametrize(
     "place",
     ["hooks", "hooks/check.sh", "settings.json", sync.SETTINGS_STATE_FILE]
-    + [sync.MACHINE_LOCAL_SETTINGS],
+    + [sync.MACHINE_LOCAL_SETTINGS, "hooks.json"],
 )
 def test_a_link_in_a_wired_home_stops_the_run_before_agent_hook_is_asked(
-    workspace: tuple, capsys: pytest.CaptureFixture[str], place: str
+    workspace: tuple,
+    codex_workspace: tuple,
+    capsys: pytest.CaptureFixture[str],
+    place: str,
 ) -> None:
+    if place == "hooks.json":  # Codex has it for its settings.json
+        workspace = codex_workspace
     _, agent, roots, source = workspace
     link = agent.directory / place
     link.parent.mkdir(parents=True)
