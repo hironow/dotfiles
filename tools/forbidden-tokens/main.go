@@ -30,7 +30,7 @@ const usage = `usage: forbidden-tokens MODE [flags] [FILE...]
 
   staged            the staged paths and added lines; refuses artifacts and binaries
   commit-msg FILE   the message about to be recorded
-  branch            what every commit since the base adds, and its message
+  branch            what every commit since the base adds, its message, author and committer
   tree              every tracked path and text file at HEAD
   file FILE...      whole files, such as a pull request body
 `
@@ -208,7 +208,7 @@ func scanBranch(base, head string, usual []string, tokens tokenscan.Tokens) (tok
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	messages, err := log("-z", "--no-patch", "--format=%H%n%B")
+	messages, err := log("-z", "--no-patch", "--format=%H%n%an <%ae>%n%cn <%ce>%n%B")
 	if err != nil {
 		return tokenscan.Result{}, err
 	}

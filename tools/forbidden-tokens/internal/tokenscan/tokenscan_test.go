@@ -258,9 +258,12 @@ func TestMessageScansWhatGitRecords(t *testing.T) {
 	}
 }
 
+// people is the author and the committer between the id and the message of a commit.
+const people = "\nSomeone <someone@example.com>\nSomeone Else <else@example.com>\n"
+
 func TestBranchCountsPerCommitAndFile(t *testing.T) {
 	const first, second = "0123456789abcdef", "fedcba9876543210"
-	const one, two = first + "\nclean\n\x00", second + "\nclean\n\x00"
+	const one, two = first + people + "clean\n\x00", second + people + "clean\n\x00"
 	raw := func(status, names string) string { return ":100644 100644 aaaa bbbb " + status + "\t" + names + "\n" }
 	for _, c := range []struct {
 		name, changes, messages string
@@ -300,9 +303,14 @@ func TestBranchCountsPerCommitAndFile(t *testing.T) {
 		{"a merge that one parent already has", "commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), one, nil},
 		{"the parents of a merge do not count for the next commit", "commit " + first + " aaaa bbbb\n\ncommit " + second + "\n\n" + raw("A", "alpha-secret"), one + two, []string{`commit fedcba987654, file "<redacted>": 1`}},
 		{
-			"messages", "commit " + first + "\ncommit " + second + " aaaa\ncommit 1111111111111111 \n", first + "\nfeat: x\n\nalpha-secret\n999888777\n\x00" + second + "\n# alpha-secret\n\x00" + "1111111111111111\nclean\n\x00",
+			"messages", "commit " + first + "\ncommit " + second + " aaaa\ncommit 1111111111111111 \n", first + people + "feat: x\n\nalpha-secret\n999888777\n\x00" + second + people + "# alpha-secret\n\x00" + "1111111111111111" + people + "clean\n\x00",
 			[]string{"commit 0123456789ab, message: 2", "commit fedcba987654, message: 1"},
 		},
+		{
+			"people", "commit " + first + "\ncommit " + second + " aaaa\n", first + "\nAlpha-Secret alpha-secret <a@example.com>\nB <b@example.com>\nx\n\x00" + second + "\nA <a@example.com>\nB <b@alpha-secret.example>\nalpha-secret\n\x00",
+			[]string{"commit 0123456789ab, author", "commit fedcba987654, committer", "commit fedcba987654, message: 1"},
+		},
+		{"no message at all", "commit " + first + "\n", first + people + "\x00", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got, err := tokens.Branch(BranchLog{Changes: c.changes, Messages: c.messages, Shallow: "1234123412341234\n"}); err != nil || !slices.Equal(got.Findings, c.want) || got.Refused != nil {
@@ -341,17 +349,19 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		t.Errorf("Staged = %q, %v, want an error without the text", got, err)
 	}
 	const other = "do not hold the same commits"
+	const message, second = id + people + "x\n\x00", "fedcba9876543210"
 	for name, c := range map[string]struct {
 		log  BranchLog
 		want string
 	}{
-		"no changes of a commit":                 {BranchLog{Changes: header, Messages: id + "\nx\n\x00fedcba9876543210\ny\n\x00"}, other},
-		"no message of a commit":                 {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00"}, other},
-		"other commits":                          {BranchLog{Changes: header, Messages: "fedcba9876543210\nx\n\x00"}, other},
-		"a message twice, another one never":     {BranchLog{Changes: header + "\ncommit fedcba9876543210\n", Messages: id + "\nx\n\x00" + id + "\nx\n\x00"}, other},
-		"a commit twice":                         {BranchLog{Changes: header + header, Messages: id + "\nx\n\x00"}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
-		"a merge more often than it has parents": {BranchLog{Changes: strings.Repeat("commit "+id+" aaaa bbbb\n", 3), Messages: id + "\nx\n\x00"}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
-		"no commits behind one of a range":       {BranchLog{Changes: header, Messages: id + "\nx\n\x00", Shallow: "fedcba9876543210\n" + id + "\n"}, "without the commits behind 0123456789ab"},
+		"no changes of a commit":                 {BranchLog{Changes: header, Messages: message + second + people + "y\n\x00"}, other},
+		"no message of a commit":                 {BranchLog{Changes: header + "\ncommit " + second + "\n", Messages: message}, other},
+		"other commits":                          {BranchLog{Changes: header, Messages: second + people + "x\n\x00"}, other},
+		"a message twice, another one never":     {BranchLog{Changes: header + "\ncommit " + second + "\n", Messages: message + message}, other},
+		"a commit without its people":            {BranchLog{Changes: header, Messages: id + "\nalpha\nx"}, "cannot read entry 1 of git's log of the messages"},
+		"a commit twice":                         {BranchLog{Changes: header + header, Messages: message}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
+		"a merge more often than it has parents": {BranchLog{Changes: strings.Repeat("commit "+id+" aaaa bbbb\n", 3), Messages: message}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
+		"no commits behind one of a range":       {BranchLog{Changes: header, Messages: message, Shallow: second + "\n" + id + "\n"}, "without the commits behind 0123456789ab"},
 	} {
 		if got, err := tokens.Branch(c.log); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Branch = %q, %v", name, got, err)

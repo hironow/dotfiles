@@ -130,7 +130,7 @@ func (r Result) Report() string {
 	if len(entries) == 0 {
 		return ""
 	}
-	out := "check-forbidden-tokens: FAILED -- this repo is PUBLIC; the private project's identifiers must not enter a tracked file, a commit message or a PR body:\n  - " +
+	out := "check-forbidden-tokens: FAILED -- this repo is PUBLIC; the private project's identifiers must not enter a tracked file, a commit or a PR body:\n  - " +
 		strings.Join(entries, "\n  - ") + "\n"
 	if len(r.Findings) > 0 {
 		out += "The matched text is deliberately not printed (this output can reach a public log); compare the place with your list. Change the commit that has it: a later commit that takes it out still publishes it.\n"
@@ -404,12 +404,13 @@ var errOtherCommits = errors.New("the log of the changes and the log of the mess
 // BranchLog is what git prints about the commits of a branch.
 type BranchLog struct {
 	Changes  string // what additions reads
-	Messages string // of each commit: the id, a line end, the message and NUL
+	Messages string // of each commit: a line each with the id, the author and the committer, then the message and NUL
 	Shallow  string // the ids of the commits whose parents this clone lacks
 }
 
-// Branch scans what every commit of a branch adds, and every message in it. A
-// finding is a commit, a file or the message, and how often it matches: this
+// Branch scans what every commit of a branch adds, its message, and the names
+// and addresses of its author and its committer. A finding is the commit with
+// one of the two, or with a file or the message and how often it matches: this
 // report goes into the public log of a CI run.
 func (t Tokens) Branch(log BranchLog) (Result, error) {
 	var places []string
@@ -443,12 +444,22 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 	if len(recorded) != len(ids) {
 		return Result{}, errOtherCommits
 	}
-	for _, record := range recorded {
-		id, message, _ := strings.Cut(record, "\n")
+	for i, record := range recorded {
+		fields := strings.SplitN(record, "\n", 4)
+		if len(fields) < 4 {
+			return Result{}, fmt.Errorf("cannot read entry %d of git's log of the messages, so the scan is not complete", i+1)
+		}
+		id, author, committer, message := fields[0], fields[1], fields[2], fields[3]
 		if ids[id] == 0 {
 			return Result{}, errOtherCommits
 		}
 		delete(ids, id) // a second message of this commit would hide the missing one of another
+		if len(t.in(author)) > 0 {
+			places = append(places, fmt.Sprintf("commit %.12s, author", id))
+		}
+		if len(t.in(committer)) > 0 {
+			places = append(places, fmt.Sprintf("commit %.12s, committer", id))
+		}
 		for line := range strings.Lines(message) {
 			if len(t.in(line)) > 0 {
 				note(fmt.Sprintf("commit %.12s, message", id))
@@ -457,7 +468,10 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 	}
 	var out Result
 	for _, place := range places {
-		out.Findings = append(out.Findings, fmt.Sprintf("%s: %d", place, matches[place]))
+		if count := matches[place]; count > 0 {
+			place += ": " + strconv.Itoa(count)
+		}
+		out.Findings = append(out.Findings, place)
 	}
 	return out, nil
 }
