@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -421,6 +422,7 @@ def _three_homes(dotfiles: Path, gemini: sync.AgentTarget) -> list[sync.AgentTar
         for name in ("One", "Two", "Three")
     ]
     homes[0].is_import_source = True
+    _write(dotfiles / "agents/alone.md", "alone\n")
     _write(dotfiles / "agents/retired.md", "retired\n")
     _write(dotfiles / "ROOT_AGENTS_docs_agents_retired.md", "retired\n")
     sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
@@ -429,8 +431,9 @@ def _three_homes(dotfiles: Path, gemini: sync.AgentTarget) -> list[sync.AgentTar
     for source in ("ROOT_AGENTS.md", "agents/reviewer.md"):
         _write(dotfiles / source, "newer\n")
     _write(folder / "One/agents/brought.md", "brought\n")
-    edit = _write(folder / "One/agents/pack/shared/part.md", "edit\n")
-    os.utime(edit, (4_000_000_000, 4_000_000_000))
+    for item in ("agents/alone.md", "agents/pack/shared/part.md"):
+        edit = _write(folder / "One" / item, "edit\n")
+        os.utime(edit, (4_000_000_000, 4_000_000_000))
     return homes
 
 
@@ -521,6 +524,57 @@ def test_a_place_that_changes_after_the_check_stops_the_run_before_it(
     assert stopped.value.code == 1
     assert f"⛔ {tmp_path / place}: a symlink" in capsys.readouterr().out
     assert held == [(_snapshot(away), away.is_dir() or away.read_bytes())]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "dotfiles/agents/alone.md",
+        f"dotfiles/{sync.MANIFEST_FILE}",
+        "Two/GEMINI.md",
+        "Two/agents/reviewer.md",
+        "Two/agents/pack/shared/part.md",
+    ],
+)
+def test_a_write_that_fails_half_way_leaves_the_old_file_and_no_scrap(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    place: str,
+) -> None:
+    # given: a disk that is full while sync writes this place
+    homes = _three_homes(dotfiles, gemini)
+    commit_all(dotfiles)
+    target = tmp_path / place
+    old = target.read_text(encoding="utf-8")
+    copy2, write_text = shutil.copy2, Path.write_text
+
+    def fail_half_way(path: Path) -> None:
+        write_text(path, "half", encoding="utf-8")
+        raise OSError("no space left")
+
+    def copy(source: Path, to: Path) -> object:
+        full = Path(source).name == target.name and Path(to).parent == target.parent
+        return fail_half_way(Path(to)) if full else copy2(source, to)
+
+    def write(path: Path, *args, **options) -> object:
+        full = path.parent == target.parent
+        return fail_half_way(path) if full else write_text(path, *args, **options)
+
+    monkeypatch.setattr(shutil, "copy2", copy)
+    monkeypatch.setattr(Path, "write_text", write)
+
+    # when
+    with pytest.raises(SystemExit) as stopped:
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+
+    # then
+    assert stopped.value.code == 1 and "no space left" in capsys.readouterr().out
+    assert target.read_text(encoding="utf-8") == old
+    texts = _snapshot(target.parent).values()
+    assert "half" not in texts and "" not in texts
 
 
 @pytest.mark.parametrize(

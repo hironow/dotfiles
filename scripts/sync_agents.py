@@ -41,6 +41,7 @@ from functools import partial
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Literal
+from uuid import uuid4
 
 import agent_homes
 import agent_hook_codex_plan as codex_plan
@@ -422,10 +423,7 @@ def _save_manifest(dotfiles_dir: Path, manifest: _SyncManifest) -> None:
         "version": manifest.version,
         "items": {k: sorted(v) for k, v in manifest.items.items()},
     }
-    manifest_path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    _put_text(manifest_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def _convert_path(source_name: str) -> str:
@@ -699,11 +697,37 @@ def _detect_managed_dir_orphans(
     ]
 
 
-def _sync_file(source: Path, target: Path) -> None:
-    """Sync a single file. It replaces the home's, which can be read-only."""
+def _put(target: Path, write: Callable[[Path], object]) -> None:
+    """Write a file beside its place, and put it there in one step. The old one
+    stays whole when the write fails, may be read-only, and is never written
+    into, so another name of the same file keeps its content."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.unlink(missing_ok=True)
-    shutil.copy2(source, target)
+    beside = target.with_name(f".sync-{uuid4().hex}")
+    try:
+        write(beside)
+        if os.name == "nt" and target.exists():
+            target.chmod(stat.S_IWRITE)  # Windows replaces no read-only file
+        beside.replace(target)
+    finally:
+        beside.unlink(missing_ok=True)
+
+
+def _put_text(target: Path, text: str) -> None:
+    """Put a text in a file, which keeps the permissions that it has."""
+
+    def write(beside: Path) -> None:
+        replaces = target.exists()
+        beside.touch(0o600 if replaces else 0o666)  # the old one can be private
+        beside.write_text(text, encoding="utf-8")
+        if replaces:
+            shutil.copymode(target, beside)
+
+    _put(target, write)
+
+
+def _sync_file(source: Path, target: Path) -> None:
+    """Copy a single file, with its times and permissions."""
+    _put(target, partial(shutil.copy2, source))
 
 
 def _sync_directory(source: Path, target: Path) -> None:
@@ -724,12 +748,8 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     """
     _stop_if_changed(agent.directory, action.target, action.source)
     if action.render:
-        action.target.parent.mkdir(parents=True, exist_ok=True)
-        action.target.unlink(missing_ok=True)  # it can be read-only
-        action.target.write_text(
-            _render_for_agent(action.source.read_text(encoding="utf-8"), agent),
-            encoding="utf-8",
-        )
+        text = action.source.read_text(encoding="utf-8")
+        _put_text(action.target, _render_for_agent(text, agent))
     elif action.is_directory:
         _sync_directory(action.source, action.target)
     else:
@@ -1106,11 +1126,7 @@ def _merge_hook_settings(
     target, changed = merge_hook_values(target, desired, managed)
 
     if changed and not dry_run:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(
-            json.dumps(target, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        _write_settings(target_path, target)
     return changed
 
 
@@ -1507,10 +1523,7 @@ def _compose_settings_fragments(
 
 
 def _write_settings(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    _put_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def _retire_settings(fragment: dict, target: dict, applied: set[str]) -> list[str]:
@@ -1900,7 +1913,8 @@ def _places_not_plain(
         if place.exists():
             if lost := _not_in_git(dotfiles_dir, place):
                 found[place] = f"an import replaces it, and git cannot restore: {lost}"
-            found |= _not_writable(place)
+            if os.name == "nt" and place.is_dir():  # it deletes no read-only file
+                found |= _not_writable(place)
     for agent in [] if import_only else homes:
         found |= _items_not_plain(dotfiles_dir, agent, list(brought.values()))
     return found
@@ -2229,8 +2243,7 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
                 shutil.rmtree(action.dotfiles_dest)
             shutil.copytree(action.source_path, action.dotfiles_dest)
         else:
-            action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(action.source_path, action.dotfiles_dest)
+            _sync_file(action.source_path, action.dotfiles_dest)
 
         verb = "Updated (newer)" if is_update else "Imported"
         print(f"  ⬅️  {icon} {action.relative_path}: {verb}")

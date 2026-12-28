@@ -157,25 +157,74 @@ RUNS = {
 }
 
 
-@pytest.mark.skipif(
-    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX, and not root"
+FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        FILE,
+        pytest.param(
+            FOLDER,
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows deletes no read-only file: it stops"
+            ),
+        ),
+    ],
 )
-@pytest.mark.parametrize("item", ["agents/rule.md", "agents/rule/agent.md"])
-@pytest.mark.parametrize("mode", RUNS)
-def test_a_file_that_an_import_cannot_write_over_stops_the_run(
-    workspace: dict[str, Path],
-    capsys: pytest.CaptureFixture[str],
-    item: str,
-    mode: str,
+@pytest.mark.parametrize("mode", ["sync", "import"])
+def test_an_import_replaces_a_read_only_file(
+    workspace: dict[str, Path], item: str, mode: str
 ) -> None:
+    # given: what an earlier import of a read-only file left in dotfiles
     agents = _newer_edit(workspace, item)
     old = workspace["dotfiles"] / item
     old.chmod(0o444)
-    with pytest.raises(SystemExit) as stopped:
-        RUNS[mode](workspace["dotfiles"], agents=agents)
-    assert stopped.value.code == 1
-    assert f"⛔ {old}: a file that cannot be written" in capsys.readouterr().out
-    assert old.read_text(encoding="utf-8") == "old\n"
+    RUNS[mode](workspace["dotfiles"], agents=agents)
+    assert old.read_text(encoding="utf-8") == "edit\n"
+
+
+@pytest.mark.parametrize("mode", ["sync", "import"])
+def test_an_import_does_not_write_into_another_name_of_the_file(
+    workspace: dict[str, Path], mode: str
+) -> None:
+    # given: a file that git does not know, with the same inode as an item
+    agents = _newer_edit(workspace, FILE)
+    memo = workspace["target_b"] / "memo.md"
+    os.link(workspace["dotfiles"] / FILE, memo)
+    RUNS[mode](workspace["dotfiles"], agents=agents)
+    assert memo.read_text(encoding="utf-8") == "old\n"
+    assert (workspace["dotfiles"] / FILE).read_text(encoding="utf-8") == "edit\n"
+
+
+@pytest.mark.parametrize("mode", ["sync", "import"])
+def test_a_newer_version_replaces_a_read_only_one_that_the_same_run_brought(
+    workspace: dict[str, Path], mode: str
+) -> None:
+    # given: a new item in two homes, read-only in the first, newer in the second
+    dotfiles, *homes = workspace.values()
+    copies = [home / FILE for home in homes]
+    for path, permissions, changed_at in zip(
+        copies, (0o444, 0o600), (1_800_000_000, 1_800_000_060), strict=True
+    ):
+        path.parent.mkdir()
+        path.write_text(f"{changed_at}\n", encoding="utf-8")
+        path.chmod(permissions)
+        os.utime(path, (changed_at, changed_at))
+    agents = [
+        AgentTarget(home, name=home.name, key=home.name, is_import_source=True)
+        for home in homes
+    ]
+    newest = copies[1].stat()
+
+    # when
+    RUNS[mode](dotfiles, agents=agents)
+
+    # then: the newest one is there, with its time and permissions
+    brought = dotfiles / FILE
+    assert brought.read_text(encoding="utf-8") == "1800000060\n"
+    assert brought.stat().st_mtime == newest.st_mtime
+    assert brought.stat().st_mode == newest.st_mode
 
 
 def _texts(root: Path) -> dict[str, str]:
@@ -219,9 +268,6 @@ UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]
 UNSAVED += ["assume-unchanged", "skip-worktree", "no repository", "no git"]
 UNSAVED += ["submodule"]  # git status does not name what is in one
 UNSAVED += ["no commit"]  # git status fails, and git ls-files does not
-
-
-FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
 
 
 @pytest.mark.parametrize(
