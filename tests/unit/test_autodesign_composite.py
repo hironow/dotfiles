@@ -92,6 +92,22 @@ def test_inline_config_selects_weights_target_and_first_constraint(
 
 
 @pytest.mark.parametrize(
+    ("score", "violated"),
+    [("84.9", "aeo_score_min"), ("85", "none"), ("85.1", "none")],
+)
+def test_lower_bound_is_violated_only_below_it(
+    consumer: Path, score: str, violated: str
+) -> None:
+    result = run(
+        consumer,
+        METRICS_structure="structure_errors: 1\\nstructure_score: 60",
+        METRICS_readability=f"aeo_score: {score}",
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"constraint_violated: {violated}" in result.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
     "version",
     [None, "yq 3.4.1", "yq (https://github.com/mikefarah/yq/) version v3.0.0"],
 )
