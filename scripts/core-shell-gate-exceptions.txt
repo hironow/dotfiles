@@ -1,0 +1,125 @@
+# What the core/shell gate leaves out (docs/cli-gates.md): one Go package or
+# Python script in each line, its path and the reason. Lines only go away: make
+# the code pass, and remove its lines. `pingpong` is the checker's word for a
+# core call that stands after I/O and another core call.
+scripts/agent_homes.py not split into a core and a shell
+scripts/agent_hook_codex_plan.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_codex_policy.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_doctor.py not split into a core and a shell
+scripts/agent_hook_plan.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_policy.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_release.py not split into a core and a shell
+scripts/agent_hook_retirement.py not split into a core and a shell
+scripts/agent_hook_retirement_facts.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_retirement_list.py not split into a core and a shell
+scripts/agent_hook_retirement_policy.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/agent_hook_sync.py not split into a core and a shell
+scripts/agent_hook_windows.py not split into a core and a shell
+scripts/agent_hook_wiring.py not split into a core and a shell
+scripts/agent_processes.py not split into a core and a shell
+scripts/check_effective_settings.py not split into a core and a shell
+scripts/checker_args.py not split into a core and a shell
+scripts/claude_homes.py not split into a core and a shell
+scripts/cli_boundary.py the gate itself, not split into a core and a shell
+scripts/codex_hooks_trust.py not split into a core and a shell
+scripts/codex_sandbox_tools.py not split into a core and a shell
+scripts/codex_shells.py not split into a core and a shell
+scripts/command_guard_corpus.py records test data for the Go port of the old hook scripts
+scripts/doctor_lines.py 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
+scripts/file_guards_corpus.py records test data for the Go port of the old hook scripts
+scripts/hook_payload_corpus.py records test data for the Go port of the old hook scripts
+scripts/old_script_fixes.py records test data for the Go port of the old hook scripts
+scripts/ollama_host.py not split into a core and a shell
+scripts/sync_agents.py not split into a core and a shell
+scripts/tool_hooks_corpus.py records test data for the Go port of the old hook scripts
+templates/agent-baseline/tools/commitmarkers 1 pingpong: it judges one commit message after the other
+templates/agent-baseline/tools/commitmarkers/internal/markers 1 pingpong: it judges one commit message after the other
+templates/agent-baseline/tools/consumerpolicy 2 pingpong in locks: the plan says which old lock file it reads and compares
+templates/agent-baseline/tools/consumerpolicy/internal/policy 2 pingpong in locks: the plan says which old lock file it reads and compares
+tools/agent-bump 7 unlisted branches on the token and the arguments, 1 old row, 10 pingpong in the update and the table
+tools/agent-bump/fake/machine a stand-in for tests and local runs
+tools/agent-bump/fake/registry a stand-in for tests and local runs
+tools/agent-bump/fake/releases a stand-in for tests and local runs
+tools/agent-bump/fake/repo a stand-in for tests and local runs
+tools/agent-bump/internal/bump 7 unlisted branches on the token and the arguments, 1 old row, 10 pingpong in the update and the table
+tools/agent-bump/internal/update 7 unlisted branches on the token and the arguments, 1 old row, 10 pingpong in the update and the table
+tools/agent-hooks embeds data files and decides nothing
+tools/agent-hooks/cmd/agent-hook holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/cmd/hooklatency 5 pingpong around each timed run and in the table
+tools/agent-hooks/cmd/hookrelease holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/harnesses embeds data files and decides nothing
+tools/agent-hooks/internal/definition holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/fake a stand-in for tests and local runs
+tools/agent-hooks/internal/guardcorpus test data, or a tool that records or replays it
+tools/agent-hooks/internal/homeswitch/fake a stand-in for tests and local runs
+tools/agent-hooks/internal/latency 5 pingpong around each timed run and in the table
+tools/agent-hooks/internal/logline holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/logsink holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/osrand holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/pipath/pioracle test data, or a tool that records or replays it
+tools/agent-hooks/internal/pipath/writecorpus test data, or a tool that records or replays it
+tools/agent-hooks/internal/process holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/registration holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/releasestore holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/rendercorpus test data, or a tool that records or replays it
+tools/agent-hooks/internal/rendercorpus/writerender test data, or a tool that records or replays it
+tools/agent-hooks/internal/selftest holds I/O or package state, and nobody has listed what it decides
+tools/agent-hooks/internal/toolhookcorpus test data, or a tool that records or replays it
+tools/agent-hooks/internal/toolhookcorpus/faketool test data, or a tool that records or replays it
+tools/agent-hooks/internal/toolhookcorpus/pirtk test data, or a tool that records or replays it
+tools/agent-hooks/internal/toolhookcorpus/writepirtk test data, or a tool that records or replays it
+tools/agent-hooks/shim embeds data files and decides nothing
+tools/brotli-doctor one package holds both the I/O and the decisions
+tools/ca-doctor one package holds both the I/O and the decisions
+tools/ci-audit 11 pingpong: it asks the core between its reads, page after page and push after push
+tools/ci-audit/internal/ghrest 11 pingpong: it asks the core between its reads, page after page and push after push
+tools/ci-audit/internal/jobaudit 11 pingpong: it asks the core between its reads, page after page and push after push
+tools/ci-audit/internal/shardcheck 11 pingpong: it asks the core between its reads, page after page and push after push
+tools/crypto-doctor no core yet: internal/doctor asks the host in the functions that decide
+tools/crypto-doctor/fake a stand-in for tests and local runs
+tools/crypto-doctor/internal/doctor no core yet: internal/doctor asks the host in the functions that decide
+tools/crypto-doctor/internal/host no core yet: internal/doctor asks the host in the functions that decide
+tools/disk-gc/fake a stand-in for tests and local runs
+tools/dns-records/fake a stand-in for tests and local runs
+tools/doctor a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/cmd/agent-plugins a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/cmd/skills-lock a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/fake a stand-in for tests and local runs
+tools/doctor/internal/aitools a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/codexhooks a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/diagnosis a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/guards a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/homes a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/machine a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/mcp a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/npmrogue a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/plugins a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/pythonretired a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/reconcile a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/report a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/skills a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/system a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/internal/winhost a real violation: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
+tools/doctor/port the ports of the tool: interfaces and their values
+tools/gcloud-auth-check/fake a stand-in for tests and local runs
+tools/gcp-cost-audit/fake a stand-in for tests and local runs
+tools/headroom-compress-measure/fake a stand-in for tests and local runs
+tools/jev/fake a stand-in for tests and local runs
+tools/jev/internal/port the ports of the tool: interfaces and their values
+tools/kernel-doctor one package holds both the I/O and the decisions
+tools/mise-versions 5 pingpong in cli.go: it judges one file after the other
+tools/mise-versions/internal/generation 5 pingpong in cli.go: it judges one file after the other
+tools/repo-lint 5 findings in the core (fmt.Fprintf into a strings.Builder, two package variables) and 4 pingpong
+tools/repo-lint/fake a stand-in for tests and local runs
+tools/repo-lint/internal/hclblocks 5 findings in the core (fmt.Fprintf into a strings.Builder, two package variables) and 4 pingpong
+tools/repo-lint/internal/jsonc 5 findings in the core (fmt.Fprintf into a strings.Builder, two package variables) and 4 pingpong
+tools/repo-lint/internal/load 5 findings in the core (fmt.Fprintf into a strings.Builder, two package variables) and 4 pingpong
+tools/repo-lint/internal/rules 5 findings in the core (fmt.Fprintf into a strings.Builder, two package variables) and 4 pingpong
+tools/run-hidden one package holds both the I/O and the decisions
+tools/simple-server one package holds both the I/O and the decisions
+tools/skills-doctor internal/skills could be a core, but nobody has listed what its shells decide
+tools/skills-doctor/fake a stand-in for tests and local runs
+tools/skills-doctor/internal/host internal/skills could be a core, but nobody has listed what its shells decide
+tools/skills-doctor/internal/skills internal/skills could be a core, but nobody has listed what its shells decide
+tools/text-hygiene 3 pingpong in scanFile: it judges each part of a path before it looks at the next
+tools/text-hygiene/internal/hygiene 3 pingpong in scanFile: it judges each part of a path before it looks at the next
