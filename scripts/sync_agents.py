@@ -1938,8 +1938,8 @@ def _build_import_plan(
 
     Uses manifest to distinguish genuinely new items from previously deleted ones.
     Both symlinks and regular directories/files are considered for import. What
-    a home holds behind any other linked folder is not: it is not the home's, and
-    dotfiles is public.
+    is behind any other symlink, on the way to an item or in it, is not: it is
+    not the home's, and dotfiles is public.
     """
     actions: list[_ImportAction] = []
     brought = brought or {}
@@ -1986,9 +1986,7 @@ def _build_import_plan(
                 continue
 
             status: Literal["import", "conflict", "exists", "deleted", "linked"]
-            if not is_symlink and any(
-                path.is_symlink() and path.is_dir() for path in child.rglob("*")
-            ):
+            if any(path.is_symlink() for path in resolved.rglob("*")):
                 status = "linked"
             elif child.name in dotfiles_items or rel_path in brought:
                 # Already exists in dotfiles, or will by then
@@ -2065,7 +2063,7 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
     for c in (a for a in plan.items if a.status == "conflict"):
         print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
     for link in (a for a in plan.items if a.status == "linked"):
-        print(f"  ⛔ {link.relative_path}: Skipped (linked folder)")
+        print(f"  ⛔ {link.relative_path}: Skipped (content behind a symlink)")
     return has_imports
 
 
@@ -2091,7 +2089,9 @@ def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
         elif action.status == "conflict":
             print(f"  ⚠️  {icon} {action.relative_path} [CONFLICT] (skipped)")
         elif action.status == "linked":
-            print(f"  ⛔ {icon} {action.relative_path} [SKIP: linked folder]")
+            print(
+                f"  ⛔ {icon} {action.relative_path} [SKIP: content behind a symlink]"
+            )
         elif verbose:
             print(f"  ✅ {icon} {action.relative_path} [EXISTS]")
 

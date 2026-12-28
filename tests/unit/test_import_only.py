@@ -5,7 +5,7 @@ Tests that:
 2. The is_import_source filter is dropped when running import-only:
    ALL selected agents become import candidates.
 3. In a sync, a home's copy replaces the one in dotfiles only when it is newer.
-4. Nothing that a home holds behind a symlink of a folder is imported.
+4. Nothing behind a symlink is imported, unless the item itself is the link.
 """
 
 import contextlib
@@ -136,8 +136,17 @@ def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
 
 @requires_symlinks
 @pytest.mark.parametrize("mode", ["sync", "preview", "import", "import preview"])
-@pytest.mark.parametrize("link", ["agents", "agents/kit/more", "agents/new/more"])
-def test_nothing_behind_a_linked_folder_is_imported(
+@pytest.mark.parametrize(
+    "link",
+    [
+        "agents",
+        "agents/kit/more",
+        "agents/kit/more.md",
+        "agents/new/more",
+        "agents/new/deep/more.md",
+    ],
+)
+def test_nothing_behind_a_symlink_is_imported(
     workspace: dict[str, Path],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -154,7 +163,8 @@ def test_nothing_behind_a_linked_folder_is_imported(
     secret.write_text("secret\n", encoding="utf-8")
     os.utime(secret, (4_000_000_000, 4_000_000_000))
     (home / link).parent.mkdir(parents=True, exist_ok=True)
-    (home / link).symlink_to(secret.parent, target_is_directory=True)
+    leads_to = secret if link.endswith(".md") else secret.parent
+    (home / link).symlink_to(leads_to, target_is_directory=leads_to.is_dir())
     agents = [
         AgentTarget(home, name="A", key="a", is_import_source=True),
         AgentTarget(other, name="B", key="b"),
@@ -170,8 +180,36 @@ def test_nothing_behind_a_linked_folder_is_imported(
             import_only_mode(dotfiles, agents=agents, preview=mode != "import")
     out = capsys.readouterr().out
 
-    # then: it is nowhere else, and the folder that stays out is named
-    assert [path for path in tmp_path.rglob("secret.md")] == [secret]
+    # then: no other file has its text, and what stays out is named
+    assert _copies_of(secret, tmp_path) == [secret]
     assert "secret.md" not in out and "[IMPORT]" not in out
     item = "/".join(link.split("/")[:2])
-    assert [x for x in out.splitlines() if f" {item}" in x and "linked folder" in x]
+    assert [x for x in out.splitlines() if f" {item}" in x and "symlink" in x]
+
+
+def _copies_of(file: Path, root: Path) -> list[Path]:
+    text = file.read_text(encoding="utf-8")
+    return [
+        path
+        for path in root.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and path.read_text(encoding="utf-8") == text
+    ]
+
+
+@requires_symlinks
+@pytest.mark.parametrize("has_a_link", [False, True])
+def test_an_item_that_is_a_symlink_is_imported_unless_it_has_one_in_it(
+    workspace: dict[str, Path], tmp_path: Path, has_a_link: bool
+) -> None:
+    dotfiles, home, _ = workspace.values()
+    kit = tmp_path / "elsewhere/kit"
+    kit.mkdir(parents=True)
+    (kit / "agent.md").write_text("kit\n", encoding="utf-8")
+    if has_a_link:
+        (kit / "more.md").symlink_to(dotfiles / "ROOT_AGENTS.md")
+    (home / "agents").mkdir()
+    (home / "agents/kit").symlink_to(kit, target_is_directory=True)
+    import_only_mode(dotfiles, agents=[AgentTarget(home, name="A", key="a")])
+    assert (dotfiles / "agents/kit/agent.md").exists() != has_a_link
