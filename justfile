@@ -896,6 +896,12 @@ dump:
     set -eu
     host="$(bash scripts/dump_host.sh resolve-dump)"
     mkdir -p "./dump/$host"
+    # Replace a record only from a listing that worked: a failed or empty one
+    # (no network, no auth) keeps the previous record and fails loudly.
+    # Written beside the records, then moved over them, so a failed write
+    # never leaves one truncated.
+    work="$(mktemp -d "./dump/$host/.dump.XXXXXX")"
+    trap 'rm -rf "$work"' EXIT
     case "$(uname -s)" in
       MINGW*|MSYS*|CYGWIN*)
         echo "==> Dump scoop manifest for host '$host' (windows subset)..."
@@ -928,21 +934,15 @@ dump:
       echo "==> WARN: brew not on PATH; skipping Brewfile dump (dump/$host/Brewfile left as-is)" >&2
     fi
     cp ~/.config/git/ignore ./dump/gitignore-global
-    # Replace the record only from a listing that worked: a failed or empty
-    # one (no network, no auth) keeps the previous record and fails loudly.
-    # Sorted beside the record, then moved over it, so a failed write never
-    # leaves it truncated.
-    listing="$(mktemp "./dump/$host/.gcloud.XXXXXX")"
-    trap 'rm -f "$listing"' EXIT
-    if ! {{ GCLOUD_INSTALLED }} > "$listing" 2>/dev/null || [ ! -s "$listing" ]; then
+    if ! {{ GCLOUD_INSTALLED }} > "$work/gcloud" 2>/dev/null || [ ! -s "$work/gcloud" ]; then
       echo "==> ERROR: gcloud did not list its components; dump/$host/gcloud left as-is" >&2
       exit 1
     fi
-    if ! sort -u -o "$listing" "$listing"; then
+    if ! sort -u -o "$work/gcloud" "$work/gcloud"; then
       echo "==> ERROR: could not write the gcloud listing; dump/$host/gcloud left as-is" >&2
       exit 1
     fi
-    mv "$listing" "./dump/$host/gcloud"
+    mv "$work/gcloud" "./dump/$host/gcloud"
     echo "==> Dump complete for host '$host' (dump/$host/{Brewfile,gcloud} + shared dump/gitignore-global)"
 
 # Provision only the native Podman 5+ CLI; never initialize or start a machine.
