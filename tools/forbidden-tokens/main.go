@@ -259,8 +259,10 @@ func output(args ...string) (string, error) {
 	return string(out), err
 }
 
+// git reads what a push would send, whatever is replaced or converted here.
 func git(stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false", "-c", "log.showRoot=true"}, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
+	form := []string{"--no-replace-objects", "-c", "core.quotePath=false", "-c", "log.showRoot=true", "-c", "i18n.logOutputEncoding=UTF-8"}
+	cmd := exec.Command("git", append(form, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	if err != nil {

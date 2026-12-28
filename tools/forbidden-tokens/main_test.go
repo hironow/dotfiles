@@ -300,6 +300,27 @@ func TestBranchDoesNotDependOnTheGitConfig(t *testing.T) {
 	expect(t, 1, ":\n  - commit "+head(t)+`, file "<redacted>": 1`+"\n  - commit "+changed+`, file "a.md": 2`+"\nThe", "branch")
 }
 
+// Both of these change only what git shows here, not what a push sends.
+func TestBranchReadsWhatAPushSends(t *testing.T) {
+	t.Run("a replaced commit", func(t *testing.T) {
+		repository(t)
+		declare(t, secret)
+		command(t, "checkout", "-q", "-b", "feat")
+		commit(t, "a.md", secret+"\n", "feat: a")
+		clean := command(t, "commit-tree", "-m", "feat: a", "-p", "main", "main^{tree}")
+		command(t, "replace", "HEAD", clean)
+		expect(t, 1, "commit "+head(t)+`, file "a.md": 1`, "branch")
+	})
+	t.Run("messages in another encoding", func(t *testing.T) {
+		repository(t)
+		declare(t, "架空の語")
+		command(t, "checkout", "-q", "-b", "feat")
+		commit(t, "a.md", "clean\n", "feat: 架空の語")
+		command(t, "config", "i18n.logOutputEncoding", "EUC-JP")
+		expect(t, 1, "commit "+head(t)+", message: 1", "branch")
+	})
+}
+
 // No history in common with main: every commit is new, the first one too.
 func TestBranchWithoutACommonCommit(t *testing.T) {
 	repository(t)
