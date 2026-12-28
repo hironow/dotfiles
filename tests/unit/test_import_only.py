@@ -19,6 +19,7 @@ from _symlinks import requires_symlinks
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+import agent_hook_release as release_tools
 from sync_agents import (
     AgentTarget,
     _build_import_plan,
@@ -262,6 +263,37 @@ def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
     assert named == {"agents/rule/keep.md", "agents/rule/deep/keep.md"}
     gone = before - _texts(dotfiles).keys()
     assert gone == (set() if "preview" in mode else named)
+
+
+@pytest.mark.parametrize("read_whole", [True, False])
+def test_an_answer_of_git_that_was_cut_is_not_taken_for_its_whole_answer(
+    workspace: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    read_whole: bool,
+) -> None:
+    # given: a committed folder with more names than one answer can hold, and a
+    # limit that holds a part of them, or not even that
+    dotfiles = workspace["dotfiles"]
+    (dotfiles / "agents/rule").mkdir(parents=True)
+    names = [f"{number:04}.md" for number in range(150)]
+    for name in names:
+        (dotfiles / "agents/rule" / name).write_text("old\n", encoding="utf-8")
+    agents = _newer_edit(workspace, FOLDER)
+    limit = 2500 if read_whole else 1000
+    monkeypatch.setattr(release_tools, "OUTPUT_LIMIT", limit)
+
+    # when
+    if read_whole:
+        sync_mode(dotfiles, auto_yes=True, agents=agents)
+    else:
+        with pytest.raises(SystemExit):
+            sync_mode(dotfiles, auto_yes=True, agents=agents)
+
+    # then: it stops only when it cannot read all, and calls no file untracked
+    lines = [x for x in capsys.readouterr().out.splitlines() if "⛔" in x]
+    assert len(lines) == (0 if read_whole else 1)
+    assert read_whole or ("too long" in lines[0] and ".md" not in lines[0])
 
 
 UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]

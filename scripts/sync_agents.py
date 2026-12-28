@@ -38,6 +38,7 @@ from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
+from itertools import batched
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -1804,17 +1805,22 @@ def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
     # A hook sets GIT_DIR and others, for a repository that may be another one
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     git = ["git", "--no-optional-locks", "--literal-pathspecs"]
-    name = place.relative_to(dotfiles_dir).as_posix()
+    there = [path.relative_to(dotfiles_dir).as_posix() for path in _files_in(place)]
+    # Some files at a time: only the start of a long answer is kept
+    questions = [[*GIT_STATE, "--", place.relative_to(dotfiles_dir).as_posix()]]
+    questions += [[*GIT_FILES, "--", *some] for some in batched(there, 100)]
     answers = []
-    for question in (GIT_STATE, GIT_FILES):
+    for question in questions:
         answer = release_tools.run(
-            [*git, *question, "--", name], timeout=60, cwd=dotfiles_dir, env=env
+            [*git, *question], timeout=60, cwd=dotfiles_dir, env=env
         )
         if not answer.ok:
             return f"no answer: {answer.reason or answer.stderr.strip()}"
+        if answer.stdout_bytes > release_tools.OUTPUT_LIMIT:
+            return "its answer is too long to read whole"
         answers.append([entry for entry in answer.stdout.split("\0") if entry])
-    state, watched = answers
-    there = [path.relative_to(dotfiles_dir).as_posix() for path in _files_in(place)]
+    state, *lists = answers
+    watched = {entry for some in lists for entry in some}
     return ", ".join([*state, *(x for x in there if f"H {x}" not in watched)])
 
 
