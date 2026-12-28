@@ -17,13 +17,19 @@ remove_managed_blocks() {
   local cut rc=0 link new=''
   [ -f "$file" ] || return 0
   # awk decides and prints the lines to delete as a sed script. A block ends at
-  # the next end marker, before another block begins; two markers in one line do
-  # not say what is inside. LC_ALL=C: macOS awk stops at bytes that are no UTF-8.
-  cut="$(LC_ALL=C awk -v b="$begin" '
-    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
-    index($0, b) && !first { first = NR; begins-- }
-    first && (begins || ends && first == NR || ends > 1) { exit }
-    first && ends { cut = cut first "," NR "d\n"; first = 0 }
+  # the next end marker, before another block begins, and each marker is alone on
+  # its line: other text there can be the user's. LC_ALL=C: macOS awk stops at
+  # bytes that are no UTF-8.
+  cut="$(LC_ALL=C awk -v b="$begin" -v e="# <<< end dotfiles managed block <<<" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line) }
+    index(line, "# >>> dotfiles managed block:") {
+      if (first) exit
+      if (index(line, b)) { first = NR; if (line != b) exit }
+    }
+    first && index(line, e) {
+      if (line != e) exit
+      cut = cut first "," NR "d\n"; first = 0
+    }
     END { if (first) exit 3; printf "%s", cut }
   ' "$file")" || rc=$?
   if [ "$rc" -eq 3 ]; then

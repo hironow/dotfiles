@@ -60,6 +60,39 @@ CASES = {
         *("own", OTHER, "payload", END),
         *("-{begin}", "-payload", "-" + END),
     ],
+    "another-block-with-no-end-before": [
+        *(OTHER, "own 1", "-{begin}", "-payload", "-" + END, "own 2"),
+    ],
+    "an-end-marker-too-many": [
+        *(END, "own 1", "-{begin}", "-payload", "-" + END, "own 2", END),
+    ],
+    "indented-markers": ["own 1", "-\t{begin} ", "-  payload", "-  " + END, "own 2"],
+}
+
+# Files that do not show where the block ends (ADR-0086 D2), so that a line of
+# the user can be inside: clean must change nothing in them.
+UNCLEAR = {
+    "no-end-marker": ["own 1", "{begin}", "payload", "own 2"],
+    "end-marker-only-before": ["own 1", END, "own 2", "{begin}", "payload", "own 3"],
+    "two-begin-markers-in-a-row": ["{begin}", "own 1", "{begin}", "payload", END],
+    "another-block-before-the-end": [
+        *("{begin}", "payload", "own 1", OTHER, "payload", END, "own 2"),
+    ],
+    "second-block-open": [
+        *("{begin}", "payload", END, "own 1", "{begin}", "payload", "own 2"),
+    ],
+    "begin-and-end-in-a-line": ["{begin}" + END, "own 1", END],
+    "two-begins-in-a-line": ["{begin}" + OTHER, "own 1", END],
+    "text-before-the-begin-marker": ["own 1 {begin}", "payload", END],
+    "text-after-the-end-marker": ["{begin}", "payload", END + "own 1"],
+}
+
+# None: there is no such file.
+WITHOUT_THE_BLOCK = {
+    "no-file": None,
+    "empty-file": [],
+    "another-block": ["own", OTHER, "payload", END],
+    "another-block-with-no-end": [OTHER + OTHER, "own"],
 }
 
 pytestmark = pytest.mark.skipif(
@@ -164,6 +197,50 @@ def test_clean_takes_only_the_managed_blocks(
 
     assert done.returncode == 0, done.stderr
     assert _files(home) == left
+
+
+@pytest.mark.parametrize("host", ["unix"])
+@pytest.mark.parametrize("case", UNCLEAR)
+def test_clean_leaves_a_file_whose_block_has_no_clear_end(
+    tmp_path: Path, host: str, case: str
+) -> None:
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    left = {
+        home / rel: _seed(home / rel, UNCLEAR[case], name)
+        for rel, name in blocks.items()
+    }
+
+    done = _clean(tmp_path, uname)
+
+    assert _files(home) == left
+    assert done.returncode == 0, done.stderr
+    assert "removed" not in done.stdout
+    for rel, name in blocks.items():
+        begin = f"# >>> dotfiles managed block: {name} >>>"
+        reason = f"{_label(home, home / rel)} does not show where '{begin}' ends"
+        assert f"==> WARNING: {reason}" in done.stderr
+
+
+@pytest.mark.parametrize("host", HOSTS)
+@pytest.mark.parametrize("case", WITHOUT_THE_BLOCK)
+def test_clean_says_nothing_about_a_file_without_the_block(
+    tmp_path: Path, host: str, case: str
+) -> None:
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    home.mkdir()
+    lines = WITHOUT_THE_BLOCK[case]
+    left = {}
+    if lines is not None:
+        left = {home / r: _seed(home / r, lines, name) for r, name in blocks.items()}
+
+    done = _clean(tmp_path, uname)
+
+    assert done.returncode == 0, done.stderr
+    assert _files(home) == left
+    assert done.stderr == ""
+    assert "removed" not in done.stdout
 
 
 ONE_BLOCK = CASES["one-block"]
