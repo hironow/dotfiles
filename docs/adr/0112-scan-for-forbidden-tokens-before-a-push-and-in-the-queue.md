@@ -28,11 +28,11 @@ Only the first one can prevent a leak. A push to `queue/` already publishes the 
 
 ## Decision
 
-- D1. `build.local_cmd` MUST run `just check-forbidden-tokens-branch`. It reads every commit that `main` does not have, not the whole repository. A list that is missing, empty or too short stops the push and says which of these it is.
+- D1. `build.local_cmd` MUST run `just check-forbidden-tokens-branch`. It reads every commit that `refs/remotes/origin/main` does not have, with its message, author and committer, not the whole repository. A list that is missing, empty or too short stops the push and says which of these it is.
 - D2. A workflow of its own MUST scan each change in the queue. It starts only by `workflow_dispatch` and runs from `main`. It reads the pushed commit as data and never checks it out or runs anything from it. The list is a secret of an Environment that only `main` may use.
 - D3. A job of `tbd-queue.yaml` MUST start that workflow for its own commit and wait for that one run. Only a success for that commit lets the change land. A run that is missing, cancelled, skipped or late is no result: nothing lands, and the entry stays in the queue. A run that failed takes the entry out, also when only its setup failed.
 - D4. `tools/forbidden-tokens/` MUST be a path that needs a person's approval. Its code on `main` gets the list, so a change to it could give the list away.
-- D5. A report MUST name the commit, the file or message, and the count, and never a word. A part of a file name that holds a word is masked.
+- D5. A report of these scans MUST name the commit and the place: a file or the message with the count, the author, or the committer. No output shows a word, says which entry of the list it is, or how long the list is. A part of a file name that holds a word is masked, also in an error.
 
 ## Options considered
 
@@ -40,6 +40,7 @@ Only the first one can prevent a leak. A push to `queue/` already publishes the 
 - B. Only the check before the push. Costs: a clone without the hooks of `tbd`, or a push with `--no-verify`, lands unseen.
 - C. Only the check on GitHub. Costs: it finds each word after it is public.
 - D. The scan as a step of `tbd-queue.yaml`, with a secret of the repository. Costs: the pushed commit brings its own workflow, so it could print the secret or drop the scan.
+- E. A, and a required status check that only a GitHub App of the owner can report. Benefits: a change could no longer leave the scan out. Costs: see "A change can leave this check out". A later decision.
 
 ## Consequences
 
@@ -47,8 +48,30 @@ Only the first one can prevent a leak. A push to `queue/` already publishes the 
 - Negative: a machine without the list cannot push to the queue. `DOTFILES_FORBIDDEN_TOKENS_TEXT` can hold the text there.
 - Negative: what GitHub finds is already public. The owner has to treat it as leaked: to take the branch away does not take the commits off GitHub. The public log of the check also points at the commit and the file.
 - Negative: `git push --no-verify`, a clone without the hooks, and the push of a tag are not checked on the machine. The check there runs the code of the pushed commit, so it guards against a mistake, not against someone who wants to get round it.
-- Negative: a change that rewrites `tbd-queue.yaml` can take the waiting job out. Such a change needs approval, but `tbd-verify`, which asks for it, comes from the same commit (ADR-0105, Consequences). The list stays out of reach all the same.
+- Negative: an address on the list stops every commit that has it as author or committer. An address that is not on the list stops nothing.
+- Negative: a change that rewrites `tbd-queue.yaml` can take the waiting job out (see below).
 - Neutral: the scan knows only the words on the list, in plain text. It does not see one in a compressed file or in UTF-16.
+
+### A change can leave this check out
+
+A workflow in `queue/` comes from the pushed commit. So a change can take the waiting job out of it.
+
+What is prevented now:
+
+- The list stays out of reach. Only a run from `main` can read it, whatever the pushed workflow does.
+- A change to `.github/` needs a person's approval. This stops a mistake only: `tbd-verify`, which asks for the approval, comes from the same commit (ADR-0105, Consequences).
+- The source of the required check `tbd-verify` is pinned to GitHub Actions. That does not help here. A workflow of the pushed commit is GitHub Actions too, so it can report that name itself.
+
+What the owner can prevent with a setting, as far as GitHub's documents say:
+
+- Not with a ruleset that requires a workflow. It is set for an organization or an enterprise, and this repository belongs to a personal account. It also works with pull requests or a merge queue, and `tbd` uses neither.
+- Not with a push ruleset, which can restrict file paths. It is for private and internal repositories, and this one is public.
+- Not with code owners. They approve pull requests, and nothing lands here by one. To require one would stop the fast-forward of the queue.
+- With a required status check whose expected source is a GitHub App of the owner. The private key of the App is a secret of the same Environment, so only the trusted workflow on `main` can report the check. A changed `tbd-queue.yaml` can then still leave the scan out, but `main` does not take the commit.
+
+The last one has a cost. The owner creates the App, installs it with permission for checks or statuses, stores its key and adds the rule. The queue stops when the App or its key fails. `tbd` has a setting for the check of an App: `external_check` in `.tbd/config.yaml`. Nobody has tried this here. It is a later decision and no part of this one.
+
+Sources, read on 2026-12-28: docs.github.com, "Available rules for rulesets", "About rulesets", "About code owners", "Managing environments for deployment".
 
 ## Reversal
 
