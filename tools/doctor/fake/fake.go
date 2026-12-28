@@ -130,12 +130,19 @@ func (f *Files) Link(name, target string) { f.links[clean(name)] = clean(target)
 // removed.
 func (f *Files) Use(name string) { f.inUse = append(f.inUse, clean(name)) }
 
-func (f *Files) Target(name string) (string, error) {
-	target, ok := f.links[clean(name)]
-	if !ok {
-		target = clean(name)
+// follow is where a path leads after every link on the way.
+func (f *Files) follow(name string) string {
+	tidy := clean(name)
+	for link, target := range f.links {
+		if below, through := strings.CutPrefix(tidy+"/", link+"/"); through {
+			return f.follow(target + "/" + below)
+		}
 	}
-	return filepath.FromSlash(target), nil
+	return tidy
+}
+
+func (f *Files) Target(name string) (string, error) {
+	return filepath.FromSlash(f.follow(name)), nil
 }
 
 func (f *Files) Remove(name string) error {
@@ -176,10 +183,7 @@ func (f *Files) ReadFile(name string) ([]byte, error) {
 }
 
 func (f *Files) Stat(name string) (port.FileInfo, error) {
-	tidy := clean(name)
-	if target, ok := f.links[tidy]; ok {
-		return f.Stat(target)
-	}
+	tidy := f.follow(name)
 	if body, ok := f.contents[tidy]; ok {
 		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
 	}

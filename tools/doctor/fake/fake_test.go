@@ -3,6 +3,7 @@ package fake_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/doctor/fake"
@@ -110,6 +111,27 @@ func TestFilesKnowsItsDirectories(t *testing.T) {
 	}
 	if missing.Exists {
 		t.Error("Stat() claims a path exists that was never put in")
+	}
+}
+
+func TestAPathGoesThroughALinkToAFolder(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{"/m/24.1.0/bin/node": "", "/m/24.1.0/lib/x": ""})
+	files.Link("/m/24", "/m/24.1.0")
+	files.Link("/m/latest", "/m/24")
+	for name, want := range map[string]port.FileInfo{
+		"/m/24/bin/node":     {Exists: true, Executable: true},
+		"/m/latest/bin/node": {Exists: true, Executable: true},
+		"/m/latest/lib":      {Exists: true, IsDir: true},
+		"/m/24/bin/npm":      {},
+		"/m/240/bin/node":    {},
+	} {
+		if got, err := files.Stat(name); err != nil || got != want {
+			t.Errorf("Stat(%s) = %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+	if got, err := files.Target("/m/latest/bin/node"); err != nil || filepath.ToSlash(got) != "/m/24.1.0/bin/node" {
+		t.Errorf("Target() = %q, %v; want the file behind both links", got, err)
 	}
 }
 
