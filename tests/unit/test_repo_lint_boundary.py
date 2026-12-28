@@ -146,7 +146,7 @@ def test_launch_gate_pairs_target_platform_and_decisions(monkeypatch, tmp_path):
 
     monkeypatch.setattr(subprocess, "run", record)
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    assert gate.check_packages(gate.HOOKS, binary, digest, tmp_path / "go") == 0
+    assert gate.check_target(gate.HOOKS, binary, digest, tmp_path / "go") == []
     assert set(calls) == {
         ("linux", "amd64"),
         ("linux", "arm64"),

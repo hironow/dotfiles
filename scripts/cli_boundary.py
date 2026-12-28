@@ -11,8 +11,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +31,11 @@ class Target:
     # every_platform: the module has code for each system, so the gate runs
     # once per platform and reads the decisions of that family as well.
     every_platform: bool = False
+
+    @property
+    def name(self) -> str:
+        """The folder of its decision list; a module can hold more than one."""
+        return str(PurePosixPath(self.module, self.decisions).parent)
 
     @property
     def sweeps(self) -> tuple[str, ...]:
@@ -302,42 +309,56 @@ def check_repo_lint(
         return _check(REPO_LINT, captured, binary, trusted_digest, go, preflight)
 
 
-def check_packages(target: Target, binary: Path, digest: str, go: Path) -> int:
+def check_packages(
+    target: Target, binary: Path, digest: str, go: Path, *, platform: tuple[str, str]
+) -> int:
     module = ROOT / target.module
     packages = [*target.shells, *("./internal/" + core for core in target.cores)]
-    platforms = EVERY_PLATFORM if target.every_platform else (("linux", "amd64"),)
+    system, arch = platform
+    # Warm dependencies for the build tags used by the offline inspector.
+    subprocess.run(
+        [go, "list", "-deps", *packages],
+        cwd=module,
+        env=dict(_go_env(), GOOS=system, GOARCH=arch),
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
     with tempfile.TemporaryDirectory(prefix="cli-decisions-") as tmp:
-        for system, arch in platforms:
-            print(f"{target.module} {system}/{arch}", flush=True)
-            # Warm dependencies for the build tags used by the offline inspector.
-            subprocess.run(
-                [go, "list", "-deps", *packages],
-                cwd=module,
-                env=dict(_go_env(), GOOS=system, GOARCH=arch),
-                stdout=subprocess.DEVNULL,
-                check=True,
+        decisions = module / target.decisions
+        if target.every_platform:
+            family = "windows" if system == "windows" else "unix"
+            extra = module / f"shell-decisions-{family}.txt"
+            combined = Path(tmp) / "shell-decisions.txt"
+            combined.write_bytes(
+                decisions.read_bytes().rstrip(b"\r\n") + b"\n" + extra.read_bytes()
             )
-            decisions = module / target.decisions
-            if target.every_platform:
-                family = "windows" if system == "windows" else "unix"
-                extra = module / f"shell-decisions-{family}.txt"
-                combined = Path(tmp) / "shell-decisions.txt"
-                combined.write_bytes(
-                    decisions.read_bytes().rstrip(b"\r\n") + b"\n" + extra.read_bytes()
-                )
-                decisions = combined
-            rc = _check(
-                target,
-                module,
-                binary,
-                digest,
-                go,
-                platform=(system, arch),
-                decisions=decisions,
-            )
-            if rc:
-                return rc
-    return 0
+            decisions = combined
+        return _check(
+            target, module, binary, digest, go, platform=platform, decisions=decisions
+        )
+
+
+def _judge(name: str, check: Callable[[], int]) -> list[str]:
+    """Why a check is red, or nothing. What cannot be judged is red too."""
+    print(name, flush=True)
+    try:
+        code = check()
+    except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as exc:
+        return [f"RED {name}: not judged: {exc}"]
+    return [f"RED {name}: exit {code}"] if code else []
+
+
+def check_target(target: Target, binary: Path, digest: str, go: Path) -> list[str]:
+    """Judge a target on each of its platforms, also after a red one."""
+    if target == REPO_LINT:
+        module = ROOT / target.module
+        check = partial(check_repo_lint, module, None, binary, digest, go)
+        return _judge(target.name, check)
+    red = []
+    for platform in EVERY_PLATFORM if target.every_platform else EVERY_PLATFORM[:1]:
+        check = partial(check_packages, target, binary, digest, go, platform=platform)
+        red += _judge(f"{target.name} {'/'.join(platform)}", check)
+    return red
 
 
 PYTHON_TESTS = {
@@ -573,10 +594,12 @@ def run(mode: str, workers: int) -> int:
     with tempfile.TemporaryDirectory(prefix="cli-gates-") as tmp:
         private = Path(tmp)
         binary = _copy_tool(Path(os.environ[key]), digest, private)
+        red: list[str] = []
         if mutation:
             sweep_python(binary, digest, private / "python", workers)
-        elif rc := check_python(binary, digest, private / "python"):
-            return rc
+        else:
+            python = partial(check_python, binary, digest, private / "python")
+            red += _judge("scripts", python)
         for target in TARGETS:
             module = ROOT / target.module
             print(mode, target.module, flush=True)
@@ -607,12 +630,10 @@ def run(mode: str, workers: int) -> int:
                     )
                 continue
 
-            if target == REPO_LINT:
-                rc = check_repo_lint(module, None, binary, digest, go)
-            else:
-                rc = check_packages(target, binary, digest, go)
-            if rc:
-                return rc
+            red += check_target(target, binary, digest, go)
+    if red:
+        print("\n".join(red), flush=True)
+        return 1
     if mutation and _revision() != revision:
         raise ValueError("HEAD changed during mutation sweep")
     return 0
