@@ -321,6 +321,8 @@ func TestBranchCountsPerCommitAndFile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got, err := tokens.Branch(BranchLog{Changes: c.changes, Messages: c.messages, Shallow: "1234123412341234\n"}); err != nil || !slices.Equal(got.Findings, c.want) || got.Refused != nil {
 				t.Errorf("Branch = %q, %v, want %q", got, err, c.want)
+			} else if want := len(records(c.messages)); len(got.Commits) != want {
+				t.Errorf("Branch looked at the commits %q, want %d", got.Commits, want)
 			}
 		})
 	}
@@ -448,6 +450,22 @@ func TestTreeRefusesAnAnswerItCannotFollow(t *testing.T) {
 	} {
 		if got, err := tokens.Tree([]Blob{{"aaaa", "alpha-secret"}}, []byte(batch)); err == nil || strings.Contains(err.Error(), "alpha") {
 			t.Errorf("%s: %q, %v, want an error without the path", name, got, err)
+		}
+	}
+}
+
+func TestClean(t *testing.T) {
+	for _, c := range []struct {
+		mode    string
+		commits []string
+		want    string
+	}{
+		{"tree", nil, "check-forbidden-tokens: OK -- tree scan clean.\n"},
+		{"branch", []string{"0123456789abcdef"}, "check-forbidden-tokens: OK -- branch scan clean.\n"},
+		{"branch", nil, "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"},
+	} {
+		if got := (Result{Commits: c.commits}).Clean(c.mode); got != c.want {
+			t.Errorf("Clean(%q) with the commits %q = %q, want %q", c.mode, c.commits, got, c.want)
 		}
 	}
 }

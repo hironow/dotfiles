@@ -123,6 +123,16 @@ func (g Gate) Bases() []string {
 type Result struct {
 	Refused  []string
 	Findings []string
+	Commits  []string // the ids of the commits that the scan of a branch looked at
+}
+
+// Clean is what to print when a scan found nothing. A branch without a commit
+// of its own must not read like a clean change.
+func (r Result) Clean(mode string) string {
+	if mode == "branch" && len(r.Commits) == 0 {
+		return "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"
+	}
+	return "check-forbidden-tokens: OK -- " + mode + " scan clean.\n"
 }
 
 // Report is what to print about a result, or "" when it is clean.
@@ -472,6 +482,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 	if len(recorded) != len(ids) {
 		return Result{}, errOtherCommits
 	}
+	var out Result
 	for i, record := range recorded {
 		fields := strings.SplitN(record, "\n", 4)
 		if len(fields) < 4 {
@@ -482,6 +493,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 			return Result{}, errOtherCommits
 		}
 		delete(ids, id) // a second message of this commit would hide the missing one of another
+		out.Commits = append(out.Commits, id)
 		if len(t.in(author)) > 0 {
 			places = append(places, fmt.Sprintf("commit %.12s, author", id))
 		}
@@ -494,7 +506,6 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 			}
 		}
 	}
-	var out Result
 	for _, place := range places {
 		if count := matches[place]; count > 0 {
 			place += ": " + strconv.Itoa(count)

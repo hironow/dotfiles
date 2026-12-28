@@ -158,6 +158,7 @@ func TestBranch(t *testing.T) {
 	expect(t, 1, "commit "+head(t)+", message: 1\n", "branch", "--base", "main")
 	expect(t, 0, "OK", "branch", "--base", "HEAD")
 	expect(t, 2, "rev-parse", "branch", "--base", "no-such-ref")
+	expect(t, 2, "(--base)", "branch", "--base", strings.Repeat("1", 40)) // a commit that this clone does not have
 
 	// origin/main comes first: here it already has the commit.
 	command(t, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -189,6 +190,22 @@ func TestBranchTakesNoOtherBaseForOriginMain(t *testing.T) {
 	command(t, "update-ref", "refs/heads/main", "HEAD~1")
 	command(t, "update-ref", "refs/tags/main", "HEAD")
 	expect(t, 1, found, "branch")
+}
+
+const noCommit = "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"
+
+// Nobody may take a range without a commit for a clean change.
+func TestBranchSaysWhenItLookedAtNoCommit(t *testing.T) {
+	const clean = "check-forbidden-tokens: OK -- branch scan clean.\n"
+	repository(t)
+	declare(t, secret)
+	commit(t, "b.md", "clean\n", "chore: the tip of main")
+	command(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	expect(t, 0, noCommit, "branch", "--require-list")
+	expect(t, 0, noCommit, "branch", "--require-list", "--head", "HEAD~1") // main has moved on
+	command(t, "commit", "-q", "--allow-empty", "-m", "feat: a commit without a change")
+	expect(t, 0, clean, "branch", "--require-list")
+	expect(t, 0, noCommit, "branch", "--require-list", "--base", "HEAD")
 }
 
 // CI reads a change as data: it does not check the change out.
@@ -497,7 +514,7 @@ func TestNoOutputTellsOneListFromAnother(t *testing.T) {
 		{[]string{"tree"}, 1, found("tracked path 'docs/<redacted>' matches a forbidden token", "tracked docs/<redacted>:1 matches a forbidden token")},
 		{[]string{"file", body}, 1, found("BODY:1 matches a forbidden token")},
 		{[]string{"commit-msg", clean}, 0, "OK -- commit-msg scan clean.\n"},
-		{[]string{"branch", "--base", "HEAD"}, 0, "OK -- branch scan clean.\n"},
+		{[]string{"branch", "--base", "HEAD"}, 0, noCommit},
 		{[]string{"file", clean}, 0, "OK -- file scan clean.\n"},
 		{[]string{"staged", "--require-list", "--min-tokens", "99"}, 1, "the list of forbidden tokens is too short ($DOTFILES_FORBIDDEN_TOKENS)."},
 	} {
