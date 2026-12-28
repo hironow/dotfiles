@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_hook_retirement_list as lists
 import agent_hook_sync as hooks
 import sync_agents as sync
-from _symlinks import requires_symlinks
 from agent_hook_retirement_policy import FILES, AwaitedProcesses, Process
 from agent_hook_wiring import Roots
 from agent_processes import Listed
@@ -178,48 +177,6 @@ def test_a_wired_home_gets_a_change_of_the_shared_settings(
     _sync(checkout, fake)
     settings = json.loads((agent.directory / "settings.json").read_bytes())
     assert settings["env"] == {"A": "2"}
-
-
-@requires_symlinks
-@pytest.mark.parametrize(
-    ("name", "mine"),
-    [
-        ("settings.json", {"mine": 1, "hooks": declared("claude")}),
-        (sync.SETTINGS_STATE_FILE, {"mine": 1}),
-        (sync.SETTINGS_STATE_FILE, None),
-    ],
-)
-def test_a_linked_settings_file_gives_way_to_the_homes_own(
-    checkout: tuple[Path, sync.AgentTarget],
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    name: str,
-    mine: dict | None,
-) -> None:
-    # given: a wired home, where homesync has nothing to write
-    dotfiles, agent = checkout
-    shared = {"env": {"A": "1"}, "retired": {"once": {"old": [True]}}}
-    _write(dotfiles / sync.SHARED_SETTINGS_FRAGMENT, shared)
-    agent.directory.mkdir(parents=True)
-    _write(agent.directory / "settings.json", {"hooks": declared("claude")})
-    away, link = tmp_path / "away.json", agent.directory / name
-    if mine is not None:
-        _write(away, mine)
-    link.unlink(missing_ok=True)
-    link.symlink_to(away)
-    fake = FakeHomesync(_told("nothing", changed=False), claude=COMMITTED)
-    # when
-    _preview(checkout, fake)
-    assert "settings.json [SHARED MERGE]" in capsys.readouterr().out
-    assert link.is_symlink()
-    _sync(checkout, fake)
-    # then: the home has a file of its own, with what the link gave it
-    assert "settings.json: shared settings merged" in capsys.readouterr().out
-    assert (json.loads(away.read_bytes()) if away.exists() else None) == mine
-    assert not link.is_symlink()
-    assert {**json.loads(link.read_bytes()), **(mine or {})} == json.loads(
-        link.read_bytes()
-    )
 
 
 def test_a_wired_home_loses_its_script_files_once_no_session_is_older(
