@@ -1,10 +1,13 @@
 package doctor
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,15 +16,48 @@ import (
 	"github.com/hironow/dotfiles/tools/crypto-doctor/internal/host"
 )
 
+// plainFolder has no character with a meaning in ssh_config, in a glob or in an
+// expansion of ssh.
+var plainFolder = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
+
+// sshCommand is the only way to ssh in this file. The configuration names dir
+// without quotes, and an Include that ssh reads as a relative path is looked up
+// in the real ~/.ssh, so there is no command for a dir that is not plain. -G
+// prints the configuration and exits before ssh connects.
+func sshCommand(ctx context.Context, ssh, dir, file, name string) (*exec.Cmd, error) {
+	if !plainFolder.MatchString(dir) {
+		return nil, fmt.Errorf("ssh is not started: it could read an Include below %q as a path in the real ~/.ssh; set TMPDIR to a folder with a plain path", dir)
+	}
+	cmd := exec.CommandContext(ctx, ssh, "-v", "-G", "-F", file, name)
+	cmd.Env = []string{"HOME=" + dir, "LC_ALL=C"}
+	return cmd, nil
+}
+
+func TestSSHIsNotStartedForAFolderItCouldMisread(t *testing.T) {
+	const plain = "/var/folders/x1/T_-+.a/001"
+	if cmd, err := sshCommand(t.Context(), "ssh", plain, plain+"/config", "h"); err != nil || cmd == nil {
+		t.Errorf("a plain folder is refused: %v", err)
+	}
+	for _, dir := range []string{
+		"", "tmp/x", "~/x", "/tmp/a b", "/tmp/a\tb", "/tmp/a\nb", "/tmp/#a", "/tmp/a=b", `/tmp/a"b`, "/tmp/a'b", `/tmp/a\b`,
+		"/tmp/a*", "/tmp/a?", "/tmp/[a]", "/tmp/{a}", "/tmp/%d", "/tmp/${HOME}", "/tmp/日本",
+	} {
+		if cmd, err := sshCommand(t.Context(), "ssh", dir, dir+"/config", "h"); err == nil || cmd != nil {
+			t.Errorf("ssh would start with an Include below %q", dir)
+		}
+	}
+}
+
 // sshReads is the list of key exchanges that the real ssh takes for name when
-// file is its only configuration. -G prints the configuration and exits before
-// ssh connects. -v names each configuration file that ssh opens: one outside
-// dir fails the test.
+// file is its only configuration. -v names each configuration file that ssh
+// opens: one outside dir fails the test.
 func sshReads(t *testing.T, ssh, dir, file, name string) []string {
 	t.Helper()
+	cmd, err := sshCommand(t.Context(), ssh, dir, file, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stdout, stderr strings.Builder
-	cmd := exec.CommandContext(t.Context(), ssh, "-v", "-G", "-F", file, name)
-	cmd.Env = []string{"HOME=" + dir, "LC_ALL=C"}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("ssh -G -F %s %s: %v\n%s", file, name, err, stderr.String())
@@ -109,7 +145,7 @@ func TestTheRealSSHReadsTheSameKeyExchange(t *testing.T) {
 		{"the first value of a block is in its Include", "Host foo\nInclude DIR/inc/a\n" + p256 + "Host *\n" + p521, "Host *\n" + p384, ""},
 		{"tabs", "Host\tfoo\n\tKexAlgorithms\tecdh-sha2-nistp256\nHost\t*\n\tInclude\tDIR/inc/a\n", p384, ""},
 		{"a tab after Match", "Host foo\nMatch\tall\n" + p256, "", ""},
-		{"=", "Host=foo\nKexAlgorithms = ecdh-sha2-nistp256\nHost = *\nKexAlgorithms\t=\tecdh-sha2-nistp384\n", "", ""},
+		{"equals signs", "Host=foo\nKexAlgorithms = ecdh-sha2-nistp256\nHost = *\nKexAlgorithms\t=\tecdh-sha2-nistp384\n", "", ""},
 		{"double quotes", "Host \"foo\"\nKexAlgorithms \"^ecdh-sha2-nistp521\"\nHost \"*\"\nInclude \"DIR/my \\\"dir/a=b\"\n", p384, ""},
 		{"single quotes", "Host 'foo'\nKexAlgorithms '^ecdh-sha2-nistp521'\nHost '*'\nInclude 'DIR/my \"dir/a=b'\n", p384, ""},
 		{"a quoted keyword", "\"KexAlgorithms\" ecdh-sha2-nistp256\n", "", ""},
