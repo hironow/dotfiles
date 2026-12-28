@@ -164,6 +164,20 @@ func TestBranch(t *testing.T) {
 	expect(t, 2, "pass --base REF", "branch")
 }
 
+// CI reads a change as data: it does not check the change out.
+func TestBranchScansAHeadThatIsNotCheckedOut(t *testing.T) {
+	repository(t)
+	declare(t, secret)
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "a.md", secret+"\n", "feat: a")
+	added := command(t, "rev-parse", "HEAD")
+	command(t, "checkout", "-q", "main")
+	expect(t, 0, "OK", "branch")
+	expect(t, 1, "commit "+added[:12]+`, file "a.md": 1`, "branch", "--base", "main", "--head", added)
+	expect(t, 2, "rev-parse", "branch", "--head", "no-such-ref")
+	expect(t, 2, "rev-parse", "branch", "--head", "--all")
+}
+
 // A shallow clone lacks the commits behind its oldest ones. git shows such a
 // range without a word about them.
 func TestBranchNeedsEveryCommitOfTheRange(t *testing.T) {

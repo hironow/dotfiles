@@ -56,6 +56,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&gate.RequireList, "require-list", false, "fail when no token loads, instead of finding nothing")
 	flags.IntVar(&gate.MinTokens, "min-tokens", 0, "fail when the list holds fewer than `N` tokens")
 	base := flags.String("base", "", "branch: scan the commits that `REF` does not have, instead of those that origin/main or main does not have")
+	head := flags.String("head", "HEAD", "branch: scan up to `REF`, which need not be checked out")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil {
@@ -77,7 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	result, err := scan(mode, *base, flags.Args(), tokens)
+	result, err := scan(mode, *base, *head, flags.Args(), tokens)
 	if err != nil {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
@@ -141,14 +142,14 @@ func withoutPath(name string, err error) error {
 	return fmt.Errorf("cannot read the list of forbidden tokens (%s): %w", name, err)
 }
 
-func scan(mode, base string, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+func scan(mode, base, head string, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	switch mode {
 	case "staged":
 		return scanStaged(tokens)
 	case "commit-msg":
 		return scanMessage(files[0], tokens)
 	case "branch":
-		return scanBranch(base, tokens)
+		return scanBranch(base, head, tokens)
 	case "tree":
 		return scanTree(tokens)
 	}
@@ -184,8 +185,8 @@ func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error)
 	return tokens.Message(tokenscan.CommitMessage{Text: string(text), Editor: os.Getenv("GIT_EDITOR"), Config: config}), nil
 }
 
-func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
-	head, err := commitID("HEAD")
+func scanBranch(base, head string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	to, err := commitID(head)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
@@ -194,7 +195,7 @@ func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) 
 		return tokenscan.Result{}, err
 	}
 	log := func(args ...string) (string, error) {
-		return output(slices.Concat([]string{"log", "--no-show-signature"}, args, []string{from + ".." + head})...)
+		return output(slices.Concat([]string{"log", "--no-show-signature"}, args, []string{from + ".." + to})...)
 	}
 	// --text: a binary, or a file that .gitattributes takes out of the diffs, counts too.
 	// The combined diff of a merge ignores it, and git 2.98.0 cuts a line there at a NUL.
@@ -233,7 +234,7 @@ func branchBase(named string) (string, error) {
 		return commitID(named)
 	}
 	for _, ref := range []string{"origin/main", "main"} {
-		// An error means that the ref is not there: git itself works, or HEAD had no id.
+		// An error means that the ref is not there: git itself works, or the head had no id.
 		if id, err := commitID(ref); err == nil {
 			return id, nil
 		}
