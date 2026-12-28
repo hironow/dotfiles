@@ -385,6 +385,7 @@ class _SyncPlan:
     items: list[_SyncAction]
     deletions: list[_DeleteAction] = field(default_factory=list)
     kept: list[_DeleteAction] = field(default_factory=list)  # only in the home
+    refusal: str = ""  # why the run leaves the whole home as it is
 
 
 # --- Private helper functions ---
@@ -535,6 +536,21 @@ def _get_newest_mtime(path: Path) -> float:
         elif child.is_dir():
             newest = max(newest, _get_newest_mtime(child))
     return newest
+
+
+def _linked_folder(agent: AgentTarget, folder: Path) -> Path | None:
+    """The first symlink on the way from the home down to one of its folders.
+
+    Sync writes and deletes only in the home's own folders, never behind such a
+    link, wherever it leads: what is there is not the home's. The home itself
+    may be behind one.
+    """
+    place = agent.directory
+    for part in folder.relative_to(place).parts:
+        place /= part
+        if place.is_symlink():
+            return place
+    return None
 
 
 def _build_deletion_plan(
@@ -1608,6 +1624,21 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         plan = _build_sync_plan(dotfiles_dir, agent, placed)
+        linked = {
+            link.relative_to(agent.directory).as_posix()
+            for action in plan.items
+            if (link := _linked_folder(agent, action.target.parent))
+        }
+        if linked:
+            # Replacing the link would hide the files behind it from the home
+            refusal = (
+                f"{agent.name} stopped: {agent.directory} has a symlink where sync"
+                f" needs a folder of its own: {', '.join(sorted(linked))}. The home"
+                " stays as it is. Remove the link (the files that it leads to stay)"
+                " and sync again."
+            )
+            plans.append(_SyncPlan(agent, [], refusal=refusal))
+            continue
         target_only = [
             item
             for item in _detect_target_only_items(dotfiles_dir, agent, manifest)
@@ -1752,6 +1783,11 @@ def _print_plan(
 
     for plan in plans:
         print(f"\n📋 {plan.agent.name}: {plan.agent.directory}")
+
+        if plan.refusal:
+            print(f"  ⛔ {plan.refusal}")
+            has_changes = True
+            continue
 
         for action in plan.items:
             icon = "📁" if action.is_directory else "📄"
@@ -2208,13 +2244,13 @@ def sync_mode(
     if not (dotfiles_dir / BASE_FILE).exists():
         print(f"❌ Error: Base file not found: {dotfiles_dir / BASE_FILE}")
         sys.exit(1)
-    if not wired:
-        _sync_mode_files(
-            dotfiles_dir, auto_yes, agents, override=override, system=system
-        )
-        return
     selected_env = dict(os.environ if env is None else env)
     try:
+        if not wired:
+            _sync_mode_files(
+                dotfiles_dir, auto_yes, agents, override=override, system=system
+            )
+            return
         if system == "Windows":
             validate_hook_layers(dotfiles_dir, wired, system)
             with homesync.open_session(
@@ -2354,6 +2390,9 @@ def _sync_mode_files(
     stopped: list[str] = []
     finished: list[_SyncPlan] = []
     for plan in plans:
+        if plan.refusal:
+            stopped.append(plan.refusal)
+            continue
         print(f"\n📋 Processing {plan.agent.name}...")
 
         plan.agent.directory.mkdir(parents=True, exist_ok=True)

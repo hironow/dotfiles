@@ -1901,6 +1901,31 @@ def script_files(agent: sync.AgentTarget) -> list[str]:
     return sorted(path.name for path in (agent.directory / "hooks").glob("*"))
 
 
+def link_hooks_away(agent: sync.AgentTarget, tmp_path: Path) -> dict[Path, bytes]:
+    """The home's hooks/ leads to a folder with a person's own files."""
+    own = {tmp_path / "mine" / name: b"mine\n" for name in ("check.sh", "notes.txt")}
+    (tmp_path / "mine").mkdir()
+    for path, text in own.items():
+        path.write_bytes(text)
+    agent.directory.mkdir(parents=True)
+    (agent.directory / "hooks").symlink_to(tmp_path / "mine")
+    return own
+
+
+def test_no_script_is_placed_or_registered_behind_a_link(
+    workspace: tuple, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dotfiles, agent, _, _ = workspace
+    script_checkout(dotfiles)
+    own = link_hooks_away(agent, tmp_path)
+    with pytest.raises(SystemExit):
+        sync_of(workspace, capsys, available=False)
+    out = capsys.readouterr().out
+    assert "needs a folder of its own: hooks." in out and "[agent-hook: " not in out
+    assert not (agent.directory / "settings.json").exists()
+    assert {p: p.read_bytes() for p in (tmp_path / "mine").iterdir()} == own
+
+
 def test_a_claude_homes_script_files_go_after_the_sessions_that_name_them(
     workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
