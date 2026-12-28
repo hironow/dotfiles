@@ -1611,6 +1611,27 @@ def _retirement(
     return hook_session.retirement
 
 
+def _refusal(agent: AgentTarget, items: list[_SyncItem]) -> str:
+    """Why a sync leaves the whole home as it is; empty when it does not. It
+    comes before any comparison, which would read what is behind a link."""
+    linked = {
+        link.relative_to(agent.directory).as_posix()
+        for item in items
+        if (
+            link := _linked_folder(agent, (agent.directory / item.relative_path).parent)
+        )
+    }
+    if linked:
+        # Replacing the link would hide the files behind it from the home
+        return (
+            f"{agent.name} stopped: {agent.directory} has a symlink where sync"
+            f" needs a folder of its own: {', '.join(sorted(linked))}. The home"
+            " stays as it is. Remove the link (the files that it leads to stay)"
+            " and sync again."
+        )
+    return ""
+
+
 def _plan_agents(
     dotfiles_dir: Path,
     agents: list[AgentTarget],
@@ -1639,22 +1660,10 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         items = _items_for(dotfiles_dir, agent, placed)
-        plan = _SyncPlan(agent, [_plan_item(item, agent) for item in items])
-        linked = {
-            link.relative_to(agent.directory).as_posix()
-            for action in plan.items
-            if (link := _linked_folder(agent, action.target.parent))
-        }
-        if linked:
-            # Replacing the link would hide the files behind it from the home
-            refusal = (
-                f"{agent.name} stopped: {agent.directory} has a symlink where sync"
-                f" needs a folder of its own: {', '.join(sorted(linked))}. The home"
-                " stays as it is. Remove the link (the files that it leads to stay)"
-                " and sync again."
-            )
+        if refusal := _refusal(agent, items):
             plans.append(_SyncPlan(agent, [], refusal=refusal))
             continue
+        plan = _SyncPlan(agent, [_plan_item(item, agent) for item in items])
         target_only = [
             item
             for item in _detect_target_only_items(dotfiles_dir, agent, manifest)

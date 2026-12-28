@@ -301,6 +301,24 @@ def test_a_home_left_as_it_is_holds_up_no_other_and_is_synced_without_the_link(
 
 
 @requires_symlinks
+def test_what_is_behind_a_link_does_not_stop_the_other_homes(
+    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
+) -> None:
+    # given: behind the link, a folder has the name of a file that sync compares
+    (tmp_path / "away/agents/guide.md").mkdir(parents=True)
+    gemini.directory.mkdir()
+    (gemini.directory / "docs").symlink_to(tmp_path / "away", target_is_directory=True)
+    homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
+
+    # when
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+
+    # then
+    assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
+
+
+@requires_symlinks
 @pytest.mark.parametrize("home", [".", "home"])
 def test_a_home_may_itself_be_behind_a_link(
     tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget, home: str
