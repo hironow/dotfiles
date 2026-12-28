@@ -52,7 +52,14 @@ func TestTheHookRefusesWhatGitRecords(t *testing.T) {
 		{"a text line in the editor", standard, add(secret), nil, true, false},
 		{"a comment line that the editor keeps", standard, keep, edited(comment), false, false},
 		{"almost the scissors, in the editor", standard, keep, edited("feat: x\n\n# --- >8 ---\n" + secret), true, false},
-		{"the diff of --verbose", standard, keep, edited("feat: x", "--verbose"), false, false},
+		{"the diff of --verbose, which a hook does not see", standard, keep, edited("feat: x", "--verbose"), false, true},
+		{"the diff of commit.verbose", standard + " commit.verbose=true", keep, edited("feat: x"), false, false},
+		{"the same with whitespace", "commit.cleanup=whitespace commit.verbose=1", keep, edited("feat: x"), false, false},
+		{"the same with verbatim", "commit.cleanup=verbatim commit.verbose=yes", keep, edited("feat: x"), false, false},
+		{"a scissors line and no diff", standard, keep, edited(scissors), true, false},
+		{"the same with strip", "commit.cleanup=strip commit.verbose=false", keep, edited(scissors), true, false},
+		{"the same with whitespace, no diff", "commit.cleanup=whitespace commit.verbose=0", keep, edited(scissors), true, false},
+		{"the same with verbatim, no diff", "commit.cleanup=verbatim", keep, edited(scissors), true, false},
 		{"strip", "commit.cleanup=strip", keep, edited(comment), false, false},
 		{"whitespace", "commit.cleanup=whitespace", keep, edited(comment), true, false},
 		{"verbatim", "commit.cleanup=verbatim", keep, edited(comment), true, false},
@@ -65,7 +72,11 @@ func TestTheHookRefusesWhatGitRecords(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			command(t, "update-ref", "HEAD", base) // the change stays staged
-			args := append([]string{"-c", c.config, "-c", "core.editor=" + c.editor, "-c", "commit.template=" + template, "commit", "-q"}, c.args...)
+			var args []string
+			for _, setting := range append(strings.Fields(c.config), "core.editor="+c.editor, "commit.template="+template) {
+				args = append(args, "-c", setting)
+			}
+			args = append(append(args, "commit", "-q"), c.args...)
 			out, refused := exec.Command("git", args...).CombinedOutput()
 			if refused != nil {
 				if !strings.Contains(string(out), " matches forbidden token #1") {

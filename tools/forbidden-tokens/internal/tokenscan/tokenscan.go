@@ -351,28 +351,35 @@ type CommitMessage struct {
 	Config string // `git config --list -z`
 }
 
-// Message scans a message without what git takes out of it: after an editor,
-// that is the comment lines, which name the branch, and what is below the
-// scissors, which repeats the diff. The staged scan covers both.
+// Message scans a message without what the config says that git takes out of it
+// after an editor. The modes "default" and "strip" take out the comment lines,
+// which name the branch. The mode "scissors" takes out what is below the
+// scissors, and with commit.verbose every mode does: there the diff begins.
+// The staged scan covers both. All else is scanned.
 //
-// A hook does not see the options --cleanup and --verbose. The scan of the
-// branch reads the message that git recorded in the end.
+// A hook does not see the options --cleanup and --verbose. So it also scans
+// the diff of --verbose. The scan of the branch reads what git recorded in the
+// end.
 func (t Tokens) Message(m CommitMessage) Result {
-	comment, cleanup := "#", "default"
+	comment, cleanup, diff := "#", "default", false
 	for _, setting := range records(m.Config) {
 		switch name, value, _ := strings.Cut(setting, "\n"); name {
 		case "core.commentchar", "core.commentstring":
 			comment = value
 		case "commit.cleanup":
 			cleanup = value
+		case "commit.verbose":
+			level, _ := strconv.Atoi(value)
+			diff = level > 0 || slices.Contains([]string{"true", "yes", "on"}, strings.ToLower(value))
 		}
 	}
 	// With "auto", git chooses a character that the message does not use.
 	edited := m.Editor != ":" && comment != "" && !strings.EqualFold(comment, "auto")
 	uncommented := edited && (cleanup == "default" || cleanup == "strip")
+	cut := edited && (cleanup == "scissors" || diff)
 	var kept []string
 	for line := range strings.Lines(m.Text) {
-		if edited && line == comment+" ------------------------ >8 ------------------------\n" {
+		if cut && line == comment+" ------------------------ >8 ------------------------\n" {
 			break
 		}
 		if !uncommented || !strings.HasPrefix(line, comment) {
