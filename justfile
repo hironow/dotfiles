@@ -1515,10 +1515,10 @@ pre-commit:
 #
 # The two recipes `just ci` runs AND the two pre-commit hooks (hk.pkl) pass
 # FORBIDDEN_TOKEN_GATE, which makes a missing or empty list a FAILURE rather than
-# a skip: a commit-time hook that skipped silently is how a private identifier
-# reached `main` before (see #496). `--min-tokens` notices an entry being dropped.
-# Raise it, here and in hk.pkl, when the list grows; lowering it is a decision,
-# not a fix. A clone with no list cannot commit -- the deliberate price of the wall.
+# a skip: a hook that skips silently guards nothing. `--min-tokens` notices an
+# entry being dropped. Raise it, here and in hk.pkl, when the list grows; lowering
+# it is a decision, not a fix. A clone with no list cannot commit -- the deliberate
+# price of the wall.
 # ------------------------------
 
 FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"
@@ -1528,17 +1528,17 @@ FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"
 check-forbidden-tokens:
     DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . staged {{ FORBIDDEN_TOKEN_GATE }}
 
-# What EVERY commit of <base>..HEAD adds, its file names and its message: a later
-# commit cannot hide a token from this. The base is origin/main; override it with
+# What EVERY commit of <base>..HEAD adds, its file names, its message, its author
+# and its committer: a later commit cannot hide a token from this. The base is
+# refs/remotes/origin/main; override it with
 # `just check-forbidden-tokens-branch --base REF`.
-[doc('Scan what every commit of the branch adds, and its message')]
+[doc('Scan what every commit of the branch adds, its message and who made it')]
 [group('lint')]
 check-forbidden-tokens-branch *args:
     DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . branch {{ FORBIDDEN_TOKEN_GATE }} {{ args }}
 
 # The staged and branch scans read diffs, so neither can ever see a token that is
-# already committed -- this is the leg that keeps the tracked tree clean once it
-# has been cleaned.
+# already on the base -- this is the leg that reads the whole tracked tree.
 # Scan EVERY tracked blob and pathname at HEAD (about a second on this repo)
 [doc('Scan every tracked blob and pathname at HEAD')]
 [group('lint')]
