@@ -18,6 +18,7 @@
 package jobaudit
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -54,7 +55,9 @@ type Job struct {
 type Options struct {
 	// RecipeSteps names a job's recipe steps, by job name. Running is the span
 	// from the first named step to the last. Without a name, running is the
-	// job's longest own step (a guess that a long bootstrap can fool).
+	// job's longest own step (a guess that a long bootstrap can fool). A name
+	// covers the job in every workflow, so the caller need not know which
+	// workflow calls it; Row.Missing shows where the job has no such step.
 	RecipeSteps map[string][]string
 }
 
@@ -177,15 +180,16 @@ func Percentile(values []float64, p float64) float64 {
 	return sorted[rank-1]
 }
 
-// Row is one job's summary over many runs.
+// Row is the summary of one job of one workflow over many runs.
 type Row struct {
-	Job     string
-	Samples int
-	Waiting [2]float64 // p50, p95
-	Setup   [2]float64
-	Running [2]float64
-	After   [2]float64
-	Total   [2]float64
+	Job      string
+	Workflow string // the workflow file, such as "unit-test.yaml"
+	Samples  int
+	Waiting  [2]float64 // p50, p95
+	Setup    [2]float64
+	Running  [2]float64
+	After    [2]float64
+	Total    [2]float64
 	// RunnerSeconds is the sum of Total over all samples.
 	RunnerSeconds float64
 	// RecipeStep is the step counted as running, in most samples, and Agree
@@ -207,33 +211,36 @@ func finished(conclusion string) bool {
 	return false
 }
 
-// Summarize groups jobs by name and reports p50 and p95 per phase. Only jobs
-// that finished count (see finished). Each run attempt is its own sample.
+// Summarize groups jobs by workflow and name and reports p50 and p95 per phase:
+// two workflows can each have a "build" that does other work. Only jobs that
+// finished count (see finished). Each run attempt is its own sample.
 func Summarize(jobs []Job, opt Options) []Row {
-	groups := map[string][]Parts{}
-	steps := map[string]map[string]int{}
-	missed := map[string]int{}
-	var order []string
+	type key struct{ workflow, name string }
+	groups := map[key][]Parts{}
+	steps := map[key]map[string]int{}
+	missed := map[key]int{}
+	var order []key
 	for _, j := range jobs {
 		if !finished(j.Conclusion) {
 			continue
 		}
-		if _, ok := groups[j.Name]; !ok {
-			order = append(order, j.Name)
-			steps[j.Name] = map[string]int{}
+		k := key{j.Workflow, j.Name}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+			steps[k] = map[string]int{}
 		}
 		p, step, missing := split(j, opt.RecipeSteps[j.Name])
-		groups[j.Name] = append(groups[j.Name], p)
-		steps[j.Name][step]++
+		groups[k] = append(groups[k], p)
+		steps[k][step]++
 		if missing {
-			missed[j.Name]++
+			missed[k]++
 		}
 	}
 	rows := make([]Row, 0, len(order))
-	for _, name := range order {
-		parts := groups[name]
-		step := mostCommon(steps[name])
-		row := Row{Job: name, Samples: len(parts), RecipeStep: step, Agree: steps[name][step], Missing: missed[name]}
+	for _, k := range order {
+		parts := groups[k]
+		step := mostCommon(steps[k])
+		row := Row{Job: k.name, Workflow: k.workflow, Samples: len(parts), RecipeStep: step, Agree: steps[k][step], Missing: missed[k]}
 		pick := func(f func(Parts) float64) [2]float64 {
 			values := make([]float64, len(parts))
 			for i, p := range parts {
@@ -258,7 +265,7 @@ func Summarize(jobs []Job, opt Options) []Row {
 		case a.Total[1] < b.Total[1]:
 			return 1
 		}
-		return strings.Compare(a.Job, b.Job)
+		return cmp.Or(strings.Compare(a.Job, b.Job), strings.Compare(a.Workflow, b.Workflow))
 	})
 	return rows
 }
@@ -278,8 +285,8 @@ func mostCommon(counts map[string]int) string {
 func Render(rows []Row) string {
 	var b []byte
 	for _, r := range rows {
-		b = fmt.Appendf(b, "%s\n  n=%d  waiting %s  setup %s  running %s  after %s  total %s  runner seconds %.0f  running = %q (%d of %d)",
-			r.Job, r.Samples, pair(r.Waiting), pair(r.Setup), pair(r.Running), pair(r.After), pair(r.Total), r.RunnerSeconds, r.RecipeStep, r.Agree, r.Samples)
+		b = fmt.Appendf(b, "%s  [%s]\n  n=%d  waiting %s  setup %s  running %s  after %s  total %s  runner seconds %.0f  running = %q (%d of %d)",
+			r.Job, r.Workflow, r.Samples, pair(r.Waiting), pair(r.Setup), pair(r.Running), pair(r.After), pair(r.Total), r.RunnerSeconds, r.RecipeStep, r.Agree, r.Samples)
 		if r.Missing > 0 {
 			b = fmt.Appendf(b, "  named step missing in %d of %d", r.Missing, r.Samples)
 		}

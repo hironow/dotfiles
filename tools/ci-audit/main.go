@@ -59,7 +59,7 @@ func runJobs(ctx context.Context, args []string, stdout, stderr io.Writer, api g
 	branch := flags.String("branch", "", "read only the runs of this branch")
 	event := flags.String("event", "", "read only the runs this event started (push, pull_request, ...)")
 	var recipeSteps listFlag
-	flags.Var(&recipeSteps, "recipe-step", "JOB=STEP: count STEP as JOB's running step; repeat for a job with several, and running is the span from the first to the last")
+	flags.Var(&recipeSteps, "recipe-step", "JOB=STEP: count STEP as JOB's running step, in every WORKFLOW that has a job of that name; repeat for a job with several, and running is the span from the first to the last")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "usage: ci-audit jobs --repo OWNER/REPO [options] WORKFLOW... (read-only)")
 		flags.PrintDefaults()

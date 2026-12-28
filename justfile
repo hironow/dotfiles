@@ -389,9 +389,10 @@ jev *args: jev-build
 # used. Waiting is a job's started time minus its created time, so a
 # job that `needs` another is not charged for the wait. The report names the
 # step it counted as running; --recipe-step "JOB=STEP" names it where the
-# longest step is not the recipe. Reads GitHub through the `gh` CLI (log in
-# first). Without a workflow file it reads the commit queue, whose run holds the
-# jobs of every check, and what runs on main after a land.
+# longest step is not the recipe, for the jobs of that name in every workflow
+# read. Reads GitHub through the `gh` CLI (log in first). Without a workflow
+# file it reads the commit queue, whose run holds the jobs of every check, and
+# what runs on main after a land.
 #   just ci-audit                            # last 150 runs of each
 #   just ci-audit --runs 50 tbd-queue.yaml   # what a change waits for
 # Where CI time goes, per job and per push, at p50 and p95
@@ -402,7 +403,7 @@ jev *args: jev-build
 ci-audit *args:
     set -euo pipefail
     args=("$@")
-    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just ci-audit [--repo OWNER/REPO] [--runs N] [--event E] [--branch B] [--recipe-step JOB=STEP] [WORKFLOW.yaml...] (read-only)'; exit 0 ;; esac
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just ci-audit [--repo OWNER/REPO] [--runs N] [--event E] [--branch B] [--recipe-step JOB=STEP] [WORKFLOW.yaml...] (read-only)' '  --recipe-step names the running step of JOB in every workflow that has a job of that name'; exit 0 ;; esac
     named=0 steps=0 explicit_repo=0
     for a in "${args[@]}"; do
       case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; --repo|--repo=*) explicit_repo=1 ;; esac

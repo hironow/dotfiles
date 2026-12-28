@@ -1,6 +1,7 @@
 package jobaudit_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,72 @@ func TestSummarizeGroupsByJobNameAndReadsEachAttemptOnItsOwn(t *testing.T) {
 	}
 	if dev == nil || dev.Samples != 2 {
 		t.Fatalf("the dev container row must hold 2 samples (two attempts), got %+v", dev)
+	}
+}
+
+// timed is a job of one workflow whose steps are these.
+func timed(workflow, name string, steps ...jobaudit.Step) jobaudit.Job {
+	return jobaudit.Job{
+		Name: name, Workflow: workflow, Conclusion: "success",
+		Created: at(0), Started: at(0), Completed: steps[len(steps)-1].Completed, Steps: steps,
+	}
+}
+
+// The queue and what runs after a land both have a job named "build".
+func TestJobsOfDifferentWorkflowsStayApart(t *testing.T) {
+	queue := timed("tbd-queue.yaml", "build", step("Build", 0, 10))
+	trunk := timed("tbd-trunk.yaml", "build", step("Post-land build", 0, 1000))
+	rows := jobaudit.Summarize([]jobaudit.Job{queue, trunk, queue}, jobaudit.Options{})
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want one for each workflow", rows)
+	}
+	for i, want := range []struct {
+		workflow string
+		samples  int
+		total    float64
+		step     string
+	}{{"tbd-trunk.yaml", 1, 1000, "Post-land build"}, {"tbd-queue.yaml", 2, 10, "Build"}} {
+		r := rows[i]
+		if r.Job != "build" || r.Workflow != want.workflow || r.Samples != want.samples ||
+			r.Total != [2]float64{want.total, want.total} || r.RecipeStep != want.step || r.Agree != want.samples {
+			t.Errorf("row %d = %+v, want build of %+v", i, r, want)
+		}
+	}
+	out := jobaudit.Render(rows)
+	for _, want := range []string{"build  [tbd-queue.yaml]\n  n=2 ", "build  [tbd-trunk.yaml]\n  n=1 "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the table does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSummarizeOrdersEqualJobsByWorkflow(t *testing.T) {
+	a := timed("a.yaml", "build", step("Build", 0, 10))
+	b := timed("b.yaml", "build", step("Build", 0, 10))
+	for _, jobs := range [][]jobaudit.Job{{a, b}, {b, a}} {
+		rows := jobaudit.Summarize(jobs, jobaudit.Options{})
+		if len(rows) != 2 || rows[0].Workflow != "a.yaml" || rows[1].Workflow != "b.yaml" {
+			t.Errorf("first input %q: want a.yaml then b.yaml, got %+v", jobs[0].Workflow, rows)
+		}
+	}
+}
+
+// A recipe step belongs to a job name, whatever the workflow. The row of a job
+// that has no such step says so.
+func TestANamedRecipeStepCoversTheJobInEveryWorkflow(t *testing.T) {
+	jobs := []jobaudit.Job{
+		timed("a.yaml", "extras", step("Install", 0, 30), step("Corpora", 30, 40)),
+		timed("b.yaml", "extras", step("Install", 0, 20), step("Corpora", 20, 25)),
+		timed("c.yaml", "extras", step("Install", 0, 5)),
+	}
+	opt := jobaudit.Options{RecipeSteps: map[string][]string{"extras": {"Corpora"}}}
+	got := map[string][3]float64{}
+	for _, r := range jobaudit.Summarize(jobs, opt) {
+		got[r.Workflow] = [3]float64{r.Setup[0], r.Running[0], float64(r.Missing)}
+	}
+	want := map[string][3]float64{"a.yaml": {30, 10, 0}, "b.yaml": {20, 5, 0}, "c.yaml": {5, 0, 1}}
+	if !maps.Equal(got, want) {
+		t.Errorf("setup, running, missing = %v, want %v", got, want)
 	}
 }
 
