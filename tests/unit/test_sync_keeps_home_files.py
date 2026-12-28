@@ -260,6 +260,20 @@ def test_links_in_a_folder_item_give_way_and_what_they_lead_to_stays(
     assert _files(tmp_path / "away") == before and "own.md" not in said
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows deletes no read-only file")
+@pytest.mark.parametrize("item", ["agents/reviewer.md", "agents/pack/agent.md"])
+def test_a_read_only_copy_is_replaced(
+    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str], item: str
+) -> None:
+    source, copy = dotfiles / item, gemini.directory / item
+    source.chmod(0o444)
+    run("--yes", "g")
+    source.unlink()
+    _write(source, "newer\n")
+    run("--yes", "g")
+    assert copy.read_text(encoding="utf-8") == "newer\n"
+
+
 def _announced(preview: str) -> dict[tuple[str, str], str]:
     """What a preview says will happen, by home and item; no entry: it stays."""
     outcomes, home = {}, ""

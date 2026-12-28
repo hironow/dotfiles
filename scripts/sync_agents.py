@@ -727,9 +727,10 @@ def _detect_managed_dir_orphans(
 
 
 def _sync_file(source: Path, target: Path) -> None:
-    """Sync a single file."""
+    """Sync a single file. It replaces the home's: writing into that one would go
+    through a symlink, and fail when it is read-only."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    _drop_file_link(target)
+    target.unlink(missing_ok=True)
     shutil.copy2(source, target)
 
 
