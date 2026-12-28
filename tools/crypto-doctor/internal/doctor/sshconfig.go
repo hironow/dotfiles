@@ -105,11 +105,18 @@ func effective(value string, defaults []string) []string {
 // maxIncludeDepth is how deep Include is followed; ssh itself stops at 16.
 const maxIncludeDepth = 8
 
-// cfgLine is one setting line and the file it came from.
+// cfgLine is one setting line and the file it came from, or the edge of a file.
 type cfgLine struct {
 	key, value, file string
-	reset            bool // the start of the system file: back to the top level
+	edge             edge
 }
+
+type edge int
+
+const (
+	fileStart edge = iota + 1
+	fileEnd
+)
 
 // configReader reads the ssh_config files the way ssh does, splicing each
 // Include in place. It reads only; what it cannot read is recorded, with the
@@ -123,6 +130,14 @@ type configReader struct {
 
 func (r *configReader) skip(why string) {
 	r.unread[len(r.lines)] = append(r.unread[len(r.lines)], why)
+}
+
+// splice reads one file between its edges: a Host or Match block of a file
+// ends with that file.
+func (r *configReader) splice(file, base string, depth int) {
+	r.lines = append(r.lines, cfgLine{edge: fileStart})
+	r.read(file, base, depth)
+	r.lines = append(r.lines, cfgLine{edge: fileEnd})
 }
 
 func (r *configReader) read(file, base string, depth int) {
@@ -177,7 +192,7 @@ func (r *configReader) include(pattern, base string, depth int) {
 		return
 	}
 	if !strings.ContainsAny(name, "*?[") {
-		r.read(full, base, depth+1)
+		r.splice(full, base, depth+1)
 		return
 	}
 	names, err := r.in.ReadDir(path.Clean(dir))
@@ -195,15 +210,14 @@ func (r *configReader) include(pattern, base string, depth int) {
 			continue
 		}
 		if ok, _ := path.Match(name, n); ok {
-			r.read(path.Join(dir, n), base, depth+1)
+			r.splice(path.Join(dir, n), base, depth+1)
 		}
 	}
 }
 
 // sshConfig is what ssh would take for KexAlgorithms: the first value it
-// finds for every host (before any Host or Match line, or under "Host *" or
-// "Match all"), where it came from, what was not read before it, and the
-// host-specific values that take effect.
+// finds for every host, where it came from, what was not read before it, and
+// the host-specific values that take effect.
 type sshConfig struct {
 	hasGlobal   bool
 	value, from string
@@ -211,9 +225,34 @@ type sshConfig struct {
 	specific    []string
 }
 
+// block is the hosts that a setting is for.
+type block struct {
+	label string // the Host and Match lines that all have to match; "" is every host
+	set   bool   // KexAlgorithms has a value for them
+}
+
+// within is the block that a Host or Match line opens in a file whose Include
+// stands in outer: it can only narrow outer, and "Host *" and "Match all" do
+// not.
+func (l cfgLine) within(outer *block) *block {
+	label, everyHost := "Host "+l.value, l.value == "*"
+	if l.key == "match" {
+		label, everyHost = "Match "+l.value, strings.EqualFold(l.value, "all")
+	}
+	if everyHost {
+		return outer
+	}
+	if outer.label != "" {
+		label = outer.label + " and " + label
+	}
+	return &block{label: label, set: outer.set}
+}
+
 func judgeLines(r *configReader) sshConfig {
 	var c sshConfig
-	global, label, blockSet := true, "", false
+	// around is the blocks in which the files being read stand, innermost last.
+	around := []*block{{}}
+	cur := around[0]
 	for i := 0; i <= len(r.lines); i++ {
 		if !c.hasGlobal {
 			c.unread = append(c.unread, r.unread[i]...)
@@ -222,25 +261,21 @@ func judgeLines(r *configReader) sshConfig {
 			break
 		}
 		l := r.lines[i]
-		if l.reset {
-			global, blockSet = true, false
-			continue
-		}
-		switch l.key {
-		case "host":
-			global, blockSet, label = l.value == "*", false, "Host "+l.value
-		case "match":
-			global, blockSet, label = strings.EqualFold(l.value, "all"), false, "Match "+l.value
-		case "kexalgorithms":
-			switch {
-			case c.hasGlobal:
-				// ssh already has a value for every host: this one takes no effect.
-			case global:
-				c.hasGlobal, c.value, c.from = true, l.value, l.file
-			case !blockSet:
-				blockSet = true
-				c.specific = append(c.specific, label+": KexAlgorithms "+l.value)
-			}
+		last := len(around) - 1
+		switch {
+		case l.edge == fileStart:
+			around = append(around, cur)
+		case l.edge == fileEnd:
+			cur, around = around[last], around[:last]
+		case l.key == "host", l.key == "match":
+			cur = l.within(around[last])
+		case l.key != "kexalgorithms", c.hasGlobal, cur.set:
+			// Not a key exchange, or ssh already has a value: it takes no effect.
+		case cur.label == "":
+			c.hasGlobal, c.value, c.from = true, l.value, l.file
+		default:
+			cur.set = true
+			c.specific = append(c.specific, cur.label+": KexAlgorithms "+l.value)
 		}
 	}
 	return c
@@ -254,12 +289,11 @@ func sshConfigFindings(in host.Inspector, k sshKex) []Finding {
 	user := path.Join(in.Home(), ".ssh", "config")
 	system := in.SystemSSHConfig()
 	r := &configReader{in: in, unread: map[int][]string{}}
-	r.read(user, path.Join(in.Home(), ".ssh"), 0)
-	r.lines = append(r.lines, cfgLine{reset: true})
+	r.splice(user, path.Join(in.Home(), ".ssh"), 0)
 	if system == "" {
 		r.skip("the system ssh_config (its location is not known here)")
 	} else {
-		r.read(system, path.Dir(system), 0)
+		r.splice(system, path.Dir(system), 0)
 	}
 	c := judgeLines(r)
 	out := []Finding{judge(tilde(in.Home(), user), c, k, in.Home())}

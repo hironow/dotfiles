@@ -285,3 +285,39 @@ func TestAWarnFromAnIncludedFileSaysToWriteAboveTheInclude(t *testing.T) {
 		t.Errorf("the WARN does not say to write the line above the Include: %+v", f)
 	}
 }
+
+// ssh goes back to the block around an Include after each file it reads, and a
+// block in that file can only narrow the block around it.
+func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
+	const classical = "KexAlgorithms curve25519-sha256\n"
+	cases := []struct {
+		name, config, a, b string // ~/.ssh/config, ~/.ssh/config.d/a and /b
+		level              string
+		specific           string // what is named as set for some hosts only
+	}{
+		{"a Host block ends with its file", "Include config.d/*\n" + classical, "Host work\n", "", "WARN", ""},
+		{"a Match block ends with its file", "Include config.d/*\n" + classical, "Match user x\n", "", "WARN", ""},
+		{"it ends before the next file of the same Include", "Include config.d/*\n", "Host work\n", classical, "WARN", ""},
+		{"Host * in a Host block is for that host", "Host foo\nInclude config.d/*\n", "Host *\n" + classical, "", "OK", "Host foo: KexAlgorithms"},
+		{"Match all in a Host block is for that host", "Host foo\nInclude config.d/*\n", "Match all\n" + classical, "", "OK", "Host foo: KexAlgorithms"},
+		{"both blocks have to match", "Host foo*\nInclude config.d/*\n", "Host *bar\n" + classical, "", "OK", "Host foo* and Host *bar: KexAlgorithms"},
+		{"the block around the Include goes on after it", "Host foo\nInclude config.d/*\n" + classical, "Host bar\n", "", "OK", "Host foo: KexAlgorithms"},
+		{"the first value of the block wins inside the Include", "Host foo\nKexAlgorithms ecdh-sha2-nistp256\nInclude config.d/*\n", "Host bar\n" + classical, "", "OK", "Host foo: KexAlgorithms ecdh-sha2-nistp256. "},
+		{"the first value of the block wins after the Include", "Host foo\nInclude config.d/*\n" + classical, "Host *\nKexAlgorithms ecdh-sha2-nistp256\n", "", "OK", "Host foo: KexAlgorithms ecdh-sha2-nistp256. "},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := &fake.Inspector{OS: "linux", HomeDir: "/home/u", Files: map[string]string{
+				"/home/u/.ssh/config": c.config, "/home/u/.ssh/config.d/a": c.a, "/home/u/.ssh/config.d/b": c.b,
+			}, Cmds: map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10}}
+			fs := CollectSSH(context.Background(), m)
+			if f := userConfig(fs); f == nil || f.Level != c.level {
+				t.Errorf("for every host: %+v, want %s", f, c.level)
+			}
+			f := find(fs, "crypto-ssh-config", "These apply to those hosts only")
+			if (f != nil) != (c.specific != "") || f != nil && !strings.Contains(f.Detail, "~/.ssh/config: "+c.specific) {
+				t.Errorf("for some hosts: %+v, want %q", f, c.specific)
+			}
+		})
+	}
+}
