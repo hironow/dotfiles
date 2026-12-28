@@ -377,13 +377,18 @@ GIVEN += ["agents/pack/agent.md", "agents/pack/shared", "commands", "docs"]
 GIVEN += ["docs/agents", "docs/agents/guide.md"]
 OTHERS = ["agents/pack/own.md", "agents/retired.md", "docs/agents/retired.md"]
 IMPORTED = ["agents/new.md", "agents/new/more.md", "agents/pack/agent.md"]
+WRITTEN = ["agents/pack/shared", sync.MANIFEST_FILE]  # in dotfiles, by an import
 posix_user = pytest.mark.skipif(
     os.name == "nt" or os.geteuid() == 0, reason="needs POSIX, and not root"
 )
 CASES = [
     *[
         pytest.param(home, place, "symlink", marks=requires_symlinks)
-        for home, places in (("Two", GIVEN + OTHERS), ("One", IMPORTED))
+        for home, places in (
+            ("Two", GIVEN + OTHERS),
+            ("One", IMPORTED),
+            ("dotfiles", WRITTEN),
+        )
         for place in places
     ],
     *[("Two", place, "other kind") for place in GIVEN],
@@ -475,10 +480,16 @@ def test_a_link_of_the_homes_own_stops_only_a_run_that_would_delete_it(
     link = gemini.directory / "agents/mine"
     link.parent.mkdir(parents=True)
     link.symlink_to(tmp_path / "away")
+    sync.preview_mode(dotfiles, agents=[gemini])
     sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
     assert link.is_symlink() and (gemini.directory / "agents/reviewer.md").exists()
-    with pytest.raises(SystemExit):
-        sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini], override=True)
+    for run in (
+        partial(sync.sync_mode, auto_yes=True, override=True),
+        partial(sync.preview_mode, override=True),
+        sync.orphans_mode,  # lists what an override would delete
+    ):
+        with pytest.raises(SystemExit):
+            run(dotfiles, agents=[gemini])
     assert link.is_symlink()
 
 

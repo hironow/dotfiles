@@ -2276,6 +2276,20 @@ def test_a_link_in_a_wired_home_stops_the_run_before_agent_hook_is_asked(
     assert source.calls == [] and not roots.data.exists() and not roots.state.exists()
 
 
+def test_a_link_to_a_third_partys_hook_stops_no_run(
+    workspace: tuple, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # given: no sync ever deletes what an installer put in hooks/
+    agent = workspace[1]
+    script = agent.directory.parent / "herdr.py"
+    link = agent.directory / "hooks/herdr.py"
+    link.parent.mkdir(parents=True)
+    script.write_text("# installed by herdr\n", encoding="utf-8")
+    link.symlink_to(script)
+    sync_of(workspace, capsys)
+    assert link.is_symlink() and (agent.directory / "AGENTS.md").exists()
+
+
 @pytest.mark.skipif(
     os.name == "nt" or os.geteuid() == 0, reason="only POSIX denies it, but not to root"
 )
