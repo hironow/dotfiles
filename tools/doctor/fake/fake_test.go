@@ -136,6 +136,23 @@ func TestAPathGoesThroughALinkToAFolder(t *testing.T) {
 	}
 }
 
+func TestARemovalGoesThroughALinkOnTheWayAndNotThroughTheLastOne(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{"/opt/node/lib/x": "", "/opt/node/lib/y": ""})
+	files.Link("/m/20", "/opt/node")
+	if err := files.Remove("/m/20/lib/x"); err != nil {
+		t.Error(err)
+	}
+	if err := files.Remove("/m/20"); err != nil {
+		t.Error(err)
+	}
+	for name, want := range map[string]bool{"/opt/node/lib/x": false, "/opt/node/lib/y": true, "/m/20": false} {
+		if got, err := files.Stat(name); err != nil || got.Exists != want {
+			t.Errorf("Stat(%s) = %+v, %v; want it there = %v", name, got, err, want)
+		}
+	}
+}
+
 // The limit is the one of filepath.EvalSymlinks.
 func TestAPathGoesThroughAsManyLinksAsEvalSymlinksAllows(t *testing.T) {
 	t.Parallel()

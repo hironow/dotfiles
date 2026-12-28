@@ -150,10 +150,19 @@ func (f *Files) Target(name string) (string, error) {
 	return filepath.FromSlash(target), err
 }
 
+// place is where a path leads after every link on the way to its last name.
+func (f *Files) place(name string) (string, error) {
+	tidy := clean(name)
+	folder, err := f.follow(path.Dir(tidy), 0)
+	return path.Join(folder, path.Base(tidy)), err
+}
+
 func (f *Files) Remove(name string) error {
-	folder := clean(name)
+	folder, err := f.place(name)
+	if err != nil {
+		return err
+	}
 	delete(f.links, folder)
-	var err error
 	for other := range f.contents {
 		switch {
 		case other != folder && !strings.HasPrefix(other, folder+"/"):
