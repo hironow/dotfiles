@@ -138,8 +138,9 @@ func TestCollectGPGSaysWhenTheSigningKeyHasExpired(t *testing.T) {
 		m := gpgMachine()
 		m.Keyring = strings.NewReplacer("pub:u:4096", "pub:e:4096", "sub:u:4096", "sub:e:4096").Replace(keyring)
 		m.Cmds[host.GitSigningKey] = spec
-		if fs := CollectGPG(context.Background(), m); find(fs, "crypto-gpg-key", "not assessed") == nil {
-			t.Errorf("nothing is said about the expired signing key %s: %+v", spec, fs)
+		fs := CollectGPG(context.Background(), m)
+		if f := find(fs, "crypto-gpg-key", "not assessed"); f == nil || f.Level != "INFO" {
+			t.Errorf("no INFO about the expired signing key %s: %+v", spec, fs)
 		}
 	}
 }

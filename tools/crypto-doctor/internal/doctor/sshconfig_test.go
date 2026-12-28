@@ -323,8 +323,8 @@ func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
 				t.Errorf("for every host: %+v, want %s", f, c.level)
 			}
 			f := find(fs, "crypto-ssh-config", "These apply to those hosts only")
-			if (f != nil) != (c.specific != "") || f != nil && !strings.Contains(f.Detail, "~/.ssh/config: "+c.specific) {
-				t.Errorf("for some hosts: %+v, want %q", f, c.specific)
+			if (f != nil) != (c.specific != "") || f != nil && (f.Level != "INFO" || !strings.Contains(f.Detail, "~/.ssh/config: "+c.specific)) {
+				t.Errorf("for some hosts: %+v, want INFO %q", f, c.specific)
 			}
 		})
 	}
