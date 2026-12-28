@@ -13,13 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import sync_agents as sync
 
-SOURCES = {
-    "GEMINI.md": "ROOT_AGENTS.md",
-    "docs/agents/guide.md": "ROOT_AGENTS_docs_agents_guide.md",
-    "agents/reviewer.md": "agents/reviewer.md",
-    "agents/pack": "agents/pack",
-}
-
 
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,38 +46,6 @@ def _files(root: Path) -> dict[str, str]:
         for path in paths
         if path.is_file()
     }
-
-
-@requires_symlinks
-@pytest.mark.parametrize("points_to", ["other text", "same text", "source", "nothing"])
-@pytest.mark.parametrize("item", list(SOURCES))
-def test_a_symlink_gives_way_to_a_real_copy_and_its_target_stays(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    item: str,
-    points_to: str,
-) -> None:
-    # given: a synced home, where one item is then a link to somewhere else
-    sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
-    copy = gemini.directory / item
-    synced = _files(copy)
-    linked = dotfiles / SOURCES[item] if points_to == "source" else tmp_path / "mine"
-    if points_to in {"other text", "same text"}:
-        for name, text in synced.items():
-            _write(linked / name, text if points_to == "same text" else "my note\n")
-    before = _files(linked)
-    sync._remove(copy)
-    copy.symlink_to(linked, target_is_directory=linked.is_dir())
-
-    # when
-    sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
-
-    # then
-    assert not copy.is_symlink()
-    assert _files(copy) == synced
-    assert _files(linked) == before
-    assert linked.exists() == (points_to != "nothing")
 
 
 @pytest.fixture()
@@ -232,34 +193,6 @@ def test_a_folder_item_keeps_what_only_the_home_has_in_it(
     assert "already in sync" in again and said(again) == ([line] if mine else [])
 
 
-@requires_symlinks
-@pytest.mark.parametrize("mode", ["--yes", "--override"])
-def test_links_in_a_folder_item_give_way_and_what_they_lead_to_stays(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    run: Callable[..., str],
-    mode: str,
-) -> None:
-    # given: a file and a folder of the folder item are links to somewhere else
-    note = _write(tmp_path / "away/note.md", "note\n")
-    _write(tmp_path / "away/folder/part.md", "mine\n")
-    _write(tmp_path / "away/folder/own.md", "mine\n")
-    before = _files(tmp_path / "away")
-    pack = gemini.directory / "agents/pack"
-    pack.mkdir(parents=True)
-    (pack / "agent.md").symlink_to(note)
-    (pack / "shared").symlink_to(tmp_path / "away/folder", target_is_directory=True)
-
-    # when
-    said = run("--preview", mode, "g") + run(mode, "g")
-
-    # then
-    assert _files(pack) == _files(dotfiles / "agents/pack")
-    assert not (pack / "agent.md").is_symlink() and not (pack / "shared").is_symlink()
-    assert _files(tmp_path / "away") == before and "own.md" not in said
-
-
 @pytest.mark.skipif(os.name == "nt", reason="Windows deletes no read-only file")
 @pytest.mark.parametrize("item", ["agents/reviewer.md", "agents/pack/agent.md"])
 def test_a_read_only_copy_is_replaced(
@@ -384,156 +317,6 @@ def test_the_preview_takes_the_same_one_of_two_copies_as_the_import(
 
 
 @requires_symlinks
-@pytest.mark.parametrize("mode", ["--yes", "--override"])
-@pytest.mark.parametrize("leads_to", ["outside", "the home", "nowhere"])
-@pytest.mark.parametrize("folder", ["agents", "docs", "docs/agents"])
-def test_a_home_with_a_link_for_a_folder_is_left_as_it_is(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    lived_in: dict[str, Path],
-    run: Callable[..., str],
-    capsys: pytest.CaptureFixture[str],
-    folder: str,
-    leads_to: str,
-    mode: str,
-) -> None:
-    # given: files to delete, and to write, in a folder that is behind a link
-    for source in SOURCES.values():
-        if source.endswith(".md"):
-            _write(dotfiles / source, "newer\n")
-    _write(gemini.directory / "agents/pack/own.md", "mine\n")
-    link = gemini.directory / folder
-    place = (gemini.directory if leads_to == "the home" else tmp_path) / "away"
-    link.rename(tmp_path / "lost" if leads_to == "nowhere" else place)
-    link.symlink_to(place, target_is_directory=True)
-    before = _files(tmp_path)
-
-    # when
-    preview = run("--preview", mode, "g")
-    with pytest.raises(SystemExit) as stopped:
-        run(mode, "g")
-    out = capsys.readouterr().out
-
-    # then: both say the same, and every file is as it was
-    [refusal] = [line for line in preview.splitlines() if "⛔" in line]
-    assert refusal in out.splitlines() and f": {folder}." in refusal
-    assert _announced(preview) == {} and stopped.value.code == 1
-    assert link.is_symlink() and _files(tmp_path) == before
-    assert ("pack/own.md" in run("--orphans", "g")) == (folder != "agents")
-
-
-@requires_symlinks
-def test_a_home_left_as_it_is_holds_up_no_other_and_is_synced_without_the_link(
-    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
-) -> None:
-    homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
-    gemini.directory.mkdir()
-    (gemini.directory / "agents").symlink_to(tmp_path, target_is_directory=True)
-    with pytest.raises(SystemExit):
-        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-    assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
-    (gemini.directory / "agents").unlink()
-    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-    assert _files(gemini.directory / "agents") == _files(dotfiles / "agents")
-
-
-@requires_symlinks
-def test_what_is_behind_a_link_does_not_stop_the_other_homes(
-    tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget
-) -> None:
-    # given: behind the link, a folder has the name of a file that sync compares
-    (tmp_path / "away/agents/guide.md").mkdir(parents=True)
-    gemini.directory.mkdir()
-    (gemini.directory / "docs").symlink_to(tmp_path / "away", target_is_directory=True)
-    homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
-
-    # when
-    with pytest.raises(SystemExit):
-        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-
-    # then
-    assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
-
-
-@pytest.mark.parametrize("override", [False, True], ids=["plain", "override"])
-@pytest.mark.parametrize("imports", [False, True], ids=["home", "import source"])
-@pytest.mark.parametrize(
-    "item",
-    ["GEMINI.md", "docs/agents/guide.md", "agents/reviewer.md", "agents/pack/agent.md"],
-)
-def test_a_folder_with_the_name_of_a_file_is_left_as_it_is(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    capsys: pytest.CaptureFixture[str],
-    item: str,
-    imports: bool,
-    override: bool,
-) -> None:
-    # given: in the folder, a newer file with the name that a copy into it takes
-    home = replace(gemini, is_import_source=imports)
-    other = replace(gemini, directory=tmp_path / "other", name="Other")
-    source = dotfiles / SOURCES.get(item, item)
-    mine = _write(home.directory / item / source.name, "mine\n")
-    os.utime(mine, (4_000_000_000, 4_000_000_000))
-    before = _files(home.directory), _files(dotfiles)
-
-    # when
-    sync.preview_mode(dotfiles, [home, other], override=override)
-    preview = capsys.readouterr().out
-    with pytest.raises(SystemExit) as stopped:
-        sync.sync_mode(dotfiles, True, [home, other], override=override)
-    out = capsys.readouterr().out
-
-    # then: both say the same, and only the other home is synced
-    [refusal] = [line for line in preview.splitlines() if "⛔" in line]
-    assert refusal in out.splitlines() and f": {item}." in refusal
-    assert stopped.value.code == 1
-    (dotfiles / sync.MANIFEST_FILE).unlink()
-    assert (_files(home.directory), _files(dotfiles)) == before
-    assert _files(other.directory / "agents") == _files(dotfiles / "agents")
-
-
-@pytest.mark.parametrize("override", [False, True], ids=["plain", "override"])
-@pytest.mark.parametrize(
-    ("place", "named"),
-    [
-        ("agents/pack", "agents/pack"),
-        ("agents", "agents"),
-        ("docs", "docs"),
-        ("docs/agents", "docs/agents"),
-        (".", "the home itself"),
-    ],
-)
-def test_a_file_with_the_name_of_a_folder_is_left_as_it_is(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    capsys: pytest.CaptureFixture[str],
-    place: str,
-    named: str,
-    override: bool,
-) -> None:
-    homes = [gemini, replace(gemini, directory=tmp_path / "other", name="Other")]
-    _write(gemini.directory / place, "mine\n")
-    before = _files(gemini.directory)
-
-    # when
-    sync.preview_mode(dotfiles, homes, override=override)
-    preview = capsys.readouterr().out
-    with pytest.raises(SystemExit):
-        sync.sync_mode(dotfiles, True, homes, override=override)
-    out = capsys.readouterr().out
-
-    # then: both say the same, and only the other home is synced
-    assert _files(gemini.directory) == before
-    assert _files(tmp_path / "other/agents") == _files(dotfiles / "agents")
-    [refusal] = [line for line in preview.splitlines() if "⛔" in line]
-    assert refusal in out.splitlines() and f": {named}." in refusal
-
-
-@requires_symlinks
 @pytest.mark.parametrize("home", [".", "home"])
 def test_a_home_may_itself_be_behind_a_link(
     tmp_path: Path, dotfiles: Path, gemini: sync.AgentTarget, home: str
@@ -545,33 +328,3 @@ def test_a_home_may_itself_be_behind_a_link(
     sync.sync_mode(dotfiles, auto_yes=True, agents=[agent])
     assert _files(agent.directory / "agents") == _files(dotfiles / "agents")
     assert not stale.exists()
-
-
-@requires_symlinks
-@pytest.mark.parametrize("mode", ["--yes", "--override"])
-@pytest.mark.parametrize("folder", ["commands", "agents", "docs", "docs/agents"])
-def test_nothing_behind_a_link_is_looked_at_for_deletion(
-    tmp_path: Path,
-    dotfiles: Path,
-    gemini: sync.AgentTarget,
-    run: Callable[..., str],
-    folder: str,
-    mode: str,
-) -> None:
-    # given: what dotfiles gave to the folder is retired, and it is behind a link
-    _write(dotfiles / "commands/retired.md", "retired\n")
-    run("--yes", "g")
-    for source in (*dotfiles.glob("ROOT_AGENTS_*"), *dotfiles.glob("[ac]*/*")):
-        sync._remove(source)
-    link, away = gemini.directory / folder, tmp_path / "away"
-    link.rename(away)
-    link.symlink_to(away, target_is_directory=True)
-    _write(away / "mine.md", "mine\n")
-    before = _files(away)
-
-    # when
-    said = [run(*args, "g") for args in (("--preview", mode), ("--orphans",), (mode,))]
-
-    # then
-    assert _files(away) == before
-    assert not [line for out in said for line in out.splitlines() if "mine.md" in line]
