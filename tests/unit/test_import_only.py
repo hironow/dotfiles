@@ -314,7 +314,8 @@ def test_a_symlink_stops_the_import_and_no_edit_is_lost(
     (home / link).parent.mkdir(parents=True, exist_ok=True)
     leads_to = tmp_path / "secret" if real == home else real / link
     (home / link).symlink_to(leads_to, target_is_directory=real != home)
-    agents = [AgentTarget(home, name="A", key="a", is_import_source=True)]
+    is_source = "import" not in mode  # an import alone takes from any home
+    agents = [AgentTarget(home, name="A", key="a", is_import_source=is_source)]
 
     # when
     with pytest.raises(SystemExit) as stopped:
