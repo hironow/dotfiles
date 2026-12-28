@@ -277,6 +277,10 @@ func TestJobsLeavesOutAPushWithARunThatWasNotRead(t *testing.T) {
 	if !strings.Contains(out, "pushes n=1") || !strings.Contains(out, "1 with a run that was not read") {
 		t.Fatalf("want push two only, and push one left out:\n%s", out)
 	}
+	// The counts are the same when the wrong push of the two is left out.
+	if !strings.Contains(out, "  two pull_request ") || strings.Contains(out, "  one pull_request ") {
+		t.Fatalf("want the row of push two, and none of push one:\n%s", out)
+	}
 }
 
 func TestUnknownCommandIsAUsageError(t *testing.T) {
