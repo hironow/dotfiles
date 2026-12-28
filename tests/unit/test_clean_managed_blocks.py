@@ -1,118 +1,137 @@
-r"""`just clean` must actually remove the deploy-managed blocks (ADR 0022/0024/
-0031/0033).
+"""`just clean` removes the blocks that `just deploy` wrote, and no other line.
 
-Found live (2026-08-20): every managed-block removal in clean.sh used
-`sed -i '\#ADDR>>>/,/ADDR<<</d'` — a `\#` custom address delimiter that is
-then closed with `/` instead of `#`. GNU sed rejects the expression
-("unknown command: `<'"), so `just clean` aborted mid-run on any host whose
-$PROFILE carries a managed block: the config files before the sed were
-removed, everything after it was not, and the recipe exited non-zero.
-
-These tests run every `sed -i` expression from clean.sh against a synthetic
-profile, so the next delimiter slip fails CI instead of a live clean.
+ADR 0022/0024/0031/0033. Found live (2026-08-20): GNU sed refused every
+removal in clean.sh ("unknown command: `<'"), so `just clean` stopped half-way
+on each host whose $PROFILE carries a managed block. Each test here runs the
+whole script in a throw-away HOME, with a fake `uname` that picks its branch.
 """
 
 from __future__ import annotations
 
-import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from _bash_hook import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
-CLEAN = ROOT / "scripts" / "clean.sh"
-BASH = shutil.which("bash") or "/bin/bash"
+BASH = resolve_bash()
 
+PROFILE = "OneDrive/ドキュメント/PowerShell/profile.ps1"
+LEGACY_PROFILE = "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
 
-def _gnu_sed() -> str | None:
-    """The managed-block seds run under Git Bash (GNU sed); executing them
-    with BSD sed on macOS fails on `-i '<expr>'` (BSD reads the expression
-    as a backup suffix). Resolve a GNU sed or signal a skip."""
-    for candidate in ("sed", "gsed"):
-        exe = shutil.which(candidate)
-        if not exe:
-            continue
-        probe = subprocess.run(
-            [exe, "--version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            encoding="utf-8",
-            errors="replace",
-        )
-        if probe.returncode == 0 and "GNU sed" in probe.stdout:
-            return exe
-    return None
+# Three hosts: what `uname -s` says, and which block each file holds. One run
+# of clean.sh for each, and together all six blocks that it removes.
+HOSTS = {
+    "windows": (
+        "MINGW64_NT-10.0-26100",
+        {
+            PROFILE: "starship init",
+            LEGACY_PROFILE: "mise activate",
+            ".gitconfig": "git aliases include",
+        },
+    ),
+    "windows-too": (
+        "MINGW64_NT-10.0-26100",
+        {PROFILE: "mise node corepack", LEGACY_PROFILE: "Jev launchers"},
+    ),
+    "unix": ("Linux", {".zprofile": "login PATH"}),
+}
 
+END = "# <<< end dotfiles managed block <<<"
+OTHER = "# >>> dotfiles managed block: other >>>"
 
-GNU_SED = _gnu_sed()
+# The lines of a file; clean must delete those that start with "-". {begin} is
+# the begin marker of the block that clean looks for in that file.
+CASES = {
+    "one-block": ["own 1", "", "-{begin}", "-payload", "-" + END, "own 2"],
+    "nothing-but-the-block": ["-{begin}", "-payload", "-" + END],
+    "two-blocks-of-the-name": [
+        *("own 1", "-{begin}", "-payload", "-" + END),
+        *("own 2", "-{begin}", "-payload", "-" + END, "own 3"),
+    ],
+    "another-block-right-after": [
+        *("-{begin}", "-payload", "-" + END),
+        *(OTHER, "payload", END, "own"),
+    ],
+    "another-block-right-before": [
+        *("own", OTHER, "payload", END),
+        *("-{begin}", "-payload", "-" + END),
+    ],
+}
 
-
-def _sed_invocations() -> list[str]:
-    """Every managed-block `sed -i` line, with the shell variable that names
-    the target file normalized to `$target`."""
-    lines = []
-    for line in CLEAN.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped.startswith("sed -i"):
-            lines.append(re.sub(r'"\$\w+"\s*$', '"$target"', stripped))
-    return lines
-
-
-@pytest.mark.skipif(
+pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
-    reason=(
-        "native Windows: bare `bash` resolves to System32 (WSL) bash, which "
-        "cannot read the drive-lettered fixture path; runs on Linux/WSL/CI "
-        "(the live `just clean`/`just deploy` roundtrip covers Windows)"
-    ),
+    reason="runs both branches of clean.sh on POSIX through a fake uname",
 )
-@pytest.mark.skipif(
-    GNU_SED is None,
-    reason=(
-        "no GNU sed on this host (macOS BSD sed); the expressions target "
-        "Git Bash's GNU sed and are gated on Linux CI"
-    ),
-)
-@pytest.mark.parametrize("sed_line", _sed_invocations())
-def test_managed_block_sed_removes_the_block(sed_line: str, tmp_path: Path) -> None:
-    """Each expression must (a) be valid sed at all and (b) delete exactly the
-    managed block, leaving user content on both sides untouched."""
-    # Reconstruct the start marker this sed targets from its own address.
-    m = re.search(r"managed block: ([^>]+?) ?>>>", sed_line)
-    assert m is not None, f"cannot find a start marker in: {sed_line!r}"
-    start = f"# >>> dotfiles managed block: {m.group(1).strip()} >>>"
-    end = "# <<< end dotfiles managed block <<<"
 
-    target = tmp_path / "profile.ps1"
-    target.write_text(
-        f"user line above\n{start}\nmanaged payload\n{end}\nuser line below\n",
-        encoding="utf-8",
-    )
 
-    # Substitute the resolved GNU sed (e.g. Homebrew's gsed) for the bare
-    # `sed` the script line names.
-    assert GNU_SED is not None  # skipif guards this
-    gnu_line = sed_line.replace("sed -i", f'"{GNU_SED}" -i', 1)
-    proc = subprocess.run(
-        [BASH, "-c", f'target="{target.as_posix()}"; {gnu_line}'],
+def _throw_away(home: Path) -> Path:
+    """`home`, unless it is, or holds, the real home: clean.sh deletes there."""
+    if Path.home().resolve().is_relative_to(home.resolve()):
+        raise ValueError(f"refusing to clean the real home {home}")
+    return home
+
+
+def test_the_real_home_is_refused() -> None:
+    for home in (Path.home(), Path.home().parent):
+        with pytest.raises(ValueError, match="real home"):
+            _throw_away(home)
+
+
+def _stub(tmp_path: Path, name: str, body: str) -> None:
+    stub = tmp_path / "bin" / name
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text("#!/bin/sh\n" + body, encoding="utf-8", newline="\n")
+    stub.chmod(0o755)
+
+
+def _clean(tmp_path: Path, uname: str) -> subprocess.CompletedProcess[str]:
+    home = _throw_away(tmp_path / "home")
+    _stub(tmp_path, "uname", f"echo {uname}\n")
+    if sys.platform == "darwin":
+        # Git Bash ships GNU sed; macOS's BSD sed takes `-i ''`.
+        _stub(
+            tmp_path,
+            "sed",
+            'if [ "$1" = "-i" ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\n'
+            'exec /usr/bin/sed "$@"\n',
+        )
+    return subprocess.run(
+        [BASH, str(ROOT / "scripts/clean.sh")],
         capture_output=True,
         text=True,
-        check=False,
         encoding="utf-8",
         errors="replace",
-    )
-    assert proc.returncode == 0, (
-        f"sed expression is not valid sed: {sed_line!r}\n{proc.stderr}"
+        env={
+            "HOME": home.as_posix(),
+            "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin",
+            "DOTFILES_PS_PROFILE": (home / PROFILE).as_posix(),
+        },
+        check=False,
     )
 
-    remaining = target.read_text(encoding="utf-8")
-    assert start not in remaining and "managed payload" not in remaining, (
-        f"block not removed by: {sed_line!r}"
-    )
-    assert "user line above" in remaining and "user line below" in remaining, (
-        f"user content clobbered by: {sed_line!r}"
-    )
+
+def _seed(path: Path, lines: list[str], name: str) -> bytes:
+    """Write the lines into `path`; returns what clean must leave there."""
+    begin = f"# >>> dotfiles managed block: {name} >>>"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    texts = [line.replace("{begin}", begin) + "\n" for line in lines]
+    path.write_bytes("".join(text.removeprefix("-") for text in texts).encode())
+    return "".join(text for text in texts if not text.startswith("-")).encode()
+
+
+@pytest.mark.parametrize("host", HOSTS)
+@pytest.mark.parametrize("case", CASES)
+def test_clean_takes_only_the_managed_blocks(
+    tmp_path: Path, host: str, case: str
+) -> None:
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    left = {rel: _seed(home / rel, CASES[case], name) for rel, name in blocks.items()}
+
+    done = _clean(tmp_path, uname)
+
+    assert done.returncode == 0, done.stderr
+    assert {rel: (home / rel).read_bytes() for rel in blocks} == left
