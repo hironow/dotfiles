@@ -7,7 +7,7 @@ main.go	run	len(args) > 0	branch	CLI usage: without an operand the mode is empty
 main.go	run	len(tokens) == 0	branch	Only words the message: a clean scan without a list says that it was skipped.
 main.go	run	refusal != ""	branch	Exit status: the core decided whether the gate refuses; the shell turns a refusal into 1.
 main.go	run	report != ""	branch	Exit status: the core decided the findings; the shell turns a report into 1.
-main.go	run	result.Report(list, tokens)	pingpong	The report needs the scan's result, and the scan needs the tokens that were read first.
+main.go	run	result.Report()	pingpong	The report needs the scan's result, and the scan needs the tokens that were read first.
 main.go	scan	switch mode	switch	CLI routing: each mode reads other inputs; the core's Accepts already refused an unknown mode.
 main.go	scanFiles	tokens.File(name, string(text))	pingpong	One file is read and scanned at a time, so a large argument list never sits in memory at once.
 main.go	scanStaged	os.Getenv("DOTFILES_ALLOW_BINARY") == "1"	branch	Reads the documented override from the environment; the core decides what it allows.

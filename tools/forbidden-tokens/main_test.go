@@ -13,14 +13,15 @@ import (
 // it.
 const secret = "zz-synthetic-alpha"
 
-// repository makes a repository with one clean commit on main, and works in
-// it. No test reads the operator's token list or git config.
+// repository makes a repository with one clean commit on main and works in it. No
+// test reads the operator's token list or git config.
 func repository(t *testing.T) {
 	t.Helper()
-	home := t.TempDir()
+	home, root := t.TempDir(), t.TempDir()
+	config := write(t, filepath.Join(home, "gitconfig"), "")
 	for name, value := range map[string]string{
 		"HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": "", "DOTFILES_FORBIDDEN_TOKENS": "", "DOTFILES_ALLOW_BINARY": "",
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_SYSTEM": config,
 	} {
 		t.Setenv(name, value)
 	}
@@ -29,7 +30,7 @@ func repository(t *testing.T) {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
-	t.Chdir(t.TempDir())
+	t.Chdir(root)
 	command(t, "init", "-q", "-b", "main")
 	command(t, "config", "user.email", "test@example.invalid")
 	command(t, "config", "user.name", "Test")
@@ -148,9 +149,9 @@ func TestBranch(t *testing.T) {
 	commit(t, "a.md", "clean\n", "feat: clean")
 	declare(t, secret)
 	expect(t, 0, "OK -- branch", "branch")
-	commit(t, "b.md", secret+"\n", "feat: touch\n\nbody "+secret)
-	expect(t, 1, "branch added line b.md:1 matches", "branch")
-	expect(t, 1, "commit message of "+command(t, "rev-parse", "HEAD")[:12]+" line 3 matches", "branch", "--base", "main")
+	commit(t, "dir/a b.md", secret+"\nclean\n"+secret+"\n", "feat: touch\n\nbody "+secret)
+	expect(t, 1, "commit "+head(t)+`, file "dir/a b.md": 2`+"\n", "branch")
+	expect(t, 1, "commit "+head(t)+", message: 1\n", "branch", "--base", "main")
 	expect(t, 0, "OK", "branch", "--base", "HEAD")
 	expect(t, 2, "rev-parse", "branch", "--base", "no-such-ref")
 
@@ -160,6 +161,71 @@ func TestBranch(t *testing.T) {
 	command(t, "update-ref", "-d", "refs/remotes/origin/main")
 	command(t, "branch", "-q", "-D", "main")
 	expect(t, 0, "branch scan skipped", "branch")
+}
+
+func head(t *testing.T) string {
+	t.Helper()
+	return command(t, "rev-parse", "HEAD")[:12]
+}
+
+// What one commit adds stays public when a later one takes it out again.
+func TestBranchScansEveryCommitNotOnlyTheEnds(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		add        func(t *testing.T)
+		remove     []string
+	}{
+		{"a line", `file "a.md": 1`, func(t *testing.T) { commit(t, "a.md", secret+"\n", "feat: a") }, []string{"rm", "-q", "a.md"}},
+		{"a file name", `file "x/<redacted>": 1`, func(t *testing.T) { commit(t, "x/b-"+secret+".md", "", "feat: a") }, []string{"rm", "-q", "-r", "x"}},
+		{"a new name for an old file", `file "<redacted>": 1`, func(t *testing.T) {
+			command(t, "mv", "README.md", secret+".md")
+			command(t, "commit", "-q", "-m", "feat: a")
+		}, []string{"mv", secret + ".md", "README.md"}},
+		{"a binary", `file "logo.bin": 1`, func(t *testing.T) { commit(t, "logo.bin", "\x00\x01"+secret+"\x00", "feat: a") }, []string{"rm", "-q", "logo.bin"}},
+		{"a text that git shows no diff of", `file "a.md": 1`, func(t *testing.T) {
+			stage(t, ".gitattributes", "*.md -diff\n")
+			commit(t, "a.md", secret+"\n", "feat: a")
+		}, []string{"rm", "-q", "a.md"}},
+		{"a name that git quotes", `file "a\tb/<redacted>": 2`, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows has no such file name")
+			}
+			commit(t, "a\tb/"+secret, secret+"\n", "feat: a")
+		}, []string{"rm", "-q", "-r", "a\tb"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repository(t)
+			declare(t, secret)
+			command(t, "checkout", "-q", "-b", "feat")
+			c.add(t)
+			added := head(t)
+			command(t, c.remove...)
+			command(t, "commit", "-q", "-m", "fix: take it out")
+			expect(t, 1, "\n  - commit "+added+", "+c.want+"\n", "branch")
+		})
+	}
+}
+
+func TestBranchReadsLinesThatLookLikeGitsOwn(t *testing.T) {
+	const lookalikes = "+++ b/x.md\n--- a/x.md\ncommit 0123456789012345678901234567890123456789\n@@ -1 +1 @@\n@@@ -1 -1 +1 @@@\n" +
+		":100644 100644 aaaa bbbb M\tx.md\ndiff --git a/x.md b/x.md\n\\ No newline at end of file\n\n"
+	repository(t)
+	declare(t, secret)
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "a.md", lookalikes+secret, "feat: added, without a newline at the end")
+	added := head(t)
+	commit(t, "a.md", secret+" again\n", "feat: taken out")
+	expect(t, 1, ":\n  - commit "+head(t)+`, file "a.md": 1`+"\n  - commit "+added+`, file "a.md": 1`+"\nThe", "branch")
+}
+
+// No history in common with main: every commit is new, the first one too.
+func TestBranchWithoutACommonCommit(t *testing.T) {
+	repository(t)
+	declare(t, secret)
+	command(t, "config", "log.showRoot", "false")
+	command(t, "checkout", "-q", "--orphan", "feat")
+	commit(t, "a.md", secret+"\n", "feat: a")
+	expect(t, 1, `file "a.md": 1`, "branch")
 }
 
 // A git that does not work must not read as a branch without a base.

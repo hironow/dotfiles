@@ -1533,11 +1533,10 @@ FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"
 check-forbidden-tokens:
     DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . staged {{ FORBIDDEN_TOKEN_GATE }}
 
-# Rescan the whole branch: added lines of <base>..HEAD plus EVERY commit message
-# there. Squashing or amending cannot hide a token from this; the per-commit
-# hook only ever saw one message at a time. Base defaults to the origin/main
-# merge base; override with `just check-forbidden-tokens-branch --base REF`.
-[doc('Scan the whole branch: added lines and every commit message')]
+# What EVERY commit of <base>..HEAD adds, its file names and its message: a later
+# commit cannot hide a token from this. The base is origin/main; override it with
+# `just check-forbidden-tokens-branch --base REF`.
+[doc('Scan what every commit of the branch adds, and its message')]
 [group('lint')]
 check-forbidden-tokens-branch *args:
     DOTFILES_CLI_CWD={{ quote(justfile_directory()) }} mise exec -- go -C tools/forbidden-tokens run -exec "bash ../../scripts/just_cli_cwd.sh" . branch {{ FORBIDDEN_TOKEN_GATE }} {{ args }}

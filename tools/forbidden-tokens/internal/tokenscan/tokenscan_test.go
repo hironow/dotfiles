@@ -222,20 +222,53 @@ func TestMessageScansWhatGitRecords(t *testing.T) {
 	}
 }
 
-func TestBranchScansTheDiffAndEveryMessage(t *testing.T) {
-	log := "0123456789abcdef\nfeat: x\n\nalpha-secret\n\x00" + "fedcba9876543210\n# 999888777\n\x00" + "1111111111111111\nclean\x1ealpha-secret\n\x00"
-	got := tokens.Branch(diffOf("b.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), log)
-	want := []string{
-		"branch added line b.md:1 matches forbidden token #1",
-		"commit message of 0123456789ab line 3 matches forbidden token #1",
-		"commit message of fedcba987654 line 1 matches forbidden token #2",
-		"commit message of 111111111111 line 1 matches forbidden token #1",
-	}
-	if !slices.Equal(got.Findings, want) {
-		t.Errorf("Branch = %q, want %q", got.Findings, want)
-	}
-	if got := tokens.Branch("", ""); got.Findings != nil {
-		t.Errorf("an empty branch: %q", got)
+func TestBranchCountsPerCommitAndFile(t *testing.T) {
+	const first, second = "0123456789abcdef", "fedcba9876543210"
+	raw := func(status, names string) string { return ":100644 100644 aaaa bbbb " + status + "\t" + names + "\n" }
+	for _, c := range []struct {
+		name, changes, messages string
+		want                    []string
+	}{
+		{"nothing", "", "", nil},
+		{
+			"lines of one file in two commits",
+			"commit " + first + "\n\n" + raw("M", "b.md") + "\n" + diffOf("b.md", "@@ -0,0 +1,3 @@\n+alpha-secret 999888777\n+x\n+alpha-secret\n@@ -8,0 +12 @@\n+alpha-secret\n") +
+				"\ncommit " + second + "\n\n" + raw("M", "b.md") + "\n" + diffOf("b.md", "@@ -0,0 +1 @@\n+alpha-secret\n"),
+			"",
+			[]string{`commit 0123456789ab, file "b.md": 3`, `commit fedcba987654, file "b.md": 1`},
+		},
+		{
+			"a line that looks like the next commit",
+			"commit " + first + "\n\n" + diffOf("b.md", "@@ -0,0 +1,2 @@\n+commit "+second+"\n+alpha-secret\n"),
+			"",
+			[]string{`commit 0123456789ab, file "b.md": 1`},
+		},
+		{
+			"names", "commit " + first + "\n\n" + raw("A", "x/alpha-secret") + raw("R100", "alpha-secret\tnew.md") + raw("R100", "old.md\tto-alpha-secret.md") + raw("D", "alpha-secret.md") + raw("M", `"tab\\talpha-secret"`),
+			"",
+			[]string{`commit 0123456789ab, file "x/<redacted>": 1`, `commit 0123456789ab, file "<redacted>": 2`},
+		},
+		{
+			"a quoted name", "commit " + first + "\n\n" + "+++ \"b/a\\tb.md\"\n@@ -0,0 +1 @@\n+alpha-secret\n",
+			"",
+			[]string{`commit 0123456789ab, file "a\tb.md": 1`},
+		},
+		{
+			"a merge: only what no parent has", "commit " + first + "\n\n::100644 100644 100644 aaaa bbbb cccc MM\tm.md\n\ndiff --combined m.md\nindex aaaa,bbbb..cccc\n--- a/m.md\n+++ b/m.md\n@@@ -1,2 -1,1 +1,4 @@@\n- alpha-secret\n -alpha-secret\n +alpha-secret\n+ alpha-secret\n  alpha-secret\n++alpha-secret\n\\ No newline at end of file\n",
+			"",
+			[]string{`commit 0123456789ab, file "m.md": 1`},
+		},
+		{"a merge that deletes", "commit " + first + "\n\n::100644 100644 000000 aaaa bbbb 0000 DD\talpha-secret.md\n", "", nil},
+		{
+			"messages", "", first + "\nfeat: x\n\nalpha-secret\n999888777\n\x00" + second + "\n# alpha-secret\n\x00" + "1111111111111111\nclean\n\x00",
+			[]string{"commit 0123456789ab, message: 2", "commit fedcba987654, message: 1"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := tokens.Branch(c.changes, c.messages); !slices.Equal(got.Findings, c.want) || got.Refused != nil {
+				t.Errorf("Branch = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
@@ -297,15 +330,15 @@ func TestTreeRefusesAnAnswerItCannotFollow(t *testing.T) {
 }
 
 func TestReport(t *testing.T) {
-	if got := (Result{}).Report("/l", tokens); got != "" {
+	if got := (Result{}).Report(); got != "" {
 		t.Errorf("clean report = %q", got)
 	}
-	refused := Result{Refused: []string{"r"}}.Report("/l", nil)
+	refused := Result{Refused: []string{"r"}}.Report()
 	if !strings.HasPrefix(refused, "check-forbidden-tokens: FAILED -- this repo is PUBLIC") || !strings.HasSuffix(refused, ":\n  - r\n") {
 		t.Errorf("refusal report = %q", refused)
 	}
-	both := Result{Refused: []string{"r"}, Findings: []string{"f"}}.Report("/l", tokens)
-	if !strings.Contains(both, "\n  - r\n  - f\n") || !strings.HasSuffix(both, "Token list: /l (2 entries) -- grep it locally.\n") {
+	both := Result{Refused: []string{"r"}, Findings: []string{"f"}}.Report()
+	if !strings.Contains(both, "\n  - r\n  - f\n") || !strings.HasSuffix(both, "still publishes it.\n") {
 		t.Errorf("report = %q", both)
 	}
 }

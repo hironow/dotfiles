@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/hironow/dotfiles/tools/forbidden-tokens/internal/tokenscan"
@@ -28,12 +29,12 @@ const usage = `usage: forbidden-tokens MODE [flags] [FILE...]
 
   staged            the staged paths and added lines; refuses artifacts and binaries
   commit-msg FILE   the message about to be recorded
-  branch            the added lines and every commit message since the base
+  branch            what every commit since the base adds, and its message
   tree              every tracked path and text file at HEAD
   file FILE...      whole files, such as a pull request body
 `
 
-var errNoBase = errors.New("no merge base to rescan from (neither origin/main nor main is reachable; pass --base REF)")
+var errNoBase = errors.New("no base to scan from (there is neither origin/main nor main; pass --base REF)")
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -53,7 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	flags.BoolVar(&gate.RequireList, "require-list", false, "fail when no token loads, instead of finding nothing")
 	flags.IntVar(&gate.MinTokens, "min-tokens", 0, "fail when the list holds fewer than `N` tokens")
-	base := flags.String("base", "", "branch: scan from `REF` instead of the merge base with origin/main or main")
+	base := flags.String("base", "", "branch: scan the commits that `REF` does not have, instead of those that origin/main or main does not have")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil {
@@ -84,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
 	}
-	if report := result.Report(list, tokens); report != "" {
+	if report := result.Report(); report != "" {
 		fmt.Fprint(stderr, report)
 		return 1
 	}
@@ -147,7 +148,7 @@ func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	diff, err := addedLines("--cached")
+	diff, err := output(slices.Concat([]string{"diff", "--cached"}, diffForm)...)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
@@ -156,39 +157,47 @@ func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
 }
 
 func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+	head, err := commitID("HEAD")
+	if err != nil {
+		return tokenscan.Result{}, err
+	}
 	from, err := branchBase(base)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	diff, err := addedLines("-M", from, "HEAD")
+	log := func(args ...string) (string, error) {
+		return output(slices.Concat([]string{"log", "--no-show-signature"}, args, []string{from + ".." + head})...)
+	}
+	// --text: a binary, or a file that .gitattributes takes out of the diffs, counts too.
+	changes, err := log(slices.Concat([]string{"--format=commit %H", "--raw", "--patch", "--diff-merges=combined", "--text", "-M"}, diffForm)...)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	log, err := git(nil, "log", "-z", "--no-show-signature", "--format=%H%n%B", from+"..HEAD")
+	messages, err := log("-z", "--no-patch", "--format=%H%n%B")
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	return tokens.Branch(diff, string(log)), nil
+	return tokens.Branch(changes, messages), nil
 }
 
 // branchBase is the commit to scan from. A named base must exist: a typo must
 // not read as a clean branch.
 func branchBase(named string) (string, error) {
 	if named != "" {
-		out, err := git(nil, "rev-parse", "--verify", "--end-of-options", named+"^{commit}")
-		return strings.TrimSpace(string(out)), err
-	}
-	// Below, a failure means "no such base". So git has to work here first.
-	if _, err := git(nil, "rev-parse", "--verify", "HEAD^{commit}"); err != nil {
-		return "", err
+		return commitID(named)
 	}
 	for _, ref := range []string{"origin/main", "main"} {
-		// An error means that the ref, or a commit in common, is not there.
-		if out, err := git(nil, "merge-base", ref, "HEAD"); err == nil {
-			return strings.TrimSpace(string(out)), nil
+		// An error means that the ref is not there: git itself works, or HEAD had no id.
+		if id, err := commitID(ref); err == nil {
+			return id, nil
 		}
 	}
 	return "", errNoBase
+}
+
+func commitID(ref string) (string, error) {
+	out, err := output("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	return strings.TrimSpace(out), err
 }
 
 func scanTree(tokens tokenscan.Tokens) (tokenscan.Result, error) {
@@ -224,15 +233,17 @@ func scanFiles(files []string, tokens tokenscan.Tokens) (tokenscan.Result, error
 	return out, nil
 }
 
-// addedLines asks for a diff in the one form that the core reads, whatever the
+// diffForm asks for a diff in the one form that the core reads, whatever the
 // caller's git config says.
-func addedLines(args ...string) (string, error) {
-	out, err := git(nil, append([]string{"diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"}, args...)...)
+var diffForm = []string{"--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"}
+
+func output(args ...string) (string, error) {
+	out, err := git(nil, args...)
 	return string(out), err
 }
 
 func git(stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false"}, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
+	cmd := exec.Command("git", append([]string{"-c", "core.quotePath=false", "-c", "log.showRoot=true"}, args...)...) //nolint:gosec // G204: constants; a named base goes behind --end-of-options.
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	if err != nil {

@@ -93,7 +93,7 @@ type Result struct {
 }
 
 // Report is what to print about a result, or "" when it is clean.
-func (r Result) Report(list string, tokens Tokens) string {
+func (r Result) Report() string {
 	entries := slices.Concat(r.Refused, r.Findings)
 	if len(entries) == 0 {
 		return ""
@@ -101,7 +101,7 @@ func (r Result) Report(list string, tokens Tokens) string {
 	out := "check-forbidden-tokens: FAILED -- this repo is PUBLIC; the private project's identifiers must not enter a tracked file, a commit message or a PR body:\n  - " +
 		strings.Join(entries, "\n  - ") + "\n"
 	if len(r.Findings) > 0 {
-		out += fmt.Sprintf("The matched text is deliberately not printed (this output can reach a public log). Token list: %s (%d entries) -- grep it locally.\n", list, len(tokens))
+		out += "The matched text is deliberately not printed (this output can reach a public log); compare the place with your list. Change the commit that has it: a later commit that takes it out still publishes it.\n"
 	}
 	return out
 }
@@ -233,51 +233,77 @@ func (t Tokens) addedLines(source, diff string) []string {
 	return out
 }
 
-// addition is one line that a diff adds.
+// addition is one line that a diff adds, or, with the number 0, the name of a
+// file that it adds, changes or renames.
 type addition struct {
+	commit string
 	file   string
 	number int
 	text   string
 }
 
-// additions reads the added lines of a diff. It counts them down from the
-// hunk's header: an added line may itself look like a header ("+++ x").
+// additions reads the diff of the index, or what `git log --raw --patch` prints
+// with a line "commit ID" before each commit. The first character says what a
+// line of a hunk is: a sign, also before a text that looks like a header
+// ("+++ x"). The next header starts with another one. The number of lines in a
+// hunk's header is not used: git 2.98.0 prints -1 as 18446744073709551615 for
+// a merge that takes out the end of a file. The diff of a merge has a column of
+// signs for each parent, and only what no parent has is new.
 func additions(diff string) iter.Seq[addition] {
-	hunk := regexp.MustCompile(`^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@`)
+	hunk := regexp.MustCompile(`^@(@+)(?: -[\d,]+)+ \+(\d+)(?:,\d+)? @@`)
 	return func(yield func(addition) bool) {
 		var at addition
-		left := 0
+		parents := 0 // 0 outside a hunk
 		for line := range strings.Lines(diff) {
-			kind := line[0]
-			switch {
-			case left > 0 && kind == '+':
-				at.text = line[1:]
-				if !yield(at) {
+			if parents > 0 && strings.ContainsRune("+- \\\n", rune(line[0])) {
+				signs := line[:min(parents, len(line))]
+				if strings.ContainsAny(signs, `-\`) {
+					continue // removed, or "\ No newline at end of file"
+				}
+				if strings.Trim(signs, "+") == "" {
+					at.text = line[parents:]
+					if !yield(at) {
+						return
+					}
+				}
+				at.number++
+				continue
+			}
+			parents = 0
+			if id, ok := strings.CutPrefix(line, "commit "); ok {
+				at.commit = strings.TrimSpace(id)
+			} else if name, ok := changedFile(line); ok {
+				if !yield(addition{commit: at.commit, file: name, text: name}) {
 					return
 				}
-				at.number++
-				left--
-			case kind == ' ':
-				at.number++
-				left--
-			case strings.HasPrefix(line, "+++ "):
-				at.file = strings.TrimPrefix(strings.TrimSpace(line[len("+++ "):]), "b/")
-			default:
-				if m := hunk.FindStringSubmatch(line); m != nil {
-					at.number, left = count(m[1]), count(m[2])
-				}
+			} else if name, ok := strings.CutPrefix(line, "+++ "); ok {
+				at.file = strings.TrimPrefix(unquoted(strings.TrimSpace(name)), "b/")
+			} else if m := hunk.FindStringSubmatch(line); m != nil {
+				parents = len(m[1])
+				at.number, _ = strconv.Atoi(m[2])
 			}
 		}
 	}
 }
 
-// count reads a number of a hunk header, where an omitted count means 1.
-func count(digits string) int {
-	if digits == "" {
-		return 1
+// changedFile is the file that a line of `git log --raw` names, unless the
+// commit deletes it. A rename has the old name before the new one.
+func changedFile(line string) (string, bool) {
+	fields := strings.Split(strings.TrimSpace(line), "\t")
+	status := fields[0][strings.LastIndex(fields[0], " ")+1:]
+	if !strings.HasPrefix(line, ":") || strings.HasPrefix(status, "D") {
+		return "", false
 	}
-	n, _ := strconv.Atoi(digits)
-	return n
+	return unquoted(fields[len(fields)-1]), true
+}
+
+// unquoted is a name without the quotes that git puts around one with a
+// control character, a quote or a backslash.
+func unquoted(name string) string {
+	if plain, err := strconv.Unquote(name); err == nil {
+		return plain
+	}
+	return name
 }
 
 // Message scans the file of a commit-msg hook as git will record it: without
@@ -308,15 +334,38 @@ func (t Tokens) lines(label, text string) []string {
 	return out
 }
 
-// Branch scans the added lines of a branch and every message in it. Each record
-// of the log is a commit id, a line end and the message, and ends in NUL.
-func (t Tokens) Branch(diff, log string) Result {
-	out := t.addedLines("branch", diff)
-	for _, record := range records(log) {
-		id, message, _ := strings.Cut(record, "\n")
-		out = append(out, t.lines(fmt.Sprintf("commit message of %.12s line ", id), message)...)
+// Branch scans what every commit of a branch adds, and every message in it. A
+// finding is a commit, a file or the message, and how often it matches: this
+// report goes into the public log of a CI run. changes is what additions reads.
+// Each record of messages is a commit id, a line end and the message, and ends
+// in NUL.
+func (t Tokens) Branch(changes, messages string) Result {
+	var places []string
+	matches := map[string]int{}
+	note := func(place string) {
+		if matches[place] == 0 {
+			places = append(places, place)
+		}
+		matches[place]++
 	}
-	return Result{Findings: out}
+	for added := range additions(changes) {
+		if len(t.matches(added.text)) > 0 {
+			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.redact(added.file)))
+		}
+	}
+	for _, record := range records(messages) {
+		id, message, _ := strings.Cut(record, "\n")
+		for line := range strings.Lines(message) {
+			if len(t.matches(line)) > 0 {
+				note(fmt.Sprintf("commit %.12s, message", id))
+			}
+		}
+	}
+	var out Result
+	for _, place := range places {
+		out.Findings = append(out.Findings, fmt.Sprintf("%s: %d", place, matches[place]))
+	}
+	return out
 }
 
 // File scans a whole text, such as the body of a pull request.
