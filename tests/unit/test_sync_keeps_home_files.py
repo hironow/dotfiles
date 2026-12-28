@@ -312,3 +312,33 @@ def test_a_home_may_itself_be_behind_a_link(
     sync.sync_mode(dotfiles, auto_yes=True, agents=[agent])
     assert _files(agent.directory / "agents") == _files(dotfiles / "agents")
     assert not stale.exists()
+
+
+@requires_symlinks
+@pytest.mark.parametrize("mode", ["--yes", "--override"])
+@pytest.mark.parametrize("folder", ["commands", "agents", "docs", "docs/agents"])
+def test_nothing_behind_a_link_is_looked_at_for_deletion(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    folder: str,
+    mode: str,
+) -> None:
+    # given: what dotfiles gave to the folder is retired, and it is behind a link
+    _write(dotfiles / "commands/retired.md", "retired\n")
+    run("--yes", "g")
+    for source in (*dotfiles.glob("ROOT_AGENTS_*"), *dotfiles.glob("[ac]*/*")):
+        sync._remove(source)
+    link, away = gemini.directory / folder, tmp_path / "away"
+    link.rename(away)
+    link.symlink_to(away, target_is_directory=True)
+    _write(away / "mine.md", "mine\n")
+    before = _files(away)
+
+    # when
+    said = [run(*args, "g") for args in (("--preview", mode), ("--orphans",), (mode,))]
+
+    # then
+    assert _files(away) == before
+    assert not [line for out in said for line in out.splitlines() if "mine.md" in line]

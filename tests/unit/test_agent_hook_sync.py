@@ -1926,6 +1926,14 @@ def test_no_script_is_placed_or_registered_behind_a_link(
     assert {p: p.read_bytes() for p in (tmp_path / "mine").iterdir()} == own
 
 
+def test_no_script_is_deleted_behind_a_link(
+    workspace: tuple, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own = link_hooks_away(workspace[1], tmp_path)
+    assert [sync_of(workspace, capsys) for _ in range(3)] == [[], [], []]
+    assert {p: p.read_bytes() for p in (tmp_path / "mine").iterdir()} == own
+
+
 def test_a_claude_homes_script_files_go_after_the_sessions_that_name_them(
     workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
 ) -> None:

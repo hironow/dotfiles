@@ -560,6 +560,8 @@ def _build_deletion_plan(
     deletions: list[_DeleteAction] = []
 
     for dir_name in agent.get_sync_directories():
+        if _linked_folder(agent, agent.directory / dir_name):
+            continue
         manifest_items = set(manifest.items.get(dir_name, []))
         dotfiles_dir_path = dotfiles_dir / dir_name
         dotfiles_items: set[str] = set()
@@ -601,7 +603,7 @@ def _detect_target_only_items(
         target_dir = agent.directory / dir_name
         source_dir = dotfiles_dir / dir_name
 
-        if not target_dir.is_dir():
+        if not target_dir.is_dir() or _linked_folder(agent, target_dir):
             continue
 
         # All source names (including symlinks — they represent valid items)
@@ -652,7 +654,7 @@ def _detect_managed_dir_orphans(
         if item.relative_path.startswith(prefix)
     }
     target_dir = agent.directory / prefix
-    if not target_dir.is_dir():
+    if not target_dir.is_dir() or _linked_folder(agent, target_dir):
         return []
     return [
         _DeleteAction(
@@ -1131,7 +1133,7 @@ def hook_scripts(agent: AgentTarget) -> list[Path]:
     """What is in the home's hooks folder, except hidden files and a
     third-party installer's."""
     folder = agent.directory / "hooks"
-    if not folder.is_dir():
+    if not folder.is_dir() or _linked_folder(agent, folder):
         return []
     return sorted(
         path
