@@ -76,6 +76,41 @@ func TestAMacIsAskedForItsHomebrewPackages(t *testing.T) {
 	wants(t, linesOf(r.doctor), "brew-docker", report.Warn, "brew uninstall --cask docker")
 }
 
+func TestAToolThatDoesNotWorkIsNeverAllRight(t *testing.T) {
+	t.Parallel()
+	levels := map[string]report.Level{
+		"bash": report.Err, "git": report.Err, "podman": report.Err, "podman-compose": report.Err,
+		"just": report.Warn, "uv": report.Warn, "mise": report.Warn, "brew": report.Warn,
+		"gcloud": report.Warn, "pnpm": report.Warn, "npm": report.Warn, "rustc": report.Warn,
+	}
+	for name, broken := range map[string]struct {
+		reply fake.Reply
+		why   string
+	}{
+		"it fails":        {fake.Reply{Stderr: "it requires Xcode", ExitCode: 72}, "does not work: exit 72: it requires Xcode"},
+		"it does not end": {fake.Reply{Hangs: true}, "deadline exceeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(nil)
+				r.host.OS = machine.Darwin
+				for _, tool := range diagnosis.Versioned() {
+					r.commands.Install(tool, broken.reply)
+				}
+				byName := linesOf(r.doctor)
+				for _, tool := range diagnosis.Versioned() {
+					why := broken.why
+					if tool == "podman" || tool == "podman-compose" {
+						why = "" // They say it in words of their own.
+					}
+					wants(t, byName, tool, levels[tool], why)
+				}
+			})
+		})
+	}
+}
+
 func TestAToolThatHangsIsGivenUpInTime(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

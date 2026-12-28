@@ -51,6 +51,9 @@ func (a Answer) Tool() Tool {
 	if !a.Found {
 		return Tool{}
 	}
+	if !a.Worked() {
+		return Tool{Found: true, Failure: a.Failure()}
+	}
 	return Tool{Found: true, Version: firstLine(a.Combined())}
 }
 

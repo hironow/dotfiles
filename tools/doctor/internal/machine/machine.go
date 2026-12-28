@@ -74,8 +74,19 @@ func one(level report.Level, name, detail string, notes ...string) []Finding {
 // Tool is what the shell found out about one command.
 type Tool struct {
 	Found bool
-	// Version is the tool's own first line, empty when it could not be read.
+	// Version is the first line of a tool that worked, and Failure what one
+	// that did not said about it.
 	Version string
+	Failure string
+}
+
+// onPath is the line of a tool that is there: its version, or why it does not
+// work.
+func onPath(broken report.Level, name string, tool Tool) []Finding {
+	if tool.Failure != "" {
+		return one(broken, name, "does not work: "+tool.Failure)
+	}
+	return one(report.OK, name, tool.Version)
 }
 
 // Required reports a tool nothing in this repository works without.
@@ -83,7 +94,7 @@ func Required(name string, tool Tool) []Finding {
 	if !tool.Found {
 		return one(report.Err, name, "missing")
 	}
-	return one(report.OK, name, tool.Version)
+	return onPath(report.Err, name, tool)
 }
 
 // Optional reports a tool the work goes on without.
@@ -91,7 +102,7 @@ func Optional(name string, tool Tool) []Finding {
 	if !tool.Found {
 		return one(report.Warn, name, "missing")
 	}
-	return one(report.OK, name, tool.Version)
+	return onPath(report.Warn, name, tool)
 }
 
 // PodmanFacts is what was read about the container stack, without starting
@@ -185,7 +196,7 @@ func Brew(host Host, tool Tool) []Finding {
 	case host.OS == Windows:
 		return nil
 	case tool.Found:
-		return one(report.OK, "brew", tool.Version)
+		return onPath(report.Warn, "brew", tool)
 	case host.OS == Linux:
 		return one(report.Info, "brew", "not installed (optional on Linux; Brewfile steps are skipped)")
 	default:
@@ -282,7 +293,7 @@ func WindowsSDK(found []string) string {
 // for a second install (ADR-0066).
 func Gcloud(host Host, tool Tool, windowsSDK string) []Finding {
 	if tool.Found {
-		return one(report.OK, "gcloud", tool.Version)
+		return onPath(report.Warn, "gcloud", tool)
 	}
 	if host.WSL && windowsSDK != "" {
 		return one(report.Info, "gcloud",

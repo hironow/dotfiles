@@ -51,6 +51,27 @@ func TestAToolTheWorkCanGoOnWithoutIsOnlyAWarning(t *testing.T) {
 	}
 }
 
+func TestAToolThatDoesNotWorkIsReportedLikeAMissingOne(t *testing.T) {
+	t.Parallel()
+	broken := machine.Tool{Found: true, Failure: "exit 72: it requires Xcode"}
+	for name, c := range map[string]struct {
+		findings []machine.Finding
+		want     report.Level
+	}{
+		"required":        {machine.Required("git", broken), report.Err},
+		"optional":        {machine.Optional("just", broken), report.Warn},
+		"brew on a Mac":   {machine.Brew(mac, broken), report.Warn},
+		"brew on Linux":   {machine.Brew(linux, broken), report.Warn},
+		"gcloud":          {machine.Gcloud(linux, broken, ""), report.Warn},
+		"gcloud in a WSL": {machine.Gcloud(wsl, broken, "/mnt/c/gcloud.cmd"), report.Warn},
+		"pnpm":            {machine.Pnpm(linux, broken), report.Warn},
+	} {
+		if got := only(t, c.findings); got.Level != c.want || got.Detail != "does not work: exit 72: it requires Xcode" {
+			t.Errorf("%s = %+v, want %s with what it said", name, got, c.want)
+		}
+	}
+}
+
 func TestPodmanIsJudgedByBothItsVersions(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

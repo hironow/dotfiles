@@ -50,6 +50,7 @@ func TestAVersionIsTheFirstLineOfEitherStream(t *testing.T) {
 		{machine.Answer{Found: true, Stderr: "java 21"}, machine.Tool{Found: true, Version: "java 21"}},
 		{machine.Answer{Found: true, Stdout: "a", Stderr: "b"}, machine.Tool{Found: true, Version: "a"}},
 		{machine.Answer{Stderr: "not found"}, machine.Tool{}},
+		{machine.Answer{Found: true, ExitCode: 72, Stdout: "a", Stderr: "b"}, machine.Tool{Found: true, Failure: "exit 72: b"}},
 	}
 	for _, c := range cases {
 		if got := c.answer.Tool(); got != c.want {
