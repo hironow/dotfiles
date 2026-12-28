@@ -396,6 +396,29 @@ func TestACopyThatTheDiskDoesNotShowInFullStaysAsAWhole(t *testing.T) {
 	}
 }
 
+// loud is a disk that takes a name in both cases and lists it in capitals.
+type loud struct{ *fake.Files }
+
+func (l loud) ListDir(name string) ([]string, error) {
+	names, err := l.Files.ListDir(name)
+	for i := range names {
+		names[i] = strings.ToUpper(names[i])
+	}
+	return names, err
+}
+
+func TestAPartThatTheDiskListsInAnotherCaseIsThere(t *testing.T) {
+	t.Parallel()
+	r := roguesOnBothSystems()
+	r.doctor.files = loud{r.files}
+	if exit := r.npmGlobals(); exit != 0 || !strings.HasSuffix(r.out.String(), "2 removed, 0 still there\n") {
+		t.Errorf("prune = %d, %q", exit, r.out)
+	}
+	for _, gone := range []string{"24.15.0/node_modules/@openai/codex", "24.15.0/codex.cmd", "22.9.0/bin/claude"} {
+		r.has(t, nodes+gone, false)
+	}
+}
+
 func TestAReshimThatFailedIsLeftToThePerson(t *testing.T) {
 	t.Parallel()
 	r := roguesOnBothSystems()
