@@ -174,13 +174,18 @@ leftovers.go	pruner.carryOut	err == nil && code != 0	branch	A command that ran a
 leftovers.go	pruner.carryOut	if err == nil && code != 0	nesting	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
 leftovers.go	pruner.carryOut	len(removal.Command) > 0	branch	Carries out what the core decided: the command it named, or the paths.
 leftovers.go	pruner.npmGlobals	found.Problem != ""	branch	The core could not name the folder of the node versions, so nothing may be removed.
+leftovers.go	pruner.npmGlobals	if place != ""	nesting	The core said that this copy is not mise's, and where it is; the person reads it.
 leftovers.go	pruner.npmGlobals	len(found.Copies) > 0	branch	Shims change only when a copy was there.
+leftovers.go	pruner.npmGlobals	npmrogue.Elsewhere(installs, parts)	pingpong	The core found the copies first; where the links on the way to a copy lead is read for those only, and the core judges it.
+leftovers.go	pruner.npmGlobals	place != ""	branch	The core said that this copy is not mise's, and where it is; the person reads it.
+leftovers.go	pruner.parts	if p.stands(path.Join(installs, name))	nesting	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
+leftovers.go	pruner.parts	p.stands(path.Join(installs, name))	branch	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
 leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.
 leftovers.go	pruner.pythonTools	if removal.Remark != ""	nesting	The core said why this one is not removed; the person reads it.
 leftovers.go	pruner.pythonTools	removal.Remark != ""	branch	The core said why this one is not removed; the person reads it.
-leftovers.go	pruner.removeCopy	range p.names(scope)	nesting	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
-leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
-leftovers.go	pruner.removeCopy	rogue.Starters()	pingpong	Removes the two folders and the starters that the core names, and beside each folder what the core calls a leftover.
+leftovers.go	pruner.removeCopy	range p.names(path.Join(installs, scope))	nesting	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
+leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
+leftovers.go	pruner.stands	p.exists(place) || slices.Contains(p.names(path.Dir(place)), path.Base(place))	branch	A link that leads nowhere is not there when the disk follows it, but its folder lists it.
 main.go	run	diagnosis.Findings(d.facts())	pingpong	The core parses the arguments before the machine is read, and judges the machine afterwards.
 windows.go	doctor.powershell	d.has("powershell.exe")	branch	PATH is asked first; a broken one still leaves the place that Windows keeps.
 windows.go	doctor.windows	winhost.Entries(facts.MachinePath)	pingpong	The core splits the PATH that PowerShell printed; only the disk knows where each entry leads.

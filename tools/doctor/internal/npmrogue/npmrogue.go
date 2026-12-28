@@ -119,6 +119,37 @@ func (c Copy) IsLeftover(name string) bool {
 	return strings.HasPrefix(name, "."+path.Base(c.Package)+"-")
 }
 
+// Part is something of a copy: its name below the folder of the node
+// versions, and the folder it is really in, after every link on the way, or
+// nothing when that is not known.
+type Part struct {
+	Name   string
+	Folder string
+}
+
+func (p Part) real() string { return path.Join(p.Folder, path.Base(p.Name)) }
+
+// Elsewhere is where the first part is that a link keeps outside the folder of
+// the node versions, or nothing when there is none. What is there is not
+// mise's, so a prune leaves the whole copy.
+func Elsewhere(installs string, parts []Part) string {
+	for _, part := range parts {
+		if part.Folder != "" && !strings.HasPrefix(part.real(), installs+"/") {
+			return part.real()
+		}
+	}
+	return ""
+}
+
+// Direct is the name of the part without a link on the way to it. A part that
+// is not known to be in the folder keeps its name.
+func (p Part) Direct(installs string) string {
+	if direct, inside := strings.CutPrefix(p.real(), installs+"/"); inside {
+		return direct
+	}
+	return p.Name
+}
+
 // Found is what is below the folder of the node versions, or the reason why
 // nobody could look.
 type Found struct {

@@ -2,12 +2,15 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hironow/dotfiles/tools/doctor/fake"
 	"github.com/hironow/dotfiles/tools/doctor/internal/machine"
+	"github.com/hironow/dotfiles/tools/doctor/internal/system"
 )
 
 // rig is a machine in memory, with a prune that writes to out.
@@ -189,6 +192,140 @@ func TestACopyInUseIsNamedAndTheNextOneIsStillRemoved(t *testing.T) {
 	r.files.Use(nodes + "24.15.0/node_modules/@openai/.codex-Ab12/codex.exe")
 	if exit := r.npmGlobals(); exit != 0 {
 		t.Errorf("exit = %d, want 0\n%s", exit, r.out)
+	}
+}
+
+// linkedCopies has codex in node 20 on the real disk, below a data folder of
+// mise that is behind a link itself. The folder that a case names is the link
+// `to`, and what it stands for is there. It returns the machine and that place.
+func linkedCopies(t *testing.T, linked, to string) (r *rig, behind string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	behind = filepath.Join(root, filepath.FromSlash(to))
+	installs := filepath.Join(root, "data/installs/node")
+	link := filepath.Join(installs, filepath.FromSlash(linked))
+	below := "20/lib/node_modules/@openai/codex"[len(linked):]
+	if err := errors.Join(
+		os.MkdirAll(filepath.Join(behind, below), 0o750),
+		os.WriteFile(filepath.Join(behind, below, "package.json"), nil, 0o600),
+		os.MkdirAll(filepath.Dir(link), 0o750),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Symlink(behind, link), os.Symlink(filepath.Join(root, "data"), filepath.Join(root, "mise"))); err != nil {
+		t.Skipf("this host makes no symbolic links: %v", err)
+	}
+	return onDisk(filepath.Join(root, "mise/installs/node/20")), filepath.Join(behind, below)
+}
+
+// onDisk is a machine with the real disk, where mise names this node version.
+func onDisk(node string) *rig {
+	r := newRig(nil)
+	r.doctor.files, r.removal = system.Files{}, system.Folders{}
+	r.commands.Install("mise", fake.Reply{Stdout: node + "\n"})
+	return r
+}
+
+func TestAPruneLeavesACopyThatALinkKeepsOutsideTheFolderOfMise(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []string{"20", "20/lib/node_modules", "20/lib/node_modules/@openai"} {
+		t.Run(linked, func(t *testing.T) {
+			t.Parallel()
+			r, codex := linkedCopies(t, linked, "elsewhere")
+			exit := r.npmGlobals()
+			if _, err := os.Stat(filepath.Join(codex, "package.json")); err != nil {
+				t.Errorf("the prune went through the link: %v", err)
+			}
+			text := r.out.String()
+			if exit != 1 || !strings.Contains(text, "left @openai/codex in node 20: a link leads to "+filepath.ToSlash(codex)+",") ||
+				!strings.HasSuffix(text, "0 removed, 1 still there\n") {
+				t.Errorf("prune = %d, %q", exit, text)
+			}
+			if got := r.npmRogue().Sweep(); !slices.Equal(got.Findings, []string{"20:@openai/codex:codex"}) || got.Unanswered != nil {
+				t.Errorf("sweep = %+v, want the copy", got)
+			}
+		})
+	}
+}
+
+func TestAPruneRemovesACopyBehindALinkInTheFolderOfMise(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []string{"20", "20/lib/node_modules", "20/lib/node_modules/@openai"} {
+		t.Run(linked, func(t *testing.T) {
+			t.Parallel()
+			r, codex := linkedCopies(t, linked, "data/installs/node/store/20")
+			exit := r.npmGlobals()
+			if _, err := os.Lstat(codex); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the copy is still there: %v", err)
+			}
+			if text := r.out.String(); exit != 0 || !strings.HasSuffix(text, "1 removed, 0 still there\n") {
+				t.Errorf("prune = %d, %q", exit, text)
+			}
+		})
+	}
+}
+
+// The package is mise's here, but a link leads out of the folder on the way to
+// its starter and to what npm left.
+func TestAPruneTouchesNoStarterAndNoLeftoverOutsideTheFolderOfMise(t *testing.T) {
+	t.Parallel()
+	for starter, want := range map[string]struct {
+		exit int
+		said string
+	}{
+		"codex": {1, "elsewhere/bin/codex, which is not mise's"},
+		"other": {0, "1 removed, 0 still there\n"},
+	} {
+		t.Run(starter, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			node, elsewhere := filepath.Join(root, "installs/node/20"), filepath.Join(root, "elsewhere")
+			codex, leftover := filepath.Join(node, "lib/node_modules/@openai/codex"), filepath.Join(elsewhere, "node_modules/@openai/.codex-Ab12")
+			if err := errors.Join(
+				os.MkdirAll(codex, 0o750), os.MkdirAll(leftover, 0o750), os.MkdirAll(filepath.Join(elsewhere, "bin", starter), 0o750),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(
+				os.Symlink(filepath.Join(elsewhere, "bin"), filepath.Join(node, "bin")),
+				os.Symlink(filepath.Join(elsewhere, "node_modules"), filepath.Join(node, "node_modules")),
+				os.Symlink("gone", filepath.Join(node, "codex.cmd")),
+			); err != nil {
+				t.Skipf("this host makes no symbolic links: %v", err)
+			}
+			r := onDisk(node)
+			if exit := r.npmGlobals(); exit != want.exit || !strings.Contains(r.out.String(), want.said) {
+				t.Errorf("prune = %d, %q; want %d and %q", exit, r.out, want.exit, want.said)
+			}
+			for _, kept := range []string{filepath.Join(elsewhere, "bin", starter), leftover} {
+				if _, err := os.Stat(kept); err != nil {
+					t.Errorf("the prune went through a link: %v", err)
+				}
+			}
+			for _, mine := range []string{codex, filepath.Join(node, "codex.cmd")} {
+				if _, err := os.Lstat(mine); (err == nil) != (want.exit == 1) {
+					t.Errorf("%s: %v; a copy goes as a whole or stays as a whole", filepath.Base(mine), err)
+				}
+			}
+		})
+	}
+}
+
+func TestAPruneRemovesAPackageThatIsALinkAndNotWhatIsBehindIt(t *testing.T) {
+	t.Parallel()
+	r, codex := linkedCopies(t, "20/lib/node_modules/@openai/codex", "elsewhere")
+	exit := r.npmGlobals()
+	if _, err := os.Stat(filepath.Join(codex, "package.json")); err != nil {
+		t.Errorf("the prune went through the link: %v", err)
+	}
+	if text := r.out.String(); exit != 0 || !strings.HasSuffix(text, "1 removed, 0 still there\n") {
+		t.Errorf("prune = %d, %q", exit, text)
+	}
+	if got := r.npmRogue().Sweep(); got.Findings != nil || got.Unanswered != nil {
+		t.Errorf("sweep = %+v, want nothing left", got)
 	}
 }
 

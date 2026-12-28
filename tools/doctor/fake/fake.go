@@ -175,13 +175,6 @@ func (f *Files) Remove(name string) error {
 	return err
 }
 
-func (f *Files) RemoveEmpty(name string) error {
-	if names, err := f.ListDir(name); err == nil {
-		return fmt.Errorf("%s: holds %d name(s)", name, len(names))
-	}
-	return nil
-}
-
 func (f *Files) RemoveBelow(folder, name string) error {
 	place, err := f.below(folder, name)
 	if err != nil {
@@ -195,7 +188,10 @@ func (f *Files) RemoveEmptyBelow(folder, name string) error {
 	if err != nil {
 		return err
 	}
-	return f.RemoveEmpty(place)
+	if names, err := f.ListDir(place); err == nil {
+		return fmt.Errorf("%s: holds %d name(s)", name, len(names))
+	}
+	return f.Remove(place)
 }
 
 // below is the path of a name below a folder. It refuses every link on the

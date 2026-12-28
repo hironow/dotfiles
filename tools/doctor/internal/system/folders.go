@@ -196,8 +196,6 @@ func (Folders) Rename(from, to string) error {
 
 func (Folders) Remove(path string) error { return os.RemoveAll(path) }
 
-func (Folders) RemoveEmpty(path string) error { return os.Remove(path) }
-
 func (Folders) RemoveBelow(folder, name string) error {
 	return below(folder, func(root *os.Root) error { return root.RemoveAll(name) })
 }

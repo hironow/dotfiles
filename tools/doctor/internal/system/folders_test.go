@@ -158,6 +158,7 @@ func TestARemovalBelowAFolderNeverLeavesIt(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(in, "20", "empty"), 0o755))
 	link(t, out, filepath.Join(in, "linked"))
 	link(t, filepath.Join(out, "codex"), filepath.Join(in, "20", "last"))
+	link(t, out, filepath.Join(in, "20", "scope"))
 	link(t, in, filepath.Join(root, "alias"))
 	for _, name := range []string{"linked/codex", "../out/codex"} {
 		if err := disk.RemoveBelow(in, name); err == nil {
@@ -172,7 +173,7 @@ func TestARemovalBelowAFolderNeverLeavesIt(t *testing.T) {
 	alias := filepath.Join(root, "alias")
 	must(t, errors.Join(
 		disk.RemoveBelow(alias, "20/codex"), disk.RemoveBelow(alias, "20/last"), disk.RemoveBelow(alias, "20/gone/x"),
-		disk.RemoveEmptyBelow(alias, "20/empty"),
+		disk.RemoveEmptyBelow(alias, "20/empty"), disk.RemoveEmptyBelow(alias, "20/scope"),
 	))
 	for folder, wanted := range map[string][]string{
 		out: {"codex", "empty"}, filepath.Join(out, "codex"): {"x"}, filepath.Join(in, "20"): {"keep"},

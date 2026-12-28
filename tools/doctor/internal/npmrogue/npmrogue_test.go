@@ -105,6 +105,36 @@ func TestACopyIsThereWhenOneOfItsTwoFoldersIs(t *testing.T) {
 	}
 }
 
+func TestAPartIsElsewhereOnlyWhenItIsKnownToBeOutsideTheFolder(t *testing.T) {
+	t.Parallel()
+	const installs = "/m/installs/node"
+	inside := Part{Name: "24/bin/codex", Folder: installs + "/24/bin"}
+	cases := []struct {
+		name              string
+		part              Part
+		elsewhere, direct string
+	}{
+		{"in its own folder", inside, "", "24/bin/codex"},
+		{"behind a link in the folder", Part{Name: "20/bin/codex", Folder: installs + "/store/20/bin"}, "", "store/20/bin/codex"},
+		{"behind a link to the folder itself", Part{Name: "20/bin/codex", Folder: installs}, "", "codex"},
+		{"behind a link out", Part{Name: "20/bin/codex", Folder: "/opt/node/bin"}, "/opt/node/bin/codex", "20/bin/codex"},
+		{"in a folder with a longer name", Part{Name: "20/codex", Folder: installs + "-old/20"}, installs + "-old/20/codex", "20/codex"},
+		{"at the root", Part{Name: "20/bin/codex", Folder: "/"}, "/codex", "20/bin/codex"},
+		{"nobody knows where", Part{Name: "20/bin/codex"}, "", "20/bin/codex"},
+	}
+	for _, c := range cases {
+		if got := Elsewhere(installs, []Part{inside, c.part, inside}); got != c.elsewhere {
+			t.Errorf("%s: Elsewhere() = %q, want %q", c.name, got, c.elsewhere)
+		}
+		if got := c.part.Direct(installs); got != c.direct {
+			t.Errorf("%s: Direct() = %q, want %q", c.name, got, c.direct)
+		}
+	}
+	if got := Elsewhere(installs, nil); got != "" {
+		t.Errorf("Elsewhere() of no part = %q", got)
+	}
+}
+
 func TestAScanThatFailedIsNotAnEmptyOne(t *testing.T) {
 	t.Parallel()
 	copies := candidates([]string{"24"})[:1]

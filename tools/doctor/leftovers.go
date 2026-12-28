@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -83,17 +84,27 @@ type pruner struct {
 
 func (p pruner) say(format string, values ...any) { fmt.Fprintf(p.out, format+"\n", values...) }
 
-// npmGlobals removes the npm copies of the CLIs that mise manages. A copy
-// that is still there fails the run, after every other one was tried.
+// npmGlobals removes the npm copies of the CLIs that mise manages, but none
+// that is really outside mise's folder. A copy that is still there fails the
+// run, after every other one was tried.
 func (p pruner) npmGlobals() int {
 	found := p.npmRogue()
 	if found.Problem != "" {
 		p.say("nothing was removed: %s", found.Problem)
 		return 1
 	}
+	installs := cmp.Or(filepath.ToSlash(p.target(found.Installs)), found.Installs)
 	remaining := 0
 	for _, rogue := range found.Copies {
-		if err := p.removeCopy(found.Installs, rogue); err != nil {
+		parts := p.parts(installs, rogue)
+		if place := npmrogue.Elsewhere(installs, parts); place != "" {
+			remaining++
+			p.say("left %s in node %s: a link leads to %s, which is not mise's -- "+
+				"remove it there with what installed it, or take the link away, and run this again",
+				rogue.Package, rogue.Node, place)
+			continue
+		}
+		if err := p.removeCopy(installs, rogue, parts); err != nil {
 			remaining++
 			p.say("could NOT remove %s from node %s (%v) -- close it and run this again", rogue.Package, rogue.Node, err)
 			continue
@@ -114,22 +125,49 @@ func (p pruner) reshim() {
 	}
 }
 
-func (p pruner) removeCopy(installs string, rogue npmrogue.Copy) error {
+// parts are the folders and the starters of a copy that are there.
+func (p pruner) parts(installs string, rogue npmrogue.Copy) []npmrogue.Part {
+	var parts []npmrogue.Part
+	for _, name := range slices.Concat(rogue.Folders(), rogue.Starters()) {
+		if p.stands(path.Join(installs, name)) {
+			parts = append(parts, p.part(installs, name))
+		}
+	}
+	return parts
+}
+
+// stands says that something is at a path, be it a link that leads nowhere.
+func (p pruner) stands(place string) bool {
+	return p.exists(place) || slices.Contains(p.names(path.Dir(place)), path.Base(place))
+}
+
+// part follows the links on the way to a name, but not the name itself: when
+// that is a link, the link is what a prune removes.
+func (p pruner) part(installs, name string) npmrogue.Part {
+	return npmrogue.Part{Name: name, Folder: filepath.ToSlash(p.target(path.Join(installs, path.Dir(name))))}
+}
+
+// direct is a name without a link on the way to it, which a removal refuses.
+func (p pruner) direct(installs, name string) string {
+	return p.part(installs, name).Direct(installs)
+}
+
+func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, parts []npmrogue.Part) error {
+	folders := rogue.Folders()
 	var failed error
-	for _, folder := range rogue.Folders() {
-		failed = errors.Join(failed, p.removal.Remove(path.Join(installs, folder)))
-		scope := path.Join(installs, path.Dir(folder))
-		for _, name := range p.names(scope) {
+	for _, part := range parts {
+		failed = errors.Join(failed, p.removal.RemoveBelow(installs, p.direct(installs, part.Name)))
+	}
+	for _, folder := range folders {
+		scope := path.Dir(folder)
+		for _, name := range p.names(path.Join(installs, scope)) {
 			if rogue.IsLeftover(name) {
 				// It shadows nothing, so one in use may stay.
-				_ = p.removal.Remove(path.Join(scope, name))
+				_ = p.removal.RemoveBelow(installs, p.direct(installs, path.Join(scope, name)))
 			}
 		}
 		// Another package of the same scope keeps the folder.
-		_ = p.removal.RemoveEmpty(scope)
-	}
-	for _, starter := range rogue.Starters() {
-		failed = errors.Join(failed, p.removal.Remove(path.Join(installs, starter)))
+		_ = p.removal.RemoveEmptyBelow(installs, p.direct(installs, scope))
 	}
 	return failed
 }

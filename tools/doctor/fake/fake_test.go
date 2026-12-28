@@ -158,6 +158,7 @@ func TestARemovalBelowAFolderGoesThroughNoLink(t *testing.T) {
 	files := fake.NewFiles(map[string]string{"/m/20/x": "", "/m/20/y": "", "/out/x": ""})
 	files.Link("/m/linked", "/out")
 	files.Link("/m/20/last", "/out/x")
+	files.Link("/m/20/scope", "/out")
 	files.Link("/alias", "/m")
 	for _, name := range []string{"linked/x", "../out/x", "."} {
 		if err := files.RemoveBelow("/m", name); err == nil {
@@ -169,10 +170,10 @@ func TestARemovalBelowAFolderGoesThroughNoLink(t *testing.T) {
 			t.Errorf("RemoveEmptyBelow(%s) = nil, want an error", name)
 		}
 	}
-	if err := errors.Join(files.RemoveBelow("/alias", "20/x"), files.RemoveBelow("/alias", "20/last"), files.RemoveEmptyBelow("/alias", "20/gone")); err != nil {
+	if err := errors.Join(files.RemoveBelow("/alias", "20/x"), files.RemoveBelow("/alias", "20/last"), files.RemoveEmptyBelow("/alias", "20/gone"), files.RemoveEmptyBelow("/m", "20/scope")); err != nil {
 		t.Error(err)
 	}
-	for name, want := range map[string]bool{"/m/20/x": false, "/m/20/last": false, "/m/20/y": true, "/out/x": true} {
+	for name, want := range map[string]bool{"/m/20/x": false, "/m/20/last": false, "/m/20/scope": false, "/m/20/y": true, "/out/x": true} {
 		if got, err := files.Stat(name); err != nil || got.Exists != want {
 			t.Errorf("Stat(%s) = %+v, %v; want it there = %v", name, got, err, want)
 		}
