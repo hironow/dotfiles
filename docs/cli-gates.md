@@ -46,7 +46,11 @@ A target without a line has to pass. When a target with lines is green, `check`
 says that they are no longer needed.
 
 **Lines only go away.** New, moved or renamed code has to pass the gate as a part
-of a target, or a person changes the rule.
+of a target, or a person changes the rule. Every run compares the file with the
+one of `origin/main`, where the change left it, and is red when a path is new.
+There is no way to add a line, on purpose: no option and no entry lets one
+through. Without main's file there is nothing to compare, so that is red too, for
+example in a shallow clone.
 
 ## Python scope
 

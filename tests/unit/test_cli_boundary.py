@@ -31,8 +31,23 @@ def _leave_out(gate, *paths: str) -> None:
     _write(gate.ROOT, gate.EXCEPTIONS, text="# The head.\n\n" + lines)
 
 
+def _land(gate) -> str:
+    """Make what is here main's newest commit, and HEAD."""
+    names = ("user.name=none", "user.email=none", "commit.gpgSign=false")
+    settings = [part for name in names for part in ("-c", name)]
+    _git(gate, "add", ".")
+    _git(gate, *settings, "commit", "-q", "--allow-empty", "-m", "change")
+    _git(gate, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return _git(gate, "rev-parse", "HEAD")
+
+
+def _git(gate, *args: str) -> str:
+    output = subprocess.check_output(["git", *args], cwd=gate.ROOT)
+    return output.decode("utf-8").strip()
+
+
 @pytest.fixture
-def gate(monkeypatch, tmp_path):
+def real_gate(monkeypatch, tmp_path):
     """The script in a checkout of its own: three small targets, all green, and
     a package and a script outside them, each with a line."""
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
@@ -60,6 +75,13 @@ def gate(monkeypatch, tmp_path):
     _leave_out(gate, FAKE, LOOSE)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     return gate
+
+
+@pytest.fixture
+def gate(real_gate, monkeypatch):
+    """The same without a history, so nothing is compared with main."""
+    monkeypatch.setattr(real_gate, "new_exceptions", lambda _: [])
+    return real_gate
 
 
 def _red(capsys) -> list[str]:
@@ -339,3 +361,90 @@ def test_a_search_that_finds_nothing_or_fails_is_red(
 
     why = "found no Go package" if checkout == "empty" else "Command "
     assert _red(capsys)[0].startswith(f"RED inventory: not judged: {why}")
+
+
+@pytest.mark.parametrize(
+    ("main", "here", "new"),
+    [
+        pytest.param((FAKE, LOOSE), (FAKE, LOOSE), (), id="the same lines"),
+        pytest.param(
+            (*ALPHA, FAKE, LOOSE), (FAKE, LOOSE), (), id="a target has to pass now"
+        ),
+        pytest.param(
+            (FAKE, LOOSE), (*ALPHA, FAKE, LOOSE), ALPHA, id="a target is left out"
+        ),
+        pytest.param((FAKE, "old"), (FAKE, LOOSE), (LOOSE,), id="as many lines"),
+    ],
+)
+def test_the_file_gets_no_line_that_main_does_not_have(
+    real_gate, capsys, main, here, new
+):
+    _leave_out(real_gate, *main)
+    _land(real_gate)
+    _leave_out(real_gate, *here)
+
+    assert real_gate.run("check-required", 1) == int(bool(new))
+
+    red = _red(capsys)
+    assert len(red) == len(new)
+    for line, path in zip(red, new, strict=True):
+        assert line.startswith(f"RED comparison with main: {path}: ")
+
+
+def test_what_became_required_cannot_go_back(real_gate, capsys):
+    _leave_out(real_gate, *ALPHA, FAKE, LOOSE)
+    before = _land(real_gate)
+    _leave_out(real_gate, FAKE, LOOSE)
+    _land(real_gate)
+    _leave_out(real_gate, *ALPHA, FAKE, LOOSE)
+
+    assert real_gate.run("check-required", 1) == 1
+    assert len(_red(capsys)) == len(ALPHA)
+    # `check` compares too: it is no way around.
+    assert real_gate.run("check", 1) == 1
+    assert any("comparison with main" in line for line in _red(capsys))
+
+    # A change that left main before that did not add the lines.
+    _git(real_gate, "update-ref", "HEAD", before)
+    assert real_gate.run("check-required", 1) == 0
+
+
+@pytest.mark.parametrize(
+    ("main", "why"),
+    [
+        ("a shallow clone", "this clone is shallow"),
+        ("no origin/main", "Command "),
+        ("only a tag origin/main", "Command "),
+        ("no file", "Command "),
+        ("a line without a reason", "scripts/core-shell-gate-exceptions.txt:1: "),
+        ("no text", "'utf-8' codec"),
+    ],
+)
+def test_a_main_that_cannot_be_compared_is_red(
+    real_gate, monkeypatch, capsys, tmp_path, main, why
+):
+    file = real_gate.ROOT / real_gate.EXCEPTIONS
+    good = file.read_bytes()
+    _land(real_gate)
+    assert real_gate.run("check-required", 1) == 0
+    assert _red(capsys) == []
+
+    if main == "a shallow clone":
+        source = real_gate.ROOT.as_uri()
+        _git(real_gate, "clone", "-q", "--depth", "1", source, str(tmp_path / "clone"))
+        monkeypatch.setattr(real_gate, "ROOT", tmp_path / "clone")
+    elif "origin/main" in main:
+        _git(real_gate, "update-ref", "-d", "refs/remotes/origin/main")
+        if "tag" in main:
+            _git(real_gate, "tag", "origin/main")
+    else:
+        file.unlink()
+        if main != "no file":
+            file.write_bytes(b"tools/alpha\n" if "line" in main else b"\xff why\n")
+        _land(real_gate)
+        file.write_bytes(good)
+
+    assert real_gate.run("check-required", 1) == 1
+
+    [line] = _red(capsys)
+    assert line.startswith(f"RED comparison with main: not judged: {why}")

@@ -454,6 +454,27 @@ def inventory(excused: set[str]) -> list[str]:
     return problems
 
 
+def new_exceptions(excused: set[str]) -> list[str]:
+    """The paths in EXCEPTIONS that it did not have where HEAD left main."""
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf-8")
+
+    if git("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise ValueError(
+            "this clone is shallow, so the history of main is missing: "
+            "git fetch --unshallow (in a workflow: fetch-depth: 0)"
+        )
+    # The full name: a tag or a branch could be called origin/main too.
+    base = git("merge-base", "refs/remotes/origin/main", "HEAD").strip()
+    main = read_exceptions(git("cat-file", "blob", f"{base}:{EXCEPTIONS}"))
+    return [
+        f"{path}: a new line in {EXCEPTIONS}, and lines only go away. The code has to "
+        "pass the gate, or a person changes the rule (docs/cli-gates.md)"
+        for path in sorted(excused - main)
+    ]
+
+
 def judge_or_leave_out(
     name: str, judge: Callable[[], list[str]], lines: set[str], *, required: bool
 ) -> list[str]:
@@ -695,6 +716,7 @@ def run(mode: str, workers: int) -> int:
         else:
             excused = read_exceptions((ROOT / EXCEPTIONS).read_text(encoding="utf-8"))
             red += _judge("inventory", partial(inventory, excused))
+            red += _judge("comparison with main", partial(new_exceptions, excused))
             check = partial(check_python, binary, digest, private / "python")
             judge = partial(_judge, "scripts", check)
             lines = excused.intersection(python_parts())
