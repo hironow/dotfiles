@@ -13,11 +13,28 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+ALPHA = ("tools/alpha", "tools/alpha/internal/rules")
+BETA = ("tools/beta", "tools/beta/internal/plan")
+FAKE = "tools/alpha/fake"
+LOOSE = "scripts/loose.py"
+
+
+def _write(root: Path, *files: str, text: str = "") -> None:
+    for file in files:
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
+        (root / file).write_text(text, encoding="utf-8")
+
+
+def _leave_out(gate, *paths: str) -> None:
+    """The exceptions file with a line for each of these paths."""
+    lines = "".join(f"{path} a reason\n" for path in paths)
+    _write(gate.ROOT, gate.EXCEPTIONS, text="# The head.\n\n" + lines)
 
 
 @pytest.fixture
 def gate(monkeypatch, tmp_path):
-    """The script with three small targets, all green."""
+    """The script in a checkout of its own: three small targets, all green, and
+    a package and a script outside them, each with a line."""
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     gate = importlib.import_module("cli_boundary")
     tool = tmp_path / "tool"
@@ -33,7 +50,15 @@ def gate(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(gate, "TARGETS", targets)
     for check in ("check_python", "check_packages", "check_repo_lint"):
-        monkeypatch.setattr(gate, check, lambda *_: 0)
+        monkeypatch.setattr(gate, check, lambda *_, **__: 0)
+    monkeypatch.setattr(gate, "PYTHON_TESTS", {"core": "core"})
+    monkeypatch.setattr(gate, "PYTHON_ADAPTERS", ("adapter",))
+    repo = tmp_path / "repo"
+    monkeypatch.setattr(gate, "ROOT", repo)
+    code = [f"{part}/code.go" for target in targets for part in target.parts]
+    _write(repo, *code, f"{FAKE}/fake.go", LOOSE, *gate.python_parts())
+    _leave_out(gate, FAKE, LOOSE)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     return gate
 
 
@@ -110,3 +135,196 @@ def test_a_platform_that_cannot_be_judged_is_red_and_hides_no_other(
         "RED tools/beta windows/amd64: exit 1",
         "RED tools/repo-lint: exit 2",
     ]
+
+
+@pytest.mark.parametrize("mode", ["check-required", "check"])
+def test_only_the_check_of_all_targets_judges_one_with_lines(
+    gate, monkeypatch, capsys, mode
+):
+    judged = []
+
+    def check(target, *_, platform):
+        judged.append(target.module)
+        return int(target.module == "tools/alpha")
+
+    monkeypatch.setattr(gate, "check_packages", check)
+    monkeypatch.setattr(gate, "check_python", lambda *_: 1)
+    _leave_out(gate, *ALPHA, *gate.python_parts(), FAKE, LOOSE)
+
+    assert gate.run(mode, 1) == (0 if mode == "check-required" else 1)
+
+    left_out = {"tools/alpha", "tools/beta"} - set(judged)
+    assert left_out == ({"tools/alpha"} if mode == "check-required" else set())
+    lines = capsys.readouterr().out.splitlines()
+    skipped = [line for line in lines if line.startswith("not required yet: ")]
+    red = [line for line in lines if line.startswith("RED ")]
+    if mode == "check-required":
+        assert skipped == [
+            "not required yet: scripts",
+            "not required yet: tools/alpha",
+        ]
+        assert red == []
+    else:
+        assert skipped == []
+        assert red == [
+            "RED scripts: exit 1",
+            "RED tools/alpha linux/amd64: exit 1",
+        ]
+
+
+@pytest.mark.parametrize(
+    ("parts", "name"),
+    [(ALPHA, "tools/alpha"), (("scripts/core.py", "scripts/adapter.py"), "scripts")],
+)
+def test_a_green_target_does_not_keep_its_lines(gate, capsys, parts, name):
+    _leave_out(gate, FAKE, LOOSE)
+    assert gate.run("check", 1) == 0
+    assert _red(capsys) == []
+
+    _leave_out(gate, *parts, FAKE, LOOSE)
+    assert gate.run("check", 1) == 1
+    assert _red(capsys) == [
+        f"RED {name}: green, so its lines in {gate.EXCEPTIONS} are no longer needed"
+    ]
+    # The required check does not judge it, so it cannot say so.
+    assert gate.run("check-required", 1) == 0
+
+
+@pytest.mark.parametrize(
+    ("files", "lines", "problem"),
+    [
+        pytest.param((), (), None, id="everything has its place"),
+        pytest.param(("tools/new/new.go",), (), "tools/new: ", id="a new package"),
+        pytest.param(("tools/new/new.go",), ("tools/new",), None, id="with a line"),
+        pytest.param(("tools/new/new_test.go",), (), None, id="only tests"),
+        pytest.param(
+            ("templates/agent-baseline/tools/new/new.go",),
+            (),
+            "templates/agent-baseline/tools/new: ",
+            id="a new package of the scaffold",
+        ),
+        pytest.param(("scripts/new.py",), (), "scripts/new.py: ", id="a new script"),
+        pytest.param(("scripts/new.py",), ("scripts/new.py",), None, id="its line"),
+        pytest.param((), (ALPHA[0],), "tools/alpha: only", id="a part of a target"),
+        pytest.param((), ALPHA, None, id="a whole target"),
+        pytest.param((), ("tools/gone",), "tools/gone: ", id="no such path"),
+        pytest.param(
+            ("tools/new/new_test.go",),
+            ("tools/new",),
+            "tools/new: ",
+            id="a line for a folder with tests only",
+        ),
+        pytest.param((), ("tools",), "tools: ", id="a parent folder"),
+        pytest.param((), ("tools/alpha/*",), "tools/alpha/*: ", id="a wildcard"),
+        pytest.param((), ("tools/alpha/...",), "tools/alpha/...: ", id="Go's own"),
+        pytest.param((), (f"{FAKE}/",), f"{FAKE}/: ", id="another spelling"),
+    ],
+)
+def test_all_code_is_in_a_target_or_in_the_file(gate, capsys, files, lines, problem):
+    _write(gate.ROOT, *files)
+    _leave_out(gate, FAKE, LOOSE, *lines)
+
+    assert gate.run("check-required", 1) == (0 if problem is None else 1)
+
+    red = _red(capsys)
+    assert len(red) == (0 if problem is None else 1)
+    assert problem is None or red[0].startswith(f"RED inventory: {problem}")
+
+
+def test_moved_code_is_told_what_to_do(gate, capsys):
+    (gate.ROOT / "tools/alpha/internal/rules").rename(gate.ROOT / "tools/alpha/moved")
+
+    assert gate.run("check-required", 1) == 1
+
+    [line] = _red(capsys)
+    assert line == (
+        "RED inventory: tools/alpha/moved: in no target and not in "
+        f"{gate.EXCEPTIONS}. New, moved or renamed code has to pass the gate as a "
+        "part of a target, or a person changes the rule (docs/cli-gates.md)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "problems"),
+    [
+        (("tools/beta", ("more",)), ["tools/beta: two targets", "tools/beta: judged"]),
+        (("tools/beta", ("more",), (), "more/list.txt"), []),
+        (
+            ("tools/beta", ("more", "plan"), (), "more/list.txt"),
+            [f"{BETA[1]}: judged"],
+        ),
+    ],
+    ids=["one name", "two names", "one package"],
+)
+def test_no_two_targets_share_a_name_or_a_package(
+    gate, monkeypatch, capsys, target, problems
+):
+    _write(gate.ROOT, "tools/beta/internal/more/more.go")
+    monkeypatch.setattr(gate, "TARGETS", (*gate.TARGETS, gate.Target(*target)))
+
+    assert gate.run("check-required", 1) == int(bool(problems))
+
+    red = _red(capsys)
+    assert len(red) == len(problems)
+    for line, problem in zip(red, problems, strict=True):
+        assert line.startswith(f"RED inventory: {problem}")
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("# a head\n\ntools/a  its reason \r\ntools/b\tone more\n", None),
+        ("tools/a\n", ":1: "),
+        ("tools/b why\ntools/a  \n", ":2: "),
+        ("tools/a why\n\ntools/a why not\n", ":3: "),
+        (" tools/a why\n", ":1: "),
+        ("=======\n", ":1: "),
+    ],
+    ids=["fine", "no reason", "a blank reason", "twice", "indented", "a conflict"],
+)
+def test_a_line_is_a_path_and_a_reason(gate, text, problem):
+    if problem is None:
+        read = gate.read_exceptions(text)
+        assert read == {"tools/a", "tools/b"}
+    else:
+        with pytest.raises(ValueError, match=gate.EXCEPTIONS + problem):
+            gate.read_exceptions(text)
+
+
+def test_nothing_is_judged_without_a_readable_file(gate, capsys):
+    _write(gate.ROOT, gate.EXCEPTIONS, text=f"{FAKE}\n")
+    with pytest.raises(ValueError, match=f"{gate.EXCEPTIONS}:1: "):
+        gate.run("check-required", 1)
+
+    (gate.ROOT / gate.EXCEPTIONS).unlink()
+    with pytest.raises(FileNotFoundError):
+        gate.run("check-required", 1)
+    assert capsys.readouterr().out == ""
+
+
+def test_the_check_says_how_much_it_found(gate, capsys):
+    parts = {part for target in gate.TARGETS for part in target.parts}
+    count = len(parts | {FAKE, LOOSE, *gate.python_parts()})
+    assert gate.run("check-required", 1) == 0
+    found = f"found {count} Go packages and Python scripts"
+    assert found in capsys.readouterr().out.splitlines()
+
+    _write(gate.ROOT, "tools/new/a.go", "tools/new/b.go", "tools/new/a_test.go")
+    assert gate.run("check-required", 1) == 1
+    found = f"found {count + 1} Go packages and Python scripts"
+    assert found in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("checkout", ["empty", "not a repository"])
+def test_a_search_that_finds_nothing_or_fails_is_red(
+    gate, monkeypatch, capsys, tmp_path, checkout
+):
+    monkeypatch.setattr(gate, "ROOT", tmp_path / "other")
+    _leave_out(gate)
+    if checkout == "empty":
+        subprocess.run(["git", "init", "-q"], cwd=gate.ROOT, check=True)
+
+    assert gate.run("check-required", 1) == 1
+
+    why = "found no Go package" if checkout == "empty" else "Command "
+    assert _red(capsys)[0].startswith(f"RED inventory: not judged: {why}")

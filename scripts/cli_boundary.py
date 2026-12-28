@@ -6,17 +6,21 @@ import argparse
 import ast
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
+# One line for each Go package and Python script that does not have to pass.
+EXCEPTIONS = "scripts/core-shell-gate-exceptions.txt"
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,12 @@ class Target:
     def name(self) -> str:
         """The folder of its decision list; a module can hold more than one."""
         return str(PurePosixPath(self.module, self.decisions).parent)
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        """The path of every package that it judges."""
+        packages = (*self.shells, *("internal/" + core for core in self.cores))
+        return tuple(str(PurePosixPath(self.module, path)) for path in packages)
 
     @property
     def sweeps(self) -> tuple[str, ...]:
@@ -338,14 +348,16 @@ def check_packages(
         )
 
 
-def _judge(name: str, check: Callable[[], int]) -> list[str]:
+def _judge(name: str, check: Callable[[], int | list[str]]) -> list[str]:
     """Why a check is red, or nothing. What cannot be judged is red too."""
     print(name, flush=True)
     try:
-        code = check()
+        result = check()
     except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as exc:
-        return [f"RED {name}: not judged: {exc}"]
-    return [f"RED {name}: exit {code}"] if code else []
+        result = [f"not judged: {exc}"]
+    if isinstance(result, int):
+        result = [f"exit {result}"] if result else []
+    return [f"RED {name}: {problem}" for problem in result]
 
 
 def check_target(target: Target, binary: Path, digest: str, go: Path) -> list[str]:
@@ -372,6 +384,87 @@ PYTHON_ADAPTERS = (
     "agent_hook_plan",
     "agent_hook_codex_plan",
 )
+
+
+def python_parts() -> tuple[str, ...]:
+    return tuple(f"scripts/{name}.py" for name in (*PYTHON_TESTS, *PYTHON_ADAPTERS))
+
+
+def find_code() -> set[str]:
+    """The folder of every Go package and the path of every Python script in scope."""
+    folders = ("tools", "templates/agent-baseline/tools", "scripts")
+    listing = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    names = subprocess.check_output([*listing, "--", *folders], cwd=ROOT)
+    code = set()
+    for name in os.fsdecode(names).split("\0"):
+        path = PurePosixPath(name)
+        if not (ROOT / path).is_file():
+            continue
+        if path.suffix == ".go" and not path.name.endswith("_test.go"):
+            code.add(str(path.parent))
+        elif path.suffix == ".py" and str(path.parent) == "scripts":
+            code.add(name)
+    if not code:
+        raise ValueError("found no Go package and no Python script")
+    return code
+
+
+def read_exceptions(text: str) -> set[str]:
+    """The paths in EXCEPTIONS; each stands there once, with a reason."""
+    paths: set[str] = set()
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = re.fullmatch(r"(\S+)\s+\S.*", line.rstrip())
+        if not fields or fields[1] in paths:
+            why = "stands here twice" if fields else "is not a path and its reason"
+            raise ValueError(f"{EXCEPTIONS}:{number}: {line.strip()!r} {why}")
+        paths.add(fields[1])
+    return paths
+
+
+def inventory(excused: set[str]) -> list[str]:
+    """What has no place in a target or in EXCEPTIONS, or a wrong one."""
+    code = find_code()
+    print(f"found {len(code)} Go packages and Python scripts", flush=True)
+    targets = [("scripts", python_parts()), *((t.name, t.parts) for t in TARGETS)]
+    names = Counter(name for name, _ in targets)
+    judged = Counter(path for _, parts in targets for path in parts)
+    problems = [
+        f"{name}: two targets have this name" for name in names if names[name] > 1
+    ]
+    problems += [f"{path}: judged twice" for path in judged if judged[path] > 1]
+    problems += [
+        f"{path}: in no target and not in {EXCEPTIONS}. New, moved or renamed code "
+        "has to pass the gate as a part of a target, or a person changes the rule "
+        "(docs/cli-gates.md)"
+        for path in sorted(code - set(judged) - excused)
+    ]
+    problems += [
+        f"{path}: has a line in {EXCEPTIONS}, but is not the path of one Go package "
+        "or Python script"
+        for path in sorted(excused - code)
+    ]
+    for name, parts in targets:
+        if excused.intersection(parts) and (rest := set(parts) - excused):
+            problems.append(
+                f"{name}: only a part of it has a line in {EXCEPTIONS}; "
+                f"without one: {', '.join(sorted(rest))}"
+            )
+    return problems
+
+
+def judge_or_leave_out(
+    name: str, judge: Callable[[], list[str]], lines: set[str], *, required: bool
+) -> list[str]:
+    """Judge a target. One with lines in EXCEPTIONS does not have to pass yet."""
+    if lines and required:
+        print("not required yet:", name, flush=True)
+        return []
+    red = judge()
+    if lines and not red:
+        return [f"RED {name}: green, so its lines in {EXCEPTIONS} are no longer needed"]
+    return red
 
 
 def check_python_imports(path: Path) -> None:
@@ -595,11 +688,17 @@ def run(mode: str, workers: int) -> int:
         private = Path(tmp)
         binary = _copy_tool(Path(os.environ[key]), digest, private)
         red: list[str] = []
+        excused: set[str] = set()
+        required = mode == "check-required"
         if mutation:
             sweep_python(binary, digest, private / "python", workers)
         else:
-            python = partial(check_python, binary, digest, private / "python")
-            red += _judge("scripts", python)
+            excused = read_exceptions((ROOT / EXCEPTIONS).read_text(encoding="utf-8"))
+            red += _judge("inventory", partial(inventory, excused))
+            check = partial(check_python, binary, digest, private / "python")
+            judge = partial(_judge, "scripts", check)
+            lines = excused.intersection(python_parts())
+            red += judge_or_leave_out("scripts", judge, lines, required=required)
         for target in TARGETS:
             module = ROOT / target.module
             print(mode, target.module, flush=True)
@@ -630,7 +729,9 @@ def run(mode: str, workers: int) -> int:
                     )
                 continue
 
-            red += check_target(target, binary, digest, go)
+            judge = partial(check_target, target, binary, digest, go)
+            lines = excused.intersection(target.parts)
+            red += judge_or_leave_out(target.name, judge, lines, required=required)
     if red:
         print("\n".join(red), flush=True)
         return 1
@@ -641,7 +742,7 @@ def run(mode: str, workers: int) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check", "mutation"))
+    parser.add_argument("mode", choices=("check", "check-required", "mutation"))
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
     try:
