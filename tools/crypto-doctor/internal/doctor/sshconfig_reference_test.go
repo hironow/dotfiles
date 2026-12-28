@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ import (
 // expansion of ssh.
 var plainFolder = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
 
-// sshCommand is the only way to ssh in this file. The configuration names dir
+// sshCommand is the only way to ssh in this file but for ssh -V. The configuration names dir
 // without quotes, and an Include that ssh reads as a relative path is looked up
 // in the real ~/.ssh, so there is no command for a dir that is not plain. -G
 // prints the configuration and exits before ssh connects.
@@ -126,7 +127,44 @@ func labelNames(label, name string) bool {
 	return true
 }
 
+var sshVersion = regexp.MustCompile(`^OpenSSH_([0-9]+)\.([0-9]+)`)
+
+// unfitVersion says why an ssh that answers -V with said is no reference here;
+// "" when it is one. 9.2 is the oldest one that was compared: older ones can read ^,
+// single quotes and the arguments of Include in another way, and could take an
+// absolute Include for a relative one.
+func unfitVersion(said string) string {
+	if m := sshVersion.FindStringSubmatch(said); m != nil {
+		major, errMajor := strconv.Atoi(m[1])
+		minor, errMinor := strconv.Atoi(m[2])
+		if errMajor == nil && errMinor == nil {
+			if major < 9 || major == 9 && minor < 2 {
+				return "this ssh is older than 9.2, the oldest one that was compared: " + m[0]
+			}
+			return ""
+		}
+	}
+	return fmt.Sprintf("the version of ssh cannot be read from its answer to -V: %q", said)
+}
+
+func TestOnlyAnSSHThatWasComparedIsTheReference(t *testing.T) {
+	for _, said := range []string{"OpenSSH_9.2p1 Debian-2+deb12u10, OpenSSL 3.0.22 25 Aug 2026\n", "OpenSSH_9.10p1", "OpenSSH_10.0p2, LibreSSL 3.3.6", "OpenSSH_10.6p1, LibreSSL 3.3.6"} {
+		if why := unfitVersion(said); why != "" {
+			t.Errorf("%q: %s", said, why)
+		}
+	}
+	for said, want := range map[string]string{
+		"OpenSSH_9.1p1, OpenSSL 3.0.7": "older than 9.2", "OpenSSH_8.10p1": "older than 9.2", "OpenSSH_6.6.1p1 Ubuntu-2ubuntu2": "older than 9.2",
+		"": "cannot be read", "OpenSSH_10": "cannot be read", "Sun_SSH_2.4": "cannot be read", "usage: ssh 9.9": "cannot be read", "OpenSSH_99999999999999999999.1": "cannot be read",
+	} {
+		if why := unfitVersion(said); !strings.Contains(why, want) {
+			t.Errorf("%q: %q, want a reason with %q", said, why, want)
+		}
+	}
+}
+
 // realSSH is the reference: the ssh on this machine, not a copy of its answers.
+// ssh -V reads no configuration, and no other start of ssh comes before it.
 func realSSH(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -135,6 +173,10 @@ func realSSH(t *testing.T) string {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("no ssh on PATH, and its answers are the reference of this test")
+	}
+	said, _ := exec.CommandContext(t.Context(), ssh, "-V").CombinedOutput()
+	if why := unfitVersion(string(said)); why != "" {
+		t.Skip(why)
 	}
 	return ssh
 }
