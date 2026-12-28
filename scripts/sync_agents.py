@@ -2453,9 +2453,13 @@ def _run_codex_steps_for(plans: list[_SyncPlan]) -> Answer | None:
 
 
 def _codex_step(script: str, *options: str) -> release_tools.Outcome:
+    """Without the caller's CODEX_HOME: the step and Codex would work on that
+    home, and answer for ~/.codex. It is left out, not set to ~/.codex, because
+    Codex resolves a home that is set, and the path is part of what it trusts."""
     return release_tools.run(
         [sys.executable, str(Path(__file__).parent / script), *options],
         timeout=CODEX_STEP_TIMEOUT,
+        env={name: text for name, text in os.environ.items() if name != "CODEX_HOME"},
     )
 
 
@@ -2467,7 +2471,7 @@ def _codex_trust(*options: str) -> tuple[release_tools.Outcome, Answer | None]:
 
 
 def _runs_codex_steps(agent: AgentTarget) -> bool:
-    """The steps read CODEX_HOME / ~/.codex only."""
+    """The steps work on ~/.codex only (_codex_step)."""
     return agent.receives_codex_hooks and agent.directory == Path.home() / ".codex"
 
 

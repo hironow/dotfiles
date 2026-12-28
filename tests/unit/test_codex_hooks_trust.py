@@ -381,6 +381,43 @@ def test_a_sync_hears_from_the_trust_step_whether_the_guards_run(
     assert sync_agents._ask_codex([other]) is None
 
 
+def test_a_sync_never_hears_about_another_codex_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    import sync_agents
+
+    # given: a shell whose CODEX_HOME is not the home that the sync writes
+    step = tmp_path / "step.py"
+    step.write_text(
+        "import os, sys; from pathlib import Path\n"
+        "home = os.environ.get('CODEX_HOME', 'the usual one')\n"
+        "print(home)\n"
+        """Path(sys.argv[-1]).write_text('{"guard": "%s", "runs": true}' % home)\n""",
+        encoding="utf-8",
+    )
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", "elsewhere")
+    monkeypatch.setattr(sync_agents, "CODEX_TRUST", str(step))
+    monkeypatch.setattr(
+        sync_agents, "CODEX_STEPS", ((str(step), "", ""), (str(step), "", ""))
+    )
+    codex = sync_agents.AgentTarget(
+        directory=tmp_path / ".codex",
+        name="Codex",
+        key="codex",
+        receives_codex_hooks=True,
+    )
+
+    # when: the sync asks Codex, and when it runs every step
+    heard = [sync_agents._ask_codex([codex]), sync_agents._run_codex_steps(codex)]
+
+    # then: each step looked at ~/.codex, and the shell keeps its own setting
+    assert heard == [sync_agents.Answer("the usual one", runs=True)] * 2
+    assert capsys.readouterr().out == "  the usual one\n" * 2
+    assert os.environ["CODEX_HOME"] == "elsewhere"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="a process group is POSIX's")
 def test_a_codex_step_past_its_timeout_is_killed_with_its_children(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
