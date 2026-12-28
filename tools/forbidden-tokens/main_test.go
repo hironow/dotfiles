@@ -500,6 +500,26 @@ func TestNoOutputTellsOneListFromAnother(t *testing.T) {
 	}
 }
 
+// Some editors put a byte order mark at the start of a file. It must neither
+// hide the first word nor turn a comment into one more word.
+func TestTheListMayStartWithAByteOrderMark(t *testing.T) {
+	repository(t)
+	stage(t, "a.md", secret+"\n")
+	for name, set := range map[string]func(t *testing.T, text string){
+		"a file": func(t *testing.T, text string) {
+			t.Setenv("DOTFILES_FORBIDDEN_TOKENS", write(t, filepath.Join(t.TempDir(), "list"), text))
+		},
+		"a variable": func(t *testing.T, text string) { t.Setenv("DOTFILES_FORBIDDEN_TOKENS_TEXT", text) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			set(t, "\uFEFF"+secret+"\nanother\n")
+			expect(t, 1, "a.md:1 matches", "staged", "--require-list", "--min-tokens", "2")
+			set(t, "\uFEFF# synthetic\n"+secret+"\n")
+			expect(t, 1, "is too short", "staged", "--require-list", "--min-tokens", "2")
+		})
+	}
+}
+
 func TestAReadableListWarnsAndStillGuards(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no such file mode")

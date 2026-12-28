@@ -29,6 +29,12 @@ func TestParseTokens(t *testing.T) {
 	if got := ParseTokens("\n# only\n"); len(got) != 0 {
 		t.Errorf("tokens = %q, want none", got)
 	}
+	// A byte order mark is no part of the first line, and a comment behind it is no token.
+	for _, text := range []string{"\uFEFFalpha\nbeta\n", "\uFEFF# a comment\nalpha\nbeta\n"} {
+		if got, want := ParseTokens(text), (Tokens{"alpha", "beta"}); !slices.Equal(got, want) {
+			t.Errorf("tokens of %q = %q, want %q", text, got, want)
+		}
+	}
 }
 
 func TestSources(t *testing.T) {

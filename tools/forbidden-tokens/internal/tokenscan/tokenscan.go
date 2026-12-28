@@ -32,10 +32,11 @@ func Accepts(mode string, files int) bool {
 // Tokens is the list, in lower case.
 type Tokens []string
 
-// ParseTokens reads one token per line; # starts a comment line.
+// ParseTokens reads one token per line; # starts a comment line. The byte order
+// mark that some editors put first is no part of the list.
 func ParseTokens(text string) Tokens {
 	var out Tokens
-	for line := range strings.Lines(text) {
+	for line := range strings.Lines(strings.TrimPrefix(text, "\uFEFF")) {
 		token := strings.ToLower(strings.TrimSpace(line))
 		if token != "" && !strings.HasPrefix(token, "#") && !slices.Contains(out, token) {
 			out = append(out, token)
