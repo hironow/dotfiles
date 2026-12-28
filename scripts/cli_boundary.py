@@ -437,6 +437,9 @@ def inventory(excused: set[str]) -> list[str]:
     targets = [("scripts", python_parts()), *((t.name, t.parts) for t in TARGETS)]
     names = Counter(name for name, _ in targets)
     judged = Counter(path for _, parts in targets for path in parts)
+    required = {p for _, parts in targets if not excused & set(parts) for p in parts}
+    left_out = f"{len(code - required)} of {len(code)}"
+    print(f"{left_out} are not judged by a required target", flush=True)
     problems = [
         f"{name}: two targets have this name" for name in names if names[name] > 1
     ]

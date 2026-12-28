@@ -34,7 +34,8 @@ Missing tools or digest mismatches fail the check.
 
 Every run finds the Go packages under `tools/` and
 `templates/agent-baseline/tools/`, without tests, and the Python scripts directly
-in `scripts/`, and prints how many there are. It is red unless each of them is
+in `scripts/`. It prints how many there are, and how many of them no required
+target judges. It is red unless each of them is
 
 - a core or a shell of exactly one target in `scripts/cli_boundary.py`,
 - or in exactly one line of `scripts/core-shell-gate-exceptions.txt`, with its

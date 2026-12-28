@@ -378,17 +378,37 @@ def test_nothing_is_judged_without_a_readable_file(gate, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_the_check_says_how_much_it_found(gate, capsys):
+def test_the_check_says_how_much_it_found_and_leaves_out(gate, capsys):
+    def said() -> list[str]:
+        lines = capsys.readouterr().out.splitlines()
+        return lines[lines.index("inventory") + 1 :][:2]
+
+    def share(left_out: int, found: int) -> list[str]:
+        return [
+            f"found {found} Go packages and Python scripts",
+            f"{left_out} of {found} are not judged by a required target",
+        ]
+
     parts = {part for target in gate.TARGETS for part in target.parts}
     count = len(parts | {FAKE, LOOSE, *gate.python_parts()})
     assert gate.run("check-required", 1) == 0
-    found = f"found {count} Go packages and Python scripts"
-    assert found in capsys.readouterr().out.splitlines()
+    assert said() == share(2, count)
 
+    # A target with lines is not required, also where `check` judges it.
+    _leave_out(gate, *ALPHA, *gate.python_parts(), FAKE, LOOSE)
+    for mode in ("check-required", "check"):
+        gate.run(mode, 1)
+        assert said() == share(6, count)
+
+    # Code without a place is judged by nobody, and tests are no code.
     _write(gate.ROOT, "tools/new/a.go", "tools/new/b.go", "tools/new/a_test.go")
     assert gate.run("check-required", 1) == 1
-    found = f"found {count + 1} Go packages and Python scripts"
-    assert found in capsys.readouterr().out.splitlines()
+    assert said() == share(7, count + 1)
+
+    # One line for a part of a target is enough: the target is not judged.
+    _leave_out(gate, ALPHA[0], FAKE, LOOSE, "tools/new")
+    assert gate.run("check-required", 1) == 1
+    assert said() == share(5, count + 1)
 
 
 @pytest.mark.parametrize("checkout", ["empty", "not a repository"])
