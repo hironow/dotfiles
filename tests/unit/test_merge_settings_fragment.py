@@ -78,22 +78,35 @@ def _read_target(target_dir: Path) -> dict:
 def test_a_merge_does_not_write_into_another_name_of_the_settings(
     workspace: dict[str, Path], merge: Callable[[Path, AgentTarget], bool]
 ) -> None:
-    # given: settings that only the owner reads, and a second name of the file
+    # given: settings that others cannot read, and a second name of the file
     group = {"hooks": [{"type": "command", "command": "true"}]}
     _write_hook_fragment(workspace["dotfiles"], {"hooks": {"Stop": [group]}})
     _write_shared_fragment(workspace["dotfiles"], {"env": {"A": "1"}})
     settings = _write_target(workspace["target"], {"mine": 1})
-    settings.chmod(0o600)
+    settings.chmod(0o640)
     second = workspace["dotfiles"].parent / "second.json"
     os.link(settings, second)
 
     # when
     assert merge(workspace["dotfiles"], _make_agent(workspace["target"]))
 
-    # then: only the settings change, and still only the owner reads them
+    # then: only the settings change, and others still cannot read them
     assert json.loads(second.read_text(encoding="utf-8")) == {"mine": 1}
     assert _read_target(workspace["target"]).keys() > {"mine"}
     assert settings.stat().st_mode == second.stat().st_mode
+
+
+def test_new_settings_get_the_permissions_of_any_new_file(
+    workspace: dict[str, Path],
+) -> None:
+    _write_shared_fragment(workspace["dotfiles"], {"env": {"A": "1"}})
+    assert _merge_settings_fragment(
+        workspace["dotfiles"], _make_agent(workspace["target"])
+    )
+    other = workspace["target"] / "other.json"
+    other.touch()
+    settings = workspace["target"] / "settings.json"
+    assert settings.stat().st_mode == other.stat().st_mode
 
 
 def test_env_replaced_wholesale(workspace: dict[str, Path]) -> None:
