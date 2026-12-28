@@ -2301,6 +2301,42 @@ def test_a_link_among_the_settings_that_dotfiles_gives_stops_the_run(
     assert not roots.state.exists()
 
 
+@pytest.mark.parametrize("place", ["settings.json", sync.SETTINGS_STATE_FILE])
+@pytest.mark.parametrize("available", [True, False], ids=["release", "scripts"])
+def test_settings_that_become_a_link_after_the_check_stop_the_run(
+    workspace: tuple,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    available: bool,
+) -> None:
+    home = workspace[1].directory
+    outside, print_plan = home.parent / "outside.json", sync._print_plan
+    home.mkdir(parents=True)
+    outside.write_text("{}", encoding="utf-8")
+
+    def link_first(*args, **options):
+        (home / place).symlink_to(outside)
+        return print_plan(*args, **options)
+
+    monkeypatch.setattr(sync, "_print_plan", link_first)
+    with pytest.raises(SystemExit):
+        sync_of(workspace, capsys, available=available)
+    assert f"⛔ {home / place}: a symlink" in capsys.readouterr().out
+    assert outside.read_text(encoding="utf-8") == "{}"
+
+
+def test_scripts_behind_a_link_are_not_deleted(workspace: tuple) -> None:
+    agent, scripts = workspace[1], workspace[1].directory.parent / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "mine.sh").write_text("mine\n", encoding="utf-8")
+    agent.directory.mkdir()
+    (agent.directory / "hooks").symlink_to(scripts)
+    with pytest.raises(SystemExit):
+        sync._retire_scripts(agent, auto_yes=True)
+    assert (scripts / "mine.sh").exists()
+
+
 def test_a_link_to_a_third_partys_hook_stops_no_run(
     workspace: tuple, capsys: pytest.CaptureFixture[str]
 ) -> None:

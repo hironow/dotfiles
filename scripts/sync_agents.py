@@ -417,6 +417,7 @@ def _load_manifest(dotfiles_dir: Path) -> _SyncManifest:
 def _save_manifest(dotfiles_dir: Path, manifest: _SyncManifest) -> None:
     """Persist manifest to disk."""
     manifest_path = dotfiles_dir / MANIFEST_FILE
+    _stop_if_changed(dotfiles_dir, manifest_path)
     data = {
         "version": manifest.version,
         "items": {k: sorted(v) for k, v in manifest.items.items()},
@@ -713,6 +714,7 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     docs/agents/ references rewritten to the agent's absolute path; everything
     else is a byte-for-byte file or directory copy.
     """
+    _stop_if_changed(agent.directory, action.target, action.source)
     if action.render:
         action.target.parent.mkdir(parents=True, exist_ok=True)
         action.target.unlink(missing_ok=True)  # it can be read-only
@@ -1929,11 +1931,25 @@ def _stop_unless_plain(
 
     So nothing leads a copy or a deletion out of a home, no file behind a link
     reaches dotfiles, which is public, and no home is left half written."""
-    found = _places_not_plain(
-        dotfiles_dir, agents, override=override, import_only=import_only
+    _stop_at(
+        "Nothing was changed",
+        _places_not_plain(
+            dotfiles_dir, agents, override=override, import_only=import_only
+        ),
     )
+
+
+def _stop_if_changed(root: Path, place: Path, like: Path | None = None) -> None:
+    """Look at a place once more right before it is written or deleted: the run
+    may have waited for an answer since its check, and a link that came there
+    would lead it out of the home. This narrows the gap between the look and
+    the change; it does not close it."""
+    _stop_at("Sync stopped halfway: a place changed", _not_plain(root, place, like))
+
+
+def _stop_at(what: str, found: dict[Path, str]) -> None:
     if found:
-        print("❌ Error: Nothing was changed. Sync touches only plain files and")
+        print(f"❌ Error: {what}. Sync touches only plain files and")
         print("   folders of the kind that dotfiles has there, and it stops at:")
         for path in sorted(found):
             print(f"  ⛔ {path}: {found[path]}")
@@ -2195,6 +2211,8 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         is_update = action.dotfiles_dest.exists()
 
         _print_dropped(action)
+        _stop_if_changed(plan.agent.directory, action.source_path)
+        _stop_if_changed(action.dotfiles_dest.parents[1], action.dotfiles_dest)
         if action.is_directory:
             action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
             if action.dotfiles_dest.exists():
@@ -2605,6 +2623,8 @@ def _sync_mode_files(
         # Register the hooks: the session for a home it plans (the Claude
         # homes, and Codex since PR 3d.2), else the scripts' merge.
         # Idempotent and manifest-independent.
+        for path in _merged_files(plan.agent):
+            _stop_if_changed(plan.agent.directory, path)
         if hook_session is not None and plan.agent.key in hook_session.plans:
             # A home that stops keeps its state; the other homes go on, and
             # the run exits 1 after the manifest and the Codex steps.
@@ -2643,7 +2663,7 @@ def _sync_mode_files(
             else:
                 prompt = f"  Delete {deletion.relative_path}?"
             if auto_yes or _confirm(prompt):
-                _remove(deletion.target)
+                _remove(plan.agent.directory, deletion.target)
                 print(f"  🗑️  {icon} {deletion.relative_path}: Deleted")
             else:
                 print(f"  ⏭️  {icon} {deletion.relative_path}: Skipped")
@@ -2679,8 +2699,9 @@ def _sync_mode_files(
     print("\n✨ Sync completed!")
 
 
-def _remove(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
+def _remove(home: Path, path: Path) -> None:
+    _stop_if_changed(home, path)
+    if path.is_dir():
         shutil.rmtree(path)
     else:
         path.unlink()
@@ -2692,7 +2713,7 @@ def _retire_scripts(agent: AgentTarget, auto_yes: bool) -> None:
     scripts = hook_scripts(agent)
     if auto_yes or _confirm(f"  Delete all {len(scripts)} scripts in hooks/?"):
         for path in scripts:
-            _remove(path)
+            _remove(agent.directory, path)
         print(f"  🗑️  📁 hooks/: {len(scripts)} scripts deleted")
     else:
         print("  ⏭️  📁 hooks/: Skipped")

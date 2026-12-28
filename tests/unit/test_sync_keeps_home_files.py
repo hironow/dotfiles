@@ -413,6 +413,27 @@ CASES = [
 ]
 
 
+def _three_homes(dotfiles: Path, gemini: sync.AgentTarget) -> list[sync.AgentTarget]:
+    """Three synced homes, with something to import, to write, and to delete."""
+    folder = dotfiles.parent
+    homes = [
+        replace(gemini, directory=folder / name, name=name)
+        for name in ("One", "Two", "Three")
+    ]
+    homes[0].is_import_source = True
+    _write(dotfiles / "agents/retired.md", "retired\n")
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_retired.md", "retired\n")
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    (dotfiles / "agents/retired.md").unlink()
+    (dotfiles / "ROOT_AGENTS_docs_agents_retired.md").unlink()
+    for source in ("ROOT_AGENTS.md", "agents/reviewer.md"):
+        _write(dotfiles / source, "newer\n")
+    _write(folder / "One/agents/brought.md", "brought\n")
+    edit = _write(folder / "One/agents/pack/shared/part.md", "edit\n")
+    os.utime(edit, (4_000_000_000, 4_000_000_000))
+    return homes
+
+
 @pytest.mark.parametrize(("home", "place", "how"), CASES)
 def test_one_place_that_is_not_plain_stops_the_run_before_any_change(
     tmp_path: Path,
@@ -424,22 +445,8 @@ def test_one_place_that_is_not_plain_stops_the_run_before_any_change(
     place: str,
     how: str,
 ) -> None:
-    # given: three synced homes, with something to import, to write, and to delete
-    homes = [
-        replace(gemini, directory=tmp_path / name, name=name)
-        for name in ("One", "Two", "Three")
-    ]
-    homes[0].is_import_source = True
-    _write(dotfiles / "agents/retired.md", "retired\n")
-    _write(dotfiles / "ROOT_AGENTS_docs_agents_retired.md", "retired\n")
-    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-    (dotfiles / "agents/retired.md").unlink()
-    (dotfiles / "ROOT_AGENTS_docs_agents_retired.md").unlink()
-    _write(dotfiles / "agents/reviewer.md", "newer\n")
-    _write(tmp_path / "One/agents/brought.md", "brought\n")
-    edit = _write(tmp_path / "One/agents/pack/shared/part.md", "edit\n")
-    os.utime(edit, (4_000_000_000, 4_000_000_000))
-    # and: one place in one of them
+    # given: homes with much to do, and one place in one of them
+    homes = _three_homes(dotfiles, gemini)
     bad = tmp_path / home / place
     reason = _spoil(bad, how, tmp_path / "away", monkeypatch)
     before = _snapshot(tmp_path)
@@ -463,6 +470,57 @@ def test_one_place_that_is_not_plain_stops_the_run_before_any_change(
     assert after == before and said == [said[0]] * 4
     [line] = [line for line in said[0].splitlines() if "⛔" in line]
     assert f"{bad}: {reason}" in line
+
+
+@requires_symlinks
+@pytest.mark.parametrize(
+    ("step", "place"),
+    [
+        *[("_apply_import", f"{at}/agents/pack") for at in ("dotfiles", "One")],
+        *[
+            ("_print_plan", place)
+            for place in (
+                "Two/GEMINI.md",
+                "Two/agents",
+                "Two/agents/reviewer.md",
+                "Two/agents/pack/shared",
+                "Two/agents/retired.md",
+                "Two/docs/agents/retired.md",
+                f"dotfiles/{sync.MANIFEST_FILE}",
+            )
+        ],
+    ],
+)
+def test_a_place_that_changes_after_the_check_stops_the_run_before_it(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    step: str,
+    place: str,
+) -> None:
+    # given: a step after the check, before which a link takes a place
+    homes = _three_homes(dotfiles, gemini)
+    commit_all(dotfiles)
+    away, go_on, held = tmp_path / "away", getattr(sync, step), []
+
+    def change_first(*args, **options):
+        if not held:
+            _spoil(tmp_path / place, "symlink", away, monkeypatch)
+            held.append((_snapshot(away), away.is_dir() or away.read_bytes()))
+        return go_on(*args, **options)
+
+    monkeypatch.setattr(sync, step, change_first)
+
+    # when
+    with pytest.raises(SystemExit) as stopped:
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+
+    # then: it names the place, and what the link leads to is as it was
+    assert stopped.value.code == 1
+    assert f"⛔ {tmp_path / place}: a symlink" in capsys.readouterr().out
+    assert held == [(_snapshot(away), away.is_dir() or away.read_bytes())]
 
 
 @pytest.mark.parametrize(
