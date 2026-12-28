@@ -13,10 +13,12 @@ import (
 // subkey), two RSA keys of other people and one ed25519 key of another person.
 const keyring = `tru::1:1700000000:0:3:1:5
 pub:u:4096:1:AAAA1111BBBB2222:1500000000:::u:::scESC::::::23::0:
-fpr:::::::::0123456789ABCDEF0123456789ABCDEFAAAA1111BBBB2222:
+fpr:::::::::0123456789ABCDEF01234567AAAA1111BBBB2222:
 uid:u::::1500000000::H1::Owner Name <owner@example.com>::::::::::0:
 sub:u:4096:1:CCCC3333DDDD4444:1500000000::::::e::::::23:
+fpr:::::::::89ABCDEF0123456789ABCDEFCCCC3333DDDD4444:
 sub:r:4096:1:EEEE5555FFFF6666:1400000000::::::e::::::23:
+fpr:::::::::456789ABCDEF0123456789ABEEEE5555FFFF6666:
 pub:-:2048:1:1111222233334444:1500000000:::-:::scESC::::::23::0:
 uid:-::::1500000000::H2::Other One <one@example.com>::::::::::0:
 pub:-:3072:1:5555666677778888:1500000000:::-:::scESC::::::23::0:
@@ -68,6 +70,39 @@ func TestCollectGPGFindsTheSigningKeyByEmail(t *testing.T) {
 	}
 }
 
+// The answers are those of GnuPG 2.5 (gpg -bsau <spec>).
+func TestCollectGPGFindsTheSigningKeyByEachSpecOfGPG(t *testing.T) {
+	const fpr = "0123456789ABCDEF01234567AAAA1111BBBB2222"
+	cases := []struct {
+		name, spec string
+		found      bool
+	}{
+		{"fingerprint", fpr, true},
+		{"fingerprint in lower case", strings.ToLower(fpr), true},
+		{"fingerprint with 0x", "0x" + fpr, true},
+		{"fingerprint with !", fpr + "!", true},
+		{"fingerprint of a subkey", "89ABCDEF0123456789ABCDEFCCCC3333DDDD4444", true},
+		{"fingerprint as gpg prints it", "0123 4567 89AB CDEF 0123  4567 AAAA 1111 BBBB 2222", true},
+		{"fingerprint of a revoked subkey, which gpg replaces", "456789ABCDEF0123456789ABEEEE5555FFFF6666", true},
+		{"key id of a revoked subkey, which gpg replaces", "EEEE5555FFFF6666", true},
+		{"key id with !", "AAAA1111BBBB2222!", true},
+		{"short key id with 0x and !", "0xBBBB2222!", true},
+		{"another fingerprint with the same key id", "1" + fpr[1:], false},
+		{"half a fingerprint", fpr[20:], false},
+		{"mail address with !, which is a user id", "owner@example.com!", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := gpgMachine()
+			m.Cmds[host.GitSigningKey] = c.spec
+			fs := CollectGPG(context.Background(), m)
+			if f := find(fs, "crypto-gpg-key", "key 0xAAAA1111BBBB2222 (RSA 4096, signature)"); (f != nil) != c.found {
+				t.Errorf("found = %t, want %t: %+v", f != nil, c.found, fs)
+			}
+		})
+	}
+}
+
 func TestCollectGPGSigningWithSSH(t *testing.T) {
 	m := gpgMachine()
 	m.Cmds[host.GitGPGFormat] = "ssh"
@@ -85,5 +120,16 @@ func TestCollectGPGWithoutAKeyring(t *testing.T) {
 	m.KeyringErr = host.ErrNotFound
 	if f := find(CollectGPG(context.Background(), m), "crypto-gpg", "no GnuPG keyring"); f == nil || f.Level != "INFO" {
 		t.Errorf("a machine without GnuPG is not INFO")
+	}
+}
+
+func TestCollectGPGSaysWhenTheSigningKeyHasExpired(t *testing.T) {
+	for _, spec := range []string{"AAAA1111BBBB2222", "0123456789ABCDEF01234567AAAA1111BBBB2222", "owner@example.com"} {
+		m := gpgMachine()
+		m.Keyring = strings.NewReplacer("pub:u:4096", "pub:e:4096", "sub:u:4096", "sub:e:4096").Replace(keyring)
+		m.Cmds[host.GitSigningKey] = spec
+		if fs := CollectGPG(context.Background(), m); find(fs, "crypto-gpg-key", "not assessed") == nil {
+			t.Errorf("nothing is said about the expired signing key %s: %+v", spec, fs)
+		}
 	}
 }

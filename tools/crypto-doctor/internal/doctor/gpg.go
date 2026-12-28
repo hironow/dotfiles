@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -33,12 +34,32 @@ type gpgKey struct {
 	caps  string
 }
 
-// CollectGPG assesses the GnuPG key that signs the commits, by the key id or
-// the e-mail address in user.signingkey, and counts the keys of other people.
+var (
+	exactKeyID         = regexp.MustCompile(`^[0-9A-Fa-f]{8,}!$`)
+	printedFingerprint = regexp.MustCompile(`^([0-9A-Fa-f]{4} +){9}[0-9A-Fa-f]{4}$`)
+)
+
+// keySpec is user.signingkey without what does not change where gpg finds the
+// key: 0x, the ! that asks for exactly this subkey, and the blanks in a
+// fingerprint as gpg prints it.
+func keySpec(s string) string {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "0x")
+	switch {
+	case exactKeyID.MatchString(s):
+		return strings.TrimSuffix(s, "!")
+	case printedFingerprint.MatchString(s):
+		return strings.ReplaceAll(s, " ", "")
+	}
+	return s
+}
+
+// CollectGPG assesses the GnuPG key that signs the commits, by the key id, the
+// fingerprint or the e-mail address in user.signingkey, and counts the keys of
+// other people.
 func CollectGPG(ctx context.Context, in host.Inspector) []Finding {
 	format, _ := in.Run(ctx, host.GitGPGFormat)
 	sign, _ := in.Run(ctx, host.GitGPGSign)
-	signing := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(mustRun(ctx, in, host.GitSigningKey)), "0x"))
+	signing := keySpec(mustRun(ctx, in, host.GitSigningKey))
 	var out []Finding
 	if strings.TrimSpace(format) == "ssh" {
 		out = append(out, Finding{"INFO", "crypto-gpg-sign", "git signs with an SSH key (gpg.format=ssh); see the crypto-ssh-key lines for it. The GnuPG keyring is not the signing key."})
@@ -86,6 +107,7 @@ func mustRun(ctx context.Context, in host.Inspector, c host.Cmd) string {
 
 type group struct {
 	id   string
+	ids  []string // the key ids and fingerprints of the primary key and all subkeys
 	keys []gpgKey
 	uids []string
 }
@@ -100,11 +122,16 @@ func groups(text string) []group {
 			if len(f) < 12 {
 				continue
 			}
-			gs = append(gs, group{id: strings.ToUpper(f[4])})
+			gs = append(gs, group{id: strings.ToUpper(f[4]), ids: []string{strings.ToUpper(f[4])}})
 			addKey(&gs[len(gs)-1], f)
 		case "sub":
 			if len(gs) > 0 && len(f) >= 12 {
+				gs[len(gs)-1].ids = append(gs[len(gs)-1].ids, strings.ToUpper(f[4]))
 				addKey(&gs[len(gs)-1], f)
+			}
+		case "fpr":
+			if len(gs) > 0 && len(f) > 9 {
+				gs[len(gs)-1].ids = append(gs[len(gs)-1].ids, strings.ToUpper(f[9]))
 			}
 		case "uid":
 			if len(gs) > 0 && len(f) > 9 {
@@ -123,16 +150,20 @@ func addKey(g *group, f []string) {
 	g.keys = append(g.keys, gpgKey{keyID: strings.ToUpper(f[4]), algo: gpgAlgo(f[3]), bits: bits, caps: f[11]})
 }
 
-// ownGroup returns the primary key id whose key id, or user id, matches
-// user.signingkey. A short spec (under 8 characters) matches nothing.
+// ownGroup returns the primary key id whose key id, fingerprint or user id
+// matches user.signingkey. A short spec (under 8 characters) matches nothing,
+// and a fingerprint has to match whole, as in gpg.
 func ownGroup(all []group, spec string) string {
 	if len(spec) < 8 {
 		return ""
 	}
 	want := strings.ToUpper(spec)
 	for _, g := range all {
-		for _, k := range g.keys {
-			if strings.HasSuffix(k.keyID, want) {
+		if len(g.keys) == 0 {
+			continue // revoked or expired as a whole: gpg cannot sign with it
+		}
+		for _, id := range g.ids {
+			if id == want || len(id) == 16 && strings.HasSuffix(id, want) {
 				return g.id
 			}
 		}
