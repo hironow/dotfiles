@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from _committed import commit_all
+from _committed import commit_all, git
 from _symlinks import requires_symlinks
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -127,6 +127,8 @@ def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
         os.utime(path, (mtime, mtime))
     agent = AgentTarget(workspace["target_a"], name="A", key="a", is_import_source=True)
 
+    commit_all(workspace["dotfiles"])
+
     # when
     sync_mode(workspace["dotfiles"], auto_yes=True, agents=[agent])
 
@@ -140,7 +142,7 @@ def _newer_edit(workspace: dict[str, Path], item: str) -> list[AgentTarget]:
     dotfiles has committed."""
     dotfiles, home, _ = workspace.values()
     for path, text in ((dotfiles / item, "old\n"), (home / item, "edit\n")):
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     os.utime(home / item, (4_000_000_000, 4_000_000_000))
     commit_all(dotfiles)
@@ -174,6 +176,109 @@ def test_a_file_that_an_import_cannot_write_over_stops_the_run(
     assert stopped.value.code == 1
     assert f"⛔ {old}: a file that cannot be written" in capsys.readouterr().out
     assert old.read_text(encoding="utf-8") == "old\n"
+
+
+def _texts(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in root.rglob("*")
+        if path.is_file() and ".git" not in path.parts
+    }
+
+
+@pytest.mark.parametrize("mode", RUNS)
+def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
+    workspace: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    # given: two committed files that the home's newer folder does not have
+    dotfiles = workspace["dotfiles"]
+    for name in ("keep.md", "deep/keep.md"):
+        path = dotfiles / "agents/rule" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("keep\n", encoding="utf-8")
+    agents = _newer_edit(workspace, "agents/rule/agent.md")
+    # and: a hook runs the sync for another repository
+    monkeypatch.setenv("GIT_DIR", str(workspace["target_b"]))
+    before = _texts(dotfiles).keys()
+
+    # when
+    RUNS[mode](dotfiles, agents=agents)
+
+    # then
+    lines = [line.split() for line in capsys.readouterr().out.splitlines()]
+    named = {words[2] for words in lines if "from dotfiles:" in " ".join(words)}
+    assert named == {"agents/rule/keep.md", "agents/rule/deep/keep.md"}
+    gone = before - _texts(dotfiles).keys()
+    assert gone == (set() if "preview" in mode else named)
+
+
+UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]
+UNSAVED += ["assume-unchanged", "skip-worktree", "no repository", "no git"]
+
+
+FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
+
+
+@pytest.mark.parametrize(
+    ("mode", "item", "what", "replaces"),
+    [
+        *[("sync", FOLDER, what, True) for what in UNSAVED],
+        *[("sync", FILE, what, True) for what in ("edit", "untracked", "ignored")],
+        *[(mode, FOLDER, "untracked", True) for mode in RUNS if mode != "sync"],
+        *[("sync", FOLDER, what, False) for what in ("untracked", "no git")],
+    ],
+)
+def test_an_import_replaces_only_what_git_could_give_back(
+    workspace: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    item: str,
+    what: str,
+    replaces: bool,
+) -> None:
+    # given: dotfiles has something in the item, or as the item, that git has not
+    dotfiles = workspace["dotfiles"]
+    (dotfiles / ".gitignore").write_text("*.local\n", encoding="utf-8")
+    agents = _newer_edit(workspace, item)
+    old = dotfiles / item
+    if what.startswith("no "):
+        if what == "no repository":
+            (dotfiles / ".git").rename(workspace["target_b"] / ".git")
+        else:
+            monkeypatch.setenv("PATH", str(workspace["target_b"]))
+    elif "edit" in what or "-" in what:
+        if "-" in what:
+            git(dotfiles, "update-index", f"--{what}", item)
+        old.write_text("mine\n", encoding="utf-8")
+    elif item == FILE:
+        git(dotfiles, "rm", "-q", "--cached", item)
+        if what == "ignored":
+            (dotfiles / ".gitignore").write_text("rule.md\n", encoding="utf-8")
+    else:
+        name = "own.local" if what == "ignored" else "own.md"
+        old.with_name(name).write_text("mine\n", encoding="utf-8")
+    if what.startswith("staged"):
+        git(dotfiles, "add", "-A")
+    # and: an import that replaces the item, or one that leaves it alone
+    if not replaces:
+        os.utime(workspace["target_a"] / item, (1, 1))
+    before = _texts(workspace["dotfiles"].parent)
+
+    # when, then
+    if not replaces:
+        RUNS[mode](dotfiles, agents=agents)
+        assert "⛔" not in capsys.readouterr().out
+        return
+    with pytest.raises(SystemExit) as stopped:
+        RUNS[mode](dotfiles, agents=agents)
+    assert stopped.value.code == 1
+    [line] = [x for x in capsys.readouterr().out.splitlines() if "⛔" in x]
+    assert str(dotfiles / "/".join(item.split("/")[:2])) in line and "git" in line
+    assert _texts(workspace["dotfiles"].parent) == before
 
 
 @requires_symlinks

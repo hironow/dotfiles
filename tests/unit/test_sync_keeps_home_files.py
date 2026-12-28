@@ -247,6 +247,7 @@ def test_the_preview_announces_what_the_sync_does_after_its_import(
     )
     homes = [claude, gemini]
     sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    commit_all(dotfiles)
     _write(claude.directory / "agents/new.md", "new\n")
     _write(claude.directory / "agents/kit/agent.md", "kit\n")
     newer = _write(claude.directory / "agents/reviewer.md", "newer\n")

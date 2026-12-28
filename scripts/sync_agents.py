@@ -549,15 +549,15 @@ def _has_all(item: Path, copy: Path) -> bool:
     )
 
 
-def _home_only(item: Path, copy: Path) -> list[Path]:
-    """What only the home's copy of a folder has in it. A file that dotfiles
-    gave once and then dropped from the folder is among them: nothing tells it
+def _only_in_copy(item: Path, copy: Path) -> list[Path]:
+    """What only this copy of a folder has in it. A file that dotfiles gave a
+    home once and then dropped from the folder is among them: nothing tells it
     from the user's own."""
     found: list[Path] = []
     if item.is_dir() and copy.is_dir():
         for child in sorted(copy.iterdir()):
             twin = item / child.name
-            found += _home_only(twin, child) if twin.exists() else [child]
+            found += _only_in_copy(twin, child) if twin.exists() else [child]
     return found
 
 
@@ -573,7 +573,7 @@ def _home_only_in_folders(
             reason="orphan",
         )
         for item in items
-        for path in _home_only(item.source, agent.directory / item.relative_path)
+        for path in _only_in_copy(item.source, agent.directory / item.relative_path)
     ]
 
 
@@ -1768,6 +1768,35 @@ def _not_writable(place: Path) -> dict[Path, str]:
     }
 
 
+# Every change, and every file that git does not track, one by one
+GIT_STATE = ("status", "--porcelain", "-z", "--untracked-files=all", "--ignored")
+GIT_FILES = ("ls-files", "-v", "-z")
+
+
+def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
+    """What git could not give back of a place in dotfiles, or that it does not
+    say; empty only when it has all that is there. Its list of files is asked
+    for too, since its state leaves out a file that it was told to overlook
+    (assume-unchanged, skip-worktree)."""
+    # A hook sets GIT_DIR and others, for a repository that may be another one
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    git = ["git", "--no-optional-locks", "--literal-pathspecs"]
+    name = place.relative_to(dotfiles_dir).as_posix()
+    answers = []
+    for question in (GIT_STATE, GIT_FILES):
+        answer = release_tools.run(
+            [*git, *question, "--", name], timeout=60, cwd=dotfiles_dir, env=env
+        )
+        if not answer.ok:
+            return f"no answer: {answer.reason or answer.stderr.strip()}"
+        answers.append([entry for entry in answer.stdout.split("\0") if entry])
+    state, files = answers
+    seen = [entry for entry in files if entry.startswith("H ")]
+    if not state and not len(seen) == len(files) == len(_files_in(place)):
+        return "a file there that it does not watch"
+    return ", ".join(state)
+
+
 def _is_child_name(name: object) -> bool:
     """Whether an entry of the manifest names one thing right in a folder, on
     every OS. Sync gives no hidden one, so none can be there."""
@@ -1859,9 +1888,11 @@ def _places_not_plain(
     # What the import brings is known only when all of it is plain
     importing = [agent for agent in homes if import_only or agent.is_import_source]
     brought = _brought(_plan_imports(dotfiles_dir, importing, manifest))
-    for name in brought:
-        if (dotfiles_dir / name).exists():
-            found |= _not_writable(dotfiles_dir / name)
+    for place in (dotfiles_dir / name for name in brought):
+        if place.exists():
+            if lost := _not_in_git(dotfiles_dir, place):
+                found[place] = f"an import replaces it, and git cannot restore: {lost}"
+            found |= _not_writable(place)
     for agent in [] if import_only else homes:
         found |= _items_not_plain(dotfiles_dir, agent, list(brought.values()))
     return found
@@ -2030,6 +2061,8 @@ class _ImportAction:
     relative_path: str
     is_directory: bool
     status: Literal["import", "conflict", "exists", "deleted"]
+    # Files of dotfiles that go, because the home's folder does not have them
+    dropped: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -2106,6 +2139,7 @@ def _build_import_plan(
             rel_path = f"{dir_name}/{child.name}"
             dotfiles_dest = dotfiles_dir / rel_path
             status: Literal["import", "conflict", "exists", "deleted"]
+            dropped: list[str] = []
             if child.name in dotfiles_items or rel_path in brought:
                 # Already exists in dotfiles, or will by then
                 present = brought.get(rel_path, dotfiles_dest)
@@ -2115,6 +2149,11 @@ def _build_import_plan(
                 elif _get_newest_mtime(child) > _get_newest_mtime(present):
                     # Import source is newer: update dotfiles
                     status = "import"
+                    dropped = [
+                        f"{rel_path}/{path.relative_to(present).as_posix()}"
+                        for only in _only_in_copy(child, present)
+                        for path in _files_in(only)
+                    ]
                 else:
                     # Dotfiles is newer or same age: keep dotfiles
                     status = "conflict"
@@ -2132,10 +2171,16 @@ def _build_import_plan(
                     relative_path=rel_path,
                     is_directory=child.is_dir(),
                     status=status,
+                    dropped=dropped,
                 )
             )
 
     return _ImportPlan(agent=agent, items=actions)
+
+
+def _print_dropped(action: _ImportAction) -> None:
+    for name in action.dropped:
+        print(f"  🗑️  📄 {name} [DELETE from dotfiles: the home does not have it]")
 
 
 def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
@@ -2149,6 +2194,7 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         icon = "📁" if action.is_directory else "📄"
         is_update = action.dotfiles_dest.exists()
 
+        _print_dropped(action)
         if action.is_directory:
             action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
             if action.dotfiles_dest.exists():
@@ -2185,6 +2231,7 @@ def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
             print(
                 f"  ⬅️  {icon} {action.relative_path} [IMPORT] <- {action.source_path}"
             )
+            _print_dropped(action)
             has_imports = True
         elif action.status == "deleted":
             if verbose:

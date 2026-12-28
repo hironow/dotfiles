@@ -891,7 +891,8 @@ def test_sync_agents_newer_import_source_wins_conflict(docker_image):
     """Test that newer files in import source overwrite older dotfiles version.
 
     Scenario:
-    - given: A skill exists in both dotfiles and import source with different content
+    - given: A skill exists in both dotfiles (committed, so that Git can give it
+      back) and import source with different content
     - when: The import source version is newer (by mtime)
     - then: The newer import source version overwrites dotfiles
     """
@@ -901,6 +902,11 @@ def test_sync_agents_newer_import_source_wins_conflict(docker_image):
     # Create a skill in dotfiles (older version)
     mkdir -p /root/dotfiles/agents/evolving-skill
     echo "# Version 1" > /root/dotfiles/agents/evolving-skill/README.md
+
+    cd /root/dotfiles
+    git init -q && git add agents
+    git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \\
+        commit -q -m old
 
     # First sync to distribute
     cd /root/dotfiles && just sync-agents all
