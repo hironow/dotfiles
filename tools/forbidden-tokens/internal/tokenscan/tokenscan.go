@@ -127,11 +127,22 @@ func (t Tokens) find(place, text string) []string {
 	return out
 }
 
-func (t Tokens) redact(text string) string {
-	for _, token := range t {
-		text = regexp.MustCompile("(?i)"+regexp.QuoteMeta(token)).ReplaceAllLiteralString(text, "<redacted>")
+// redact masks each part of a path that holds a token. It masks the part as a
+// whole: what is left of it could give away the rest of a longer token.
+func (t Tokens) redact(name string) string {
+	const mask = "<redacted>"
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		if len(t.matches(part)) > 0 {
+			parts[i] = mask
+		}
 	}
-	return text
+	for _, position := range t.matches(name) {
+		if strings.Contains(t[position-1], "/") {
+			return mask
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // StagedChange is what git prints about the index, in the forms that the shell

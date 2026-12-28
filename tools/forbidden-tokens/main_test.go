@@ -108,7 +108,7 @@ func TestStaged(t *testing.T) {
 	command(t, "reset", "-q")
 
 	stage(t, "x-"+secret+"/名前.md", "clean\n")
-	expect(t, 1, "staged path 'x-<redacted>/名前.md' matches", "staged")
+	expect(t, 1, "staged path '<redacted>/名前.md' matches", "staged")
 	command(t, "reset", "-q")
 	command(t, "rm", "-q", "-f", "old.md")
 	expect(t, 0, "OK", "staged")
@@ -191,8 +191,8 @@ func TestTree(t *testing.T) {
 	expect(t, 0, "OK -- tree", "tree")
 	command(t, "checkout", "-q", "README.md")
 	commit(t, "docs/"+secret+".md", "x\r\n"+secret+"\r\n", "docs: x")
-	expect(t, 1, "tracked path 'docs/<redacted>.md' matches", "tree")
-	expect(t, 1, "tracked docs/<redacted>.md:2 matches", "tree")
+	expect(t, 1, "tracked path 'docs/<redacted>' matches", "tree")
+	expect(t, 1, "tracked docs/<redacted>:2 matches", "tree")
 }
 
 func TestFile(t *testing.T) {

@@ -134,6 +134,22 @@ func TestStagedScansPaths(t *testing.T) {
 		Result{Findings: []string{"staged path 'a/<redacted>/m.tf' matches forbidden token #1"}})
 }
 
+// What is left of a masked name must not give away the rest of another token.
+func TestAMaskedNameShowsNoPartOfAToken(t *testing.T) {
+	list := ParseTokens("acme\nacme-billing\nbilling-eu\nhome/acme\n")
+	for name, want := range map[string]string{
+		"docs/acme-billing.md":    "docs/<redacted>",
+		"docs/acme-billing-eu.md": "docs/<redacted>",
+		"docs/ACME/m.tf":          "docs/<redacted>/m.tf",
+		"home/acme/m.tf":          "<redacted>",
+		"docs/clean.md":           "docs/clean.md",
+	} {
+		if got := list.redact(name); got != want {
+			t.Errorf("redact(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestStagedRefusesWhatNobodyCanReview(t *testing.T) {
 	for path, reason := range map[string]string{
 		"t/plan.tfplan":                "matches *.tfplan",
@@ -155,8 +171,8 @@ func TestStagedRefusesWhatNobodyCanReview(t *testing.T) {
 	}
 	staged(t, StagedChange{Names: "terraform.tfvars.example\x00main.tf\x00my.terraform/x\x00docs/backend.hcl.md\x00"}, false, Result{})
 	staged(t, StagedChange{Names: "alpha-secret.tfplan\x00"}, false, Result{
-		Refused:  []string{"refusing to stage '<redacted>.tfplan': unreviewable artifact (matches *.tfplan); it must never be tracked."},
-		Findings: []string{"staged path '<redacted>.tfplan' matches forbidden token #1"},
+		Refused:  []string{"refusing to stage '<redacted>': unreviewable artifact (matches *.tfplan); it must never be tracked."},
+		Findings: []string{"staged path '<redacted>' matches forbidden token #1"},
 	})
 }
 
@@ -176,7 +192,7 @@ func TestStagedRefusesBinaries(t *testing.T) {
 		{"only one count missing", "-\t0\ta\x000\t-\tb\x00", false, nil},
 		{"allowed", "-\t-\tlogo.bin\x00", true, nil},
 		{"already refused as an artifact", "-\t-\tx.tfplan\x00", false, nil},
-		{"a token in the path", "-\t-\talpha-secret.bin\x00", false, []string{refused("<redacted>.bin")}},
+		{"a token in the path", "-\t-\talpha-secret.bin\x00", false, []string{refused("<redacted>")}},
 		{"without the last NUL", "-\t-\t\x00old.bin\x00new.bin", false, []string{refused("new.bin")}},
 		{"cut off", "-\t-\t\x00old.bin", false, nil},
 	} {
@@ -253,9 +269,9 @@ func TestTreeScansPathsAndTextBlobs(t *testing.T) {
 		"eeee blob 9\n999888777\n"
 	got, err := tokens.Tree(blobs, []byte(batch))
 	want := []string{
-		"tracked path '<redacted>.md' matches forbidden token #1",
+		"tracked path '<redacted>' matches forbidden token #1",
 		"tracked a.md:2 matches forbidden token #1",
-		"tracked <redacted>.md:1 matches forbidden token #1",
+		"tracked <redacted>:1 matches forbidden token #1",
 		"tracked z.md:1 matches forbidden token #2",
 	}
 	if err != nil || !slices.Equal(got.Findings, want) {
