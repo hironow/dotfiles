@@ -8,6 +8,7 @@ whole script in a throw-away HOME, with a fake `uname` that picks its branch.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -87,7 +88,10 @@ def _stub(tmp_path: Path, name: str, body: str) -> None:
     stub.chmod(0o755)
 
 
-def _clean(tmp_path: Path, uname: str) -> subprocess.CompletedProcess[str]:
+def _clean(
+    tmp_path: Path, uname: str, broken: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run clean.sh in tmp_path/home; `broken` holds the bodies of fake tools."""
     home = _throw_away(tmp_path / "home")
     _stub(tmp_path, "uname", f"echo {uname}\n")
     if sys.platform == "darwin":
@@ -98,6 +102,8 @@ def _clean(tmp_path: Path, uname: str) -> subprocess.CompletedProcess[str]:
             'if [ "$1" = "-i" ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\n'
             'exec /usr/bin/sed "$@"\n',
         )
+    for name, body in (broken or {}).items():
+        _stub(tmp_path, name, body)
     return subprocess.run(
         [BASH, str(ROOT / "scripts/clean.sh")],
         capture_output=True,
@@ -106,6 +112,7 @@ def _clean(tmp_path: Path, uname: str) -> subprocess.CompletedProcess[str]:
         errors="replace",
         env={
             "HOME": home.as_posix(),
+            "LANG": "en_US.UTF-8",
             "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin",
             "DOTFILES_PS_PROFILE": (home / PROFILE).as_posix(),
         },
@@ -113,13 +120,29 @@ def _clean(tmp_path: Path, uname: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _seed(path: Path, lines: list[str], name: str) -> bytes:
+def _files(home: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in home.rglob("*") if path.is_file()}
+
+
+def _label(home: Path, path: Path) -> str:
+    """How the messages of clean.sh name a file."""
+    if path.suffix == ".ps1":
+        return f"PowerShell $PROFILE ({path})"
+    return f"~/{path.relative_to(home)}"
+
+
+def _seed(
+    path: Path, lines: list[str], name: str, eol: str = "\n", last: str = "\n"
+) -> bytes:
     """Write the lines into `path`; returns what clean must leave there."""
     begin = f"# >>> dotfiles managed block: {name} >>>"
     path.parent.mkdir(parents=True, exist_ok=True)
-    texts = [line.replace("{begin}", begin) + "\n" for line in lines]
-    path.write_bytes("".join(text.removeprefix("-") for text in texts).encode())
-    return "".join(text for text in texts if not text.startswith("-")).encode()
+    texts = [line.replace("{begin}", begin) + eol for line in lines[:-1]]
+    texts += [line.replace("{begin}", begin) + last for line in lines[-1:]]
+    before = "".join(text.removeprefix("-") for text in texts)
+    after = "".join(text for text in texts if not text.startswith("-"))
+    path.write_bytes(before.encode(errors="surrogateescape"))
+    return after.encode(errors="surrogateescape")
 
 
 @pytest.mark.parametrize("host", HOSTS)
@@ -129,9 +152,121 @@ def test_clean_takes_only_the_managed_blocks(
 ) -> None:
     uname, blocks = HOSTS[host]
     home = tmp_path / "home"
-    left = {rel: _seed(home / rel, CASES[case], name) for rel, name in blocks.items()}
+    left = {}
+    for rel, name in blocks.items():
+        left[home / rel] = _seed(home / rel, CASES[case], name)
+        # The user may have a file of any name beside it.
+        backup = home / f"{rel}.bak"
+        left[backup] = b"the user's own copy"
+        backup.write_bytes(left[backup])
 
     done = _clean(tmp_path, uname)
 
     assert done.returncode == 0, done.stderr
-    assert {rel: (home / rel).read_bytes() for rel in blocks} == left
+    assert _files(home) == left
+
+
+ONE_BLOCK = CASES["one-block"]
+
+
+@pytest.mark.parametrize("host", ["unix"])
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # The first line is Shift-JIS, which is no UTF-8.
+        ["# own \udc83\\", *ONE_BLOCK],
+        ["own", "-{begin}", "-payload", "-" + END],
+    ],
+    ids=["block-in-the-middle", "block-at-the-end"],
+)
+@pytest.mark.parametrize(
+    ("eol", "last"),
+    [("\r\n", "\r\n"), ("\n", ""), ("\r\n", "")],
+    ids=["crlf", "no-final-newline", "crlf-no-final-newline"],
+)
+def test_clean_keeps_every_byte_of_the_users_lines(
+    tmp_path: Path, host: str, lines: list[str], eol: str, last: str
+) -> None:
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    left = {
+        home / rel: _seed(home / rel, lines, name, eol, last)
+        for rel, name in blocks.items()
+    }
+
+    done = _clean(tmp_path, uname)
+
+    assert done.returncode == 0, done.stderr
+    assert _files(home) == left
+
+
+@pytest.mark.parametrize("host", ["unix"])
+def test_clean_keeps_the_link_and_the_mode(tmp_path: Path, host: str) -> None:
+    # given each file is a link (relative, as `ln -s` makes them) to another one
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    left = {}
+    for rel, name in blocks.items():
+        link, real = home / rel, home / "own dotfiles" / Path(rel).name
+        left[real] = _seed(real, ONE_BLOCK, name)
+        real.chmod(0o640)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(os.path.relpath(real, link.parent))
+        left[link] = left[real]
+
+    done = _clean(tmp_path, uname)
+
+    assert done.returncode == 0, done.stderr
+    assert _files(home) == left
+    assert all((home / rel).is_symlink() for rel in blocks)
+    assert {path.stat().st_mode & 0o777 for path in left} == {0o640}
+
+
+# What can go wrong while a block is removed: a tool that fails, some after
+# they wrote a part, or a file that may not be written or read.
+FAILURES = {
+    "awk": {"awk": "echo 1,1d\nexit 2\n"},
+    "mktemp": {"mktemp": "exit 1\n"},
+    "cp": {"cp": "exit 1\n"},
+    "sed": {"sed": "echo half\nexit 1\n"},
+    "mv": {"mv": "exit 1\n"},
+    "read-only": 0o444,
+    "unreadable": 0o000,
+}
+
+
+@pytest.mark.parametrize("host", ["unix"])
+@pytest.mark.parametrize("failure", FAILURES)
+def test_a_failure_keeps_the_file_and_is_reported(
+    tmp_path: Path, host: str, failure: str
+) -> None:
+    uname, blocks = HOSTS[host]
+    home = tmp_path / "home"
+    broken = FAILURES[failure]
+    files = {home / rel: name for rel, name in blocks.items()}
+    before = {}
+    for path, name in files.items():
+        _seed(path, ONE_BLOCK, name)
+        before[path] = path.read_bytes()
+        if isinstance(broken, int):
+            path.chmod(broken)
+            if os.access(path, os.W_OK):
+                pytest.skip("this user writes a read-only file (root)")
+    beside = {path: sorted(path.parent.iterdir()) for path in files}
+    starship = home / ".config/starship.toml"
+    starship.parent.mkdir()
+    starship.touch()
+
+    done = _clean(tmp_path, uname, broken if isinstance(broken, dict) else None)
+
+    for path in files:
+        path.chmod(0o600)
+    assert {path: path.read_bytes() for path in files} == before
+    assert "block removed" not in done.stdout
+    assert done.returncode == 1, done.stderr
+    for path in files:
+        assert f"ERROR: {_label(home, path)}" in done.stderr
+    # The rest is still cleaned, and no half-written copy stays.
+    assert not starship.exists()
+    for path, names in beside.items():
+        assert set(path.parent.iterdir()) - {home / ".config"} == set(names)

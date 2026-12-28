@@ -8,28 +8,47 @@ set -eu
 # shellcheck source=scripts/ps_profile_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/ps_profile_lib.sh"
 
+failed=0
+
 # Removes from the file $1, called $2 in messages, the managed blocks named $3.
+# A file that does not show where each of them ends stays as it is (ADR-0086 D2).
 remove_managed_blocks() {
   local file="$1" label="$2" begin="# >>> dotfiles managed block: $3 >>>"
-  if [ ! -f "$file" ] || ! grep -qF "$begin" "$file"; then
+  local cut rc=0 link new=''
+  [ -f "$file" ] || return 0
+  # awk decides and prints the lines to delete as a sed script. A block ends at
+  # the next end marker, before another block begins; two markers in one line do
+  # not say what is inside. LC_ALL=C: macOS awk stops at bytes that are no UTF-8.
+  cut="$(LC_ALL=C awk -v b="$begin" '
+    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
+    index($0, b) && !first { first = NR; begins-- }
+    first && (begins || ends && first == NR || ends > 1) { exit }
+    first && ends { cut = cut first "," NR "d\n"; first = 0 }
+    END { if (first) exit 3; printf "%s", cut }
+  ' "$file")" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    echo "==> WARNING: $label does not show where '$begin' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
     return 0
   fi
-  # sed deletes up to the next end marker, or to the end of the file. So every
-  # such block must end before the file does, or another block begins (ADR-0086
-  # D2). awk finds the markers anywhere in a line, as sed does; two in one line
-  # do not say what is inside.
-  if awk -v b="$begin" '
-    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
-    begins + ends > 1 || (begins && inside) { unclear = 1; exit }
-    begins { inside = index($0, b) }
-    ends { inside = 0 }
-    END { exit (unclear || inside > 0) }
-  ' "$file"; then
-    # `-i.bak` works with both GNU and BSD (macOS) sed.
-    sed -i.bak "/$begin/,/# <<< end dotfiles managed block <<</d" "$file"
-    rm -f "$file.bak"
+  if [ "$rc" -eq 0 ] && [ -z "$cut" ]; then
+    return 0
+  fi
+  # A finished copy takes the place of the file, or of the file that a link
+  # leads to, so a failure on the way leaves it whole.
+  while [ -L "$file" ]; do
+    link="$(readlink "$file")"
+    case "$link" in
+      /*) file="$link" ;;
+      *) file="$(dirname "$file")/$link" ;;
+    esac
+  done
+  if [ "$rc" -eq 0 ] && new="$(mktemp "$file.XXXXXX")" && cp -p "$file" "$new" &&
+    sed "$cut" "$file" >"$new" && mv -f "$new" "$file"; then
+    echo "==> $label managed block removed ($3)"
   else
-    echo "==> WARNING: $label does not show where '$begin' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
+    [ -z "$new" ] || rm -f "$new"
+    echo "==> ERROR: $label still has its managed block ($3): it could not be read or written (left as is)" >&2
+    failed=1
   fi
 }
 
@@ -84,3 +103,4 @@ rm -vrf ~/.config/starship.toml
 rm -vrf ~/.tmux.conf
 rm -vrf ~/.config/ghostty/config
 rm -vrf ~/.config/mise/config.toml
+exit "$failed"
