@@ -1,29 +1,52 @@
 # CLI checks
 
-Run both checks locally on a clean commit before pushing. Until `hironow/skills`
-distributes these tools, `just check`, GitHub Actions and the Podman sandbox
-do not invoke them. Start at the checkout root:
+Run both checks locally before pushing: `just check`, GitHub Actions and the
+Podman sandbox do not invoke them yet.
 
 ```bash
-uv run --frozen python scripts/cli_boundary.py check
+just core-shell-gate         # the targets that have to pass
+just core-shell-gate check   # every target, also those that do not pass yet
 ```
 
-Provision the native Go toolchain and set `CORE_SHELL_GATE` to the absolute
-path of the administrator-installed executable. Set `CORE_SHELL_GATE_SHA256`
-to its approved lowercase SHA-256 **from the release manifest**, not a hash
-calculated from the installed copy. Use a regular file, not a shim or symlink.
+A run judges every target, also after a red one, and names the red ones at the
+end.
+
+The recipe installs the checker from the commit that the `justfile` names, and
+Go's checksum database holds that commit to its source. On Windows, or to use
+another executable, run `scripts/cli_boundary.py check-required` with
+`CORE_SHELL_GATE` set to its absolute path and `CORE_SHELL_GATE_SHA256` to its
+approved lowercase SHA-256 **from the release manifest**, not a hash calculated
+from the installed copy. Use a regular file, not a shim or symlink.
 The compiler and module cache are part of the trusted runner environment.
 The first run may need the Go module proxy to populate the cache from the
-module locks. The inspector runs offline against Linux/amd64 packages. For the hook
-launcher it also checks Linux/arm64, Darwin/amd64, Darwin/arm64 and
-Windows/amd64. Each invocation uses the common list under `tools/agent-hooks`
-plus the Unix or Windows list. The checker itself runs natively.
+module locks. The inspector runs offline against Linux/amd64 packages. For a
+target with `every_platform` it also checks Linux/arm64, Darwin/amd64,
+Darwin/arm64 and Windows/amd64, each with the common list of the module plus the
+Unix or Windows list. The checker itself runs natively.
 For repo-lint, the host Go compiler builds the symbol preflight in a private
 copy of the module. The checker only receives the two package exceptions
 after that preflight passes without changing the captured files.
 
 Do not put private sources, binaries or download credentials in this checkout.
 Missing tools or digest mismatches fail the check.
+
+## What the gate leaves out
+
+Every run finds the Go packages under `tools/` and
+`templates/agent-baseline/tools/`, without tests, and the Python scripts directly
+in `scripts/`, and prints how many there are. It is red unless each of them is
+
+- a core or a shell of exactly one target in `scripts/cli_boundary.py`,
+- or in exactly one line of `scripts/core-shell-gate-exceptions.txt`, with its
+  path and the reason,
+- or both, for a target that does not pass yet. Then each of its packages has a
+  line.
+
+A target without a line has to pass. When a target with lines is green, `check`
+says that they are no longer needed.
+
+**Lines only go away.** New, moved or renamed code has to pass the gate as a part
+of a target, or a person changes the rule.
 
 ## Python scope
 
@@ -43,6 +66,11 @@ the outer command checks the real checkout before and after the sweep.
 
 This gate checks named units, not every file in their modules.
 
+- Only review holds the settings of a target: its platforms, the imports it
+  allows, and whether a package is a core or a shell.
+- New code inside a package that has a line is not judged.
+- Go code outside the two folders, and Python in a folder below `scripts/`, is
+  not found.
 - The registration plans do not cover the entire sync transaction in
   `agent_hook_sync.py`.
 - In `tools/agent-hooks/internal`, `process.Search` accepts an executable
@@ -63,8 +91,9 @@ This gate checks named units, not every file in their modules.
 
 ## Before publication
 
-Run the local mutation gate on a clean commit with the approved native
-`MUTATION_SWEEP` path and `MUTATION_SWEEP_SHA256` configured the same way:
+Run the local mutation gate on a clean commit, with `MUTATION_SWEEP` and
+`MUTATION_SWEEP_SHA256` set to the approved native executable and its hash from
+the release manifest:
 
 ```bash
 uv run --frozen python scripts/cli_boundary.py mutation --workers 6
