@@ -350,6 +350,10 @@ class _SyncItem:
     source: Path
     relative_path: str
     is_directory: bool
+    # When True, the target is written as text rendered by _render_for_agent
+    # (docs/agents/ references rewritten to the agent's absolute path) instead of
+    # a byte-for-byte copy. Set for the base, overlay, and spoke .md files.
+    render: bool = False
 
 
 @dataclass
@@ -361,10 +365,7 @@ class _SyncAction:
     relative_path: str
     is_directory: bool
     status: Literal["new", "changed", "synced"]
-    # When True, the target is written as text rendered by _render_for_agent
-    # (docs/agents/ references rewritten to the agent's absolute path) instead of
-    # a byte-for-byte copy. Set for the base, overlay, and spoke .md files.
-    render: bool = False
+    render: bool = False  # as in _SyncItem
 
 
 @dataclass
@@ -1571,27 +1572,33 @@ def _merge_settings_fragment(
     return changed
 
 
-def _plan_text_file(
-    source: Path, target: Path, relative_path: str, agent: AgentTarget
-) -> _SyncAction:
-    """Plan a rendered text file: status uses the rendered expected content."""
-    rendered = _render_for_agent(source.read_text(encoding="utf-8"), agent)
-    status: Literal["new", "changed", "synced"]
-    if target.is_symlink():
-        status = "changed"
-    elif not target.exists():
-        status = "new"
-    elif target.read_text(encoding="utf-8") == rendered:
-        status = "synced"
-    else:
-        status = "changed"
+def _plan_item(item: _SyncItem, agent: AgentTarget) -> _SyncAction:
+    """Compare one item with the home's copy of it."""
+    target = agent.directory / item.relative_path
+    text = (
+        _render_for_agent(item.source.read_text(encoding="utf-8"), agent)
+        if item.render
+        else None
+    )
+    status: Literal["new", "changed", "synced"] = "changed"
+    # A symlink always gives way to a real copy
+    if not target.is_symlink():
+        if not target.exists():
+            status = "new"
+        elif text is not None:
+            if target.read_text(encoding="utf-8") == text:
+                status = "synced"
+        elif (_compare_directories if item.is_directory else _compare_files)(
+            item.source, target
+        ):
+            status = "synced"
     return _SyncAction(
-        source=source,
+        source=item.source,
         target=target,
-        relative_path=relative_path,
-        is_directory=False,
+        relative_path=item.relative_path,
+        is_directory=item.is_directory,
         status=status,
-        render=True,
+        render=item.render,
     )
 
 
@@ -1631,7 +1638,8 @@ def _plan_agents(
             or retirement is None
             or retirement.places_scripts(agent.key)
         ]
-        plan = _build_sync_plan(dotfiles_dir, agent, placed)
+        items = _items_for(dotfiles_dir, agent, placed)
+        plan = _SyncPlan(agent, [_plan_item(item, agent) for item in items])
         linked = {
             link.relative_to(agent.directory).as_posix()
             for action in plan.items
@@ -1662,45 +1670,21 @@ def _plan_agents(
     return plans
 
 
-def _build_sync_plan(
+def _items_for(
     dotfiles_dir: Path, agent: AgentTarget, additional_sources: list[_SyncItem]
-) -> _SyncPlan:
-    """Build sync plan for an agent."""
-    actions: list[_SyncAction] = []
+) -> list[_SyncItem]:
+    """What dotfiles gives to an agent's home."""
+    items: list[_SyncItem] = []
 
     # Base + overlay (skip for agents without a main_file, e.g. .agents global).
     if agent.main_file is not None:
-        base_src = dotfiles_dir / BASE_FILE
-        if agent.overlay_main:
-            # claude-family: main_file <- overlay; base written alongside.
-            overlay_src = dotfiles_dir / OVERLAY_FILE
-            actions.append(
-                _plan_text_file(
-                    overlay_src,
-                    agent.directory / agent.main_file,
-                    agent.main_file,
-                    agent,
-                )
-            )
-            if agent.base_secondary is not None:
-                actions.append(
-                    _plan_text_file(
-                        base_src,
-                        agent.directory / agent.base_secondary,
-                        agent.base_secondary,
-                        agent,
-                    )
-                )
-        else:
-            # codex/gemini: main_file <- base directly.
-            actions.append(
-                _plan_text_file(
-                    base_src,
-                    agent.directory / agent.main_file,
-                    agent.main_file,
-                    agent,
-                )
-            )
+        # claude-family: main_file <- overlay; base written alongside.
+        # codex/gemini: main_file <- base directly.
+        main = OVERLAY_FILE if agent.overlay_main else BASE_FILE
+        items.append(_SyncItem(dotfiles_dir / main, agent.main_file, False, True))
+        if agent.overlay_main and agent.base_secondary is not None:
+            base = dotfiles_dir / BASE_FILE
+            items.append(_SyncItem(base, agent.base_secondary, False, True))
 
     # Additional sources (filtered by agent's sync_directories if customized)
     for item in additional_sources:
@@ -1712,51 +1696,11 @@ def _build_sync_plan(
         # hooks/ goes to claude-family agents and Codex only (see _wants_hook).
         if not _wants_hook(agent, item.relative_path):
             continue
-
         # Spokes (docs/agents/*.md) are rendered like the base/overlay.
-        if not item.is_directory and _is_spoke(item.relative_path):
-            actions.append(
-                _plan_text_file(
-                    item.source,
-                    agent.directory / item.relative_path,
-                    item.relative_path,
-                    agent,
-                )
-            )
-            continue
+        spoke = not item.is_directory and _is_spoke(item.relative_path)
+        items.append(replace(item, render=spoke))
 
-        target_path = agent.directory / item.relative_path
-
-        status: Literal["new", "changed", "synced"]
-        if target_path.is_symlink():
-            # Symlinks in targets should always be replaced with real copies
-            status = "changed"
-        elif item.is_directory:
-            if not target_path.exists():
-                status = "new"
-            elif _compare_directories(item.source, target_path):
-                status = "synced"
-            else:
-                status = "changed"
-        else:
-            if not target_path.exists():
-                status = "new"
-            elif _compare_files(item.source, target_path):
-                status = "synced"
-            else:
-                status = "changed"
-
-        actions.append(
-            _SyncAction(
-                source=item.source,
-                target=target_path,
-                relative_path=item.relative_path,
-                is_directory=item.is_directory,
-                status=status,
-            )
-        )
-
-    return _SyncPlan(agent=agent, items=actions)
+    return items
 
 
 def _print_header(text: str) -> None:
