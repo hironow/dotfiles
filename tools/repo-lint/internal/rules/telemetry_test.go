@@ -101,9 +101,9 @@ func TestExcludeRegexpReadsPythonVerbosePatterns(t *testing.T) {
 		unmatched []string
 	}{
 		{
-			"(?x)^(\n  emulator/|  # the vendored stack\n  \\.venv/|\n  docs/changelogs\\.md\n)",
-			[]string{"emulator/compose.yaml", ".venv/bin/python", "docs/changelogs.md"},
-			[]string{"docs/changelogsXmd", "xvenv/a", "telemetry/compose.yaml", "the vendored stack"},
+			"(?x)^(\n  emulator/|  # the vendored stack\n  \\.venv/|\n  docs/example\\.md\n)",
+			[]string{"emulator/compose.yaml", ".venv/bin/python", "docs/example.md"},
+			[]string{"docs/exampleXmd", "xvenv/a", "telemetry/compose.yaml", "the vendored stack"},
 		},
 		{"(?x) a [ #] b \\ c", []string{"a#b c", "a b c"}, []string{"ab c", "a#bc"}},
 		{"(?xi)^README", []string{"readme.md"}, []string{"docs/README"}},
