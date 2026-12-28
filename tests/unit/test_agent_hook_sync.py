@@ -2255,3 +2255,38 @@ def test_a_codex_crash_before_the_file_write_leaves_hooks_json_as_it_was(
     # scripts as they were, and no journal is left
     assert json.loads(hooks_json.read_bytes()) == json.loads(scripts_only)
     assert not roots.journal("codex").exists()
+
+
+@pytest.mark.parametrize(
+    "place",
+    ["hooks", "hooks/check.sh", "settings.json", sync.SETTINGS_STATE_FILE],
+)
+def test_a_link_in_a_wired_home_stops_the_run_before_agent_hook_is_asked(
+    workspace: tuple, capsys: pytest.CaptureFixture[str], place: str
+) -> None:
+    _, agent, roots, source = workspace
+    link = agent.directory / place
+    link.parent.mkdir(parents=True)
+    link.symlink_to(agent.directory.parent / "mine")
+    before = sorted(agent.directory.rglob("*"))
+    with pytest.raises(SystemExit):
+        sync_of(workspace, capsys)
+    assert f"{link}: a symlink" in capsys.readouterr().out
+    assert sorted(agent.directory.rglob("*")) == before
+    assert source.calls == [] and not roots.data.exists() and not roots.state.exists()
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="only POSIX denies it, but not to root"
+)
+def test_settings_that_cannot_be_written_stop_the_run_before_any_change(
+    workspace: tuple, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = workspace[1].directory / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("{}", encoding="utf-8")
+    settings.chmod(0o444)
+    with pytest.raises(SystemExit):
+        sync_of(workspace, capsys)
+    assert f"{settings}: a file that cannot be written" in capsys.readouterr().out
+    assert list(settings.parent.iterdir()) == [settings]

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_hook_retirement_list as lists
 import agent_hook_sync as hooks
 import sync_agents as sync
+from _symlinks import requires_symlinks
 from agent_hook_retirement_policy import FILES, AwaitedProcesses, Process
 from agent_hook_wiring import Roots
 from agent_processes import Listed
@@ -177,6 +178,24 @@ def test_a_wired_home_gets_a_change_of_the_shared_settings(
     _sync(checkout, fake)
     settings = json.loads((agent.directory / "settings.json").read_bytes())
     assert settings["env"] == {"A": "2"}
+
+
+@requires_symlinks
+@pytest.mark.parametrize("name", ["settings.json", sync.SETTINGS_STATE_FILE])
+def test_a_linked_settings_file_stops_the_run_before_homesync_is_asked(
+    checkout: tuple[Path, sync.AgentTarget],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    link = checkout[1].directory / name
+    link.parent.mkdir(parents=True)
+    link.symlink_to(link.parent.parent / "mine.json")
+    fake = FakeHomesync(_told("nothing", changed=False), claude=COMMITTED)
+    for run in (_preview, _sync):
+        with pytest.raises(SystemExit):
+            run(checkout, fake)
+        assert f"{link}: a symlink" in capsys.readouterr().out
+    assert fake.asked == [] and list(link.parent.iterdir()) == [link]
 
 
 def test_a_wired_home_loses_its_script_files_once_no_session_is_older(

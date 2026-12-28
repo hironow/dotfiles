@@ -847,13 +847,13 @@ def test_sync_agents_skips_hidden_directories(docker_image):
     assert "hidden dir correctly skipped" in result.stdout
 
 
-def test_sync_agents_replaces_symlinks_in_targets(docker_image):
-    """Test that symlinks in targets are replaced with real directories.
+def test_sync_agents_stops_at_a_symlink_in_a_target(docker_image):
+    """Test that a symlink where sync writes stops the run for every target.
 
     Scenario:
     - given: A skill exists in dotfiles AND target has a symlink with same name
     - when: Run sync-agents
-    - then: Symlink is replaced with a real directory copy
+    - then: The run fails and names the symlink, which stays as it is
     """
     cmd = """
     set -euo pipefail
@@ -868,26 +868,23 @@ def test_sync_agents_replaces_symlinks_in_targets(docker_image):
     mkdir -p /root/.gemini/agents
     ln -s /opt/other/real-skill /root/.gemini/agents/real-skill
 
-    # Verify it's a symlink before sync
-    [ -L /root/.gemini/agents/real-skill ] && echo "is symlink before"
-
     # Run sync-agents
-    cd /root/dotfiles && just sync-agents all
+    cd /root/dotfiles
+    if just sync-agents all; then echo "ERROR: did not stop"; else echo "stopped"; fi
 
-    # Verify symlink was replaced with real dir
-    if [ -L /root/.gemini/agents/real-skill ]; then
-        echo "ERROR: still a symlink"
-    else
-        echo "replaced with real dir"
-    fi
-    grep -q "Real Skill" /root/.gemini/agents/real-skill/README.md && echo "correct content"
+    # Verify that nothing was written, in this target and in another one
+    [ -L /root/.gemini/agents/real-skill ] && echo "still a symlink"
+    grep -q "Other" /opt/other/real-skill/README.md && echo "its target stays"
+    [ ! -e /root/.claude/agents/real-skill ] && echo "no other target is written"
     """
     result = _run_in_container(docker_image, cmd)
 
-    # then: Symlink was replaced
-    assert "is symlink before" in result.stdout
-    assert "replaced with real dir" in result.stdout
-    assert "correct content" in result.stdout
+    # then: The run stopped before it changed anything
+    assert "/root/.gemini/agents/real-skill: a symlink" in result.stdout
+    assert "stopped" in result.stdout
+    assert "still a symlink" in result.stdout
+    assert "its target stays" in result.stdout
+    assert "no other target is written" in result.stdout
 
 
 def test_sync_agents_newer_import_source_wins_conflict(docker_image):
