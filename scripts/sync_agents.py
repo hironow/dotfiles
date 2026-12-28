@@ -1904,6 +1904,9 @@ def _places_not_plain(
             found |= _not_plain(home, path, dotfiles_dir / BASE_FILE)
             if _kind(path) == FILE:
                 found |= _not_writable(path)
+        if agent.receives_hooks:  # sync reads it into the home's settings.json
+            local = home / MACHINE_LOCAL_SETTINGS
+            found |= _not_plain(home, local, dotfiles_dir / BASE_FILE)
     if found:
         return found
     # What the import brings is known only when all of it is plain
