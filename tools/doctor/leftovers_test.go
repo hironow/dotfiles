@@ -319,9 +319,16 @@ func TestAPruneTouchesNoStarterAndNoLeftoverOutsideTheFolderOfMise(t *testing.T)
 func TestAPruneRemovesAPackageThatIsALinkAndNotWhatIsBehindIt(t *testing.T) {
 	t.Parallel()
 	r, codex := linkedCopies(t, "20/lib/node_modules/@openai/codex", "elsewhere")
+	scope := filepath.Join(filepath.Dir(codex), "data/installs/node/20/lib/node_modules/@openai")
+	if err := os.Mkdir(filepath.Join(scope, "other"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	exit := r.npmGlobals()
 	if _, err := os.Stat(filepath.Join(codex, "package.json")); err != nil {
 		t.Errorf("the prune went through the link: %v", err)
+	}
+	if left, err := (system.Files{}).ListDir(scope); err != nil || !slices.Equal(left, []string{"other"}) {
+		t.Errorf("the scope holds %q (%v), want only the other package", left, err)
 	}
 	if text := r.out.String(); exit != 0 || !strings.HasSuffix(text, "1 removed, 0 still there\n") {
 		t.Errorf("prune = %d, %q", exit, text)
