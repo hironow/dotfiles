@@ -82,6 +82,7 @@ func TestACopyCountsOnceWhateverNamesItsNodeVersionHas(t *testing.T) {
 	r := roguesOnBothSystems()
 	for _, alias := range []string{"24", "24.15", "latest"} {
 		r.files.Link(nodes+alias, nodes+"24.15.0")
+		r.has(t, nodes+alias+"/node_modules/@openai/codex/package.json", true)
 	}
 	want := []string{"22.9.0:@anthropic-ai/claude-code:claude", "24.15.0:@openai/codex:codex"}
 	if got := r.npmRogue().Sweep(); !slices.Equal(got.Findings, want) || got.Unanswered != nil {

@@ -3,6 +3,7 @@ package fake_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -132,6 +133,21 @@ func TestAPathGoesThroughALinkToAFolder(t *testing.T) {
 	}
 	if got, err := files.Target("/m/latest/bin/node"); err != nil || filepath.ToSlash(got) != "/m/24.1.0/bin/node" {
 		t.Errorf("Target() = %q, %v; want the file behind both links", got, err)
+	}
+}
+
+// The limit is the one of filepath.EvalSymlinks.
+func TestAPathGoesThroughAsManyLinksAsEvalSymlinksAllows(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(map[string]string{"/m/0": ""})
+	for i := range 256 {
+		files.Link(fmt.Sprintf("/m/%d", i+1), fmt.Sprintf("/m/%d", i))
+	}
+	if got, err := files.Target("/m/255"); err != nil || filepath.ToSlash(got) != "/m/0" {
+		t.Errorf("Target() through 255 links = %q, %v; want the file behind them", got, err)
+	}
+	if got, err := files.Target("/m/256"); err == nil {
+		t.Errorf("Target() through 256 links = %q; want an error", got)
 	}
 }
 
