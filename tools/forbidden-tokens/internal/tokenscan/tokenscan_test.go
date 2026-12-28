@@ -254,11 +254,14 @@ func TestBranchCountsPerCommitAndFile(t *testing.T) {
 			[]string{`commit 0123456789ab, file "a\tb.md": 1`},
 		},
 		{
-			"a merge: only what no parent has", "commit " + first + "\n\n::100644 100644 100644 aaaa bbbb cccc MM\tm.md\n\ndiff --combined m.md\nindex aaaa,bbbb..cccc\n--- a/m.md\n+++ b/m.md\n@@@ -1,2 -1,1 +1,4 @@@\n- alpha-secret\n -alpha-secret\n +alpha-secret\n+ alpha-secret\n  alpha-secret\n++alpha-secret\n\\ No newline at end of file\n",
+			"a merge: only what no parent has",
+			"commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + raw("A", "alpha-secret/new.md") + raw("A", "alpha-secret/theirs.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n@@ -4,0 +6,2 @@\n+alpha-secret\n+alpha-secret\n") +
+				"\ncommit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + raw("A", "alpha-secret/new.md") + "\n" + diffOf("m.md", "@@ -1,2 +2,0 @@\n-alpha-secret\n-x\n@@ -3,0 +4 @@\n+alpha-secret\n@@ -5,0 +7 @@\n+alpha-secret\n\\ No newline at end of file\n"),
 			"",
-			[]string{`commit 0123456789ab, file "m.md": 1`},
+			[]string{`commit 0123456789ab, file "<redacted>/new.md": 1`, `commit 0123456789ab, file "m.md": 1`},
 		},
-		{"a merge that deletes", "commit " + first + "\n\n::100644 100644 000000 aaaa bbbb 0000 DD\talpha-secret.md\n", "", nil},
+		{"a merge that one parent already has", "commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), "", nil},
+		{"the parents of a merge do not count for the next commit", "commit " + first + " aaaa bbbb\n\ncommit " + second + "\n\n" + raw("A", "alpha-secret"), "", []string{`commit fedcba987654, file "<redacted>": 1`}},
 		{
 			"messages", "", first + "\nfeat: x\n\nalpha-secret\n999888777\n\x00" + second + "\n# alpha-secret\n\x00" + "1111111111111111\nclean\n\x00",
 			[]string{"commit 0123456789ab, message: 2", "commit fedcba987654, message: 1"},

@@ -236,51 +236,49 @@ func (t Tokens) addedLines(source, diff string) []string {
 // addition is one line that a diff adds, or, with the number 0, the name of a
 // file that it adds, changes or renames.
 type addition struct {
-	commit string
-	file   string
-	number int
-	text   string
+	commit  string
+	parents int // how many parents the commit is compared with, one after the other
+	file    string
+	number  int
+	text    string
 }
 
 // additions reads the diff of the index, or what `git log --raw --patch` prints
-// with a line "commit ID" before each commit. The first character says what a
-// line of a hunk is: a sign, also before a text that looks like a header
-// ("+++ x"). The next header starts with another one. The number of lines in a
-// hunk's header is not used: git 2.98.0 prints -1 as 18446744073709551615 for
-// a merge that takes out the end of a file. The diff of a merge has a column of
-// signs for each parent, and only what no parent has is new.
+// with a line "commit ID PARENT..." before the diff with each parent. The first
+// character says what a line of a hunk is: a sign, also before a text that
+// looks like a header ("+++ x"). The next header starts with another one, so
+// the number of lines in the header of a hunk is not needed.
 func additions(diff string) iter.Seq[addition] {
-	hunk := regexp.MustCompile(`^@(@+)(?: -[\d,]+)+ \+(\d+)(?:,\d+)? @@`)
+	hunk := regexp.MustCompile(`^@@ -[\d,]+ \+(\d+)(?:,\d+)? @@`)
 	return func(yield func(addition) bool) {
-		var at addition
-		parents := 0 // 0 outside a hunk
+		at := addition{parents: 1}
+		inHunk := false
 		for line := range strings.Lines(diff) {
-			if parents > 0 && strings.ContainsRune("+- \\\n", rune(line[0])) {
-				signs := line[:min(parents, len(line))]
-				if strings.ContainsAny(signs, `-\`) {
-					continue // removed, or "\ No newline at end of file"
-				}
-				if strings.Trim(signs, "+") == "" {
-					at.text = line[parents:]
+			if inHunk && strings.ContainsRune("+- \\\n", rune(line[0])) {
+				if line[0] == '+' {
+					at.text = line[1:]
 					if !yield(at) {
 						return
 					}
 				}
-				at.number++
+				if line[0] == '+' || line[0] == ' ' {
+					at.number++
+				}
 				continue
 			}
-			parents = 0
-			if id, ok := strings.CutPrefix(line, "commit "); ok {
-				at.commit = strings.TrimSpace(id)
+			inHunk = false
+			if ids, ok := strings.CutPrefix(line, "commit "); ok {
+				id, parents, _ := strings.Cut(strings.TrimSpace(ids), " ")
+				at.commit, at.parents = id, max(1, len(strings.Fields(parents)))
 			} else if name, ok := changedFile(line); ok {
-				if !yield(addition{commit: at.commit, file: name, text: name}) {
+				if !yield(addition{commit: at.commit, parents: at.parents, file: name, text: name}) {
 					return
 				}
 			} else if name, ok := strings.CutPrefix(line, "+++ "); ok {
 				at.file = strings.TrimPrefix(unquoted(strings.TrimSpace(name)), "b/")
 			} else if m := hunk.FindStringSubmatch(line); m != nil {
-				parents = len(m[1])
-				at.number, _ = strconv.Atoi(m[2])
+				inHunk = true
+				at.number, _ = strconv.Atoi(m[1])
 			}
 		}
 	}
@@ -348,8 +346,13 @@ func (t Tokens) Branch(changes, messages string) Result {
 		}
 		matches[place]++
 	}
+	// A merge is compared with each parent. Only what no parent has is new.
+	seen := map[addition]int{}
 	for added := range additions(changes) {
-		if len(t.matches(added.text)) > 0 {
+		if len(t.matches(added.text)) == 0 {
+			continue
+		}
+		if seen[added]++; seen[added] == added.parents {
 			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.redact(added.file)))
 		}
 	}

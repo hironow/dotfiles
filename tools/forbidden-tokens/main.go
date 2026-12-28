@@ -169,7 +169,8 @@ func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) 
 		return output(slices.Concat([]string{"log", "--no-show-signature"}, args, []string{from + ".." + head})...)
 	}
 	// --text: a binary, or a file that .gitattributes takes out of the diffs, counts too.
-	changes, err := log(slices.Concat([]string{"--format=commit %H", "--raw", "--patch", "--diff-merges=combined", "--text", "-M"}, diffForm)...)
+	// The combined diff of a merge ignores it, and git 2.98.0 cuts a line there at a NUL.
+	changes, err := log(slices.Concat([]string{"--format=commit %H %P", "--raw", "--patch", "--diff-merges=separate", "--text", "-M"}, diffForm)...)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}

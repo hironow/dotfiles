@@ -13,9 +13,9 @@ import (
 // it.
 const secret = "zz-synthetic-alpha"
 
-// repository makes a repository with one clean commit on main and works in it. No
-// test reads the operator's token list or git config.
-func repository(t *testing.T) {
+// repository makes a repository with one clean commit on main, works in it, and
+// returns its folder. No test reads the operator's token list or git config.
+func repository(t *testing.T) string {
 	t.Helper()
 	home, root := t.TempDir(), t.TempDir()
 	config := write(t, filepath.Join(home, "gitconfig"), "")
@@ -35,6 +35,7 @@ func repository(t *testing.T) {
 	command(t, "config", "user.email", "test@example.invalid")
 	command(t, "config", "user.name", "Test")
 	commit(t, "README.md", "clean\n", "chore: baseline")
+	return root
 }
 
 func command(t *testing.T, args ...string) string {
