@@ -599,16 +599,39 @@ def test_a_brewless_host_still_dumps(tmp_path: Path) -> None:
             "scoop.json",
             'echo \'{"buckets": [], "apps": []}\'\n',
         ),
+        (
+            "MSYS_NT-10.0-26100",
+            "scoop",
+            "scoop.json",
+            'echo \'{"buckets": [], "apps": {}}\'\n',
+        ),
+        (
+            "MSYS_NT-10.0-26100",
+            "scoop",
+            "scoop.json",
+            'echo \'{"buckets": [], "apps": [null]}\'\n',
+        ),
         ("Linux", "brew", "Brewfile", "exit 1\n"),
         ("Linux", "brew", "Brewfile", "echo 'brew \"jq\"' > Brewfile\nexit 1\n"),
         ("Linux", "brew", "Brewfile", "exit 0\n"),
         # What Homebrew writes when nothing is installed: one newline.
         ("Linux", "brew", "Brewfile", "echo > Brewfile\n"),
+        ("Linux", "brew", "Brewfile", "printf ' \\t\\n' > Brewfile\n"),
+        ("Linux", "brew", "Brewfile", "printf '\\r\\n' > Brewfile\n"),
     ],
     ids=[
-        f"{tool}-{how}"
-        for tool in ("scoop", "brew")
-        for how in ("failed", "failed-after-output", "silent", "empty")
+        "scoop-failed",
+        "scoop-failed-after-output",
+        "scoop-silent",
+        "scoop-empty",
+        "scoop-empty-object",
+        "scoop-null-app",
+        "brew-failed",
+        "brew-failed-after-output",
+        "brew-silent",
+        "brew-empty",
+        "brew-blanks",
+        "brew-cr",
     ],
 )
 def test_a_tool_that_fails_or_lists_nothing_keeps_the_record(

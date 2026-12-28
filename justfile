@@ -902,6 +902,8 @@ dump:
     # never leaves one truncated.
     work="$(mktemp -d "./dump/$host/.dump.XXXXXX")"
     trap 'rm -rf "$work"' EXIT
+    # Not `[ -s ]`: with nothing installed, Homebrew writes an empty line.
+    has_text() { grep -qs '[^[:space:]]' "$1"; }
     case "$(uname -s)" in
       MINGW*|MSYS*|CYGWIN*)
         echo "==> Dump scoop manifest for host '$host' (windows subset)..."
@@ -913,10 +915,10 @@ dump:
           echo "==> jq not on PATH; cannot normalize (install jq via scoop first)" >&2
           exit 1
         fi
-        if ! scoop export | jq 'select(.apps != []) | {
+        if ! scoop export | jq 'select(any(.apps[]; .Name)) | {
           buckets: [.buckets[] | {Name, Source}] | sort_by(.Name),
           apps:    [.apps[]    | {Name, Version, Source}] | sort_by(.Name)
-        }' | tr -d '\r' > "$work/scoop.json" || [ ! -s "$work/scoop.json" ]; then
+        }' | tr -d '\r' > "$work/scoop.json" || ! has_text "$work/scoop.json"; then
           echo "==> ERROR: scoop did not list its apps; dump/$host/scoop.json left as-is" >&2
           exit 1
         fi
@@ -933,8 +935,7 @@ dump:
     if command -v brew >/dev/null 2>&1; then
       # --no-vscode: Homebrew asks any editor on PATH (code, cursor, ...) for its
       # extensions, and a restore would install VS Code to hold them.
-      # With nothing installed it writes an empty line, so `-s` is not enough.
-      if ! (cd "$work" && brew bundle dump --no-vscode) || ! grep -qs . "$work/Brewfile"; then
+      if ! (cd "$work" && brew bundle dump --no-vscode) || ! has_text "$work/Brewfile"; then
         echo "==> ERROR: brew did not list its packages; dump/$host/Brewfile left as-is" >&2
         exit 1
       fi
@@ -944,7 +945,7 @@ dump:
     fi
     cp ~/.config/git/ignore "$work/gitignore-global"
     mv "$work/gitignore-global" ./dump/gitignore-global
-    if ! {{ GCLOUD_INSTALLED }} > "$work/gcloud" 2>/dev/null || [ ! -s "$work/gcloud" ]; then
+    if ! {{ GCLOUD_INSTALLED }} > "$work/gcloud" 2>/dev/null || ! has_text "$work/gcloud"; then
       echo "==> ERROR: gcloud did not list its components; dump/$host/gcloud left as-is" >&2
       exit 1
     fi

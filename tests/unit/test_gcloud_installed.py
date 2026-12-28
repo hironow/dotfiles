@@ -119,8 +119,10 @@ def test_dump_records_what_gcloud_reports_installed(sandbox: dict) -> None:
     [
         {"GCLOUD_RC": "1", "GCLOUD_OUT": "alpha\\n"},  # gcloud failed (DNS, auth)
         {"GCLOUD_OUT": ""},  # nothing reported: never a real gcloud install
+        {"GCLOUD_OUT": "\\n"},
+        {"GCLOUD_OUT": " \\t\\r\\n"},
     ],
-    ids=["failed", "empty"],
+    ids=["failed", "empty", "newline", "blanks"],
 )
 def test_a_failed_dump_keeps_the_previous_record(sandbox: dict, gcloud: dict) -> None:
     _record(sandbox).write_text("core\nkubectl\n", encoding="utf-8")
