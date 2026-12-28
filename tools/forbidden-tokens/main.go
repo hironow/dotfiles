@@ -78,7 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	result, err := scan(mode, *base, *head, flags.Args(), gate, tokens)
+	result, err := scan(mode, *base, *head, gate.Bases(), flags.Args(), tokens)
 	if err != nil {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
@@ -142,14 +142,14 @@ func withoutPath(name string, err error) error {
 	return fmt.Errorf("cannot read the list of forbidden tokens (%s): %w", name, err)
 }
 
-func scan(mode, base, head string, files []string, gate tokenscan.Gate, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+func scan(mode, base, head string, bases, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	switch mode {
 	case "staged":
 		return scanStaged(tokens)
 	case "commit-msg":
 		return scanMessage(files[0], tokens)
 	case "branch":
-		return scanBranch(base, head, gate, tokens)
+		return scanBranch(base, head, bases, tokens)
 	case "tree":
 		return scanTree(tokens)
 	}
@@ -185,12 +185,12 @@ func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error)
 	return tokens.Message(tokenscan.CommitMessage{Text: string(text), Editor: os.Getenv("GIT_EDITOR"), Config: config}), nil
 }
 
-func scanBranch(base, head string, gate tokenscan.Gate, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+func scanBranch(base, head string, usual []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	to, err := commitID(head)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	from, err := branchBase(base, gate.Bases())
+	from, err := branchBase(base, usual)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
