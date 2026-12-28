@@ -75,7 +75,8 @@ func TestAMergeStaysInTheTestsOwnRepository(t *testing.T) {
 // count too.
 func TestBranchReadsAMergeAndTheCommitsBehindIt(t *testing.T) {
 	long := strings.Repeat("text\n", 2000) // git looks for a NUL only at the start of a file
-	const both, added = "both.md", "docs/new-zz-other.md" // git merges both.md, and only the merge has the other one
+	// Both sides change the first file. Only the merge has the second one.
+	const both, added = "both.md", "docs/new-zz-other.md"
 	for _, c := range []struct{ name, ours, theirs, file, merged, want string }{
 		{"both sides kept", "base\nours\n", "base\ntheirs " + secret + "\n", both, "base\nours\ntheirs " + secret + "\n", ""},
 		{"a new line", "base\nours\n", "base\ntheirs\n", both, "base\nours\nnew " + secret + "\ntheirs\n", `file "both.md": 1`},
