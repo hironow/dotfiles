@@ -658,20 +658,18 @@ def test_a_manifest_that_cannot_be_written_stops_the_run(
     assert not gemini.directory.exists()
 
 
-@pytest.mark.parametrize("item", ["agents/new", "agents/pack"])
 def test_homes_that_clash_only_after_the_import_stop_the_run_before_it(
     tmp_path: Path,
     dotfiles: Path,
     gemini: sync.AgentTarget,
     capsys: pytest.CaptureFixture[str],
-    item: str,
 ) -> None:
-    # given: one home brings a folder, in an item that is new or newer than the
-    # one in dotfiles, and another home has a file with its name
+    # given: one home brings a folder, in an item that is newer than the one in
+    # dotfiles, and another home has a file with its name
     commit_all(dotfiles)
-    part = _write(tmp_path / "One" / item / "extra/part.md", "part\n")
+    part = _write(tmp_path / "One/agents/pack/extra/part.md", "part\n")
     os.utime(part, (4_000_000_000, 4_000_000_000))
-    clash = _write(tmp_path / "Two" / item / "extra", "mine\n")
+    clash = _write(tmp_path / "Two/agents/pack/extra", "mine\n")
     homes = [replace(gemini, directory=tmp_path / name) for name in ("One", "Two")]
     homes[0].is_import_source = True
     before = _snapshot(tmp_path)

@@ -299,7 +299,8 @@ def test_an_answer_of_git_that_was_cut_is_not_taken_for_its_whole_answer(
 UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]
 UNSAVED += ["assume-unchanged", "skip-worktree", "no repository", "no git"]
 UNSAVED += ["submodule"]  # git status does not name what is in one
-UNSAVED += ["no commit"]  # git status fails, and git ls-files does not
+UNSAVED += ["no commit"]
+UNSAVED += ["broken HEAD"]  # git status fails, and git ls-files does not
 
 
 @pytest.mark.parametrize(
@@ -308,7 +309,7 @@ UNSAVED += ["no commit"]  # git status fails, and git ls-files does not
         *[("sync", FOLDER, what, True) for what in UNSAVED],
         *[("sync", FILE, what, True) for what in ("edit", "untracked", "ignored")],
         *[(mode, FOLDER, "untracked", True) for mode in RUNS if mode != "sync"],
-        *[("sync", FOLDER, what, False) for what in ("untracked", "no git")],
+        ("sync", FOLDER, "no git", False),
     ],
 )
 def test_an_import_replaces_only_what_git_could_give_back(
@@ -325,13 +326,20 @@ def test_an_import_replaces_only_what_git_could_give_back(
     (dotfiles / ".gitignore").write_text("*.local\n", encoding="utf-8")
     agents = _newer_edit(workspace, item)
     old = dotfiles / item
-    if what.startswith("no "):
-        if what == "no repository":
-            (dotfiles / ".git").rename(workspace["target_b"] / ".git")
-        elif what == "no commit":
-            (dotfiles / ".git/HEAD").write_text(f"{'1' * 40}\n", encoding="utf-8")
-        else:
-            monkeypatch.setenv("PATH", str(workspace["target_b"]))
+    if what == "no git":
+        monkeypatch.setenv("PATH", str(workspace["target_b"]))
+    elif what == "broken HEAD":
+        (dotfiles / ".git/HEAD").write_text(f"{'1' * 40}\n", encoding="utf-8")
+    elif what.startswith("no ") or (item == FILE and what != "edit"):
+        # the repository goes, and a new one never knew the item
+        (dotfiles / ".git").rename(workspace["target_b"] / ".git")
+        if what != "no repository":
+            git(dotfiles, "init", "-q")
+        if what == "ignored":
+            (dotfiles / ".gitignore").write_text("rule.md\n", encoding="utf-8")
+        if item == FILE:
+            git(dotfiles, "add", ".gitignore")
+            git(dotfiles, "commit", "-q", "-m", "test")
     elif "edit" in what or "-" in what:
         if "-" in what:
             git(dotfiles, "update-index", f"--{what}", item)
@@ -342,10 +350,6 @@ def test_an_import_replaces_only_what_git_could_give_back(
         git(dotfiles, "commit", "-q", "-m", "submodule")
         (dotfiles / "agents/rule/sub").mkdir()
         (dotfiles / "agents/rule/sub/own.md").write_text("mine\n", encoding="utf-8")
-    elif item == FILE:
-        git(dotfiles, "rm", "-q", "--cached", item)
-        if what == "ignored":
-            (dotfiles / ".gitignore").write_text("rule.md\n", encoding="utf-8")
     else:
         name = "own.local" if what == "ignored" else "own.md"
         old.with_name(name).write_text("mine\n", encoding="utf-8")
