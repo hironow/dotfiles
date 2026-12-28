@@ -96,8 +96,12 @@ func TestCollectGPGFindsTheSigningKeyByEachSpecOfGPG(t *testing.T) {
 			m := gpgMachine()
 			m.Cmds[host.GitSigningKey] = c.spec
 			fs := CollectGPG(context.Background(), m)
-			if f := find(fs, "crypto-gpg-key", "key 0xAAAA1111BBBB2222 (RSA 4096, signature)"); (f != nil) != c.found {
-				t.Errorf("found = %t, want %t: %+v", f != nil, c.found, fs)
+			level, text := "WARN", "key 0xAAAA1111BBBB2222 (RSA 4096, signature)"
+			if !c.found {
+				level, text = "INFO", "the signing key is not assessed"
+			}
+			if f := find(fs, "crypto-gpg-key", text); f == nil || f.Level != level {
+				t.Errorf("no %s %q: %+v", level, text, fs)
 			}
 		})
 	}
