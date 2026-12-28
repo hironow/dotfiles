@@ -153,8 +153,9 @@ func (s *runnerSweep) mayGoOn(stage string) bool {
 	return !check.Stops()
 }
 
-// inTime says whether one more deletion may start. It is asked before each one,
-// and never during one: what has started is finished.
+// inTime says whether one more deletion, or one more question to Podman, may
+// start. It is asked before each one, and never during one: what has started is
+// finished.
 func (s *runnerSweep) inTime() bool {
 	if !s.settings.OutOfTime(s.clock().Sub(s.now)) {
 		return true

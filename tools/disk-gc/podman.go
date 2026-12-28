@@ -21,7 +21,7 @@ func (s *runnerSweep) podman() {
 		s.say("podman: not installed")
 		return
 	}
-	if err := podman.CheckVersion(s.Output(podmanLimit, "podman", "--version")); err != nil {
+	if err := podman.CheckVersion(s.ask("--version")); err != nil {
 		s.say("podman: %v; everything stays", err)
 		return
 	}
@@ -34,15 +34,12 @@ func (s *runnerSweep) podman() {
 		s.say("podman: %v; every image stays", err)
 		return
 	}
-	list, _, code := s.Output(podmanLimit, "podman", "images", "--quiet", "--no-trunc")
+	list, _, code := s.ask("images", "--quiet", "--no-trunc")
 	if code != 0 {
 		s.say("podman: cannot list the images; every image stays")
 		return
 	}
 	for _, id := range podman.ImageIDs(list) {
-		if !s.inTime() {
-			return
-		}
 		if err := s.podmanImage(rules, id); err != nil {
 			s.say("podman: %v; the other images stay", err)
 			return
@@ -50,10 +47,20 @@ func (s *runnerSweep) podman() {
 	}
 }
 
+// ask puts one question to Podman. After its time the hook asks none, because
+// each can take as long as podmanLimit. That is no answer, as from a Podman that
+// failed, and without an answer everything stays.
+func (s *runnerSweep) ask(args ...string) (out, problem string, code int) {
+	if !s.inTime() {
+		return "", "out of time", -1
+	}
+	return s.Output(podmanLimit, "podman", args...)
+}
+
 // askPodman returns what Podman printed, or nothing if it failed: what it printed
 // before an error is no answer.
 func (s *runnerSweep) askPodman(args ...string) string {
-	out, _, code := s.Output(podmanLimit, "podman", args...)
+	out, _, code := s.ask(args...)
 	if code != 0 {
 		return ""
 	}
@@ -63,7 +70,7 @@ func (s *runnerSweep) askPodman(args ...string) string {
 // containers reads every container. Without one of them nobody knows which
 // images are in use.
 func (s *runnerSweep) containers() (containers []podman.Container, err error) {
-	list, _, code := s.Output(podmanLimit, "podman", "ps", "--all", "--quiet", "--no-trunc")
+	list, _, code := s.ask("ps", "--all", "--quiet", "--no-trunc")
 	if code != 0 {
 		return nil, errors.New("cannot list the containers")
 	}
@@ -72,7 +79,7 @@ func (s *runnerSweep) containers() (containers []podman.Container, err error) {
 		return nil, err
 	}
 	for _, id := range ids {
-		inspected, problem, code := s.Output(podmanLimit, "podman", "container", "inspect", id)
+		inspected, problem, code := s.ask("container", "inspect", id)
 		if code != 0 {
 			return nil, fmt.Errorf("container %s: %w", id, podman.Failure("container inspect", problem, code))
 		}

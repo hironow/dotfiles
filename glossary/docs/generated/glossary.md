@@ -33,7 +33,7 @@
 | job の終わりの掃除 | `jobEndSweep` | cleanup | job が終わるたびに、runner の hook が起こす掃除。`Runner.Worker` の中から呼ばれるので、その job を数えない。0 以外で終わると、job の失敗になる。だから Linux の hook は、掃除が失敗しても 0 で終わる | 掃除, job, ほかの job |  |
 | 毎時の掃除 | `hourlySweep` | cleanup | job が来ない間にもたまる分を、1 時間に 1 回消す掃除。Linux は systemd の timer、Windows は task が起こす | 掃除 |  |
 | dry run | `dryRun` | cleanup | 消すはずのものを出すだけで、何も消さない掃除 | 掃除 |  |
-| 時間の予算 | `timeBudget` | cleanup | job の終わりの掃除が、新しい削除を始めてよい長さ。掃除が始まってから 60 秒で、Podman とフォルダーのどの段も、同じ 1 つの予算を使う。過ぎたら新しい削除を始めず、残りは次の掃除に任せる。始めた削除は止めないので、掃除はその分だけ長くなりうる。毎時の掃除と、人が動かした掃除には無い。何も消さない dry run も、この予算では止まらない | job の終わりの掃除, dry run |  |
+| 時間の予算 | `timeBudget` | cleanup | job の終わりの掃除が、新しい削除を始めてよい長さ。掃除が始まってから 60 秒で、Podman とフォルダーのどの段も、同じ 1 つの予算を使う。過ぎたら新しい削除を始めず、Podman にも新しく尋ねず、残りは次の掃除に任せる。始めた削除と、もう尋ねた 1 つの答えは待つので、掃除はその分だけ長くなりうる。毎時の掃除と、人が動かした掃除には無い。何も消さない dry run も、この予算では止まらない | job の終わりの掃除, dry run |  |
 | 強制 | `force` | cleanup | job がいても掃除を進める指定(`RUNNER_GC_FORCE`)。どちらの OS でも、Podman の段だけに効く。フォルダーの段には効かない。`disk-gc caches` は、この指定を持たない。別に、置き場所を 1 つ指した人が、その workspace の段の検査だけを飛ばせる(`RUNNER_GC_ALLOW_BUSY`) | 掃除, job の検査 |  |
 | 掃除の中断 | `sweepInterruption` | cleanup | 掃除が、フォルダーを消している途中で止まること。task の 30 分の上限、再起動、`wsl --shutdown` で起きる。job は、その後も始まる | 掃除 |  |
 | 消しかけのフォルダー | `tornFolder` | cleanup | 中身の一部だけが消えたフォルダー。toolcache の version では、中身が欠けたまま `<arch>.complete` だけが残りうる。コードには、これを見分ける仕組みが無い | 掃除の対象, 掃除 |  |

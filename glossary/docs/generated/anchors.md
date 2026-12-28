@@ -57,6 +57,7 @@
 | 時間の予算 | `timeBudget` | `tools/disk-gc/internal/runner/dispatch.go` | `const JobEndBudget = time.Minute` |
 | 時間の予算 | `timeBudget` | `tools/disk-gc/internal/runner/dispatch.go` | `func (s Settings) OutOfTime(running time.Duration) bool {` |
 | 時間の予算 | `timeBudget` | `tools/disk-gc/runner.go` | `func (s *runnerSweep) inTime() bool {` |
+| 時間の予算 | `timeBudget` | `tools/disk-gc/podman.go` | `func (s *runnerSweep) ask(args ...string) (out, problem string, code int) {` |
 | 強制 | `force` | `tools/disk-gc/main.go` | あってはならない: `ALLOW_BUSY` |
 | 強制 | `force` | `tools/disk-gc/internal/runner/dispatch.go` | `return s.Force || s.DryRun` |
 | 強制 | `force` | `tools/disk-gc/internal/runner/settings.go` | `s.Install != "" && env[varAllowBusy] == "1"` |

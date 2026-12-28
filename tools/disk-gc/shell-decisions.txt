@@ -71,6 +71,7 @@ main.go	sweep.report	s.host.Models()	pingpong	Each line is printed as soon as it
 main.go	sweep.report	s.host.Parents(modules, build)	pingpong	Each line is printed as soon as its folder is measured, which can take minutes.
 main.go	sweep.reportModels	cleanup.ModelCacheLine(cache, folders.Measure(cache))	pingpong	The core picks the model folders, then sorts what was measured in them.
 main.go	sweep.reportModels	cleanup.ModelLines(models)	pingpong	The core picks the model folders, then sorts what was measured in them.
+podman.go	runnerSweep.ask	!s.inTime()	branch	The core says whether the time of the sweep is over; without an answer the core keeps everything.
 podman.go	runnerSweep.askPodman	code != 0	branch	The exit code of Podman: what it printed before an error is no answer, and the core keeps what has none.
 podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error: an empty list would mean that no container uses an image.
 podman.go	runnerSweep.containers	code != 0	branch	The exit code of Podman becomes an error that carries its complaint: what it printed before that is no answer.
@@ -79,9 +80,7 @@ podman.go	runnerSweep.containers	podman.Failure("container inspect", problem, co
 podman.go	runnerSweep.containers	podman.ReadContainer(id, inspected)	pingpong	Podman can be asked about a container only after its ID was read.
 podman.go	runnerSweep.mayRemoveImage	keptBy != ""	branch	Prints what the core found; the answer itself is the core's.
 podman.go	runnerSweep.podman	!s.Has("podman")	branch	A machine without Podman has nothing for this stage.
-podman.go	runnerSweep.podman	!s.inTime()	branch	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podman	code != 0	branch	The exit code of Podman: without the list nothing is deleted.
-podman.go	runnerSweep.podman	if !s.inTime()	nesting	The core says whether the time of the sweep is over; it is asked right before each deletion starts.
 podman.go	runnerSweep.podman	podman.CheckEngine(s.askPodman("info", "--format", "json"))	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podman	podman.ImageIDs(list)	pingpong	The next thing to read depends on what the core made of the last answer.
 podman.go	runnerSweep.podmanContainers	if s.inTime() && s.podmanMayGoOn()	nesting	The time that is left, and a last look for a job, right before each removal; the core gives both answers.

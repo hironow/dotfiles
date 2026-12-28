@@ -43,8 +43,8 @@ The distro answers for its own side: `disk-gc status --side` runs inside it and 
 The runner counts the time of the hook as time of the job. A hook that deletes for minutes can push a job over its `timeout-minutes`.
 So a sweep with `--job-end` starts deletions for 60 seconds only (issue #879). All stages share this one budget.
 
-- After that it starts no further deletion, logs `out of time:` once, and ends with 0 as always.
-- A deletion that has started is finished, never cut off. The hook can therefore take longer than 60 seconds, by its last deletion or by a call of Podman that is slow to answer.
+- After that it starts no further deletion, asks Podman nothing more, logs `out of time:` once, and ends with 0 as always.
+- A deletion that has started is finished, never cut off. The hook can therefore take longer than 60 seconds, by its last deletion or by the one call of Podman that is running then (at most 5 minutes).
 - What is left goes with the next hook or with the hourly timer.
 - The timer, `just runner-gc` and a dry run have no budget.
 

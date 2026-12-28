@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -86,6 +87,42 @@ func TestTheHookLooksAtNoImageAfterItsTime(t *testing.T) {
 	h.run(t, "--job-end")
 	if last := h.fakes.Ran[len(h.fakes.Ran)-1]; last != "podman rmi --no-prune "+fake.ID("a") {
 		t.Errorf("the last command is %q", last)
+	}
+}
+
+// Each question can take Podman minutes, and there is one for each container. So
+// the command that is running when the time ends is the last one. Only a removal
+// goes on: an image that has lost a name goes as well.
+func TestTheHookAsksPodmanNothingAfterItsTime(t *testing.T) {
+	sweep := func(t *testing.T, over int) (ran []string, out string) {
+		t.Helper()
+		h := engineHost(t,
+			[]fake.Container{container("x", "x", "exited", aged), container("y", "c", "running", aged), container("z", "z", "exited", aged)},
+			[]fake.Image{image("a", aged, "one:latest", "two:latest"), image("b", aged), image("c", aged)})
+		commands := 0
+		h.fakes.Podman.Before = func(string) {
+			if commands++; commands == over {
+				h.elapsed = time.Minute
+			}
+		}
+		out, code := h.run(t, "--job-end")
+		if code != 0 {
+			t.Errorf("exit %d\n%s", code, out)
+		}
+		return h.fakes.Ran, out
+	}
+	all, _ := sweep(t, 0)
+	for over := 1; over <= len(all); over++ {
+		t.Run(strconv.Itoa(over), func(t *testing.T) {
+			last := over
+			for strings.HasPrefix(all[last-1], "podman untag ") {
+				last++
+			}
+			ran, out := sweep(t, over)
+			if !slices.Equal(ran, all[:last]) {
+				t.Errorf("the time ended during %q; ran after it: %q\n%s", all[over-1], ran[over:], out)
+			}
+		})
 	}
 }
 
