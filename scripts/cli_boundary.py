@@ -392,9 +392,10 @@ def python_parts() -> tuple[str, ...]:
 
 def find_code() -> set[str]:
     """The folder of every Go package and the path of every Python script in scope."""
-    folders = ("tools", "templates/agent-baseline/tools", "scripts")
+    # Go counts in the first two places, Python only directly in scripts/.
+    places = ("tools", "templates/agent-baseline/tools", ":(glob)scripts/*.py")
     listing = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-    names = subprocess.check_output([*listing, "--", *folders], cwd=ROOT)
+    names = subprocess.check_output([*listing, "--", *places], cwd=ROOT)
     code = set()
     for name in filter(None, os.fsdecode(names).split("\0")):
         path = PurePosixPath(name)
