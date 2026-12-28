@@ -53,9 +53,21 @@ rm -vrf ~/.zshrc
 # deploy appended a block to ~/.zprofile; the user's own lines stay.
 # `-i.bak` works with both GNU and BSD (macOS) sed.
 zprofile="$HOME/.zprofile"
-if [ -f "$zprofile" ] && grep -qF "# >>> dotfiles managed block: login PATH >>>" "$zprofile"; then
-  sed -i.bak '/# >>> dotfiles managed block: login PATH >>>/,/# <<< end dotfiles managed block <<</d' "$zprofile"
-  rm -f "$zprofile.bak"
+zprofile_begin="# >>> dotfiles managed block: login PATH >>>"
+if [ -f "$zprofile" ] && grep -qF "$zprofile_begin" "$zprofile"; then
+  # sed deletes up to the next end marker, or to the end of the file. So every
+  # such block must end before the file does, or another block begins (ADR-0086
+  # D2). awk finds the markers anywhere in a line, as sed does.
+  if awk -v b="$zprofile_begin" '
+    index($0, "# >>> dotfiles managed block:") { if (inside) exit; inside = index($0, b); next }
+    index($0, "# <<< end dotfiles managed block <<<") { inside = 0 }
+    END { exit (inside > 0) }
+  ' "$zprofile"; then
+    sed -i.bak '/# >>> dotfiles managed block: login PATH >>>/,/# <<< end dotfiles managed block <<</d' "$zprofile"
+    rm -f "$zprofile.bak"
+  else
+    echo "==> WARNING: ~/.zprofile has '$zprofile_begin' with no end marker after it; close or remove that block, then run just clean again (left as is)" >&2
+  fi
 fi
 rm -vrf ~/.config/sheldon/plugins.toml
 rm -vrf ~/.config/starship.toml

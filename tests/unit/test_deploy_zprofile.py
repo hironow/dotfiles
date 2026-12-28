@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 from _bash_hook import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 BASH = resolve_bash()
 MARKER = "# >>> dotfiles managed block: login PATH >>>"
+END = "# <<< end dotfiles managed block <<<"
 
 
 def _function(name: str) -> str:
@@ -94,3 +97,60 @@ def test_a_login_shell_gets_local_bin(tmp_path: Path) -> None:
 def test_no_local_bin_leaves_path_alone(tmp_path: Path) -> None:
     _ensure(tmp_path)
     assert _login_path(tmp_path, "/usr/bin:/bin") == "/usr/bin:/bin"
+
+
+def _clean(home: Path) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("clean.sh leaves ~/.zprofile alone on native Windows")
+    return subprocess.run(
+        [BASH, str(ROOT / "scripts/clean.sh")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={"HOME": home.as_posix(), "PATH": "/usr/bin:/bin"},
+        check=False,
+    )
+
+
+def test_clean_removes_the_block_and_keeps_the_users_lines(tmp_path: Path) -> None:
+    zprofile = tmp_path / ".zprofile"
+    zprofile.write_text("export A=1\n", encoding="utf-8")
+    _ensure(tmp_path)
+    with zprofile.open("a", encoding="utf-8") as own:
+        own.write("export B=2\n")
+
+    done = _clean(tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert zprofile.read_text(encoding="utf-8").split("\n") == [
+        "export A=1",
+        "",
+        "export B=2",
+        "",
+    ]
+    assert "WARNING" not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [MARKER, "payload", "export B=2"],
+        [MARKER, "payload", "export B=2", MARKER.replace("login PATH", "other"), END],
+        [MARKER, "payload", END, "export B=2", MARKER, "payload", "export C=3"],
+    ],
+    ids=["no-end-marker", "another-block-first", "second-block-open"],
+)
+def test_clean_leaves_a_block_without_its_end_marker(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    # ADR-0086 D2: such a block may hold the user's own lines.
+    zprofile = tmp_path / ".zprofile"
+    before = "\n".join(["export A=1", *lines, ""])
+    zprofile.write_text(before, encoding="utf-8")
+
+    done = _clean(tmp_path)
+
+    assert zprofile.read_text(encoding="utf-8") == before
+    assert done.returncode == 0, done.stderr
+    assert "WARNING: ~/.zprofile" in done.stderr
