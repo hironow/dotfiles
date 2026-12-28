@@ -218,6 +218,26 @@ func TestBranchReadsLinesThatLookLikeGitsOwn(t *testing.T) {
 	expect(t, 1, ":\n  - commit "+head(t)+`, file "a.md": 1`+"\n  - commit "+added+`, file "a.md": 1`+"\nThe", "branch")
 }
 
+// The scan asks for one form of the diff, whatever the user set.
+func TestBranchDoesNotDependOnTheGitConfig(t *testing.T) {
+	repository(t)
+	commit(t, "a.md", "one\n\n\ntwo\n", "chore: base")
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "a.md", "one "+secret+"\n\n\ntwo "+secret+"\n", "feat: a")
+	changed := head(t)
+	command(t, "update-index", "--add", "--cacheinfo", "160000,"+command(t, "rev-parse", "HEAD")+","+secret)
+	command(t, "commit", "-q", "-m", "feat: a submodule")
+	for name, value := range map[string]string{
+		"diff.interHunkContext": "9", "diff.suppressBlankEmpty": "true", "diff.context": "5", "diff.submodule": "log",
+		"diff.ignoreSubmodules": "all", "diff.noPrefix": "true", "diff.renames": "false", "color.ui": "always",
+		"log.diffMerges": "off", "log.showSignature": "true", "format.pretty": "oneline", "diff.external": "false",
+	} {
+		command(t, "config", name, value)
+	}
+	declare(t, secret)
+	expect(t, 1, ":\n  - commit "+head(t)+`, file "<redacted>": 1`+"\n  - commit "+changed+`, file "a.md": 2`+"\nThe", "branch")
+}
+
 // No history in common with main: every commit is new, the first one too.
 func TestBranchWithoutACommonCommit(t *testing.T) {
 	repository(t)

@@ -235,7 +235,10 @@ func scanFiles(files []string, tokens tokenscan.Tokens) (tokenscan.Result, error
 
 // diffForm asks for a diff in the one form that the core reads, whatever the
 // caller's git config says.
-var diffForm = []string{"--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"}
+var diffForm = []string{
+	"--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+	"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=none",
+}
 
 func output(args ...string) (string, error) {
 	out, err := git(nil, args...)
