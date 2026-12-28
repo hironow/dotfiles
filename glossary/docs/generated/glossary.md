@@ -11,7 +11,7 @@
 | runner の置き場所 | `runnerInstall` | runner | GitHub Actions の runner を入れたフォルダー。`_work`、`_diag`、`bin` を持つ。1 台の machine に、Windows のものと WSL のものが 1 つずつ在りうる |  |  |
 | job | `job` | runner | runner が 1 回に受け持つ仕事。動いている間は `Runner.Worker` という process が見える。Windows では、その program のファイル名 `Runner.Worker.exe` で見える。いつ始まるかは GitHub が決め、掃除からは止められない | runner の置き場所 |  |
 | ほかの job | `foreignJob` | runner | 掃除を起こした job ではない、動いている job。掃除の process の先祖に、その `Runner.Worker` がいない | job |  |
-| job の検査 | `jobCheck` | runner | いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。一覧は、Unix では `ps`、Windows では OS に直接たずねて取る。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである | job, ほかの job |  |
+| job の検査 | `jobCheck` | runner | いま job が動いているかを、process の一覧で 1 回調べること。答えは「いる」「いない」「分からない」の 3 つ。調べた時点の観察で、鍵ではない。`disk-gc runner` は、process の一覧を、Unix では `ps`、Windows では OS に直接たずねて取る。`disk-gc caches` は、`Runner.Worker` がいるかだけを、Unix では `pgrep -ax`、Windows では `tasklist` にたずねる。`disk-gc` は、掃除を起こした job も数える。数えずに済ませるのは、job の終わりの掃除が、自分を起こした job を除くときだけである | job, ほかの job |  |
 | 分からない | `unknownAnswer` | runner | process の一覧が取れず、job がいるとも、いないとも言えない答え。一覧が全部そろっていなければ、そう読む。`disk-gc` は区別して、何も消さずに止まる | job の検査 |  |
 | 掃除の対象 | `target` | cleanup | 消してよいかを判断する単位。フォルダー 1 つ、container 1 つ、image 1 つなど。job が使っている間に消してはいけない |  |  |
 | workspace | `workspace` | cleanup | repo 1 つの checkout と、build がその中に書いたもの。runner の `_work/<repo>`。runner 自身のフォルダー(`_actions`、`_diag`、`_PipelineMapping`、`_temp`、`_tool`、`_update`)は含まない | runner の置き場所, job, 掃除の対象 |  |

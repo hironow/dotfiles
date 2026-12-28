@@ -15,6 +15,7 @@
 | job | `job` | `tools/disk-gc/internal/cleanup/cleanup.go` | `IMAGENAME eq Runner.Worker.exe` |
 | ほかの job | `foreignJob` | `tools/disk-gc/internal/runner/jobs.go` | `if jobEnd {` |
 | job の検査 | `jobCheck` | `tools/disk-gc/internal/cleanup/cleanup.go` | `type JobCheck int` |
+| job の検査 | `jobCheck` | `tools/disk-gc/internal/cleanup/cleanup.go` | `func (h Host) JobQuestion() []string {` |
 | job の検査 | `jobCheck` | `tools/disk-gc/internal/runner/jobs.go` | `func Check(snapshot Snapshot, self int, jobEnd bool) cleanup.JobCheck {` |
 | job の検査 | `jobCheck` | `tools/disk-gc/processes_windows.go` | `syscall.CreateToolhelp32Snapshot` |
 | job の検査 | `jobCheck` | `tools/disk-gc/main.go` | `func (s *sweep) mayGoOn(before string) bool {` |
