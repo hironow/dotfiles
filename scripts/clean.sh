@@ -57,16 +57,19 @@ zprofile_begin="# >>> dotfiles managed block: login PATH >>>"
 if [ -f "$zprofile" ] && grep -qF "$zprofile_begin" "$zprofile"; then
   # sed deletes up to the next end marker, or to the end of the file. So every
   # such block must end before the file does, or another block begins (ADR-0086
-  # D2). awk finds the markers anywhere in a line, as sed does.
+  # D2). awk finds the markers anywhere in a line, as sed does; two in one line
+  # do not say what is inside.
   if awk -v b="$zprofile_begin" '
-    index($0, "# >>> dotfiles managed block:") { if (inside) exit; inside = index($0, b); next }
-    index($0, "# <<< end dotfiles managed block <<<") { inside = 0 }
-    END { exit (inside > 0) }
+    { begins = gsub(/# >>> dotfiles managed block:/, "&"); ends = gsub(/# <<< end dotfiles managed block <<</, "&") }
+    begins + ends > 1 || (begins && inside) { unclear = 1; exit }
+    begins { inside = index($0, b) }
+    ends { inside = 0 }
+    END { exit (unclear || inside > 0) }
   ' "$zprofile"; then
     sed -i.bak '/# >>> dotfiles managed block: login PATH >>>/,/# <<< end dotfiles managed block <<</d' "$zprofile"
     rm -f "$zprofile.bak"
   else
-    echo "==> WARNING: ~/.zprofile has '$zprofile_begin' with no end marker after it; close or remove that block, then run just clean again (left as is)" >&2
+    echo "==> WARNING: ~/.zprofile does not show where '$zprofile_begin' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
   fi
 fi
 rm -vrf ~/.config/sheldon/plugins.toml

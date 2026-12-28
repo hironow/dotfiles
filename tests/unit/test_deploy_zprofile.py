@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
 BASH = resolve_bash()
 MARKER = "# >>> dotfiles managed block: login PATH >>>"
+OTHER = MARKER.replace("login PATH", "other")
 END = "# <<< end dotfiles managed block <<<"
 
 
@@ -113,44 +114,54 @@ def _clean(home: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_clean_removes_the_block_and_keeps_the_users_lines(tmp_path: Path) -> None:
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_clean_removes_the_block_and_keeps_the_users_lines(
+    tmp_path: Path, eol: str
+) -> None:
     zprofile = tmp_path / ".zprofile"
     zprofile.write_text("export A=1\n", encoding="utf-8")
     _ensure(tmp_path)
     with zprofile.open("a", encoding="utf-8") as own:
         own.write("export B=2\n")
+    text = zprofile.read_text(encoding="utf-8")
+    zprofile.write_text(text, encoding="utf-8", newline=eol)
 
     done = _clean(tmp_path)
 
     assert done.returncode == 0, done.stderr
-    assert zprofile.read_text(encoding="utf-8").split("\n") == [
-        "export A=1",
-        "",
-        "export B=2",
-        "",
-    ]
+    left = eol.join(["export A=1", "", "export B=2", ""])
+    assert zprofile.read_bytes() == left.encode("utf-8")
     assert "WARNING" not in done.stdout + done.stderr
 
 
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
 @pytest.mark.parametrize(
     "lines",
     [
         [MARKER, "payload", "export B=2"],
-        [MARKER, "payload", "export B=2", MARKER.replace("login PATH", "other"), END],
+        [MARKER, "payload", "export B=2", OTHER, END],
         [MARKER, "payload", END, "export B=2", MARKER, "payload", "export C=3"],
+        [MARKER + OTHER, "export KEEP=1", END],
+        [MARKER + END, "export KEEP=1", END],
     ],
-    ids=["no-end-marker", "another-block-first", "second-block-open"],
+    ids=[
+        "no-end-marker",
+        "another-block-first",
+        "second-block-open",
+        "two-begins-in-a-line",
+        "begin-and-end-in-a-line",
+    ],
 )
-def test_clean_leaves_a_block_without_its_end_marker(
-    tmp_path: Path, lines: list[str]
+def test_clean_leaves_a_block_whose_end_is_not_clear(
+    tmp_path: Path, lines: list[str], eol: str
 ) -> None:
     # ADR-0086 D2: such a block may hold the user's own lines.
     zprofile = tmp_path / ".zprofile"
-    before = "\n".join(["export A=1", *lines, ""])
-    zprofile.write_text(before, encoding="utf-8")
+    before = eol.join(["export A=1", *lines, ""]).encode("utf-8")
+    zprofile.write_bytes(before)
 
     done = _clean(tmp_path)
 
-    assert zprofile.read_text(encoding="utf-8") == before
+    assert zprofile.read_bytes() == before
     assert done.returncode == 0, done.stderr
     assert "WARNING: ~/.zprofile" in done.stderr
