@@ -54,6 +54,10 @@ const (
     }
   }
 `
+	versioning = `  versioning {
+    enabled = true
+  }
+`
 	storageClassRule = `  lifecycle_rule {
     action {
       type = "SetStorageClass"
@@ -154,6 +158,17 @@ func TestStorageBoundsOfABucket(t *testing.T) {
 		{"no lifecycle rule", editStack(deleteRule, ""), `google_storage_bucket "ops" is unbounded`},
 		{"a storage class bounds nothing", editStack(deleteRule, storageClassRule), "is unbounded"},
 		{"a storage class for old generations bounds nothing", editStack(deleteRule, strings.Replace(generationRule, "Delete", "SetStorageClass", 1)), "is unbounded"},
+		{"a generation cap without versioning", editStack(deleteRule, generationRule), "is unbounded"},
+		{"a generation cap with versioning off", editStack(deleteRule, strings.Replace(versioning, "true", "false", 1)+generationRule), "is unbounded"},
+		{"versioning from a variable is not proven", editStack(deleteRule, strings.Replace(versioning, "true", "var.keep", 1)+generationRule), "is unbounded"},
+		{"a generation cap from a variable is not proven", editStack(deleteRule, versioning+strings.Replace(generationRule, "= 5", "= var.keep", 1)), "is unbounded"},
+		{"an age of a generation without versioning", editStack("      age = 30\n", "      age = 30\n      num_newer_versions = 5\n"), "is unbounded"},
+		{"an age from a variable is not proven", editStack("age = 30", "age = var.days"), "is unbounded"},
+		{"an age from an expression is not proven", editStack("age = 30", "age = 30 * var.months"), "is unbounded"},
+		{"the provider does not send an age of 0", editStack("age = 30", "age = 0"), "is unbounded"},
+		{"objects after a date stay", editStack("age = 30", `created_before = "2026-01-01"`), "is unbounded"},
+		{"objects without the prefix stay", editStack("age = 30", `matches_prefix = ["tmp/"]`), "is unbounded"},
+		{"an age of a storage class rule beside a delete", editStack(deleteRule, generationRule+storageClassRule), "is unbounded"},
 		{"a delete from a variable is not proven", editStack(`"Delete"`, "var.action"), "is unbounded"},
 		{"snapshots by label", snapshot("exe_SNAPSHOTS", `"exe-ops"`), "is a snapshot bucket, so it must have no delete lifecycle rule"},
 		{"snapshots by name", snapshot("ops", `"${var.prefix}-Snapshot-store"`), "is a snapshot bucket"},
@@ -163,8 +178,10 @@ func TestStorageBoundsOfABucket(t *testing.T) {
 
 func TestStorageBoundsAcceptsTheseBuckets(t *testing.T) {
 	acceptStacks(t, map[string]func(Inputs){
-		"a generation cap":    editStack(deleteRule, generationRule),
-		"a lower-case delete": editStack(`"Delete"`, `"delete"`),
+		"a generation cap":              editStack(deleteRule, versioning+generationRule),
+		"an age in a versioned bucket":  editStack(deleteRule, versioning+deleteRule),
+		"an age before a narrower rule": editStack(deleteRule, deleteRule+generationRule),
+		"a lower-case delete":           editStack(`"Delete"`, `"delete"`),
 		"a snapshot bucket without a delete": func(in Inputs) {
 			editStack(`"google_storage_bucket" "ops"`, `"google_storage_bucket" "snapshots"`)(in)
 			editStack(deleteRule, "")(in)

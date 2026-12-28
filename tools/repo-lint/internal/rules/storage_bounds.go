@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -145,19 +146,34 @@ func (s sink) checkBucket() {
 	for _, policy := range softDeletes {
 		s.requireLiteral(policy, "retention_duration_seconds", "soft_delete_policy.retention_duration_seconds", "0", "any other value bills deleted objects")
 	}
-	deletes := false
+	versioned := slices.ContainsFunc(s.body.Children("versioning"), func(v hclblocks.Body) bool { return v.Attributes["enabled"] == "true" })
+	deletes, bounded := false, false
 	for _, rule := range s.body.Children("lifecycle_rule") {
 		for _, action := range rule.Children("action") {
-			kind, _ := hclString(action.Attributes["type"])
-			deletes = deletes || strings.EqualFold(kind, "Delete")
+			if kind, _ := hclString(action.Attributes["type"]); strings.EqualFold(kind, "Delete") {
+				deletes = true
+				bounded = bounded || slices.ContainsFunc(rule.Children("condition"), func(c hclblocks.Body) bool { return isMetInTime(c, versioned) })
+			}
 		}
 	}
 	switch snapshots := s.holdsSnapshots(); {
 	case snapshots && deletes:
 		s.add("is a snapshot bucket, so it must have no delete lifecycle rule: a rule cannot tell a referenced snapshot from an abandoned one, and deleting a referenced one makes a suspended task impossible to resume")
-	case !snapshots && !deletes:
-		s.add("is unbounded: it needs a lifecycle_rule whose action is Delete; a condition such as num_newer_versions deletes nothing by itself")
+	case !snapshots && !bounded:
+		s.add("is unbounded: it needs a lifecycle_rule whose action is Delete, with a literal age, or with a literal num_newer_versions and versioning enabled = true")
 	}
+}
+
+// isMetInTime reports whether what the bucket piles up comes to meet a
+// lifecycle condition. Of all conditions of Cloud Storage only the age does so
+// for every object. num_newer_versions never matches a live object, so it needs
+// versioning, also beside an age. The provider does not send a 0.
+func isMetInTime(condition hclblocks.Body, versioned bool) bool {
+	positive := regexp.MustCompile(`^[1-9][0-9]*$`)
+	if generations, ok := condition.Attributes["num_newer_versions"]; ok {
+		return versioned && positive.MatchString(generations)
+	}
+	return positive.MatchString(condition.Attributes["age"])
 }
 
 // holdsSnapshots reads the name as written, so "${var.prefix}-snapshots" counts.

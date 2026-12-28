@@ -33,8 +33,9 @@ Also:
 
 ## Buckets: always a bound, except where a bound is the bug
 
-- Every bucket needs a lifecycle rule whose action is `Delete`, by age or as a
-  generation cap (`num_newer_versions`). `SetStorageClass` deletes nothing.
+- Every bucket needs a lifecycle rule whose action is `Delete`, by `age` or as a
+  generation cap (`num_newer_versions`, only with versioning on).
+  `SetStorageClass` deletes nothing.
 - **A snapshot bucket must have NO delete lifecycle.** A lifecycle rule cannot
   tell a referenced snapshot from an abandoned one. Deleting a referenced one
   makes a suspended workload impossible to resume. Bound the bucket by the
