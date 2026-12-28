@@ -1,6 +1,7 @@
 """A sync leaves alone what a home's user put there (#886)."""
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -81,3 +82,103 @@ def test_a_symlink_gives_way_to_a_real_copy_and_its_target_stays(
     assert _files(copy) == synced
     assert _files(linked) == before
     assert linked.exists() == (points_to != "nothing")
+
+
+@pytest.fixture()
+def run(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> Callable[..., str]:
+    """The command line, for a scratch home; returns what it printed."""
+
+    def main(*args: str) -> str:
+        monkeypatch.setattr(sync, "AGENTS", [gemini])
+        monkeypatch.setattr(
+            sys, "argv", ["sync_agents.py", "--dotfiles", str(dotfiles), *args]
+        )
+        capsys.readouterr()
+        sync.main()
+        return capsys.readouterr().out
+
+    return main
+
+
+@pytest.fixture()
+def lived_in(
+    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str]
+) -> dict[str, Path]:
+    """A synced home with a file of its own, and two whose sources are gone."""
+    _write(dotfiles / "agents/retired.md", "retired\n")
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_retired.md", "retired\n")
+    run("--yes", "g")
+    (dotfiles / "agents/retired.md").unlink()
+    (dotfiles / "ROOT_AGENTS_docs_agents_retired.md").unlink()
+    home = gemini.directory
+    return {
+        "own": _write(home / "agents/mine.md", "mine\n"),
+        "agent": home / "agents/retired.md",
+        "guide": home / "docs/agents/retired.md",
+    }
+
+
+def _left(files: dict[str, Path]) -> set[str]:
+    return {name for name, path in files.items() if path.exists()}
+
+
+def test_a_sync_deletes_only_what_dotfiles_once_gave(
+    lived_in: dict[str, Path], run: Callable[..., str]
+) -> None:
+    assert _left(lived_in) == {"own", "agent", "guide"}
+    run("--yes", "g")
+    assert _left(lived_in) == {"own"}
+
+
+def test_an_override_deletes_what_only_the_home_has(
+    lived_in: dict[str, Path], run: Callable[..., str]
+) -> None:
+    run("--override", "g")
+    assert _left(lived_in) == set()
+
+
+def test_a_sync_without_yes_does_not_offer_to_delete_what_only_the_home_has(
+    lived_in: dict[str, Path],
+    run: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sync, "_confirm", lambda prompt: True)
+    run("g")
+    assert _left(lived_in) == {"own"}
+
+
+@pytest.mark.parametrize("mode", ["--yes", "--preview"])
+def test_what_only_the_home_has_is_named_as_kept_every_time(
+    lived_in: dict[str, Path], run: Callable[..., str], mode: str
+) -> None:
+    run("--yes", "g")
+    out = run(mode, "g")
+    assert [line for line in out.splitlines() if "mine.md" in line and "kept" in line]
+    assert "already in sync" in out
+
+
+@pytest.mark.parametrize("mode", ["--yes", "--override"])
+def test_the_preview_names_the_files_that_the_sync_deletes(
+    gemini: sync.AgentTarget,
+    lived_in: dict[str, Path],
+    run: Callable[..., str],
+    mode: str,
+) -> None:
+    deleted = [
+        line.split() for line in run("--preview", mode, "g").splitlines() if "🗑️" in line
+    ]
+    named = {
+        name
+        for name, path in lived_in.items()
+        if any(
+            path.relative_to(gemini.directory).as_posix() in words for words in deleted
+        )
+    }
+    before = _left(lived_in)
+    run(mode, "g")
+    assert named == before - _left(lived_in)

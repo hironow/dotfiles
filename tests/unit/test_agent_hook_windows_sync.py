@@ -72,22 +72,39 @@ def _env(dotfiles: Path) -> dict[str, str]:
     return {"USERPROFILE": str(dotfiles.parent), "HOME": str(dotfiles.parent)}
 
 
-def _sync(checkout: tuple[Path, sync.AgentTarget], fake: FakeHomesync) -> None:
+def _sync(
+    checkout: tuple[Path, sync.AgentTarget],
+    fake: FakeHomesync,
+    *,
+    override: bool = False,
+) -> None:
     dotfiles, agent = checkout
     sync.sync_mode(
         dotfiles,
         auto_yes=True,
         agents=[agent],
+        override=override,
         env=_env(dotfiles),
         system="Windows",
         hook_programs=fake,
     )
 
 
-def _preview(checkout: tuple[Path, sync.AgentTarget], fake: FakeHomesync) -> None:
+def _preview(
+    checkout: tuple[Path, sync.AgentTarget],
+    fake: FakeHomesync,
+    *,
+    override: bool = False,
+) -> None:
     dotfiles, agent = checkout
-    env = _env(dotfiles)
-    sync.preview_mode(dotfiles, [agent], env=env, system="Windows", hook_programs=fake)
+    sync.preview_mode(
+        dotfiles,
+        [agent],
+        override=override,
+        env=_env(dotfiles),
+        system="Windows",
+        hook_programs=fake,
+    )
 
 
 class WiringHomesync(FakeHomesync):
@@ -107,6 +124,24 @@ class WiringHomesync(FakeHomesync):
             found = json.loads(self.path.read_bytes()) if self.path.exists() else {}
             _write(self.path, {**found, "hooks": declared("claude")})
         return super().ask(request, limit)
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_only_an_override_deletes_what_a_wired_home_alone_has(
+    checkout: tuple[Path, sync.AgentTarget],
+    capsys: pytest.CaptureFixture[str],
+    override: bool,
+) -> None:
+    _, agent = checkout
+    own = agent.directory / "agents/mine.md"
+    own.parent.mkdir(parents=True)
+    own.write_text("mine\n", encoding="utf-8")
+    for run in (_preview, _sync):
+        run(checkout, WiringHomesync(), override=override)
+        assert ("agents/mine.md [TARGET-ONLY → kept" in capsys.readouterr().out) != (
+            override
+        )
+    assert own.exists() != override
 
 
 def test_homesync_registers_and_sync_still_writes_the_shared_settings(

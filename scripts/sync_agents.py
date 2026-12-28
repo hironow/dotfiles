@@ -5,7 +5,8 @@ Manifest-based sync algorithm:
     Phase 1: IMPORT  - New items in import sources are copied into dotfiles.
                        Items deleted from dotfiles (tracked in manifest) are skipped.
     Phase 2: PLAN    - Diff dotfiles items against each target directory.
-    Phase 3: APPLY   - Full mirror sync: add, update, and delete.
+    Phase 3: APPLY   - Add, update, and delete. What only a home has stays,
+                       except with --override.
 
 File naming convention:
     ROOT_AGENTS.md                      -> <agent>/AGENT.md (base file)
@@ -383,6 +384,7 @@ class _SyncPlan:
     agent: AgentTarget
     items: list[_SyncAction]
     deletions: list[_DeleteAction] = field(default_factory=list)
+    kept: list[_DeleteAction] = field(default_factory=list)  # only in the home
 
 
 # --- Private helper functions ---
@@ -1583,8 +1585,11 @@ def _plan_agents(
     agents: list[AgentTarget],
     manifest: _SyncManifest,
     hook_session: hook_sync.HookSession | None,
+    *,
+    override: bool,
 ) -> list[_SyncPlan]:
-    """What to copy into each agent's home, and what to delete there."""
+    """What to copy into each agent's home, and what to delete there. Only an
+    override deletes what the home alone has."""
     additional = _get_additional_sources(dotfiles_dir)
     plans = []
     for agent in agents:
@@ -1597,9 +1602,11 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         plan = _build_sync_plan(dotfiles_dir, agent, placed)
+        target_only = _detect_target_only_items(dotfiles_dir, agent, manifest)
+        plan.kept = [] if override else target_only
         plan.deletions = [
             *_build_deletion_plan(dotfiles_dir, agent, manifest),
-            *_detect_target_only_items(dotfiles_dir, agent, manifest),
+            *(target_only if override else []),
             *_detect_managed_dir_orphans(agent, additional),
         ]
         plans.append(plan)
@@ -1790,6 +1797,13 @@ def _print_plan(
             else:
                 print(f"  🗑️  {icon} {deletion.relative_path} [DELETE]")
             has_changes = True
+
+        for item in plan.kept:
+            icon = "📁" if item.is_directory else "📄"
+            print(
+                f"  📌 {icon} {item.relative_path}"
+                " [TARGET-ONLY → kept; sync-agents-override deletes it]"
+            )
 
     return has_changes
 
@@ -2042,6 +2056,7 @@ def preview_mode(
     dotfiles_dir: Path,
     agents: list[AgentTarget] | None = None,
     *,
+    override: bool = False,
     hook_source: hook_sync.ReleaseSource | None = None,
     env: Mapping[str, str] | None = None,
     system: str | None = None,
@@ -2053,13 +2068,19 @@ def preview_mode(
     system = system or platform.system()
     wired = _wired(agents)
     if not wired:
-        _preview_files(dotfiles_dir, agents, system=system)
+        _preview_files(dotfiles_dir, agents, override=override, system=system)
         return
 
     def preview(session: hook_sync.HookSession) -> None:
         reason = session.release_reason or "verification unknown until sync"
         print(f"agent-hook preview: {reason}")
-        _preview_files(dotfiles_dir, agents, hook_session=session, system=system)
+        _preview_files(
+            dotfiles_dir,
+            agents,
+            override=override,
+            hook_session=session,
+            system=system,
+        )
 
     try:
         selected_env = dict(os.environ if env is None else env)
@@ -2099,6 +2120,7 @@ def _preview_files(
     dotfiles_dir: Path,
     agents: list[AgentTarget] | None = None,
     *,
+    override: bool = False,
     hook_session: hook_sync.HookSession | None = None,
     system: str | None = None,
 ) -> None:
@@ -2133,7 +2155,9 @@ def _preview_files(
                 has_imports = True
 
     # Phase 2-3: Forward sync + deletion + orphan preview
-    plans = _plan_agents(dotfiles_dir, agents, manifest, hook_session)
+    plans = _plan_agents(
+        dotfiles_dir, agents, manifest, hook_session, override=override
+    )
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=True, hook_session=hook_session, system=system
@@ -2150,6 +2174,7 @@ def sync_mode(
     auto_yes: bool = False,
     agents: list[AgentTarget] | None = None,
     *,
+    override: bool = False,
     hook_source: hook_sync.ReleaseSource | None = None,
     env: Mapping[str, str] | None = None,
     system: str | None = None,
@@ -2165,7 +2190,9 @@ def sync_mode(
         print(f"❌ Error: Base file not found: {dotfiles_dir / BASE_FILE}")
         sys.exit(1)
     if not wired:
-        _sync_mode_files(dotfiles_dir, auto_yes, agents, system=system)
+        _sync_mode_files(
+            dotfiles_dir, auto_yes, agents, override=override, system=system
+        )
         return
     selected_env = dict(os.environ if env is None else env)
     try:
@@ -2177,7 +2204,12 @@ def sync_mode(
                 homesync_machine(selected_env, wired, hook_programs),
             ) as session:
                 _sync_mode_files(
-                    dotfiles_dir, auto_yes, agents, hook_session=session, system=system
+                    dotfiles_dir,
+                    auto_yes,
+                    agents,
+                    override=override,
+                    hook_session=session,
+                    system=system,
                 )
             return
         roots = hook_wiring.Roots.from_env(selected_env)
@@ -2202,7 +2234,12 @@ def sync_mode(
             validate=lambda: validate_hook_layers(dotfiles_dir, wired, system),
         ) as session:
             _sync_mode_files(
-                dotfiles_dir, auto_yes, agents, hook_session=session, system=system
+                dotfiles_dir,
+                auto_yes,
+                agents,
+                override=override,
+                hook_session=session,
+                system=system,
             )
     except (hook_sync.SyncStopped, hook_wiring.LockBusy, ValueError, OSError) as exc:
         print(f"❌ Error: {exc}")
@@ -2214,6 +2251,7 @@ def _sync_mode_files(
     auto_yes: bool = False,
     agents: list[AgentTarget] | None = None,
     *,
+    override: bool = False,
     hook_session: hook_sync.HookSession | None = None,
     system: str | None = None,
 ) -> None:
@@ -2222,13 +2260,14 @@ def _sync_mode_files(
     Manifest-based algorithm:
       Phase 1: IMPORT - new items in import sources -> dotfiles
       Phase 2: PLAN  - diff dotfiles vs all targets + detect deletions
-      Phase 3: APPLY - dotfiles -> all targets (full mirror sync)
+      Phase 3: APPLY - dotfiles -> all targets
 
     Args:
         dotfiles_dir: Path to dotfiles directory containing ROOT_AGENTS files.
         auto_yes: If True, skip confirmation prompts for changed files.
         agents: Filtered subset of AGENTS to operate on. None means default
             selection (claude only).
+        override: Also delete what only a home has.
     """
     if agents is None:
         agents = _select_agents(list(_DEFAULT_TARGETS))
@@ -2270,7 +2309,9 @@ def _sync_mode_files(
         print()
 
     # Phase 2-3: Plan and apply forward sync + deletions + orphans
-    plans = _plan_agents(dotfiles_dir, agents, manifest, hook_session)
+    plans = _plan_agents(
+        dotfiles_dir, agents, manifest, hook_session, override=override
+    )
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=False, hook_session=hook_session, system=system
@@ -2539,7 +2580,7 @@ def orphans_mode(dotfiles_dir: Path, agents: list[AgentTarget] | None = None) ->
         print("✅ No target-only items found. All targets match dotfiles.")
     else:
         print(f"Found {total} target-only item(s).")
-        print("💡 Run 'just sync-agents' to sync and confirm deletions.")
+        print("💡 'just sync-agents-override' deletes those it does not import.")
 
 
 def main() -> None:
@@ -2577,7 +2618,7 @@ def main() -> None:
     parser.add_argument(
         "--override",
         action="store_true",
-        help="Full override: sync all items and remove orphans without prompts",
+        help="Sync without prompts, and also delete what only a home has",
     )
     parser.add_argument(
         "--import-only",
@@ -2620,10 +2661,10 @@ def main() -> None:
     elif args.orphans:
         orphans_mode(args.dotfiles, agents=selected)
     elif args.preview:
-        preview_mode(args.dotfiles, agents=selected)
+        preview_mode(args.dotfiles, agents=selected, override=args.override)
     elif args.override:
         print("⚡ Override mode: dotfiles → targets (no prompts)")
-        sync_mode(args.dotfiles, auto_yes=True, agents=selected)
+        sync_mode(args.dotfiles, auto_yes=True, agents=selected, override=True)
     else:
         sync_mode(args.dotfiles, auto_yes=args.yes, agents=selected)
 

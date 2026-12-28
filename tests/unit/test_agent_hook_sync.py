@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
@@ -556,6 +557,29 @@ def test_preview_uses_only_id_and_existing_releases_and_writes_nothing(
     assert not roots.data.exists()
     assert not agent.directory.exists()
     assert "unknown" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_only_an_override_deletes_what_a_wired_home_alone_has(
+    workspace: tuple, capsys: pytest.CaptureFixture[str], override: bool
+) -> None:
+    dotfiles, agent, _, source = workspace
+    own = agent.directory / "agents/mine.md"
+    own.parent.mkdir(parents=True)
+    own.write_text("mine\n", encoding="utf-8")
+    for run in (sync.preview_mode, partial(sync.sync_mode, auto_yes=True)):
+        run(
+            dotfiles,
+            agents=[agent],
+            override=override,
+            hook_source=source,
+            env=dict(os.environ),
+            system="Darwin",
+        )
+        assert ("agents/mine.md [TARGET-ONLY → kept" in capsys.readouterr().out) != (
+            override
+        )
+    assert own.exists() != override
 
 
 def test_gc_rechecks_a_link_that_moves_after_listing(workspace: tuple) -> None:
