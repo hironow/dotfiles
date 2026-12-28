@@ -29,6 +29,18 @@ def _row(parts: list[str]) -> dict:
     }
 
 
+def _start_and_end(rows: list[dict]) -> tuple[int, int]:
+    """Sum the first and the last known count of each (category, file)."""
+    start: dict[tuple[str, str], int] = {}
+    end: dict[tuple[str, str], int] = {}
+    for row in rows:
+        if row["status"] in {"keep", "revert"}:
+            target = (row["category"], row["file"])
+            start.setdefault(target, row["findings_before"])
+            end[target] = row["retained"]
+    return sum(start.values()), sum(end.values())
+
+
 def _group(rows: list[dict], key: str) -> list[dict]:
     """Summarize rows grouped by `key`, ordered by findings reduction."""
     names: list[str] = []
@@ -39,9 +51,7 @@ def _group(rows: list[dict], key: str) -> list[dict]:
     groups: list[dict] = []
     for name in names:
         member = [r for r in rows if r[key] == name]
-        attempts = [r for r in member if r["status"] in {"keep", "revert"}]
-        start = attempts[0]["findings_before"] if attempts else 0
-        end = attempts[-1]["retained"] if attempts else 0
+        start, end = _start_and_end(member)
         groups.append(
             {
                 key: name,
@@ -77,10 +87,8 @@ def parse_results(filepath: str) -> dict:
     if not rows:
         return {"error": "No review iterations found", "total_iterations": 0}
 
-    attempts = [r for r in rows if r["status"] in {"keep", "revert"}]
     keeps = [r for r in rows if r["status"] == "keep"]
-    baseline = attempts[0]["findings_before"] if attempts else 0
-    final = attempts[-1]["retained"] if attempts else 0
+    baseline, final = _start_and_end(rows)
 
     return {
         "total_iterations": len(rows),

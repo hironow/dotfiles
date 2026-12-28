@@ -251,14 +251,47 @@ def test_parse_results_summarizes_counts_rate_and_reduction(tmp_path: Path) -> N
     )
     assert summary["keep_rate"] == 50.0
     assert summary["modes"] == ["scan-fix"]
-    assert summary["baseline_findings"] == 10
-    assert summary["final_findings"] == 2
-    assert summary["net_reduction"] == 8
+    assert summary["baseline_findings"] == 15
+    assert summary["final_findings"] == 9
+    assert summary["net_reduction"] == 6
     by_category = {g["category"]: g for g in summary["by_category"]}
     assert by_category["naming"]["reduction"] == 3
     assert by_category["naming"]["skips"] == 1
     assert by_category["type-safety"]["reduction"] == 3
     assert [g["file"] for g in summary["by_file"]] == ["a.py", "b.py", "-"]
+
+
+def test_parse_results_counts_findings_per_category_and_file(tmp_path: Path) -> None:
+    _setup(
+        tmp_path,
+        _config(["naming", "security"], max_iter=5),
+        [
+            _row("naming", "a.py", 10, 11, "revert"),
+            _row("naming", "a.py", 10, 9, "keep"),
+            _row("naming", "b.py", 1, 0, "keep"),
+            _row("security", "a.py", 4, 3, "keep"),
+        ],
+    )
+    summary = _parse(tmp_path / "review-results.tsv")
+
+    def counts(group: dict) -> tuple[int, int, int]:
+        return group["findings_start"], group["findings_end"], group["reduction"]
+
+    assert (
+        summary["baseline_findings"],
+        summary["final_findings"],
+        summary["net_reduction"],
+    ) == (15, 12, 3)
+    assert {g["category"]: counts(g) for g in summary["by_category"]} == {
+        "naming": (11, 9, 2),
+        "security": (4, 3, 1),
+    }
+    assert {g["file"]: counts(g) for g in summary["by_file"]} == {
+        "a.py": (14, 12, 2),
+        "b.py": (1, 0, 1),
+    }
+    # the loop control reads the same file, so both have to agree
+    assert _next(tmp_path).stdout.startswith("naming\ta.py\t9 findings remaining")
 
 
 def test_parse_results_reports_missing_file_as_error(tmp_path: Path) -> None:
