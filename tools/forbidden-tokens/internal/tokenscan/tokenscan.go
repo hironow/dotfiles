@@ -127,12 +127,17 @@ type Result struct {
 }
 
 // Clean is what to print when a scan found nothing. A branch without a commit
-// of its own must not read like a clean change.
+// of its own must not read like a clean change. A tag has a text too, and a
+// push can send it, but only the commits of a branch are read.
 func (r Result) Clean(mode string) string {
-	if mode == "branch" && len(r.Commits) == 0 {
-		return "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"
+	const ok, tags = "check-forbidden-tokens: OK -- ", "The text of tags is not read.\n"
+	switch {
+	case mode != "branch":
+		return ok + mode + " scan clean.\n"
+	case len(r.Commits) == 0:
+		return ok + "the branch scan looked at no commit: there is none that the base does not have.\n" + tags
 	}
-	return "check-forbidden-tokens: OK -- " + mode + " scan clean.\n"
+	return ok + "branch scan clean.\n" + tags
 }
 
 // Report is what to print about a result, or "" when it is clean.

@@ -192,20 +192,28 @@ func TestBranchTakesNoOtherBaseForOriginMain(t *testing.T) {
 	expect(t, 1, found, "branch")
 }
 
-const noCommit = "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"
+const noCommit = "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\nThe text of tags is not read.\n"
 
-// Nobody may take a range without a commit for a clean change.
-func TestBranchSaysWhenItLookedAtNoCommit(t *testing.T) {
-	const clean = "check-forbidden-tokens: OK -- branch scan clean.\n"
+// Nobody may take a range without a commit for a clean change, or a clean
+// change for a clean tag.
+func TestBranchSaysWhatItDidNotRead(t *testing.T) {
+	const clean = "check-forbidden-tokens: OK -- branch scan clean.\nThe text of tags is not read.\n"
 	repository(t)
 	declare(t, secret)
+	exactly := func(want string, args ...string) {
+		t.Helper()
+		if got := expect(t, 0, want, args...); got != want {
+			t.Errorf("%q printed more than %q:\n%s", args, want, got)
+		}
+	}
 	commit(t, "b.md", "clean\n", "chore: the tip of main")
 	command(t, "update-ref", "refs/remotes/origin/main", "HEAD")
-	expect(t, 0, noCommit, "branch", "--require-list")
-	expect(t, 0, noCommit, "branch", "--require-list", "--head", "HEAD~1") // main has moved on
+	exactly(noCommit, "branch", "--require-list")
+	exactly(noCommit, "branch", "--require-list", "--head", "HEAD~1") // main has moved on
 	command(t, "commit", "-q", "--allow-empty", "-m", "feat: a commit without a change")
-	expect(t, 0, clean, "branch", "--require-list")
-	expect(t, 0, noCommit, "branch", "--require-list", "--base", "HEAD")
+	command(t, "tag", "-m", secret, "v1")
+	exactly(clean, "branch", "--require-list")
+	exactly(noCommit, "branch", "--require-list", "--base", "HEAD")
 }
 
 // CI reads a change as data: it does not check the change out.

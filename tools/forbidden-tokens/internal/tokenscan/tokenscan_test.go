@@ -461,8 +461,8 @@ func TestClean(t *testing.T) {
 		want    string
 	}{
 		{"tree", nil, "check-forbidden-tokens: OK -- tree scan clean.\n"},
-		{"branch", []string{"0123456789abcdef"}, "check-forbidden-tokens: OK -- branch scan clean.\n"},
-		{"branch", nil, "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\n"},
+		{"branch", []string{"0123456789abcdef"}, "check-forbidden-tokens: OK -- branch scan clean.\nThe text of tags is not read.\n"},
+		{"branch", nil, "check-forbidden-tokens: OK -- the branch scan looked at no commit: there is none that the base does not have.\nThe text of tags is not read.\n"},
 	} {
 		if got := (Result{Commits: c.commits}).Clean(c.mode); got != c.want {
 			t.Errorf("Clean(%q) with the commits %q = %q, want %q", c.mode, c.commits, got, c.want)
