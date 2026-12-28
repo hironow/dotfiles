@@ -75,16 +75,18 @@ func TestAMergeStaysInTheTestsOwnRepository(t *testing.T) {
 // count too.
 func TestBranchReadsAMergeAndTheCommitsBehindIt(t *testing.T) {
 	long := strings.Repeat("text\n", 2000) // git looks for a NUL only at the start of a file
-	for _, c := range []struct{ name, ours, theirs, merged, want string }{
-		{"both sides kept", "base\nours\n", "base\ntheirs " + secret + "\n", "base\nours\ntheirs " + secret + "\n", ""},
-		{"a new line", "base\nours\n", "base\ntheirs\n", "base\nours\nnew " + secret + "\ntheirs\n", `file "both.md": 1`},
-		{"a new last line without a newline", "base\nours\n", "base\ntheirs\n", "base\nours\nnew " + secret, `file "both.md": 1`},
-		{"the end taken out", "base\nours\n", "base\ntheirs\n", "base\n", ""},
-		{"the end taken out, no newline anywhere", "base\nours", "base\ntheirs", "base", ""},
-		{"the end taken out, and a new first line", "base\nours\n", "base\ntheirs\n", secret + "\nbase\n", `file "both.md": 1`},
-		{"a new binary", "\x00ours\n", "\x00theirs\n", "\x00" + secret + "\n", `file "both.md": 1`},
-		{"a NUL far down in a text", long + "ours\n", long + "theirs\n", long + "x\x00" + secret + "\n", `file "both.md": 1`},
-		{"everything taken out", "ours\n", "theirs\n", "", ""},
+	const both, added = "both.md", "docs/new-zz-other.md" // git merges both.md, and only the merge has the other one
+	for _, c := range []struct{ name, ours, theirs, file, merged, want string }{
+		{"both sides kept", "base\nours\n", "base\ntheirs " + secret + "\n", both, "base\nours\ntheirs " + secret + "\n", ""},
+		{"a new line", "base\nours\n", "base\ntheirs\n", both, "base\nours\nnew " + secret + "\ntheirs\n", `file "both.md": 1`},
+		{"a new last line without a newline", "base\nours\n", "base\ntheirs\n", both, "base\nours\nnew " + secret, `file "both.md": 1`},
+		{"the end taken out", "base\nours\n", "base\ntheirs\n", both, "base\n", ""},
+		{"the end taken out, no newline anywhere", "base\nours", "base\ntheirs", both, "base", ""},
+		{"the end taken out, and a new first line", "base\nours\n", "base\ntheirs\n", both, secret + "\nbase\n", `file "both.md": 1`},
+		{"a new binary", "\x00ours\n", "\x00theirs\n", both, "\x00" + secret + "\n", `file "both.md": 1`},
+		{"a NUL far down in a text", long + "ours\n", long + "theirs\n", both, long + "x\x00" + secret + "\n", `file "both.md": 1`},
+		{"everything taken out", "ours\n", "theirs\n", both, "", ""},
+		{"no conflict, and a new file with a word in its name and one in its text", "the same\n", "the same\n", added, secret + "\n", `file "docs/<redacted>": 2`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := repository(t)
@@ -97,12 +99,15 @@ func TestBranchReadsAMergeAndTheCommitsBehindIt(t *testing.T) {
 			commit(t, "both.md", c.theirs, "chore: theirs, already public")
 			command(t, "checkout", "-q", "feat")
 			merge(t, root, "main")
-			commit(t, "both.md", c.merged, "chore: merge main")
+			if conflict := command(t, "ls-files", "--unmerged") != ""; conflict != (c.file == both) {
+				t.Fatalf("a conflict in both.md: %v", conflict)
+			}
+			commit(t, c.file, c.merged, "chore: merge main")
 			if c.want != "" {
 				want = "\n  - commit " + head(t) + ", " + c.want + want
 			}
 			commit(t, "both.md", "clean\n", "fix: take it out")
-			declare(t, secret)
+			declare(t, secret, "zz-other")
 			expect(t, 1, ":"+want+"The", "branch") // these findings and no other
 		})
 	}
