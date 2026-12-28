@@ -1786,8 +1786,8 @@ GIT_FILES = ("ls-files", "-v", "-z")
 def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
     """What git could not give back of a place in dotfiles, or that it does not
     say; empty only when it has all that is there. Its list of files is asked
-    for too, since its state leaves out a file that it was told to overlook
-    (assume-unchanged, skip-worktree)."""
+    for too, since its state leaves out what is in a submodule, and a file that
+    it was told to overlook (assume-unchanged, skip-worktree)."""
     # A hook sets GIT_DIR and others, for a repository that may be another one
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     git = ["git", "--no-optional-locks", "--literal-pathspecs"]
@@ -1800,11 +1800,9 @@ def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
         if not answer.ok:
             return f"no answer: {answer.reason or answer.stderr.strip()}"
         answers.append([entry for entry in answer.stdout.split("\0") if entry])
-    state, files = answers
-    seen = [entry for entry in files if entry.startswith("H ")]
-    if not state and not len(seen) == len(files) == len(_files_in(place)):
-        return "a file there that it does not watch"
-    return ", ".join(state)
+    state, watched = answers
+    there = [path.relative_to(dotfiles_dir).as_posix() for path in _files_in(place)]
+    return ", ".join(state or [x for x in there if f"H {x}" not in watched])
 
 
 def _is_child_name(name: object) -> bool:

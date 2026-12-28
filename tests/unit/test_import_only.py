@@ -217,6 +217,7 @@ def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
 
 UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]
 UNSAVED += ["assume-unchanged", "skip-worktree", "no repository", "no git"]
+UNSAVED += ["submodule"]  # git status does not name what is in one
 
 
 FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
@@ -254,6 +255,12 @@ def test_an_import_replaces_only_what_git_could_give_back(
         if "-" in what:
             git(dotfiles, "update-index", f"--{what}", item)
         old.write_text("mine\n", encoding="utf-8")
+    elif what == "submodule":
+        link = f"160000,{'1' * 40},agents/rule/sub"
+        git(dotfiles, "update-index", "--add", "--cacheinfo", link)
+        git(dotfiles, "commit", "-q", "-m", "submodule")
+        (dotfiles / "agents/rule/sub").mkdir()
+        (dotfiles / "agents/rule/sub/own.md").write_text("mine\n", encoding="utf-8")
     elif item == FILE:
         git(dotfiles, "rm", "-q", "--cached", item)
         if what == "ignored":
