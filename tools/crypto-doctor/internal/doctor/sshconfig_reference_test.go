@@ -101,8 +101,8 @@ func doctorReads(t *testing.T, dir, file, name string, defaults []string) []stri
 	t.Helper()
 	r := &configReader{in: host.OS{HomeDir: dir}, unread: map[int][]string{}}
 	r.read(file, dir, 0)
-	if len(r.unread) > 0 {
-		t.Errorf("crypto-doctor did not read %v", r.unread)
+	if len(r.unread) > 0 || r.refused != "" {
+		t.Errorf("crypto-doctor did not read %v and refuses %q", r.unread, r.refused)
 	}
 	c := judgeLines(r)
 	for _, s := range c.specific {
@@ -189,16 +189,17 @@ func TestTheRealSSHRefusesTheSameLines(t *testing.T) {
 		"KexAlgorithms \"ecdh-sha2-nistp256", "KexAlgorithms 'ecdh-sha2-nistp256", "KexAlgorithms \"\"", "KexAlgorithms", "KexAlgorithms =", "KexAlgorithms # none",
 		"KexAlgorithms ecdh-sha2-nistp256 x", "KexAlgorithms ecdh-sha2-nistp256, ecdh-sha2-nistp384", "KexAlgorithms ecdh-sha2-nistp256,", "KexAlgorithms ,ecdh-sha2-nistp256",
 		"KexAlgorithms +", "KexAlgorithms ^", "KexAlgorithms -", "KexAlgorithms nothing", "KexAlgorithms +nothing", "KexAlgorithms ^ecdh-sha2-nistp384,nothing", "KexAlgorithms -nothing", "KexAlgorithms +ecdh*", "KexAlgorithms -ecdh*",
-		"Host foo\nKexAlgorithms nothing", "Host foo\nUser \"x",
+		"Host foo\nKexAlgorithms nothing", "Host foo\nUser \"x", "KexAlgorithms ecdh-sha2-nistp256\nUser \"x", "KexAlgorithms ecdh-sha2-nistp256\nKexAlgorithms nothing",
+		"KexAlgorithms ecdh-sha2-nistp256\nHost foo\nInclude DIR/bad\nHost *\nUser x", "KexAlgorithms ecdh-sha2-nistp256\nHost foo\nInclude DIR/none",
 		"User \"x", "User", "User x # don't", "ProxyCommand sh -c 'x", "ProxyCommand sh -c it\\'s",
 		"Host \"a", "Host", "Host \"\"", "Host a \"\"", "Host # none", "Match host \"a", "Match", "Match \"\"",
 		"Include \"DIR/none", "Include DIR/none", "Include DIR/none \"\"",
 	} {
-		writeConfigs(t, dir, map[string]string{"config": text + "\n"})
+		writeConfigs(t, dir, map[string]string{"config": text + "\n", "bad": "User \"x\n"})
 		_, said, want := runSSH(t, ssh, dir, config, "other")
 		r := &configReader{in: host.OS{HomeDir: dir}, unread: map[int][]string{}, known: []string{"ecdh-sha2-nistp256", "ecdh-sha2-nistp384"}}
 		r.read(config, dir, 0)
-		if got := len(r.unread) > 0; got != want {
+		if got := judgeLines(r).refused != ""; got != want {
 			t.Errorf("%q: ssh refuses it: %t, crypto-doctor: %t\n%s", text, want, got, said)
 		}
 	}

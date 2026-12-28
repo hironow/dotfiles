@@ -175,12 +175,14 @@ type configReader struct {
 	in    host.Inspector
 	lines []cfgLine
 	// unread[i] is why something was not read just before lines[i].
-	unread map[int][]string
-	known  []string // the key exchanges ssh supports; nil when that is not known
+	unread  map[int][]string
+	refused string   // the line at which ssh stops, and so does the reading
+	known   []string // the key exchanges ssh supports; nil when that is not known
 }
 
 // refuses reports a line at which ssh stops with an error, also in a block for
-// another host.
+// another host. It knows only these refusals: ssh stops at other lines too, such
+// as one with a keyword that it does not know.
 func (r *configReader) refuses(key string, args []string, whole bool) bool {
 	switch key {
 	case "host", "match", "include":
@@ -242,13 +244,16 @@ func (r *configReader) read(file, base string, depth int) {
 		lines = lines[:len(lines)-1] // it may be cut
 	}
 	for i, line := range lines {
+		if r.refused != "" {
+			return
+		}
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		key, args, whole := splitLine(line)
 		if r.refuses(key, args, whole) {
-			r.skip(fmt.Sprintf("%s from line %d on (ssh refuses that line)", where, i+1))
+			r.refused = fmt.Sprintf("line %d of %s", i+1, where)
 			return
 		}
 		if key == "include" {
@@ -307,8 +312,9 @@ func (r *configReader) include(pattern, base string, depth int) {
 
 // sshConfig is what ssh would take for KexAlgorithms: the first value it
 // finds for every host, where it came from, what was not read before it, and
-// the host-specific values that take effect.
+// the host-specific values that take effect. With a refused line it takes none.
 type sshConfig struct {
+	refused     string
 	hasGlobal   bool
 	value, from string
 	unread      []string
@@ -339,7 +345,7 @@ func (l cfgLine) within(outer *block) *block {
 }
 
 func judgeLines(r *configReader) sshConfig {
-	var c sshConfig
+	c := sshConfig{refused: r.refused}
 	// around is the blocks in which the files being read stand, innermost last.
 	around := []*block{{}}
 	cur := around[0]
@@ -396,6 +402,9 @@ func sshConfigFindings(in host.Inspector, k sshKex) []Finding {
 func judge(where string, c sshConfig, k sshKex, home string) Finding {
 	if k.defaults == nil {
 		return Finding{"INFO", "crypto-ssh-config", where + ": ssh is not available here, so the key exchange it would offer is not assessed."}
+	}
+	if c.refused != "" {
+		return Finding{"INFO", "crypto-ssh-config", where + ": ssh refuses " + c.refused + " and does not start with this configuration, so the key exchange is not checked."}
 	}
 	offered, setting := k.defaults, "the built-in default list"
 	if c.hasGlobal {

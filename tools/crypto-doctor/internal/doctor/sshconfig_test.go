@@ -330,7 +330,7 @@ func TestABlockAndAnIncludeKeepTheirOwnHosts(t *testing.T) {
 	}
 }
 
-// ssh stops with an error at each of these lines, in whatever block they are.
+// ssh stops with an error at each of these lines, wherever they stand.
 func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
 	const hybrid, classical = "KexAlgorithms mlkem768x25519-sha256\n", "KexAlgorithms curve25519-sha256\n"
 	for _, line := range []string{
@@ -352,16 +352,26 @@ func TestALineThatSSHRefusesIsNotJudged(t *testing.T) {
 		`Include ""`,
 	} {
 		for _, rest := range []string{hybrid, classical} {
-			f := userConfig(sshWith(t, "Host foo\n"+line+"\nHost *\n"+rest, "", defaults10, supported10))
-			if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "~/.ssh/config from line 2 on (ssh refuses that line)") || !strings.Contains(f.Detail, "not checked") {
-				t.Errorf("%q before %q: %+v", line, rest, f)
+			for where, config := range map[string]string{
+				"line 2 of ~/.ssh/config": "Host foo\n" + line + "\nHost *\n" + rest,
+				"line 3 of ~/.ssh/config": rest + "Host foo\n" + line + "\n" + `User "a second one` + "\n",
+			} {
+				f := userConfig(sshWith(t, config, "", defaults10, supported10))
+				if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "ssh refuses "+where+" ") || !strings.Contains(f.Detail, "not checked") {
+					t.Errorf("%q: %+v", config, f)
+				}
 			}
 		}
 	}
-	// After the value, as with a file that was not read, the line does not count.
-	for config, level := range map[string]string{hybrid + "User \"x\n": "OK", classical + "KexAlgorithms \"\"\n": "WARN"} {
-		if f := userConfig(sshWith(t, config, "", defaults10, supported10)); f == nil || f.Level != level {
-			t.Errorf("%q: %+v, want %s", config, f, level)
+	// It stops ssh in a file that is read after the value, too.
+	for where, f := range map[string]*Finding{
+		"line 1 of /etc/ssh/ssh_config": userConfig(sshWith(t, hybrid, "User \"x\n", defaults10, supported10)),
+		"line 2 of ~/.ssh/other": userConfig(CollectSSH(context.Background(), &fake.Inspector{OS: "linux", HomeDir: "/home/u", Files: map[string]string{
+			"/home/u/.ssh/config": hybrid + "Host foo\nInclude other missing/*/x\n", "/home/u/.ssh/other": "# x\nUser\n",
+		}, Cmds: map[host.Cmd]string{host.SSHDefaultKex: defaults10, host.SSHQueryKex: supported10}})),
+	} {
+		if f == nil || f.Level != "INFO" || !strings.Contains(f.Detail, "ssh refuses "+where+" ") {
+			t.Errorf("%s: %+v", where, f)
 		}
 	}
 	// Without the list of ssh -Q kex no name is refused.
