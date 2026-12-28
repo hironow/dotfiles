@@ -1992,8 +1992,10 @@ def _build_import_plan(
     return _ImportPlan(agent=agent, items=actions)
 
 
-def _apply_import(plan: _ImportPlan) -> None:
-    """Apply import plan: copy items to dotfiles."""
+def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
+    """Apply import plan: copy items to dotfiles, note them in the manifest, and
+    say what stays out. Returns True if there were items to import."""
+    has_imports = False
     for action in plan.items:
         if action.status != "import":
             continue
@@ -2017,6 +2019,18 @@ def _apply_import(plan: _ImportPlan) -> None:
         source_type = "symlink" if action.is_symlink else "directory"
         verb = "Updated (newer)" if is_update else "Imported"
         print(f"  ⬅️  {icon} {action.relative_path}: {verb} ({source_type})")
+
+        dir_name, item_name = action.relative_path.split("/", 1)
+        manifest.items.setdefault(dir_name, [])
+        if item_name not in manifest.items[dir_name]:
+            manifest.items[dir_name].append(item_name)
+        has_imports = True
+
+    for d in (a for a in plan.items if a.status == "deleted"):
+        print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
+    for c in (a for a in plan.items if a.status == "conflict"):
+        print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
+    return has_imports
 
 
 def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
@@ -2086,22 +2100,8 @@ def import_only_mode(
         if preview:
             if _print_import_plan(plan, verbose=True):
                 has_imports = True
-            continue
-
-        importable = [a for a in plan.items if a.status == "import"]
-        if importable:
-            _apply_import(plan)
-            for imported in importable:
-                dir_name = imported.relative_path.split("/")[0]
-                item_name = imported.relative_path.split("/", 1)[1]
-                manifest.items.setdefault(dir_name, [])
-                if item_name not in manifest.items[dir_name]:
-                    manifest.items[dir_name].append(item_name)
+        elif _apply_import(plan, manifest):
             has_imports = True
-        for d in (a for a in plan.items if a.status == "deleted"):
-            print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
-        for c in (a for a in plan.items if a.status == "conflict"):
-            print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
 
     if not preview:
         # Persist manifest with newly imported items.
@@ -2362,24 +2362,10 @@ def _sync_mode_files(
     has_imports = False
     for agent in import_sources:
         import_plan = _build_import_plan(dotfiles_dir, agent, manifest)
-        importable = [a for a in import_plan.items if a.status == "import"]
-        if importable:
+        if any(a.status == "import" for a in import_plan.items):
             print(f"\n⬅️  Importing from {agent.name}...")
-            _apply_import(import_plan)
-            # Add newly imported items to manifest
-            for imported in importable:
-                dir_name = imported.relative_path.split("/")[0]
-                item_name = imported.relative_path.split("/", 1)[1]
-                manifest.items.setdefault(dir_name, [])
-                if item_name not in manifest.items[dir_name]:
-                    manifest.items[dir_name].append(item_name)
+        if _apply_import(import_plan, manifest):
             has_imports = True
-        deleted = [a for a in import_plan.items if a.status == "deleted"]
-        for d in deleted:
-            print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
-        conflicts = [a for a in import_plan.items if a.status == "conflict"]
-        for c in conflicts:
-            print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
 
     if has_imports:
         print()
