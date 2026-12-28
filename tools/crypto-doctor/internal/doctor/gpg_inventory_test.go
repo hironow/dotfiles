@@ -44,6 +44,9 @@ func TestGPGMinimumGroupRecords(t *testing.T) {
 			t.Errorf("a record without a primary created a group: %+v", gs)
 		}
 	}
+	if gs := groups(primary + "\nfpr:::::::::F1\nsub:u\nfpr:::::::::F2"); len(gs) != 1 || len(gs[0].keys) != 1 || gs[0].keys[0].fpr != "F1" {
+		t.Errorf("the fingerprint after a subkey record without fields went to the key before it: %+v", gs)
+	}
 	if gs := groups(primary + "\nuid::::::::"); len(gs) != 1 || len(gs[0].uids) != 0 {
 		t.Fatalf("an identity record without a name field added an identity: %+v", gs)
 	}

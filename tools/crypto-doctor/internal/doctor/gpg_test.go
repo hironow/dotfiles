@@ -117,6 +117,10 @@ func TestCollectGPGSigningWithSSH(t *testing.T) {
 	if find(fs, "crypto-gpg-key", "0xAAAA1111BBBB2222") != nil {
 		t.Errorf("the GnuPG key was reported as the signing key though git signs with SSH: %+v", fs)
 	}
+	m.Cmds[host.GitSigningKey] = "CCCC3333DDDD4444!"
+	if f := find(CollectGPG(context.Background(), m), "crypto-gpg-key", ""); f != nil {
+		t.Errorf("a GnuPG key was assessed though git signs with SSH: %s", f)
+	}
 }
 
 func TestCollectGPGWithoutAKeyring(t *testing.T) {
@@ -134,6 +138,58 @@ func TestCollectGPGSaysWhenTheSigningKeyHasExpired(t *testing.T) {
 		m.Cmds[host.GitSigningKey] = spec
 		if fs := CollectGPG(context.Background(), m); find(fs, "crypto-gpg-key", "not assessed") == nil {
 			t.Errorf("nothing is said about the expired signing key %s: %+v", spec, fs)
+		}
+	}
+}
+
+// With a ! gpg signs with that key or not at all, so no other key of the
+// keyring may stand in for it. The answers are those of GnuPG 2.5.
+func TestCollectGPGWithAnExactSigningKey(t *testing.T) {
+	const ring = `pub:u:4096:1:1234567800000A01:1500000000:::u:::cESCA::::::23::0:
+fpr:::::::::0000000000000000000000001234567800000A01:
+uid:u::::1500000000::H1::Owner Name <owner@example.com>::::::::::0:
+sub:u:4096:1:1234567800000A02:1500000000::::::s::::::23:
+fpr:::::::::0000000000000000000000001234567800000A02:
+sub:u:255:22:1234567800000A03:1500000000::::::s::::::23:
+fpr:::::::::0000000000000000000000001234567800000A03:
+sub:u:4096:1:1234567800000A04:1500000000::::::e::::::23:
+fpr:::::::::0000000000000000000000001234567800000A04:
+sub:u:4096:1:1234567800000A05:1500000000::::::a::::::23:
+fpr:::::::::0000000000000000000000001234567800000A05:
+sub:e:4096:1:1234567800000A06:1500000000::::::s::::::23:
+fpr:::::::::0000000000000000000000001234567800000A06:
+sub:r:4096:1:1234567800000A07:1500000000::::::s::::::23:
+fpr:::::::::0000000000000000000000001234567800000A07:
+pub:e:4096:1:1234567800000B01:1500000000:::u:::sc::::::23::0:
+fpr:::::::::0000000000000000000000001234567800000B01:
+`
+	const cannot = "names with a ! cannot sign"
+	cases := []struct{ name, id, level, text string }{
+		{"an RSA signing subkey", "1234567800000A02", "WARN", "key 0x1234567800000A02 (RSA 4096, signature)"},
+		{"an ed25519 signing subkey", "1234567800000A03", "INFO", "key 0x1234567800000A03 (EdDSA 255, signature)"},
+		{"a primary key that only certifies", "1234567800000A01", "INFO", cannot},
+		{"an encryption subkey", "1234567800000A04", "INFO", cannot},
+		{"an authentication subkey", "1234567800000A05", "INFO", cannot},
+		{"an expired subkey", "1234567800000A06", "INFO", cannot},
+		{"a revoked subkey", "1234567800000A07", "INFO", cannot},
+		{"a key that has expired as a whole", "1234567800000B01", "INFO", cannot},
+		{"a key that is not there", "1234567800000C01", "INFO", "no matching public key"},
+	}
+	for _, c := range cases {
+		for _, spec := range []string{c.id + "!", "0x" + c.id[8:] + "!", strings.Repeat("0", 24) + c.id + "!"} {
+			t.Run(c.name+" "+spec, func(t *testing.T) {
+				m := gpgMachine()
+				m.Keyring, m.Cmds[host.GitSigningKey] = ring, spec
+				var got []Finding
+				for _, f := range CollectGPG(context.Background(), m) {
+					if f.Name == "crypto-gpg-key" {
+						got = append(got, f)
+					}
+				}
+				if len(got) != 1 || got[0].Level != c.level || !strings.Contains(got[0].Detail, c.text) {
+					t.Errorf("want only %s %q, got %+v", c.level, c.text, got)
+				}
+			})
 		}
 	}
 }
