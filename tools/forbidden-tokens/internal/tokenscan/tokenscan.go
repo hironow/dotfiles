@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"iter"
 	"path"
 	"regexp"
 	"slices"
@@ -105,14 +106,23 @@ func (r Result) Report(list string, tokens Tokens) string {
 	return out
 }
 
-// find is one finding per token that the text holds.
-func (t Tokens) find(place, text string) []string {
+// matches is the position in the list of each token that the text holds.
+func (t Tokens) matches(text string) []int {
 	lowered := strings.ToLower(text)
-	var out []string
+	var out []int
 	for i, token := range t {
 		if strings.Contains(lowered, token) {
-			out = append(out, fmt.Sprintf("%s matches forbidden token #%d", place, i+1))
+			out = append(out, i+1)
 		}
+	}
+	return out
+}
+
+// find is one finding per token that the text holds.
+func (t Tokens) find(place, text string) []string {
+	var out []string
+	for _, position := range t.matches(text) {
+		out = append(out, fmt.Sprintf("%s matches forbidden token #%d", place, position))
 	}
 	return out
 }
@@ -200,32 +210,54 @@ func binaries(numstat string) []string {
 	return out
 }
 
-// addedLines scans the added lines of a diff. It counts them down from the
-// hunk's header: an added line may itself look like a header ("+++ x").
+// addedLines scans the added lines of a diff.
 func (t Tokens) addedLines(source, diff string) []string {
-	hunk := regexp.MustCompile(`^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@`)
 	var out []string
-	place, number, added := "", 0, 0
-	for line := range strings.Lines(diff) {
-		kind := line[0]
-		switch {
-		case added > 0 && kind == '+':
-			out = append(out, t.find(fmt.Sprintf("%s:%d", place, number), line[1:])...)
-			number++
-			added--
-		case kind == ' ':
-			number++
-			added--
-		case strings.HasPrefix(line, "+++ "):
-			name := strings.TrimPrefix(strings.TrimSpace(line[len("+++ "):]), "b/")
-			place = fmt.Sprintf("%s added line %s", source, t.redact(name))
-		default:
-			if m := hunk.FindStringSubmatch(line); m != nil {
-				number, added = count(m[1]), count(m[2])
+	for line := range additions(diff) {
+		if len(t.matches(line.text)) == 0 {
+			continue
+		}
+		out = append(out, t.find(fmt.Sprintf("%s added line %s:%d", source, t.redact(line.file), line.number), line.text)...)
+	}
+	return out
+}
+
+// addition is one line that a diff adds.
+type addition struct {
+	file   string
+	number int
+	text   string
+}
+
+// additions reads the added lines of a diff. It counts them down from the
+// hunk's header: an added line may itself look like a header ("+++ x").
+func additions(diff string) iter.Seq[addition] {
+	hunk := regexp.MustCompile(`^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@`)
+	return func(yield func(addition) bool) {
+		var at addition
+		left := 0
+		for line := range strings.Lines(diff) {
+			kind := line[0]
+			switch {
+			case left > 0 && kind == '+':
+				at.text = line[1:]
+				if !yield(at) {
+					return
+				}
+				at.number++
+				left--
+			case kind == ' ':
+				at.number++
+				left--
+			case strings.HasPrefix(line, "+++ "):
+				at.file = strings.TrimPrefix(strings.TrimSpace(line[len("+++ "):]), "b/")
+			default:
+				if m := hunk.FindStringSubmatch(line); m != nil {
+					at.number, left = count(m[1]), count(m[2])
+				}
 			}
 		}
 	}
-	return out
 }
 
 // count reads a number of a hunk header, where an omitted count means 1.
