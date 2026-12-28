@@ -942,7 +942,8 @@ dump:
     else
       echo "==> WARN: brew not on PATH; skipping Brewfile dump (dump/$host/Brewfile left as-is)" >&2
     fi
-    cp ~/.config/git/ignore ./dump/gitignore-global
+    cp ~/.config/git/ignore "$work/gitignore-global"
+    mv "$work/gitignore-global" ./dump/gitignore-global
     if ! {{ GCLOUD_INSTALLED }} > "$work/gcloud" 2>/dev/null || [ ! -s "$work/gcloud" ]; then
       echo "==> ERROR: gcloud did not list its components; dump/$host/gcloud left as-is" >&2
       exit 1

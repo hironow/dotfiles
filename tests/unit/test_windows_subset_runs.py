@@ -71,6 +71,7 @@ def _bash() -> str:
 
 def _stub(bin_dir: Path, name: str, body: str) -> None:
     stub = bin_dir / name
+    stub.unlink(missing_ok=True)  # never write through a link to the real tool
     stub.write_text("#!/bin/sh\n" + body, encoding="utf-8", newline="\n")
     stub.chmod(0o755)
 
@@ -624,3 +625,22 @@ def test_a_tool_that_fails_or_lists_nothing_keeps_the_record(
     assert done.returncode != 0
     assert "Dump complete" not in done.stdout
     assert f"dump/testhost/{record} left as-is" in done.stderr
+
+
+def test_a_copy_that_fails_half_way_keeps_the_shared_gitignore(tmp_path: Path) -> None:
+    repo = DumpRepo(tmp_path, "Linux")
+    _stub(repo.bin, "cp", 'for to; do :; done\nprintf half > "$to"\nexit 1\n')
+    record = repo.repo / "dump/gitignore-global"
+    record.parent.mkdir()
+    record.write_text("previous\n", encoding="utf-8")
+    done = repo.dump()
+    assert record.read_text(encoding="utf-8") == "previous\n"
+    assert done.returncode != 0
+    assert "Dump complete" not in done.stdout
+
+
+def test_an_empty_gitignore_is_recorded(tmp_path: Path) -> None:
+    repo = DumpRepo(tmp_path, "Linux")
+    (repo.home / ".config/git/ignore").write_text("", encoding="utf-8")
+    _ok(repo.dump())
+    assert (repo.repo / "dump/gitignore-global").read_text(encoding="utf-8") == ""
