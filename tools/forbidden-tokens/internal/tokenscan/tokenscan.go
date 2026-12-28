@@ -158,9 +158,9 @@ func (t Tokens) find(place, text string) []string {
 	return []string{place + " matches a forbidden token"}
 }
 
-// redact masks each part of a path that holds a token. It masks the part as a
+// Redact masks each part of a path that holds a token. It masks the part as a
 // whole: what is left of it could give away the rest of a longer token.
-func (t Tokens) redact(name string) string {
+func (t Tokens) Redact(name string) string {
 	const mask = "<redacted>"
 	parts := strings.Split(name, "/")
 	for i, part := range parts {
@@ -189,13 +189,13 @@ type StagedChange struct {
 func (t Tokens) Staged(c StagedChange, allowBinary bool) (Result, error) {
 	var out Result
 	refuse := func(path, why string) {
-		out.Refused = append(out.Refused, fmt.Sprintf("refusing to stage '%s': %s", t.redact(path), why))
+		out.Refused = append(out.Refused, fmt.Sprintf("refusing to stage '%s': %s", t.Redact(path), why))
 	}
 	for _, name := range records(c.Names) {
 		if reason := unreviewable(name); reason != "" {
 			refuse(name, fmt.Sprintf("unreviewable artifact (%s); it must never be tracked.", reason))
 		}
-		out.Findings = append(out.Findings, t.find(fmt.Sprintf("staged path '%s'", t.redact(name)), name)...)
+		out.Findings = append(out.Findings, t.find(fmt.Sprintf("staged path '%s'", t.Redact(name)), name)...)
 	}
 	for _, name := range binaries(c.Numstat) {
 		if !allowBinary && unreviewable(name) == "" {
@@ -207,7 +207,7 @@ func (t Tokens) Staged(c StagedChange, allowBinary bool) (Result, error) {
 		return Result{}, err
 	}
 	for _, line := range added {
-		out.Findings = append(out.Findings, t.find(fmt.Sprintf("staged added line %s:%d", t.redact(line.file), line.number), line.text)...)
+		out.Findings = append(out.Findings, t.find(fmt.Sprintf("staged added line %s:%d", t.Redact(line.file), line.number), line.text)...)
 	}
 	return out, nil
 }
@@ -436,7 +436,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 			continue
 		}
 		if seen[added]++; seen[added] == added.parents {
-			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.redact(added.file)))
+			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.Redact(added.file)))
 		}
 	}
 	recorded := records(log.Messages)
@@ -464,7 +464,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 
 // File scans a whole text, such as the body of a pull request.
 func (t Tokens) File(name, text string) Result {
-	return Result{Findings: t.lines(t.redact(name)+":", text)}
+	return Result{Findings: t.lines(t.Redact(name)+":", text)}
 }
 
 // Blob is a tracked file.
@@ -494,7 +494,7 @@ func Blobs(listing string) ([]Blob, error) {
 func (t Tokens) Tree(blobs []Blob, batch []byte) (Result, error) {
 	var out []string
 	for _, blob := range blobs {
-		out = append(out, t.find(fmt.Sprintf("tracked path '%s'", t.redact(blob.Path)), blob.Path)...)
+		out = append(out, t.find(fmt.Sprintf("tracked path '%s'", t.Redact(blob.Path)), blob.Path)...)
 	}
 	for _, blob := range blobs {
 		header, rest, _ := bytes.Cut(batch, []byte("\n"))
@@ -506,7 +506,7 @@ func (t Tokens) Tree(blobs []Blob, batch []byte) (Result, error) {
 		content := rest[:size]
 		batch = rest[size+1:]
 		if !bytes.ContainsRune(content, 0) {
-			out = append(out, t.lines(fmt.Sprintf("tracked %s:", t.redact(blob.Path)), string(content))...)
+			out = append(out, t.lines(fmt.Sprintf("tracked %s:", t.Redact(blob.Path)), string(content))...)
 		}
 	}
 	return Result{Findings: out}, nil

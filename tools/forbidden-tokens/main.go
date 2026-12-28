@@ -48,8 +48,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	var gate tokenscan.Gate
 	flags := flag.NewFlagSet("forbidden-tokens", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	// The error of the flag package shows what was typed, such as the name of a file.
+	flags.SetOutput(io.Discard)
 	flags.Usage = func() {
+		flags.SetOutput(stderr)
 		fmt.Fprint(stderr, usage+"\nflags:\n")
 		flags.PrintDefaults()
 	}
@@ -60,6 +62,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil {
+		fmt.Fprintln(stderr, "check-forbidden-tokens: a flag is unknown, or its value is missing or wrong")
 		return 2
 	}
 
@@ -119,13 +122,15 @@ func readSource(source tokenscan.Source, stderr io.Writer) (string, error) {
 	if source.Path == "" {
 		return source.Text, nil
 	}
+	// The path is the list itself when somebody put the text into the variable for the path.
+	what := "the list of forbidden tokens (" + source.Name + ")"
 	text, err := os.ReadFile(source.Path)
 	if err != nil {
-		return "", withoutPath(source.Name, err)
+		return "", unread(what, err)
 	}
 	info, err := os.Stat(source.Path)
 	if err != nil {
-		return "", withoutPath(source.Name, err)
+		return "", unread(what, err)
 	}
 	if warning := tokenscan.PermissionWarning(runtime.GOOS, source.Name, uint32(info.Mode().Perm())); warning != "" {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %s\n", warning)
@@ -133,13 +138,13 @@ func readSource(source tokenscan.Source, stderr io.Writer) (string, error) {
 	return string(text), nil
 }
 
-// withoutPath names the source of the list in place of the path, which is the
-// list itself when somebody put the text into the variable for the path.
-func withoutPath(name string, err error) error {
+// unread says what cannot be read and why, without the path that an error of the
+// os package shows.
+func unread(what string, err error) error {
 	if failed, ok := errors.AsType[*os.PathError](err); ok {
-		err = failed.Err
+		return fmt.Errorf("cannot read %s: %w", what, failed.Err)
 	}
-	return fmt.Errorf("cannot read the list of forbidden tokens (%s): %w", name, err)
+	return errors.New("cannot read " + what)
 }
 
 func scan(mode, base, head string, bases, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
@@ -176,7 +181,7 @@ func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
 func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	text, err := os.ReadFile(name) //nolint:gosec // G304: git names the file of its message.
 	if err != nil {
-		return tokenscan.Result{}, err
+		return tokenscan.Result{}, unread(tokens.Redact(name), err)
 	}
 	config, err := output("config", "--list", "-z")
 	if err != nil {
@@ -188,7 +193,7 @@ func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error)
 func scanBranch(base, head string, usual []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	to, err := commitID(head)
 	if err != nil {
-		return tokenscan.Result{}, err
+		return tokenscan.Result{}, fmt.Errorf("cannot find the last commit to scan (--head): %w", err)
 	}
 	from, err := branchBase(base, usual)
 	if err != nil {
@@ -224,14 +229,21 @@ func shallow() (string, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	return string(ids), err
+	if err != nil {
+		return "", unread("git's list of the commits where a shallow clone ends", err)
+	}
+	return string(ids), nil
 }
 
 // branchBase is the commit to scan from. A named base must exist: a typo must
 // not read as a clean branch.
 func branchBase(named string, usual []string) (string, error) {
 	if named != "" {
-		return commitID(named)
+		id, err := commitID(named)
+		if err != nil {
+			return "", fmt.Errorf("cannot find the commit to scan from (--base): %w", err)
+		}
+		return id, nil
 	}
 	for _, ref := range usual {
 		// show-ref takes a name only as it is; rev-parse also tries it below refs/tags and refs/heads.
@@ -274,7 +286,7 @@ func scanFiles(files []string, tokens tokenscan.Tokens) (tokenscan.Result, error
 	for _, name := range files {
 		text, err := os.ReadFile(name)
 		if err != nil {
-			return tokenscan.Result{}, err
+			return tokenscan.Result{}, unread(tokens.Redact(name), err)
 		}
 		out.Findings = append(out.Findings, tokens.File(name, string(text)).Findings...)
 	}
@@ -300,11 +312,8 @@ func git(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	if err != nil {
-		var failed *exec.ExitError
-		if errors.As(err, &failed) {
-			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, bytes.TrimSpace(failed.Stderr))
-		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		// What git says can hold a name in a form that a mask misses. The code is -1 when git did not start.
+		return nil, fmt.Errorf("git %s failed with exit code %d (its own message is not shown, since it can hold a listed word)", args[0], cmd.ProcessState.ExitCode())
 	}
 	return out, nil
 }

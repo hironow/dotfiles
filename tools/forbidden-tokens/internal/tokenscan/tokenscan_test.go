@@ -161,8 +161,8 @@ func TestAMaskedNameShowsNoPartOfAToken(t *testing.T) {
 		"home/acme/m.tf":          "<redacted>",
 		"docs/clean.md":           "docs/clean.md",
 	} {
-		if got := list.redact(name); got != want {
-			t.Errorf("redact(%q) = %q, want %q", name, got, want)
+		if got := list.Redact(name); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", name, got, want)
 		}
 	}
 }
