@@ -66,6 +66,7 @@ func publish(t *testing.T, word func() string) []string {
 
 	command(t, "rm", "-q", "-r", "--cached", ".")
 	commit(t, "clean.md", "clean\n", "fix: take all of it out")
+	command(t, "update-ref", "refs/remotes/origin/main", "main")
 	return want
 }
 

@@ -35,7 +35,7 @@ const usage = `usage: forbidden-tokens MODE [flags] [FILE...]
   file FILE...      whole files, such as a pull request body
 `
 
-var errNoBase = errors.New("no base to scan from (there is neither origin/main nor main; pass --base REF)")
+var errNoBase = errors.New("there is no refs/remotes/origin/main to scan from (get it with: git fetch origin main:refs/remotes/origin/main, or pass --base REF)")
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -55,7 +55,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	flags.BoolVar(&gate.RequireList, "require-list", false, "fail when no token loads, instead of finding nothing")
 	flags.IntVar(&gate.MinTokens, "min-tokens", 0, "fail when the list holds fewer than `N` tokens")
-	base := flags.String("base", "", "branch: scan the commits that `REF` does not have, instead of those that origin/main or main does not have")
+	base := flags.String("base", "", "branch: scan the commits that `REF` does not have, instead of those that refs/remotes/origin/main does not have")
 	head := flags.String("head", "HEAD", "branch: scan up to `REF`, which need not be checked out")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -78,7 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	result, err := scan(mode, *base, *head, flags.Args(), tokens)
+	result, err := scan(mode, *base, *head, flags.Args(), gate, tokens)
 	if err != nil {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
@@ -142,14 +142,14 @@ func withoutPath(name string, err error) error {
 	return fmt.Errorf("cannot read the list of forbidden tokens (%s): %w", name, err)
 }
 
-func scan(mode, base, head string, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+func scan(mode, base, head string, files []string, gate tokenscan.Gate, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	switch mode {
 	case "staged":
 		return scanStaged(tokens)
 	case "commit-msg":
 		return scanMessage(files[0], tokens)
 	case "branch":
-		return scanBranch(base, head, tokens)
+		return scanBranch(base, head, gate, tokens)
 	case "tree":
 		return scanTree(tokens)
 	}
@@ -185,12 +185,12 @@ func scanMessage(name string, tokens tokenscan.Tokens) (tokenscan.Result, error)
 	return tokens.Message(tokenscan.CommitMessage{Text: string(text), Editor: os.Getenv("GIT_EDITOR"), Config: config}), nil
 }
 
-func scanBranch(base, head string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
+func scanBranch(base, head string, gate tokenscan.Gate, tokens tokenscan.Tokens) (tokenscan.Result, error) {
 	to, err := commitID(head)
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	from, err := branchBase(base)
+	from, err := branchBase(base, gate.Bases())
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
@@ -229,14 +229,15 @@ func shallow() (string, error) {
 
 // branchBase is the commit to scan from. A named base must exist: a typo must
 // not read as a clean branch.
-func branchBase(named string) (string, error) {
+func branchBase(named string, usual []string) (string, error) {
 	if named != "" {
 		return commitID(named)
 	}
-	for _, ref := range []string{"origin/main", "main"} {
+	for _, ref := range usual {
+		// show-ref takes a name only as it is; rev-parse also tries it below refs/tags and refs/heads.
 		// An error means that the ref is not there: git itself works, or the head had no id.
-		if id, err := commitID(ref); err == nil {
-			return id, nil
+		if id, err := output("show-ref", "--verify", "--hash", "--", ref); err == nil {
+			return strings.TrimSpace(id), nil
 		}
 	}
 	return "", errNoBase

@@ -164,6 +164,30 @@ func TestBranch(t *testing.T) {
 	expect(t, 2, "pass --base REF", "branch")
 }
 
+// Another base can make the range empty, and an empty range is clean.
+func TestBranchTakesNoOtherBaseForOriginMain(t *testing.T) {
+	const real, fetch = "refs/remotes/origin/main", "git fetch origin main:refs/remotes/origin/main"
+	repository(t)
+	declare(t, secret)
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "a.md", secret+"\n", "feat: a")
+	found := "commit " + head(t) + `, file "a.md": 1`
+	command(t, "update-ref", real, "main")
+	command(t, "update-ref", "refs/heads/main", "HEAD")
+	for _, name := range []string{"refs/tags/origin/main", "refs/heads/origin/main", "refs/tags/" + real, "refs/heads/" + real} {
+		command(t, "update-ref", name, "HEAD")
+		expect(t, 1, found, "branch", "--require-list")
+	}
+
+	// Commits of the local main may be on no server yet.
+	command(t, "update-ref", "-d", real)
+	expect(t, 2, fetch, "branch", "--require-list")
+	expect(t, 0, "OK", "branch")
+	command(t, "update-ref", "refs/heads/main", "HEAD~1")
+	command(t, "update-ref", "refs/tags/main", "HEAD")
+	expect(t, 1, found, "branch")
+}
+
 // CI reads a change as data: it does not check the change out.
 func TestBranchScansAHeadThatIsNotCheckedOut(t *testing.T) {
 	repository(t)

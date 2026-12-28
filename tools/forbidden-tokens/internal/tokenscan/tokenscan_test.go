@@ -79,6 +79,15 @@ func TestGateFailsClosed(t *testing.T) {
 	}
 }
 
+func TestBases(t *testing.T) {
+	if got, want := (Gate{RequireList: true}).Bases(), []string{"refs/remotes/origin/main"}; !slices.Equal(got, want) {
+		t.Errorf("required: %q, want %q", got, want)
+	}
+	if got, want := (Gate{MinTokens: 1}).Bases(), []string{"refs/remotes/origin/main", "refs/heads/main"}; !slices.Equal(got, want) {
+		t.Errorf("not required: %q, want %q", got, want)
+	}
+}
+
 func TestPermissionWarning(t *testing.T) {
 	for _, c := range []struct {
 		goos string

@@ -107,6 +107,16 @@ func (g Gate) Refusal(source string, tokens Tokens) string {
 	return ""
 }
 
+// Bases is what a branch is compared with, best first. A required scan takes
+// only the main of the server: a commit of the local main can still be private.
+func (g Gate) Bases() []string {
+	const published = "refs/remotes/origin/main"
+	if g.RequireList {
+		return []string{published}
+	}
+	return []string{published, "refs/heads/main"}
+}
+
 // Result is what a scan found: paths that must not be staged at all, and
 // places that match a token.
 type Result struct {
