@@ -68,7 +68,7 @@ func TestGateFailsClosed(t *testing.T) {
 		{"an empty list", Gate{RequireList: true, MinTokens: 3}, "$L", nil, "the list of forbidden tokens is empty ($L)"},
 		{"an empty list, a floor alone", Gate{MinTokens: 1}, "$L", nil, "the list of forbidden tokens is empty ($L)"},
 		{"a list", Gate{RequireList: true}, "$L", two, ""},
-		{"a list below the floor", Gate{RequireList: true, MinTokens: 3}, "$L", two, "the list of forbidden tokens has 2 entries, and at least 3 are required ($L)"},
+		{"a list below the floor", Gate{RequireList: true, MinTokens: 3}, "$L", two, "the list of forbidden tokens is too short ($L)"},
 		{"a list at the floor", Gate{RequireList: true, MinTokens: 2}, "$L", two, ""},
 		{"a list above the floor", Gate{RequireList: true, MinTokens: 1}, "$L", two, ""},
 	} {
@@ -120,29 +120,27 @@ func TestStagedScansEveryAddedLine(t *testing.T) {
 		name, diff string
 		want       []string
 	}{
-		{"a new file", diffOf("n.md", "@@ -0,0 +1,2 @@\n+first\n+has alpha-secret\n"), []string{"staged added line n.md:2 matches forbidden token #1"}},
-		{"any case", diffOf("n.md", "@@ -0,0 +1 @@\n+ALPHA-Secret\n"), []string{"staged added line n.md:1 matches forbidden token #1"}},
-		{"inside a word", diffOf("n.md", "@@ -0,0 +1 @@\n+x=\"0999888777000\"\n"), []string{"staged added line n.md:1 matches forbidden token #2"}},
-		{"both tokens on a line", diffOf("n.md", "@@ -0,0 +1 @@\n+999888777 alpha-secret\n"), []string{
-			"staged added line n.md:1 matches forbidden token #1", "staged added line n.md:1 matches forbidden token #2",
-		}},
+		{"a new file", diffOf("n.md", "@@ -0,0 +1,2 @@\n+first\n+has alpha-secret\n"), []string{"staged added line n.md:2 matches a forbidden token"}},
+		{"any case", diffOf("n.md", "@@ -0,0 +1 @@\n+ALPHA-Secret\n"), []string{"staged added line n.md:1 matches a forbidden token"}},
+		{"inside a word", diffOf("n.md", "@@ -0,0 +1 @@\n+x=\"0999888777000\"\n"), []string{"staged added line n.md:1 matches a forbidden token"}},
+		{"both tokens on a line", diffOf("n.md", "@@ -0,0 +1 @@\n+999888777 alpha-secret\n"), []string{"staged added line n.md:1 matches a forbidden token"}},
 		{"hunks and files", diffOf("a.md", "@@ -1,0 +2 @@ func alpha-secret()\n+alpha-secret\n@@ -9,0 +20,2 @@\n+x\n+alpha-secret\n") + diffOf("b.md", "@@ -3 +3 @@\n-old\n+alpha-secret\n"), []string{
-			"staged added line a.md:2 matches forbidden token #1", "staged added line a.md:21 matches forbidden token #1", "staged added line b.md:3 matches forbidden token #1",
+			"staged added line a.md:2 matches a forbidden token", "staged added line a.md:21 matches a forbidden token", "staged added line b.md:3 matches a forbidden token",
 		}},
-		{"context lines, when git shows them", diffOf("a.md", "@@ -1,3 +1,4 @@\n alpha-secret\n+x\n y\n+alpha-secret\n-z\n"), []string{"staged added line a.md:4 matches forbidden token #1"}},
+		{"context lines, when git shows them", diffOf("a.md", "@@ -1,3 +1,4 @@\n alpha-secret\n+x\n y\n+alpha-secret\n-z\n"), []string{"staged added line a.md:4 matches a forbidden token"}},
 		{"a removed line", diffOf("a.md", "@@ -1,2 +1 @@\n-alpha-secret\n-x\n+y\n"), nil},
 		{"a deleted file", "diff --git a/x b/x\ndeleted file mode 100644\n--- a/x\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-alpha-secret\n-x\n", nil},
-		{"no newline at the end", diffOf("a.md", "@@ -1 +1 @@\n-alpha-secret\n\\ No newline at end of file\n+x alpha-secret\n\\ No newline at end of file\n"), []string{"staged added line a.md:1 matches forbidden token #1"}},
+		{"no newline at the end", diffOf("a.md", "@@ -1 +1 @@\n-alpha-secret\n\\ No newline at end of file\n+x alpha-secret\n\\ No newline at end of file\n"), []string{"staged added line a.md:1 matches a forbidden token"}},
 		{"a line that looks like a file header", diffOf("a.md", "@@ -0,0 +1,3 @@\n+++ alpha-secret\n+++ b/other.md\n+alpha-secret\n"), []string{
-			"staged added line a.md:1 matches forbidden token #1", "staged added line a.md:3 matches forbidden token #1",
+			"staged added line a.md:1 matches a forbidden token", "staged added line a.md:3 matches a forbidden token",
 		}},
-		{"a removed line that looks like a file header", diffOf("a.md", "@@ -1,2 +1 @@\n--- a/x\n-y\n+alpha-secret\n"), []string{"staged added line a.md:1 matches forbidden token #1"}},
-		{"a line that looks like a hunk", diffOf("a.md", "@@ -0,0 +1,2 @@\n+@@ -1 +9 @@\n+alpha-secret\n"), []string{"staged added line a.md:2 matches forbidden token #1"}},
+		{"a removed line that looks like a file header", diffOf("a.md", "@@ -1,2 +1 @@\n--- a/x\n-y\n+alpha-secret\n"), []string{"staged added line a.md:1 matches a forbidden token"}},
+		{"a line that looks like a hunk", diffOf("a.md", "@@ -0,0 +1,2 @@\n+@@ -1 +9 @@\n+alpha-secret\n"), []string{"staged added line a.md:2 matches a forbidden token"}},
 		{"after a form feed, a lone CR and a line separator", diffOf("a.md", "@@ -0,0 +1,3 @@\n+x\falpha-secret\n+x\ralpha-secret\n+x\u2028alpha-secret\n"), []string{
-			"staged added line a.md:1 matches forbidden token #1", "staged added line a.md:2 matches forbidden token #1", "staged added line a.md:3 matches forbidden token #1",
+			"staged added line a.md:1 matches a forbidden token", "staged added line a.md:2 matches a forbidden token", "staged added line a.md:3 matches a forbidden token",
 		}},
-		{"a path with a space", "diff --git a/a b.md b/a b.md\n--- a/a b.md\t\n+++ b/a b.md\t\n@@ -0,0 +1 @@\n+alpha-secret\n", []string{"staged added line a b.md:1 matches forbidden token #1"}},
-		{"a path that holds a token", diffOf("x/Alpha-Secret/n.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), []string{"staged added line x/<redacted>/n.md:1 matches forbidden token #1"}},
+		{"a path with a space", "diff --git a/a b.md b/a b.md\n--- a/a b.md\t\n+++ b/a b.md\t\n@@ -0,0 +1 @@\n+alpha-secret\n", []string{"staged added line a b.md:1 matches a forbidden token"}},
+		{"a path that holds a token", diffOf("x/Alpha-Secret/n.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), []string{"staged added line x/<redacted>/n.md:1 matches a forbidden token"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { staged(t, StagedChange{Diff: c.diff}, false, Result{Findings: c.want}) })
 	}
@@ -150,7 +148,7 @@ func TestStagedScansEveryAddedLine(t *testing.T) {
 
 func TestStagedScansPaths(t *testing.T) {
 	staged(t, StagedChange{Names: "a/ALPHA-secret/m.tf\x00clean.md\x00"}, false,
-		Result{Findings: []string{"staged path 'a/<redacted>/m.tf' matches forbidden token #1"}})
+		Result{Findings: []string{"staged path 'a/<redacted>/m.tf' matches a forbidden token"}})
 }
 
 // What is left of a masked name must not give away the rest of another token.
@@ -191,7 +189,7 @@ func TestStagedRefusesWhatNobodyCanReview(t *testing.T) {
 	staged(t, StagedChange{Names: "terraform.tfvars.example\x00main.tf\x00my.terraform/x\x00docs/backend.hcl.md\x00"}, false, Result{})
 	staged(t, StagedChange{Names: "alpha-secret.tfplan\x00"}, false, Result{
 		Refused:  []string{"refusing to stage '<redacted>': unreviewable artifact (matches *.tfplan); it must never be tracked."},
-		Findings: []string{"staged path '<redacted>' matches forbidden token #1"},
+		Findings: []string{"staged path '<redacted>' matches a forbidden token"},
 	})
 }
 
@@ -222,7 +220,7 @@ func TestStagedRefusesBinaries(t *testing.T) {
 func TestMessageScansWhatGitRecords(t *testing.T) {
 	const cut = " ------------------------ >8 ------------------------\n"
 	line := func(number string) []string {
-		return []string{"commit message line " + number + " matches forbidden token #1"}
+		return []string{"commit message line " + number + " matches a forbidden token"}
 	}
 	for _, c := range []struct {
 		name, text, editor, config string
@@ -368,11 +366,11 @@ func TestEveryHeaderOfADiffIsKnown(t *testing.T) {
 	rewritten := "diff --git a/x b/x\ndissimilarity index 90%\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
 	added := "diff --git a/n b/n\nnew file mode 100644\nindex 0..2\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+b\n"
 	index := mode + moved + copied + rewritten + added + "diff --git a/b.bin b/b.bin\nindex 1..2 100644\nBinary files a/b.bin and b/b.bin differ\n* Unmerged path both.md\n"
-	staged(t, StagedChange{Diff: index}, false, Result{Findings: []string{"staged added line y:1 matches forbidden token #1"}})
+	staged(t, StagedChange{Diff: index}, false, Result{Findings: []string{"staged added line y:1 matches a forbidden token"}})
 }
 
 func TestFileScansEveryLine(t *testing.T) {
-	if got, want := tokens.File("alpha-secret/body.md", "x\n\nalpha-secret\n"), []string{"<redacted>/body.md:3 matches forbidden token #1"}; !slices.Equal(got.Findings, want) {
+	if got, want := tokens.File("alpha-secret/body.md", "x\n\nalpha-secret\n"), []string{"<redacted>/body.md:3 matches a forbidden token"}; !slices.Equal(got.Findings, want) {
 		t.Errorf("File = %q, want %q", got.Findings, want)
 	}
 }
@@ -401,10 +399,10 @@ func TestTreeScansPathsAndTextBlobs(t *testing.T) {
 		"eeee blob 9\n999888777\n"
 	got, err := tokens.Tree(blobs, []byte(batch))
 	want := []string{
-		"tracked path '<redacted>' matches forbidden token #1",
-		"tracked a.md:2 matches forbidden token #1",
-		"tracked <redacted>:1 matches forbidden token #1",
-		"tracked z.md:1 matches forbidden token #2",
+		"tracked path '<redacted>' matches a forbidden token",
+		"tracked a.md:2 matches a forbidden token",
+		"tracked <redacted>:1 matches a forbidden token",
+		"tracked z.md:1 matches a forbidden token",
 	}
 	if err != nil || !slices.Equal(got.Findings, want) {
 		t.Errorf("Tree = %q, %v, want %q", got.Findings, err, want)

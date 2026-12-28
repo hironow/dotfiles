@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,10 +98,10 @@ func TestStaged(t *testing.T) {
 	commit(t, "old.md", "historical "+secret+"\n", "chore: old")
 	declare(t, secret)
 	stage(t, "old.md", "historical "+secret+"\na clean line\n")
-	expect(t, 0, "OK -- staged scan clean against 1", "staged")
+	expect(t, 0, "OK -- staged scan clean.\n", "staged")
 
 	stage(t, "dir/a b.md", "one\nTWO "+strings.ToUpper(secret)+"\n")
-	expect(t, 1, "dir/a b.md:2 matches forbidden token #1", "staged")
+	expect(t, 1, "dir/a b.md:2 matches a forbidden token", "staged")
 	command(t, "config", "diff.mnemonicPrefix", "true")
 	command(t, "config", "diff.context", "5")
 	expect(t, 1, "added line dir/a b.md:2 matches", "staged")
@@ -426,7 +427,7 @@ func TestTheListIsFoundAndHeldToTheGate(t *testing.T) {
 	}
 	write(t, filepath.Join(home, ".config", "dotfiles", "forbidden-tokens"), secret+"\n")
 	expect(t, 1, "a.md:1 matches", "staged", "--require-list", "--min-tokens", "1")
-	expect(t, 1, "has 1 entries, and at least 2", "staged", "--require-list", "--min-tokens", "2")
+	expect(t, 1, "is too short (~/.config/dotfiles/forbidden-tokens)", "staged", "--require-list", "--min-tokens", "2")
 
 	xdg := t.TempDir()
 	write(t, filepath.Join(xdg, "dotfiles", "forbidden-tokens"), "another\n")
@@ -443,7 +444,7 @@ func TestTheListCanBeTheTextOfAVariable(t *testing.T) {
 	stage(t, "a.md", secret+"\n")
 	t.Setenv("DOTFILES_FORBIDDEN_TOKENS_TEXT", "# synthetic\r\n"+secret+"\r\nanother\r\n")
 	expect(t, 1, "a.md:1 matches", "staged", "--require-list", "--min-tokens", "2")
-	expect(t, 1, "has 2 entries, and at least 3 are required ($DOTFILES_FORBIDDEN_TOKENS_TEXT)", "staged", "--require-list", "--min-tokens", "3")
+	expect(t, 1, "is too short ($DOTFILES_FORBIDDEN_TOKENS_TEXT)", "staged", "--require-list", "--min-tokens", "3")
 
 	declare(t, "another")
 	expect(t, 0, "OK", "staged", "--require-list")
@@ -460,6 +461,42 @@ func TestTheListCanBeTheTextOfAVariable(t *testing.T) {
 				t.Errorf("code = %d\n%s", code, all)
 			}
 		})
+	}
+}
+
+// An output can reach a public log. It must be the same for every list: it says
+// neither how long the list is nor which of its words is in the text.
+func TestNoOutputTellsOneListFromAnother(t *testing.T) {
+	const text = secret + " and zz-synthetic-beta\n"
+	repository(t)
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "docs/"+secret+"-zz-synthetic-beta.md", text, "feat: a\n\n"+text)
+	stage(t, "a.md", text)
+	body, clean := write(t, "BODY", text), write(t, "CLEAN", "clean\n")
+	outputs := func(words ...string) string {
+		declare(t, words...)
+		var out strings.Builder
+		for _, args := range [][]string{
+			{"staged"},
+			{"commit-msg", body},
+			{"branch"},
+			{"tree"},
+			{"file", body},
+			{"commit-msg", clean},
+			{"branch", "--base", "HEAD"},
+			{"file", clean},
+			{"staged", "--require-list", "--min-tokens", "99"},
+		} {
+			fmt.Fprintln(&out, args)
+			run(args, &out, &out)
+		}
+		return out.String()
+	}
+	one := outputs(secret)
+	for _, words := range [][]string{{"zz-synthetic-beta"}, {"zz-x", "zz-synthetic-beta", "zz-y", secret, "zz-z"}} {
+		if other := outputs(words...); other != one {
+			t.Errorf("with one word:\n%s\nwith %d words:\n%s", one, len(words), other)
+		}
 	}
 }
 

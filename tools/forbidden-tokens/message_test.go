@@ -79,7 +79,7 @@ func TestTheHookRefusesWhatGitRecords(t *testing.T) {
 			args = append(append(args, "commit", "-q"), c.args...)
 			out, refused := exec.Command("git", args...).CombinedOutput()
 			if refused != nil {
-				if !strings.Contains(string(out), " matches forbidden token #1") {
+				if !strings.Contains(string(out), " matches a forbidden token") {
 					t.Fatalf("the commit failed for another reason:\n%s", out)
 				}
 				command(t, append(args, "--no-verify")...)

@@ -103,5 +103,5 @@ func TestBranchNamesEveryPlaceAndOnlyThose(t *testing.T) {
 
 	publish(t, func() string { return "harmless" })
 	declare(t, words...)
-	expect(t, 0, "OK -- branch scan clean against 12 forbidden token(s).\n", "branch", "--require-list", "--min-tokens", "12")
+	expect(t, 0, "OK -- branch scan clean.\n", "branch", "--require-list", "--min-tokens", "12")
 }

@@ -89,7 +89,7 @@ def test_installed_hooks_refuse_a_token_in_the_index_and_in_the_message(
 
     with pytest.raises(subprocess.CalledProcessError) as rejected:
         _git(repo, "commit", "--allow-empty", "-m", TOKEN)
-    assert "commit message line 1 matches forbidden token" in rejected.value.stderr
+    assert "commit message line 1 matches a forbidden token" in rejected.value.stderr
 
     # The index counts, not the working tree.
     (repo / "a.txt").write_text(TOKEN + "\n", encoding="utf-8")
@@ -97,7 +97,7 @@ def test_installed_hooks_refuse_a_token_in_the_index_and_in_the_message(
     (repo / "a.txt").write_text("clean\n", encoding="utf-8")
     with pytest.raises(subprocess.CalledProcessError) as staged:
         _git(repo, "commit", "-m", "chore: clean message")
-    assert "matches forbidden token" in staged.value.stderr
+    assert "added line a.txt:1 matches a forbidden token" in staged.value.stderr
     assert _git(repo, "show", ":a.txt") == TOKEN + "\n"
     assert (repo / "a.txt").read_text(encoding="utf-8") == "clean\n"
     _git(repo, "add", "a.txt")

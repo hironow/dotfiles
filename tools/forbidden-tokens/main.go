@@ -91,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "check-forbidden-tokens: no forbidden token loaded ($DOTFILES_FORBIDDEN_TOKENS, $DOTFILES_FORBIDDEN_TOKENS_TEXT, or dotfiles/forbidden-tokens in $XDG_CONFIG_HOME or ~/.config); token scan skipped.")
 		return 0
 	}
-	fmt.Fprintf(stdout, "check-forbidden-tokens: OK -- %s scan clean against %d forbidden token(s).\n", mode, len(tokens))
+	fmt.Fprintf(stdout, "check-forbidden-tokens: OK -- %s scan clean.\n", mode)
 	return 0
 }
 

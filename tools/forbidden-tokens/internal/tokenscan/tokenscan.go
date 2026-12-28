@@ -1,7 +1,7 @@
 // Package tokenscan finds locally declared tokens in what is about to become
 // public: a private project's id, number, billing account or domain. It names
-// the place and the token's position in the list, never the matched text,
-// because its report can end up in a public log.
+// only the place, because its report can end up in a public log: never the
+// matched text, which token of the list it is, or how long the list is.
 package tokenscan
 
 import (
@@ -102,7 +102,7 @@ func (g Gate) Refusal(source string, tokens Tokens) string {
 	case len(tokens) == 0:
 		return fmt.Sprintf("the list of forbidden tokens is empty (%s). It needs one token per line; a line that starts with # is a comment.", source)
 	case len(tokens) < g.MinTokens:
-		return fmt.Sprintf("the list of forbidden tokens has %d entries, and at least %d are required (%s). Put back what is missing; lower --min-tokens only when an entry was taken out on purpose.", len(tokens), g.MinTokens, source)
+		return fmt.Sprintf("the list of forbidden tokens is too short (%s). Put back what is missing; lower --min-tokens only when an entry was taken out on purpose.", source)
 	}
 	return ""
 }
@@ -138,25 +138,24 @@ func (r Result) Report() string {
 	return out
 }
 
-// matches is the position in the list of each token that the text holds.
-func (t Tokens) matches(text string) []int {
+// in is each token that the text holds.
+func (t Tokens) in(text string) Tokens {
 	lowered := strings.ToLower(text)
-	var out []int
-	for i, token := range t {
+	var out Tokens
+	for _, token := range t {
 		if strings.Contains(lowered, token) {
-			out = append(out, i+1)
+			out = append(out, token)
 		}
 	}
 	return out
 }
 
-// find is one finding per token that the text holds.
+// find is the finding about a place whose text holds a token, or none.
 func (t Tokens) find(place, text string) []string {
-	var out []string
-	for _, position := range t.matches(text) {
-		out = append(out, fmt.Sprintf("%s matches forbidden token #%d", place, position))
+	if len(t.in(text)) == 0 {
+		return nil
 	}
-	return out
+	return []string{place + " matches a forbidden token"}
 }
 
 // redact masks each part of a path that holds a token. It masks the part as a
@@ -165,12 +164,12 @@ func (t Tokens) redact(name string) string {
 	const mask = "<redacted>"
 	parts := strings.Split(name, "/")
 	for i, part := range parts {
-		if len(t.matches(part)) > 0 {
+		if len(t.in(part)) > 0 {
 			parts[i] = mask
 		}
 	}
-	for _, position := range t.matches(name) {
-		if strings.Contains(t[position-1], "/") {
+	for _, token := range t.in(name) {
+		if strings.Contains(token, "/") {
 			return mask
 		}
 	}
@@ -433,7 +432,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 		}
 	}
 	for _, added := range added {
-		if len(t.matches(added.text)) == 0 {
+		if len(t.in(added.text)) == 0 {
 			continue
 		}
 		if seen[added]++; seen[added] == added.parents {
@@ -451,7 +450,7 @@ func (t Tokens) Branch(log BranchLog) (Result, error) {
 		}
 		delete(ids, id) // a second message of this commit would hide the missing one of another
 		for line := range strings.Lines(message) {
-			if len(t.matches(line)) > 0 {
+			if len(t.in(line)) > 0 {
 				note(fmt.Sprintf("commit %.12s, message", id))
 			}
 		}

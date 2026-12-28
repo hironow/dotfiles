@@ -1764,19 +1764,19 @@ def test_just_install_hooks_wires_hk_into_git(docker_image):
         echo sandbox-block-3 > example.txt
         git add example.txt
         if git commit -m clean > log 2>&1; then exit 1; fi
-        grep -F 'matches forbidden token #3' log
+        grep -F 'added line example.txt:1 matches a forbidden token' log
         echo clean > example.txt
         git add example.txt
         if git commit -m sandbox-block-4 > log 2>&1; then exit 1; fi
-        grep -F 'commit message line 1 matches forbidden token #4' log
+        grep -F 'commit message line 1 matches a forbidden token' log
         git commit -m clean
     """
     result = run_in_sandbox(docker_image, script)
     assert result.returncode == 0, (
         f"install-hooks failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
-    assert "matches forbidden token #3" in result.stdout
-    assert "commit message line 1 matches forbidden token #4" in result.stdout
+    assert "added line example.txt:1 matches a forbidden token" in result.stdout
+    assert "commit message line 1 matches a forbidden token" in result.stdout
 
 
 @pytest.mark.check
