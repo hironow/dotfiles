@@ -4,6 +4,8 @@ ADR 0022/0024/0031/0033. Found live (2026-08-20): GNU sed refused every
 removal in clean.sh ("unknown command: `<'"), so `just clean` stopped half-way
 on each host whose $PROFILE carries a managed block. Each test here runs the
 whole script in a throw-away HOME, with a fake `uname` that picks its branch.
+Native Windows needs no fake: there the tests of the line ends run, because the
+sed and awk of Git Bash treat a CR in their own way.
 """
 
 from __future__ import annotations
@@ -95,9 +97,9 @@ WITHOUT_THE_BLOCK = {
     "another-block-with-no-end": [OTHER + OTHER, "own"],
 }
 
-pytestmark = pytest.mark.skipif(
+posix_only = pytest.mark.skipif(
     sys.platform == "win32",
-    reason="runs both branches of clean.sh on POSIX through a fake uname",
+    reason="picks the branch of clean.sh, or breaks a tool, with a fake on PATH",
 )
 
 
@@ -126,19 +128,16 @@ def _clean(
 ) -> subprocess.CompletedProcess[str]:
     """Run clean.sh in tmp_path/home; `broken` holds the bodies of fake tools."""
     home = _throw_away(tmp_path / "home")
-    _stub(tmp_path, "uname", f"echo {uname}\n")
-    if sys.platform == "darwin":
-        # Git Bash ships GNU sed; macOS's BSD sed takes `-i ''`.
-        _stub(
-            tmp_path,
-            "sed",
-            'if [ "$1" = "-i" ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\n'
-            'exec /usr/bin/sed "$@"\n',
-        )
-    for name, body in (broken or {}).items():
-        _stub(tmp_path, name, body)
+    path = "/usr/bin:/bin"
+    if sys.platform != "win32":
+        for name, body in {"uname": f"echo {uname}\n", **(broken or {})}.items():
+            _stub(tmp_path, name, body)
+        path = f"{tmp_path / 'bin'}:{path}"
+    # Git Bash opens a script with a drive letter only through `.`; and it, too,
+    # must take the HOME that it is given.
+    script = '[ "$HOME" -ef "$1" ] || exit 97; . "$0"'
     return subprocess.run(
-        [BASH, str(ROOT / "scripts/clean.sh")],
+        [BASH, "-c", script, (ROOT / "scripts/clean.sh").as_posix(), home.as_posix()],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -146,7 +145,7 @@ def _clean(
         env={
             "HOME": home.as_posix(),
             "LANG": "en_US.UTF-8",
-            "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin",
+            "PATH": path,
             "DOTFILES_PS_PROFILE": (home / PROFILE).as_posix(),
         },
         check=False,
@@ -178,6 +177,7 @@ def _seed(
     return after.encode(errors="surrogateescape")
 
 
+@posix_only
 @pytest.mark.parametrize("host", HOSTS)
 @pytest.mark.parametrize("case", CASES)
 def test_clean_takes_only_the_managed_blocks(
@@ -197,9 +197,12 @@ def test_clean_takes_only_the_managed_blocks(
 
     assert done.returncode == 0, done.stderr
     assert _files(home) == left
+    for rel in blocks:
+        assert f"==> {_label(home, home / rel)}: managed blocks removed" in done.stdout
 
 
-@pytest.mark.parametrize("host", ["unix"])
+@posix_only
+@pytest.mark.parametrize("host", HOSTS)
 @pytest.mark.parametrize("case", UNCLEAR)
 def test_clean_leaves_a_file_whose_block_has_no_clear_end(
     tmp_path: Path, host: str, case: str
@@ -222,6 +225,7 @@ def test_clean_leaves_a_file_whose_block_has_no_clear_end(
         assert f"==> WARNING: {reason}" in done.stderr
 
 
+@posix_only
 @pytest.mark.parametrize("host", HOSTS)
 @pytest.mark.parametrize("case", WITHOUT_THE_BLOCK)
 def test_clean_says_nothing_about_a_file_without_the_block(
@@ -246,7 +250,7 @@ def test_clean_says_nothing_about_a_file_without_the_block(
 ONE_BLOCK = CASES["one-block"]
 
 
-@pytest.mark.parametrize("host", ["unix"])
+@pytest.mark.parametrize("host", HOSTS)
 @pytest.mark.parametrize(
     "lines",
     [
@@ -264,6 +268,8 @@ ONE_BLOCK = CASES["one-block"]
 def test_clean_keeps_every_byte_of_the_users_lines(
     tmp_path: Path, host: str, lines: list[str], eol: str, last: str
 ) -> None:
+    if sys.platform == "win32" and host == "unix":
+        pytest.skip("clean.sh leaves ~/.zprofile alone on native Windows")
     uname, blocks = HOSTS[host]
     home = tmp_path / "home"
     left = {
@@ -277,25 +283,29 @@ def test_clean_keeps_every_byte_of_the_users_lines(
     assert _files(home) == left
 
 
-@pytest.mark.parametrize("host", ["unix"])
-def test_clean_keeps_the_link_and_the_mode(tmp_path: Path, host: str) -> None:
-    # given each file is a link (relative, as `ln -s` makes them) to another one
+@posix_only
+@pytest.mark.parametrize("host", HOSTS)
+def test_clean_keeps_the_links_and_the_mode(tmp_path: Path, host: str) -> None:
+    # given each file is a relative link to an absolute link to a private file
     uname, blocks = HOSTS[host]
     home = tmp_path / "home"
     left = {}
     for rel, name in blocks.items():
-        link, real = home / rel, home / "own dotfiles" / Path(rel).name
+        real = home / "own dotfiles" / Path(rel).name
+        absolute, relative = real.with_name(real.name + " link"), home / rel
         left[real] = _seed(real, ONE_BLOCK, name)
         real.chmod(0o640)
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(os.path.relpath(real, link.parent))
-        left[link] = left[real]
+        relative.parent.mkdir(parents=True, exist_ok=True)
+        absolute.symlink_to(real)
+        relative.symlink_to(os.path.relpath(absolute, relative.parent))
+        left[absolute] = left[relative] = left[real]
+    links = {path: path.is_symlink() for path in left}
 
     done = _clean(tmp_path, uname)
 
     assert done.returncode == 0, done.stderr
     assert _files(home) == left
-    assert all((home / rel).is_symlink() for rel in blocks)
+    assert {path: path.is_symlink() for path in left} == links
     assert {path.stat().st_mode & 0o777 for path in left} == {0o640}
 
 
@@ -312,7 +322,8 @@ FAILURES = {
 }
 
 
-@pytest.mark.parametrize("host", ["unix"])
+@posix_only
+@pytest.mark.parametrize("host", HOSTS)
 @pytest.mark.parametrize("failure", FAILURES)
 def test_a_failure_keeps_the_file_and_is_reported(
     tmp_path: Path, host: str, failure: str
@@ -339,7 +350,7 @@ def test_a_failure_keeps_the_file_and_is_reported(
     for path in files:
         path.chmod(0o600)
     assert {path: path.read_bytes() for path in files} == before
-    assert "block removed" not in done.stdout
+    assert "blocks removed" not in done.stdout
     assert done.returncode == 1, done.stderr
     for path in files:
         assert f"ERROR: {_label(home, path)}" in done.stderr
@@ -347,3 +358,65 @@ def test_a_failure_keeps_the_file_and_is_reported(
     assert not starship.exists()
     for path, names in beside.items():
         assert set(path.parent.iterdir()) - {home / ".config"} == set(names)
+
+
+MISE, STARSHIP = (
+    f"# >>> dotfiles managed block: {name} >>>"
+    for name in ("mise activate", "starship init")
+)
+
+
+@posix_only
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # Without the inner block, the outer one would seem to end after "own".
+        [MISE, "payload", STARSHIP, "payload", END, "own", END],
+        [STARSHIP, "payload", MISE, "payload", END, "own", END],
+        [STARSHIP, "payload", END, "own 1", MISE, "payload", "own 2"],
+        [MISE, "payload", "own 1", STARSHIP, "payload", END, "own 2"],
+    ],
+    ids=["starship-in-mise", "mise-in-starship", "mise-open-last", "mise-open-first"],
+)
+def test_one_unclear_block_keeps_its_file_and_the_others_are_cleaned(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    home = tmp_path / "home"
+    left = {home / PROFILE: _seed(home / PROFILE, lines, "")}
+    for rel, name in {
+        LEGACY_PROFILE: "mise activate",
+        ".gitconfig": "git aliases include",
+    }.items():
+        left[home / rel] = _seed(home / rel, ONE_BLOCK, name)
+    starship = home / ".config/starship.toml"
+    starship.parent.mkdir()
+    starship.touch()
+
+    done = _clean(tmp_path, "MINGW64_NT-10.0-26100")
+
+    assert _files(home) == left
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.count("==> WARNING:") == 1
+    assert str(home / PROFILE) in done.stderr
+
+
+# The sed of Git Bash reads text: it drops the CR before each newline, unless
+# --binary says otherwise. BSD sed has no such option.
+GIT_BASH_SED = """\
+if [ "$1" = --binary ]; then shift; exec /usr/bin/sed "$@"; fi
+/usr/bin/sed "$@" | tr -d '\\r'
+"""
+
+
+@posix_only
+def test_the_sed_of_git_bash_keeps_the_line_ends(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    left = {
+        home / rel: _seed(home / rel, ONE_BLOCK, name, "\r\n", "\r\n")
+        for rel, name in HOSTS["windows"][1].items()
+    }
+
+    done = _clean(tmp_path, "MINGW64_NT-10.0-26100", {"sed": GIT_BASH_SED})
+
+    assert done.returncode == 0, done.stderr
+    assert _files(home) == left

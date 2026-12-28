@@ -37,7 +37,8 @@ const psProfileFixture = `ps_profile_lib.sh
 resolve_ps_profile
 ps_profile_legacy
 legacy-blocks
-sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'
+# >>> dotfiles managed block: Jev launchers >>>
+remove_managed_blocks "$file" "its name" 'starship init' 'Jev launchers'
 `
 
 func TestPSProfileFacts(t *testing.T) {
@@ -47,12 +48,11 @@ func TestPSProfileFacts(t *testing.T) {
 	cases := []ruleCase{
 		{"no legacy sweep", edit(cleanScriptPath, "ps_profile_legacy", ""), "test_clean_also_sweeps_legacy_profile"},
 		{"no legacy warning", edit(psProfileFactsScript, "legacy-blocks", ""), "the profile reader finds the legacy profile too"},
-		{"missing Jev removal", edit(cleanScriptPath, "Jev launchers", "Jev"), "test_clean_removes_every_block_deploy_writes"},
+		{"missing Jev removal", edit(cleanScriptPath, " 'Jev launchers'", ""), "test_clean_removes_every_block_deploy_writes"},
 		{"empty written set", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "test_clean_removes_every_block_deploy_writes"},
-		{"untrimmed capture", edit(cleanScriptPath, "Jev launchers >>>", "Jev launchers  >>>"), "test_clean_removes_every_block_deploy_writes"},
-		{"Unicode strip and splitlines", edit(cleanScriptPath, "sed -i", "\u0085\u2003sed -i"), ""},
-		{"removed by the function", edit(cleanScriptPath, "sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'", `remove_managed_blocks "$f" "$f" 'starship init' 'Jev launchers'`), ""},
-		{"function without Jev", edit(cleanScriptPath, "sed -i '/# >>> dotfiles managed block: Jev launchers >>>/d'", `remove_managed_blocks "$f" "$f" 'starship init'`), "test_clean_removes_every_block_deploy_writes"},
+		{"untrimmed capture", edit(cleanScriptPath, "'Jev launchers'", "'Jev launchers '"), "test_clean_removes_every_block_deploy_writes"},
+		{"Unicode strip and splitlines", edit(cleanScriptPath, "remove_managed_blocks", "\u0085\u2003remove_managed_blocks"), ""},
+		{"removed by hand", edit(cleanScriptPath, "remove_managed_blocks", "sed -i"), "test_clean_removes_every_block_deploy_writes"},
 	}
 	for _, p := range []string{deployScriptPath, cleanScriptPath, psProfileFactsScript} {
 		cases = append(cases,

@@ -99,14 +99,10 @@ func profileBlockRemovals(files map[string]string) []string {
 	}
 	removed := map[string]bool{}
 	for _, line := range pySplitlines(files[cleanScriptPath]) {
-		var names [][]string
-		switch call := pyStrip(line); {
-		case strings.HasPrefix(call, "sed -i"):
-			names = profileBlockMarker.FindAllStringSubmatch(call, -1)
-		case strings.HasPrefix(call, "remove_managed_blocks "):
-			names = quotedName.FindAllStringSubmatch(call, -1)
+		if !strings.HasPrefix(pyStrip(line), "remove_managed_blocks ") {
+			continue
 		}
-		for _, m := range names {
+		for _, m := range quotedName.FindAllStringSubmatch(line, -1) {
 			removed[m[1]] = true
 		}
 	}
