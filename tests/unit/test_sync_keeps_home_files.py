@@ -579,6 +579,130 @@ def test_a_write_that_fails_half_way_leaves_the_old_file_and_no_scrap(
     assert "half" not in texts and "" not in texts
 
 
+def _killed_while_writing(target: Path, patch: pytest.MonkeyPatch) -> str:
+    """The name of what a run leaves beside a file when it is killed there. It is
+    the newest file of all."""
+
+    def half(source: Path, beside: Path) -> None:
+        os.utime(_write(beside, "half\n"), (4_100_000_000, 4_100_000_000))
+        raise KeyboardInterrupt
+
+    before = set(target.parent.iterdir())
+    with patch.context() as killed:
+        killed.setattr(shutil, "copy2", half)
+        killed.setattr(Path, "unlink", lambda *args, **options: None)
+        with pytest.raises(KeyboardInterrupt):
+            sync._sync_file(target, target)
+    [left] = set(target.parent.iterdir()) - before
+    return left.name
+
+
+@pytest.mark.parametrize("item", ["agents/pack/agent.md", "agents/pack/shared/part.md"])
+def test_what_a_killed_run_left_does_not_make_an_old_copy_win(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    item: str,
+) -> None:
+    # given: a newer version in dotfiles, and a run that was killed while it
+    # wrote into the folder of a home that is an import source
+    homes = [replace(gemini, directory=tmp_path / name) for name in ("One", "Two")]
+    homes[0].is_import_source = True
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    os.utime(_write(dotfiles / item, "newer\n"), (4_000_000_000, 4_000_000_000))
+    commit_all(dotfiles)
+    left = _killed_while_writing(tmp_path / "One" / item, monkeypatch)
+    pack = _files(dotfiles / "agents/pack")
+    capsys.readouterr()
+
+    # when
+    sync.preview_mode(dotfiles, agents=homes)
+    preview = capsys.readouterr().out
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    out = capsys.readouterr().out
+
+    # then: dotfiles wins in both homes, and preview and run agree
+    assert (
+        _files(dotfiles / "agents/pack") == pack == _files(tmp_path / "Two/agents/pack")
+    )
+    assert (tmp_path / "One" / item).read_text(encoding="utf-8") == "newer\n"
+    assert (
+        "[IMPORT]" not in preview and "Imported" not in out and "Updated (" not in out
+    )
+    assert left not in preview + out
+
+
+@pytest.mark.parametrize("import_only", [False, True], ids=["sync", "import only"])
+def test_what_a_killed_run_left_is_not_imported(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    import_only: bool,
+) -> None:
+    # given: two homes with a newer version of a folder, the second one newest,
+    # with a file of the user's whose name is like the one of a leftover
+    commit_all(dotfiles)
+    homes = [
+        replace(gemini, directory=tmp_path / name, is_import_source=True)
+        for name in ("One", "Two")
+    ]
+    lefts = set()
+    for number, home in enumerate(homes):
+        pack, changed_at = home.directory / "agents/pack", 4_000_000_000 + number
+        for name in ("agent.md", "shared/part.md", ".sync-notes"):
+            os.utime(_write(pack / name, f"{number}\n"), (changed_at, changed_at))
+    # and: leftovers in both, in dotfiles, and in a folder that the newest lacks
+    _write(tmp_path / "One/agents/pack/only/one.md", "one\n")
+    for place in ("One/agents/pack/only/one.md", "One/agents/pack/agent.md"):
+        lefts.add(_killed_while_writing(tmp_path / place, monkeypatch))
+    for place in ("Two/agents/pack/shared/part.md", "dotfiles/agents/pack/agent.md"):
+        lefts.add(_killed_while_writing(tmp_path / place, monkeypatch))
+    capsys.readouterr()
+
+    # when
+    if import_only:
+        sync.import_only_mode(dotfiles, homes, preview=True)
+        sync.import_only_mode(dotfiles, homes)
+    else:
+        sync.preview_mode(dotfiles, homes)
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+
+    # then: dotfiles has what the user wrote, and no more; nothing names the rest
+    names = ("agent.md", "shared/part.md", ".sync-notes")
+    assert _files(dotfiles / "agents/pack") == dict.fromkeys(names, "1\n")
+    out = capsys.readouterr().out
+    assert len(lefts) == 4 and not [left for left in lefts if left in out]
+    assert out.count("agents/pack/only/one.md [DELETE from dotfiles") == 2
+
+
+def test_what_a_killed_run_left_is_neither_copied_nor_named(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given: a synced home, and a leftover in the same folder of both sides
+    run("--yes", "g")
+    pack = _files(gemini.directory / "agents/pack")
+    lefts = {
+        _killed_while_writing(folder / "agents/pack/agent.md", monkeypatch)
+        for folder in (dotfiles, gemini.directory)
+    }
+    for modes in (["--orphans"], ["--preview", "--override"], ["--override"]):
+        out = run(*modes, "g")
+        assert not [left for left in lefts if left in out]
+        assert "--orphans" in modes or "already in sync" in out
+    _write(dotfiles / "agents/pack/agent.md", "newer\n")
+    run("--yes", "g")
+    after = _files(gemini.directory / "agents/pack")
+    kept = {name: text for name, text in after.items() if name not in lefts}
+    assert kept == pack | {"agent.md": "newer\n"} and len(after) <= len(pack) + 1
+
+
 @pytest.mark.parametrize(
     "name",
     ["../memo.md", "..", ".", "", ".hidden", "pack/agent.md", "/memo.md"]

@@ -490,6 +490,15 @@ def _get_additional_sources(
     return sorted(sources, key=lambda x: x.relative_path)
 
 
+# A file that _put still writes. A killed run leaves it, and it is no content
+UNFINISHED = re.compile(r"\.sync-[0-9a-f]{32}")
+
+
+def _children(folder: Path) -> list[Path]:
+    """What a folder holds, except what a killed run left there."""
+    return sorted(x for x in folder.iterdir() if not UNFINISHED.fullmatch(x.name))
+
+
 def _compare_files(source: Path, target: Path) -> bool:
     """Compare two files. Returns True if identical."""
     if not target.exists():
@@ -504,7 +513,8 @@ def _compare_directories(source: Path, target: Path) -> bool:
 
     dcmp = filecmp.dircmp(source, target)
 
-    if dcmp.left_only or dcmp.right_only or dcmp.funny_files:
+    only = [*dcmp.left_only, *dcmp.right_only]
+    if not all(UNFINISHED.fullmatch(name) for name in only) or dcmp.funny_files:
         return False
 
     # dircmp.diff_files compares SHALLOWLY (size + mtime stat signature): a
@@ -526,17 +536,7 @@ def _compare_directories(source: Path, target: Path) -> bool:
 
 def _get_newest_mtime(path: Path) -> float:
     """Get the newest modification time of any file in a path (recursively)."""
-    if path.is_file():
-        return path.stat().st_mtime
-    newest = 0.0
-    if not path.is_dir():
-        return newest
-    for child in path.iterdir():
-        if child.is_file():
-            newest = max(newest, child.stat().st_mtime)
-        elif child.is_dir():
-            newest = max(newest, _get_newest_mtime(child))
-    return newest
+    return max((file.stat().st_mtime for file in _files_in(path)), default=0.0)
 
 
 def _has_all(item: Path, copy: Path) -> bool:
@@ -545,14 +545,14 @@ def _has_all(item: Path, copy: Path) -> bool:
     if not item.is_dir():
         return _compare_files(item, copy)
     return copy.is_dir() and all(
-        _has_all(child, copy / child.name) for child in item.iterdir()
+        _has_all(child, copy / child.name) for child in _children(item)
     )
 
 
 def _written_over(item: Path, copy: Path) -> list[Path]:
     """The files in a home's copy of a folder that get another content."""
     if item.is_dir():
-        pairs = [(child, copy / child.name) for child in sorted(item.iterdir())]
+        pairs = [(child, copy / child.name) for child in _children(item)]
         return [path for pair in pairs for path in _written_over(*pair)]
     return [copy] if copy.exists() and not _compare_files(item, copy) else []
 
@@ -563,7 +563,7 @@ def _only_in_copy(item: Path, copy: Path) -> list[Path]:
     from the user's own."""
     found: list[Path] = []
     if item.is_dir() and copy.is_dir():
-        for child in sorted(copy.iterdir()):
+        for child in _children(copy):
             twin = item / child.name
             found += _only_in_copy(twin, child) if twin.exists() else [child]
     return found
@@ -734,7 +734,7 @@ def _sync_file(source: Path, target: Path) -> None:
 def _sync_directory(source: Path, target: Path) -> None:
     """Copy what a folder holds over the home's; what only the home has stays."""
     target.mkdir(parents=True, exist_ok=True)
-    for child in source.iterdir():
+    for child in _children(source):
         copy = _sync_directory if child.is_dir() else _sync_file
         copy(child, target / child.name)
     shutil.copystat(source, target)
@@ -1779,8 +1779,9 @@ def _not_plain(root: Path, path: Path, like: Path | None = None) -> dict[Path, s
 
 def _files_in(place: Path) -> list[Path]:
     """The file at a place, or all in the folder there; the place is plain."""
-    files = place.rglob("*") if place.is_dir() else [place]
-    return sorted(path for path in files if path.is_file())
+    if place.is_dir():
+        return [path for child in _children(place) for path in _files_in(child)]
+    return [place] if place.is_file() else []
 
 
 def _not_writable(place: Path) -> dict[Path, str]:
@@ -2254,7 +2255,11 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
             action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
             if action.dotfiles_dest.exists():
                 shutil.rmtree(action.dotfiles_dest)
-            shutil.copytree(action.source_path, action.dotfiles_dest)
+            shutil.copytree(
+                action.source_path,
+                action.dotfiles_dest,
+                ignore=lambda _, names: [*filter(UNFINISHED.fullmatch, names)],
+            )
         else:
             _sync_file(action.source_path, action.dotfiles_dest)
 
