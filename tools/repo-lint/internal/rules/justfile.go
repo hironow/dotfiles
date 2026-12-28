@@ -38,7 +38,7 @@ type goToolCheck struct {
 }
 
 func newGoTools() []goToolCheck {
-	const inModule = `^(?:\(cd "\$dir" && )?(?:GOOS="\$goos" )?(?:mise exec \S+ -- )?`
+	const inModule = `^@?(?:\(cd "\$dir" && )?(?:GOOS="\$goos" )?(?:mise exec \S+ -- )?`
 	return []goToolCheck{
 		{"go-lint", "golangci-lint run", pyRegexp(inModule + `golangci-lint\s+run(?: [^;&|]*)?$`)},
 		{"go-fmt", "golangci-lint fmt", pyRegexp(inModule + `golangci-lint\s+fmt(?: [^;&|]*)?$`)},
@@ -64,6 +64,7 @@ func dependsOn(header, recipe string) bool {
 // runsLeg reports whether one of the commands starts with the leg, and only
 // arguments follow. In any other place (a string, behind another command) the
 // leg may not run, and `|| true` or just's - prefix hides its failure.
+// Not seen: a script without `set -e`, or a just variable or shell that hides it.
 func runsLeg(commands []string, leg string) bool {
 	return slices.ContainsFunc(commands, regexp.MustCompile(`^@?`+regexp.QuoteMeta(leg)+`(?: [^;&|]*)?$`).MatchString)
 }

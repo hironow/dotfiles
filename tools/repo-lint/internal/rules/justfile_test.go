@@ -143,6 +143,10 @@ func TestJustfileGateLegs(t *testing.T) {
 		"rttm-check names its type check":        edit(j, "rttm-check: rttm-lint rttm-typecheck", "rttm-check: rttm-lint\n    @just rttm-typecheck"),
 		"a comment behind a leg":                 edit(j, "    just js-lint\n", "    just js-lint # oxlint\n"),
 		"a comment in a script ends at its line": edit(j, "go-fmt:\n", "[script]\ngo-fmt:\n    # each module \\\n"),
+		"the Go recipes are quiet": func(in Inputs) {
+			edit(j, "    golangci-lint fmt ./...", "    @golangci-lint fmt ./...")(in)
+			edit(j, "    golangci-lint run ./...", "    @golangci-lint run ./...")(in)
+		},
 		"the Go recipes visit each module": func(in Inputs) {
 			const visit = `    (cd "$dir" && mise exec aqua:golangci/golangci-lint -- golangci-lint fmt --config "$config" ./...)`
 			edit(j, "    golangci-lint fmt ./...", visit)(in)
