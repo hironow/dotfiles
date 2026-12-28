@@ -153,7 +153,7 @@ func scanStaged(tokens tokenscan.Tokens) (tokenscan.Result, error) {
 		return tokenscan.Result{}, err
 	}
 	change := tokenscan.StagedChange{Names: string(names), Numstat: string(numstat), Diff: diff}
-	return tokens.Staged(change, os.Getenv("DOTFILES_ALLOW_BINARY") == "1"), nil
+	return tokens.Staged(change, os.Getenv("DOTFILES_ALLOW_BINARY") == "1")
 }
 
 func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) {
@@ -178,7 +178,7 @@ func scanBranch(base string, tokens tokenscan.Tokens) (tokenscan.Result, error) 
 	if err != nil {
 		return tokenscan.Result{}, err
 	}
-	return tokens.Branch(changes, messages), nil
+	return tokens.Branch(changes, messages)
 }
 
 // branchBase is the commit to scan from. A named base must exist: a typo must

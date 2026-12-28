@@ -219,6 +219,38 @@ func TestBranchReadsLinesThatLookLikeGitsOwn(t *testing.T) {
 	expect(t, 1, ":\n  - commit "+head(t)+`, file "a.md": 1`+"\n  - commit "+added+`, file "a.md": 1`+"\nThe", "branch")
 }
 
+// The scan stops at a line that it does not know, so it has to know all that a
+// clean branch can print.
+func TestBranchKnowsEveryKindOfChange(t *testing.T) {
+	repository(t)
+	declare(t, secret)
+	long := strings.Repeat("a line\n", 20)
+	commit(t, "moved.md", long, "chore: base")
+	commit(t, "gone.md", "x\n", "chore: base")
+	command(t, "checkout", "-q", "-b", "feat")
+	object := command(t, "rev-parse", "HEAD:gone.md")
+	change := func(message string, args ...string) {
+		t.Helper()
+		command(t, args...)
+		command(t, "commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message)
+	}
+	change("feat: executable", "update-index", "--chmod=+x", "gone.md")
+	change("feat: a link", "update-index", "--cacheinfo", "120000,"+object+",gone.md")
+	change("feat: a submodule in its place", "update-index", "--cacheinfo", "160000,"+command(t, "rev-parse", "HEAD")+",gone.md")
+	change("feat: the next commit of the submodule", "update-index", "--cacheinfo", "160000,"+command(t, "rev-parse", "HEAD")+",gone.md")
+	change("feat: gone", "rm", "-q", "--cached", "gone.md")
+	command(t, "mv", "moved.md", "new name.md")
+	commit(t, "new name.md", long+"more\n", "feat: moved and changed")
+	commit(t, "new name.md", "all\nof it\nnew", "feat: written again")
+	commit(t, "empty.md", "", "feat: an empty file")
+	commit(t, "logo.bin", "\x00\x01\r\n\xff", "feat: a binary")
+	commit(t, "logo.bin", "\x00\x02\n\n\n", "feat: another binary")
+	commit(t, "名前 'x'.md", "\r\n\n\f\n", "feat: a name")
+	change("", "rm", "-q", "-r", ".")
+	change("", "status")
+	expect(t, 0, "OK -- branch", "branch")
+}
+
 // The scan asks for one form of the diff, whatever the user set.
 func TestBranchDoesNotDependOnTheGitConfig(t *testing.T) {
 	repository(t)

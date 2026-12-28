@@ -109,6 +109,21 @@ func TestBranchReadsAMergeAndTheCommitsBehindIt(t *testing.T) {
 	}
 }
 
+// Git names a file in conflict without a diff. Nothing of it is staged yet.
+func TestStagedReadsTheIndexDuringAConflict(t *testing.T) {
+	root := repository(t)
+	declare(t, secret)
+	command(t, "checkout", "-q", "-b", "feat")
+	commit(t, "README.md", "ours\n", "feat: ours")
+	command(t, "checkout", "-q", "main")
+	commit(t, "README.md", "theirs\n", "chore: theirs")
+	command(t, "checkout", "-q", "feat")
+	merge(t, root, "main")
+	expect(t, 0, "OK -- staged", "staged")
+	stage(t, "a.md", secret+"\n")
+	expect(t, 1, "staged added line a.md:1 matches", "staged")
+}
+
 func TestBranchReadsAMergeOfThreeParents(t *testing.T) {
 	root := repository(t)
 	for _, name := range []string{"one", "two", "feat"} {

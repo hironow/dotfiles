@@ -90,9 +90,9 @@ func diffOf(path, hunks string) string {
 
 func staged(t *testing.T, c StagedChange, allowBinary bool, want Result) {
 	t.Helper()
-	got := tokens.Staged(c, allowBinary)
-	if !slices.Equal(got.Refused, want.Refused) || !slices.Equal(got.Findings, want.Findings) {
-		t.Errorf("Staged(%+v) =\n%q\nwant\n%q", c, got, want)
+	got, err := tokens.Staged(c, allowBinary)
+	if err != nil || !slices.Equal(got.Refused, want.Refused) || !slices.Equal(got.Findings, want.Findings) {
+		t.Errorf("Staged(%+v) =\n%q, %v\nwant\n%q", c, got, err, want)
 	}
 }
 
@@ -122,7 +122,7 @@ func TestStagedScansEveryAddedLine(t *testing.T) {
 		{"after a form feed, a lone CR and a line separator", diffOf("a.md", "@@ -0,0 +1,3 @@\n+x\falpha-secret\n+x\ralpha-secret\n+x\u2028alpha-secret\n"), []string{
 			"staged added line a.md:1 matches forbidden token #1", "staged added line a.md:2 matches forbidden token #1", "staged added line a.md:3 matches forbidden token #1",
 		}},
-		{"a path with a space", "--- a/a b.md\t\n+++ b/a b.md\t\n@@ -0,0 +1 @@\n+alpha-secret\n", []string{"staged added line a b.md:1 matches forbidden token #1"}},
+		{"a path with a space", "diff --git a/a b.md b/a b.md\n--- a/a b.md\t\n+++ b/a b.md\t\n@@ -0,0 +1 @@\n+alpha-secret\n", []string{"staged added line a b.md:1 matches forbidden token #1"}},
 		{"a path that holds a token", diffOf("x/Alpha-Secret/n.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), []string{"staged added line x/<redacted>/n.md:1 matches forbidden token #1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { staged(t, StagedChange{Diff: c.diff}, false, Result{Findings: c.want}) })
@@ -224,6 +224,7 @@ func TestMessageScansWhatGitRecords(t *testing.T) {
 
 func TestBranchCountsPerCommitAndFile(t *testing.T) {
 	const first, second = "0123456789abcdef", "fedcba9876543210"
+	const one, two = first + "\nclean\n\x00", second + "\nclean\n\x00"
 	raw := func(status, names string) string { return ":100644 100644 aaaa bbbb " + status + "\t" + names + "\n" }
 	for _, c := range []struct {
 		name, changes, messages string
@@ -234,45 +235,94 @@ func TestBranchCountsPerCommitAndFile(t *testing.T) {
 			"lines of one file in two commits",
 			"commit " + first + "\n\n" + raw("M", "b.md") + "\n" + diffOf("b.md", "@@ -0,0 +1,3 @@\n+alpha-secret 999888777\n+x\n+alpha-secret\n@@ -8,0 +12 @@\n+alpha-secret\n") +
 				"\ncommit " + second + "\n\n" + raw("M", "b.md") + "\n" + diffOf("b.md", "@@ -0,0 +1 @@\n+alpha-secret\n"),
-			"",
+			one + two,
 			[]string{`commit 0123456789ab, file "b.md": 3`, `commit fedcba987654, file "b.md": 1`},
 		},
 		{
 			"a line that looks like the next commit",
 			"commit " + first + "\n\n" + diffOf("b.md", "@@ -0,0 +1,2 @@\n+commit "+second+"\n+alpha-secret\n"),
-			"",
+			one,
 			[]string{`commit 0123456789ab, file "b.md": 1`},
 		},
 		{
 			"names", "commit " + first + "\n\n" + raw("A", "x/alpha-secret") + raw("R100", "alpha-secret\tnew.md") + raw("R100", "old.md\tto-alpha-secret.md") + raw("D", "alpha-secret.md") + raw("M", `"tab\\talpha-secret"`),
-			"",
+			one,
 			[]string{`commit 0123456789ab, file "x/<redacted>": 1`, `commit 0123456789ab, file "<redacted>": 2`},
 		},
 		{
 			"a quoted name", "commit " + first + "\n\n" + "+++ \"b/a\\tb.md\"\n@@ -0,0 +1 @@\n+alpha-secret\n",
-			"",
+			one,
 			[]string{`commit 0123456789ab, file "a\tb.md": 1`},
 		},
 		{
 			"a merge: only what no parent has",
 			"commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + raw("A", "alpha-secret/new.md") + raw("A", "alpha-secret/theirs.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n@@ -4,0 +6,2 @@\n+alpha-secret\n+alpha-secret\n") +
 				"\ncommit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + raw("A", "alpha-secret/new.md") + "\n" + diffOf("m.md", "@@ -1,2 +2,0 @@\n-alpha-secret\n-x\n@@ -3,0 +4 @@\n+alpha-secret\n@@ -5,0 +7 @@\n+alpha-secret\n\\ No newline at end of file\n"),
-			"",
+			one,
 			[]string{`commit 0123456789ab, file "<redacted>/new.md": 1`, `commit 0123456789ab, file "m.md": 1`},
 		},
-		{"a merge that one parent already has", "commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), "", nil},
-		{"the parents of a merge do not count for the next commit", "commit " + first + " aaaa bbbb\n\ncommit " + second + "\n\n" + raw("A", "alpha-secret"), "", []string{`commit fedcba987654, file "<redacted>": 1`}},
+		{"a merge that one parent already has", "commit " + first + " aaaa bbbb\n\n" + raw("M", "m.md") + "\n" + diffOf("m.md", "@@ -0,0 +1 @@\n+alpha-secret\n"), one, nil},
+		{"the parents of a merge do not count for the next commit", "commit " + first + " aaaa bbbb\n\ncommit " + second + "\n\n" + raw("A", "alpha-secret"), one + two, []string{`commit fedcba987654, file "<redacted>": 1`}},
 		{
-			"messages", "", first + "\nfeat: x\n\nalpha-secret\n999888777\n\x00" + second + "\n# alpha-secret\n\x00" + "1111111111111111\nclean\n\x00",
+			"messages", "commit " + first + "\ncommit " + second + " aaaa\ncommit 1111111111111111 \n", first + "\nfeat: x\n\nalpha-secret\n999888777\n\x00" + second + "\n# alpha-secret\n\x00" + "1111111111111111\nclean\n\x00",
 			[]string{"commit 0123456789ab, message: 2", "commit fedcba987654, message: 1"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := tokens.Branch(c.changes, c.messages); !slices.Equal(got.Findings, c.want) || got.Refused != nil {
-				t.Errorf("Branch = %q, want %q", got, c.want)
+			if got, err := tokens.Branch(c.changes, c.messages); err != nil || !slices.Equal(got.Findings, c.want) || got.Refused != nil {
+				t.Errorf("Branch = %q, %v, want %q", got, err, c.want)
 			}
 		})
 	}
+}
+
+// To skip a line that cannot be read would make a part of the diff look clean.
+func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
+	const id, header = "0123456789abcdef", "commit 0123456789abcdef\n\n"
+	for name, diff := range map[string]string{
+		"a header of a hunk that is no number": diffOf("alpha", "@@ -1 +x @@\n+y\n"),
+		"a count below zero":                   diffOf("alpha", "@@ -1 +1,-1 @@\n+y\n"),
+		"a combined hunk":                      diffOf("alpha", "@@@ -1 -1 +1 @@@\n++y\n"),
+		"a hunk without a file":                "diff --git a/alpha b/alpha\nindex 1..2 100644\n@@ -0,0 +1 @@\n+y\n",
+		"a line without a sign":                diffOf("alpha", "@@ -0,0 +1 @@\nalpha\n"),
+		"an added line outside a hunk":         diffOf("alpha", "+y\n"),
+		"a colour":                             "\x1b[1mdiff --git a/alpha b/alpha\x1b[m\n",
+		"another form of a commit":             "commit " + id + " (alpha)\n",
+		"a file without a status":              ":100644 100644 aaaa bbbb\talpha\n",
+		"a file without a name":                ":100644 100644 aaaa bbbb M\n",
+		"another combined file":                "::100644 100644 100644 aaaa bbbb cccc MM\talpha\n",
+		"a file of a commit without content":   header + "diff --git a/alpha b/alpha\nindex 1..2 100644\nBinary files a/alpha and b/alpha differ\n",
+		"a cut end":                            diffOf("alpha", "@@ -0,0 +1 @@\n+y\n") + "comm",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := tokens.Branch(diff, "")
+			if err == nil || !strings.Contains(err.Error(), "cannot read line ") || strings.Contains(err.Error(), "alpha") {
+				t.Errorf("Branch = %q, %v, want an error without the text", got, err)
+			}
+		})
+	}
+	if got, err := tokens.Staged(StagedChange{Diff: diffOf("alpha", "@@ -1 +x @@\n+y\n")}, false); err == nil || strings.Contains(err.Error(), "alpha") {
+		t.Errorf("Staged = %q, %v, want an error without the text", got, err)
+	}
+	for name, logs := range map[string][2]string{
+		"no changes of a commit": {header, id + "\nx\n\x00fedcba9876543210\ny\n\x00"},
+		"no message of a commit": {header + "\ncommit fedcba9876543210\n", id + "\nx\n\x00"},
+		"other commits":          {header, "fedcba9876543210\nx\n\x00"},
+	} {
+		if got, err := tokens.Branch(logs[0], logs[1]); err == nil || !strings.Contains(err.Error(), "do not hold the same commits") {
+			t.Errorf("%s: Branch = %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestEveryHeaderOfADiffIsKnown(t *testing.T) {
+	mode := "diff --git a/x b/x\nold mode 100644\nnew mode 100755\n"
+	moved := "diff --git a/x b/y\nsimilarity index 90%\nrename from x\nrename to y\nindex 1..2 100644\n--- a/x\n+++ b/y\n@@ -1 +1 @@ x\n-a\n+alpha-secret\n"
+	copied := "diff --git a/x b/z\nsimilarity index 100%\ncopy from x\ncopy to z\n"
+	rewritten := "diff --git a/x b/x\ndissimilarity index 90%\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+	added := "diff --git a/n b/n\nnew file mode 100644\nindex 0..2\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+b\n"
+	index := mode + moved + copied + rewritten + added + "diff --git a/b.bin b/b.bin\nindex 1..2 100644\nBinary files a/b.bin and b/b.bin differ\n* Unmerged path both.md\n"
+	staged(t, StagedChange{Diff: index}, false, Result{Findings: []string{"staged added line y:1 matches forbidden token #1"}})
 }
 
 func TestFileScansEveryLine(t *testing.T) {

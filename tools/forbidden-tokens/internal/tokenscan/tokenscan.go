@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"iter"
 	"path"
 	"regexp"
 	"slices"
@@ -155,7 +154,7 @@ type StagedChange struct {
 
 // Staged scans the paths and the added lines, and refuses a path whose content
 // nobody can review.
-func (t Tokens) Staged(c StagedChange, allowBinary bool) Result {
+func (t Tokens) Staged(c StagedChange, allowBinary bool) (Result, error) {
 	var out Result
 	refuse := func(path, why string) {
 		out.Refused = append(out.Refused, fmt.Sprintf("refusing to stage '%s': %s", t.redact(path), why))
@@ -171,8 +170,14 @@ func (t Tokens) Staged(c StagedChange, allowBinary bool) Result {
 			refuse(name, "git reports it as binary, so its content cannot be scanned for tokens (set DOTFILES_ALLOW_BINARY=1 to override deliberately).")
 		}
 	}
-	out.Findings = append(out.Findings, t.addedLines("staged", c.Diff)...)
-	return out
+	added, _, err := additions(c.Diff)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, line := range added {
+		out.Findings = append(out.Findings, t.find(fmt.Sprintf("staged added line %s:%d", t.redact(line.file), line.number), line.text)...)
+	}
+	return out, nil
 }
 
 // records splits what git ends with NUL.
@@ -221,18 +226,6 @@ func binaries(numstat string) []string {
 	return out
 }
 
-// addedLines scans the added lines of a diff.
-func (t Tokens) addedLines(source, diff string) []string {
-	var out []string
-	for line := range additions(diff) {
-		if len(t.matches(line.text)) == 0 {
-			continue
-		}
-		out = append(out, t.find(fmt.Sprintf("%s added line %s:%d", source, t.redact(line.file), line.number), line.text)...)
-	}
-	return out
-}
-
 // addition is one line that a diff adds, or, with the number 0, the name of a
 // file that it adds, changes or renames.
 type addition struct {
@@ -247,52 +240,62 @@ type addition struct {
 // with a line "commit ID PARENT..." before the diff with each parent. The first
 // character says what a line of a hunk is: a sign, also before a text that
 // looks like a header ("+++ x"). The next header starts with another one, so
-// the number of lines in the header of a hunk is not needed.
-func additions(diff string) iter.Seq[addition] {
-	hunk := regexp.MustCompile(`^@@ -[\d,]+ \+(\d+)(?:,\d+)? @@`)
-	return func(yield func(addition) bool) {
-		at := addition{parents: 1}
-		inHunk := false
-		for line := range strings.Lines(diff) {
-			if inHunk && strings.ContainsRune("+- \\\n", rune(line[0])) {
-				if line[0] == '+' {
-					at.text = line[1:]
-					if !yield(at) {
-						return
-					}
-				}
-				if line[0] == '+' || line[0] == ' ' {
-					at.number++
-				}
-				continue
+// the number of lines in the header of a hunk is not needed. The ids are those
+// of every commit in the log.
+//
+// A line that is none of these is an error, never skipped: what follows it
+// would go unread. The error does not show the line.
+func additions(diff string) ([]addition, map[string]bool, error) {
+	commit := regexp.MustCompile(`^commit ([0-9a-f]+) ?((?:[0-9a-f]+ ?)*)\n$`)
+	// The mode and the id before and after, the status, and for a rename the old name first.
+	file := regexp.MustCompile(`^:\d+ \d+ [0-9a-f]+ [0-9a-f]+ ([A-Z])\d*\t(?:[^\t]+\t)?([^\t]+)\n$`)
+	hunk := regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+	header := regexp.MustCompile(`^(?:\n|diff --git |index |(?:old|new|new file|deleted file) mode |(?:dis)?similarity index |(?:rename|copy) (?:from|to) |--- )`)
+	// Only the diff of the index has these: a binary, which Staged refuses, and a file in conflict.
+	contentless := regexp.MustCompile(`^(?:Binary files |\* Unmerged path )`)
+
+	var out []addition
+	ids := map[string]bool{}
+	at := addition{parents: 1}
+	inHunk, read := false, 0
+	for line := range strings.Lines(diff) {
+		read++
+		if inHunk && strings.ContainsRune(`+- \`, rune(line[0])) {
+			if line[0] == '+' {
+				at.text = line[1:]
+				out = append(out, at)
 			}
-			inHunk = false
-			if ids, ok := strings.CutPrefix(line, "commit "); ok {
-				id, parents, _ := strings.Cut(strings.TrimSpace(ids), " ")
-				at.commit, at.parents = id, max(1, len(strings.Fields(parents)))
-			} else if name, ok := changedFile(line); ok {
-				if !yield(addition{commit: at.commit, parents: at.parents, file: name, text: name}) {
-					return
-				}
-			} else if name, ok := strings.CutPrefix(line, "+++ "); ok {
-				at.file = strings.TrimPrefix(unquoted(strings.TrimSpace(name)), "b/")
-			} else if m := hunk.FindStringSubmatch(line); m != nil {
-				inHunk = true
-				at.number, _ = strconv.Atoi(m[1])
+			if line[0] == '+' || line[0] == ' ' {
+				at.number++
 			}
+			continue
+		}
+		inHunk = false
+		if m := commit.FindStringSubmatch(line); m != nil {
+			at = addition{commit: m[1], parents: max(1, len(strings.Fields(m[2])))}
+			ids[at.commit] = true
+		} else if m := file.FindStringSubmatch(line); m != nil {
+			if name := unquoted(m[2]); m[1] != "D" {
+				out = append(out, addition{commit: at.commit, parents: at.parents, file: name, text: name})
+			}
+		} else if name, ok := strings.CutPrefix(line, "+++ "); ok {
+			at.file = strings.TrimPrefix(unquoted(strings.TrimSpace(name)), "b/")
+		} else if m := hunk.FindStringSubmatch(line); m != nil && at.file != "" {
+			inHunk = true
+			at.number, _ = strconv.Atoi(m[1])
+		} else if header.MatchString(line) || at.commit == "" && contentless.MatchString(line) {
+			if strings.HasPrefix(line, "diff ") {
+				at.file = ""
+			}
+		} else {
+			where := ""
+			if at.commit != "" {
+				where = fmt.Sprintf(" (commit %.12s)", at.commit)
+			}
+			return nil, nil, fmt.Errorf("cannot read line %d of git's diff%s, so the scan is not complete", read, where)
 		}
 	}
-}
-
-// changedFile is the file that a line of `git log --raw` names, unless the
-// commit deletes it. A rename has the old name before the new one.
-func changedFile(line string) (string, bool) {
-	fields := strings.Split(strings.TrimSpace(line), "\t")
-	status := fields[0][strings.LastIndex(fields[0], " ")+1:]
-	if !strings.HasPrefix(line, ":") || strings.HasPrefix(status, "D") {
-		return "", false
-	}
-	return unquoted(fields[len(fields)-1]), true
+	return out, ids, nil
 }
 
 // unquoted is a name without the quotes that git puts around one with a
@@ -332,12 +335,14 @@ func (t Tokens) lines(label, text string) []string {
 	return out
 }
 
+var errOtherCommits = errors.New("the log of the changes and the log of the messages do not hold the same commits, so the scan is not complete")
+
 // Branch scans what every commit of a branch adds, and every message in it. A
 // finding is a commit, a file or the message, and how often it matches: this
 // report goes into the public log of a CI run. changes is what additions reads.
 // Each record of messages is a commit id, a line end and the message, and ends
 // in NUL.
-func (t Tokens) Branch(changes, messages string) Result {
+func (t Tokens) Branch(changes, messages string) (Result, error) {
 	var places []string
 	matches := map[string]int{}
 	note := func(place string) {
@@ -348,7 +353,11 @@ func (t Tokens) Branch(changes, messages string) Result {
 	}
 	// A merge is compared with each parent. Only what no parent has is new.
 	seen := map[addition]int{}
-	for added := range additions(changes) {
+	added, ids, err := additions(changes)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, added := range added {
 		if len(t.matches(added.text)) == 0 {
 			continue
 		}
@@ -356,8 +365,15 @@ func (t Tokens) Branch(changes, messages string) Result {
 			note(fmt.Sprintf("commit %.12s, file %q", added.commit, t.redact(added.file)))
 		}
 	}
-	for _, record := range records(messages) {
+	recorded := records(messages)
+	if len(recorded) != len(ids) {
+		return Result{}, errOtherCommits
+	}
+	for _, record := range recorded {
 		id, message, _ := strings.Cut(record, "\n")
+		if !ids[id] {
+			return Result{}, errOtherCommits
+		}
 		for line := range strings.Lines(message) {
 			if len(t.matches(line)) > 0 {
 				note(fmt.Sprintf("commit %.12s, message", id))
@@ -368,7 +384,7 @@ func (t Tokens) Branch(changes, messages string) Result {
 	for _, place := range places {
 		out.Findings = append(out.Findings, fmt.Sprintf("%s: %d", place, matches[place]))
 	}
-	return out
+	return out, nil
 }
 
 // File scans a whole text, such as the body of a pull request.
