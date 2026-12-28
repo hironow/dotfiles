@@ -1,5 +1,6 @@
 """A sync leaves alone what a home's user put there (#886)."""
 
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from _committed import commit_all
 from _symlinks import requires_symlinks
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -334,7 +336,8 @@ def test_a_home_may_itself_be_behind_a_link(
 
 
 def _snapshot(root: Path) -> dict[str, str]:
-    """All that is below a folder: a file's text, where a link leads, or the kind."""
+    """All that is below a folder, but for a repository's own files: a file's
+    text, where a link leads, or the kind."""
 
     def held(path: Path) -> str:
         if path.is_symlink():
@@ -344,7 +347,8 @@ def _snapshot(root: Path) -> dict[str, str]:
             return path.read_text(encoding="utf-8") if readable else "unreadable"
         return "folder" if path.is_dir() else "special"
 
-    return {str(path): held(path) for path in sorted(root.rglob("*"))}
+    paths = [path for path in sorted(root.rglob("*")) if ".git" not in path.parts]
+    return {str(path): held(path) for path in paths}
 
 
 def _spoil(place: Path, how: str, away: Path, patch: pytest.MonkeyPatch) -> str:
@@ -377,7 +381,9 @@ GIVEN += ["agents/pack/agent.md", "agents/pack/shared", "commands", "docs"]
 GIVEN += ["docs/agents", "docs/agents/guide.md"]
 OTHERS = ["agents/pack/own.md", "agents/retired.md", "docs/agents/retired.md"]
 IMPORTED = ["agents/new.md", "agents/new/more.md", "agents/pack/agent.md"]
-WRITTEN = ["agents/pack/shared", sync.MANIFEST_FILE]  # in dotfiles, by an import
+SOURCES = ["ROOT_AGENTS.md", "ROOT_CLAUDE.md", "ROOT_AGENTS_docs_agents_guide.md"]
+SOURCES += ["agents", "agents/reviewer.md", "agents/pack/agent.md"]
+SOURCES += ["agents/pack/shared", "agents/linked.md", sync.MANIFEST_FILE]
 posix_user = pytest.mark.skipif(
     os.name == "nt" or os.geteuid() == 0, reason="needs POSIX, and not root"
 )
@@ -387,13 +393,17 @@ CASES = [
         for home, places in (
             ("Two", GIVEN + OTHERS),
             ("One", IMPORTED),
-            ("dotfiles", WRITTEN),
+            ("dotfiles", SOURCES),
         )
         for place in places
     ],
     *[("Two", place, "other kind") for place in GIVEN],
     *[("Two", place, "junction") for place in ("agents", "agents/pack/shared")],
     *[("One", place, "junction") for place in ("agents", "agents/new")],
+    ("dotfiles", "agents", "other kind"),
+    ("dotfiles", "agents/pack/shared", "junction"),
+    pytest.param("dotfiles", "agents/pack/agent.md", "fifo", marks=posix_user),
+    pytest.param("dotfiles", "agents/pack/shared", "no permission", marks=posix_user),
     *[
         pytest.param("Two", place, how, marks=posix_user)
         for place in ("agents", "agents/reviewer.md")
@@ -452,6 +462,88 @@ def test_one_place_that_is_not_plain_stops_the_run_before_any_change(
     assert after == before and said == [said[0]] * 4
     [line] = [line for line in said[0].splitlines() if "⛔" in line]
     assert f"{bad}: {reason}" in line
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../memo.md", "..", ".", "", ".hidden", "pack/agent.md", "/memo.md"]
+    + ["C:memo.md", "pack\\agent.md"],
+)
+def test_a_manifest_name_that_is_no_plain_child_name_stops_every_run(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
+    _write(gemini.directory / "memo.md", "mine\n")
+    _write(gemini.directory / "agents/.hidden", "mine\n")
+    manifest = dotfiles / sync.MANIFEST_FILE
+    items = {"agents": ["reviewer.md", name], "commands": []}
+    _write(manifest, json.dumps({"version": 1, "items": items}))
+    _write(dotfiles / "agents/reviewer.md", "newer\n")
+    before = _snapshot(tmp_path)
+    capsys.readouterr()
+    for run in (
+        sync.preview_mode,
+        partial(sync.sync_mode, auto_yes=True),
+        sync.import_only_mode,
+        sync.orphans_mode,
+    ):
+        with pytest.raises(SystemExit) as stopped:
+            run(dotfiles, agents=[gemini])
+        assert stopped.value.code == 1
+        [line] = [x for x in capsys.readouterr().out.splitlines() if "⛔" in x]
+        assert str(manifest) in line and repr(name) in line
+    assert _snapshot(tmp_path) == before
+
+
+@posix_user
+@pytest.mark.parametrize("no_manifest", [False, True])
+def test_a_manifest_that_cannot_be_written_stops_the_run(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    no_manifest: bool,
+) -> None:
+    place = dotfiles if no_manifest else _write(dotfiles / sync.MANIFEST_FILE, "{}")
+    place.chmod(0o555 if no_manifest else 0o444)
+    try:
+        for run in (sync.preview_mode, partial(sync.sync_mode, auto_yes=True)):
+            with pytest.raises(SystemExit) as stopped:
+                run(dotfiles, agents=[gemini])
+            assert stopped.value.code == 1
+            assert f"⛔ {place}: " in capsys.readouterr().out
+    finally:
+        place.chmod(0o755)  # so that pytest can delete it
+    assert not gemini.directory.exists()
+
+
+@pytest.mark.parametrize("item", ["agents/new", "agents/pack"])
+def test_homes_that_clash_only_after_the_import_stop_the_run_before_it(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    item: str,
+) -> None:
+    # given: one home brings a folder, in an item that is new or newer than the
+    # one in dotfiles, and another home has a file with its name
+    commit_all(dotfiles)
+    part = _write(tmp_path / "One" / item / "extra/part.md", "part\n")
+    os.utime(part, (4_000_000_000, 4_000_000_000))
+    clash = _write(tmp_path / "Two" / item / "extra", "mine\n")
+    homes = [replace(gemini, directory=tmp_path / name) for name in ("One", "Two")]
+    homes[0].is_import_source = True
+    before = _snapshot(tmp_path)
+    for run in (sync.preview_mode, partial(sync.sync_mode, auto_yes=True)):
+        with pytest.raises(SystemExit) as stopped:
+            run(dotfiles, agents=homes)
+        assert stopped.value.code == 1
+        out = capsys.readouterr().out
+        assert f"⛔ {clash}: a file where sync needs a folder" in out
+    assert _snapshot(tmp_path) == before
 
 
 @requires_symlinks

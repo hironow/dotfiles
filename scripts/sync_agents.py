@@ -38,7 +38,7 @@ from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Literal
 
@@ -1753,18 +1753,70 @@ def _not_plain(root: Path, path: Path, like: Path | None = None) -> dict[Path, s
     return found
 
 
+def _files_in(place: Path) -> list[Path]:
+    """The file at a place, or all in the folder there; the place is plain."""
+    files = place.rglob("*") if place.is_dir() else [place]
+    return sorted(path for path in files if path.is_file())
+
+
+def _not_writable(place: Path) -> dict[Path, str]:
+    """The files at a place that a run could not write over."""
+    return {
+        path: "a file that cannot be written"
+        for path in _files_in(place)
+        if not os.access(path, os.W_OK)
+    }
+
+
+def _is_child_name(name: object) -> bool:
+    """Whether an entry of the manifest names one thing right in a folder, on
+    every OS. Sync gives no hidden one, so none can be there."""
+    return (
+        isinstance(name, str)
+        and name[:1] not in ("", ".")
+        and PureWindowsPath(name).name == name
+    )
+
+
+def _dotfiles_not_plain(dotfiles_dir: Path, agents: list[AgentTarget]) -> dict:
+    """All that is not plain of what dotfiles gives or takes: behind a link is
+    the content of a file outside, which would reach every home."""
+    if reason := _unlike(_kind(dotfiles_dir.resolve()), FOLDER):
+        return {dotfiles_dir: reason}
+    base, manifest_file = dotfiles_dir / BASE_FILE, dotfiles_dir / MANIFEST_FILE
+    if found := _not_plain(dotfiles_dir, manifest_file, base):
+        return found
+    found = _not_writable(manifest_file)
+    items = _load_manifest(dotfiles_dir).items
+    names = [name for folder in items.values() for name in folder]
+    if wrong := [repr(name) for name in names if not _is_child_name(name)]:
+        found[manifest_file] = f"it names {', '.join(wrong)}, which no folder can hold"
+    for folder in (dotfiles_dir / name for name in SYNC_DIRECTORIES):
+        found |= _way_down(dotfiles_dir, folder) or _not_plain(dotfiles_dir, folder)
+    layers = [
+        path
+        for agent in agents
+        for path in _settings_layer_paths(dotfiles_dir, agent, platform.system())
+        if dotfiles_dir in path.parents
+    ]
+    sources = [base, dotfiles_dir / OVERLAY_FILE, *dotfiles_dir.glob("ROOT_AGENTS_*")]
+    for source in [*sources, dotfiles_dir / HOOK_SETTINGS_FRAGMENT, *layers]:
+        found |= _not_plain(dotfiles_dir, source)
+    return found
+
+
 def _places_not_plain(
     dotfiles_dir: Path, agents: list[AgentTarget], *, override: bool, import_only: bool
 ) -> dict[Path, str]:
     """All that is not plain where a run would import from, write or delete.
     What a home has beside those places is its own, and is not looked at. The
     home itself may be reached through a link."""
-    base = dotfiles_dir / BASE_FILE
-    found = _not_plain(dotfiles_dir, dotfiles_dir / MANIFEST_FILE, base)
-    manifest = _SyncManifest() if found else _load_manifest(dotfiles_dir)
-    # What dotfiles gives, or will give after the import
-    given = {item.relative_path: item for item in _get_additional_sources(dotfiles_dir)}
-    homes, held = [], []
+    if found := _dotfiles_not_plain(dotfiles_dir, agents):
+        return found  # what the homes need is not known then
+    manifest = _load_manifest(dotfiles_dir)
+    given = _get_additional_sources(dotfiles_dir)
+    sources = {item.relative_path: item.source for item in given}
+    homes = []
     for agent in agents:
         home = agent.directory
         try:
@@ -1783,35 +1835,55 @@ def _places_not_plain(
             if blocked := _way_down(home, home / folder):
                 found |= blocked
                 continue
-            children = (home / folder).iterdir() if (home / folder).exists() else ()
-            for child in children:
-                name = f"{folder}/{child.name}"
-                if child.name.startswith("."):
+            # What sync gave once, and all that it imports or deletes
+            names = set(manifest.items.get(folder, [])) if folder in synced else set()
+            imported = import_only or agent.is_import_source
+            if (home / folder).exists() and (folder in others or imported or override):
+                names |= {child.name for child in (home / folder).iterdir()}
+            for name in names:
+                path = home / folder / name
+                if name.startswith(".") or (
+                    folder == "hooks" and _is_third_party_hook(path)
+                ):
                     continue
-                if folder in synced and (import_only or agent.is_import_source):
-                    given.setdefault(name, _SyncItem(child, name, child.is_dir()))
-                    found |= _not_plain(dotfiles_dir, dotfiles_dir / name)
-                gone = folder in others or child.name in manifest.items.get(folder, [])
-                held.append((home, child, name, gone or override))
-    for home, child, name, deleted in held:
-        if name in given:
-            found |= _not_plain(home, child, given[name].source)
-        elif deleted and not (
-            name.startswith("hooks/") and _is_third_party_hook(child)
-        ):
-            found |= _not_plain(home, child)
+                found |= _not_plain(home, path, sources.get(f"{folder}/{name}"))
+        if import_only:
+            continue
+        found |= _items_not_plain(dotfiles_dir, agent, given)
+        for path in _merged_files(agent):
+            found |= _not_plain(home, path, dotfiles_dir / BASE_FILE)
+            if _kind(path) == FILE:
+                found |= _not_writable(path)
+    if found:
+        return found
+    # What the import brings is known only when all of it is plain
+    importing = [agent for agent in homes if import_only or agent.is_import_source]
+    brought = _brought(_plan_imports(dotfiles_dir, importing, manifest))
+    for name in brought:
+        if (dotfiles_dir / name).exists():
+            found |= _not_writable(dotfiles_dir / name)
     for agent in [] if import_only else homes:
-        home = agent.directory
-        for item in _items_for(dotfiles_dir, agent, list(given.values())):
-            found |= _not_plain(home, home / item.relative_path, item.source)
-        merged = ["settings.json", SETTINGS_STATE_FILE] if agent.receives_hooks else []
-        if agent.receives_codex_hooks:
-            merged.append("hooks.json")
-        for path in (home / name for name in merged):
-            found |= _not_plain(home, path, base)
-            if _kind(path) == FILE and not os.access(path, os.W_OK):
-                found[path] = "a file that cannot be written"
+        found |= _items_not_plain(dotfiles_dir, agent, list(brought.values()))
     return found
+
+
+def _items_not_plain(
+    dotfiles_dir: Path, agent: AgentTarget, additional: list[_SyncItem]
+) -> dict[Path, str]:
+    """All that is not plain where these items go in a home."""
+    found: dict[Path, str] = {}
+    for item in _items_for(dotfiles_dir, agent, additional):
+        target = agent.directory / item.relative_path
+        found |= _not_plain(agent.directory, target, item.source)
+    return found
+
+
+def _merged_files(agent: AgentTarget) -> list[Path]:
+    """The home's own files that sync writes its part into."""
+    names = ["settings.json", SETTINGS_STATE_FILE] if agent.receives_hooks else []
+    if agent.receives_codex_hooks:
+        names.append("hooks.json")
+    return [agent.directory / name for name in names]
 
 
 def _stop_unless_plain(
@@ -1831,10 +1903,10 @@ def _stop_unless_plain(
     )
     if found:
         print("❌ Error: Nothing was changed. Sync touches only plain files and")
-        print("   folders of the kind that dotfiles has there, and these are not:")
+        print("   folders of the kind that dotfiles has there, and it stops at:")
         for path in sorted(found):
             print(f"  ⛔ {path}: {found[path]}")
-        print("   Move them away (what a link leads to stays) and sync again.")
+        print("   Put them right (what a link leads to stays) and sync again.")
         sys.exit(1)
 
 
@@ -1985,6 +2057,18 @@ def _plan_imports(
         }
         plans.append(plan)
     return plans
+
+
+def _brought(plans: list[_ImportPlan]) -> dict[str, _SyncItem]:
+    """What dotfiles will hold after these imports, by relative path."""
+    return {
+        action.relative_path: _SyncItem(
+            action.source_path, action.relative_path, action.is_directory
+        )
+        for plan in plans
+        for action in plan.items
+        if action.status == "import"
+    }
 
 
 def _build_import_plan(
@@ -2269,18 +2353,14 @@ def _preview_files(
     manifest = _load_manifest(dotfiles_dir)
 
     # Phase 1: Import preview (only from selected import sources)
-    imports: dict[str, _SyncItem] = {}
     import_sources = [a for a in agents if a.is_import_source]
-    for import_plan in _plan_imports(dotfiles_dir, import_sources, manifest):
+    import_plans = _plan_imports(dotfiles_dir, import_sources, manifest)
+    imports = _brought(import_plans)
+    for import_plan in import_plans:
         if import_plan.items:
             home = import_plan.agent
             print(f"\n⬅️  Import from {home.name}: {home.directory}")
             _print_import_plan(import_plan, verbose=True)
-        for item in import_plan.items:
-            if item.status == "import":
-                imports[item.relative_path] = _SyncItem(
-                    item.source_path, item.relative_path, item.is_directory
-                )
 
     # Phase 2-3: Forward sync + deletion + orphan preview
     plans = _plan_agents(

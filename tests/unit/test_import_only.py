@@ -10,9 +10,11 @@ Tests that:
 
 import os
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
+from _committed import commit_all
 from _symlinks import requires_symlinks
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -133,9 +135,50 @@ def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
     assert texts == {"dotfiles": f"{winner}\n", "home": f"{winner}\n"}
 
 
+def _newer_edit(workspace: dict[str, Path], item: str) -> list[AgentTarget]:
+    """A home that is an import source and has a newer version of a file, which
+    dotfiles has committed."""
+    dotfiles, home, _ = workspace.values()
+    for path, text in ((dotfiles / item, "old\n"), (home / item, "edit\n")):
+        path.parent.mkdir(parents=True)
+        path.write_text(text, encoding="utf-8")
+    os.utime(home / item, (4_000_000_000, 4_000_000_000))
+    commit_all(dotfiles)
+    return [AgentTarget(home, name="A", key="a", is_import_source=True)]
+
+
+RUNS = {
+    "sync": partial(sync_mode, auto_yes=True),
+    "preview": preview_mode,
+    "import": import_only_mode,
+    "import preview": partial(import_only_mode, preview=True),
+}
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs POSIX, and not root"
+)
+@pytest.mark.parametrize("item", ["agents/rule.md", "agents/rule/agent.md"])
+@pytest.mark.parametrize("mode", RUNS)
+def test_a_file_that_an_import_cannot_write_over_stops_the_run(
+    workspace: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    item: str,
+    mode: str,
+) -> None:
+    agents = _newer_edit(workspace, item)
+    old = workspace["dotfiles"] / item
+    old.chmod(0o444)
+    with pytest.raises(SystemExit) as stopped:
+        RUNS[mode](workspace["dotfiles"], agents=agents)
+    assert stopped.value.code == 1
+    assert f"⛔ {old}: a file that cannot be written" in capsys.readouterr().out
+    assert old.read_text(encoding="utf-8") == "old\n"
+
+
 @requires_symlinks
 @pytest.mark.parametrize("link", ["agents", "agents/kit", "agents/kit/more.md"])
-@pytest.mark.parametrize("mode", ["sync", "preview", "import", "import preview"])
+@pytest.mark.parametrize("mode", RUNS)
 def test_a_symlink_stops_the_import_and_no_edit_is_lost(
     workspace: dict[str, Path],
     tmp_path: Path,
@@ -160,12 +203,7 @@ def test_a_symlink_stops_the_import_and_no_edit_is_lost(
 
     # when
     with pytest.raises(SystemExit) as stopped:
-        if mode == "sync":
-            sync_mode(dotfiles, auto_yes=True, agents=agents)
-        elif mode == "preview":
-            preview_mode(dotfiles, agents=agents)
-        else:
-            import_only_mode(dotfiles, agents=agents, preview=mode != "import")
+        RUNS[mode](dotfiles, agents=agents)
 
     # then
     assert stopped.value.code == 1

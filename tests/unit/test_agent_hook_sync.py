@@ -2276,6 +2276,31 @@ def test_a_link_in_a_wired_home_stops_the_run_before_agent_hook_is_asked(
     assert source.calls == [] and not roots.data.exists() and not roots.state.exists()
 
 
+@pytest.mark.parametrize(
+    "layer",
+    [
+        sync.HOOK_SETTINGS_FRAGMENT,
+        sync.SHARED_SETTINGS_FRAGMENT,
+        f"{sync.PROFILE_SETTINGS_DIR}/claude.json",
+    ],
+)
+def test_a_link_among_the_settings_that_dotfiles_gives_stops_the_run(
+    workspace: tuple, capsys: pytest.CaptureFixture[str], layer: str
+) -> None:
+    dotfiles, agent, roots, source = workspace
+    outside = dotfiles.parent / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    link = dotfiles / layer
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(outside)
+    with pytest.raises(SystemExit):
+        sync_of(workspace, capsys)
+    assert f"{link}: a symlink" in capsys.readouterr().out
+    assert source.calls == [] and not agent.directory.exists()
+    assert not roots.state.exists()
+
+
 def test_a_link_to_a_third_partys_hook_stops_no_run(
     workspace: tuple, capsys: pytest.CaptureFixture[str]
 ) -> None:
