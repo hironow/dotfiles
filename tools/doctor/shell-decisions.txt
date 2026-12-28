@@ -174,10 +174,10 @@ leftovers.go	pruner.carryOut	err == nil && code != 0	branch	A command that ran a
 leftovers.go	pruner.carryOut	if err == nil && code != 0	nesting	A command that ran and failed has an exit code and no error; both mean that the copy is still there.
 leftovers.go	pruner.carryOut	len(removal.Command) > 0	branch	Carries out what the core decided: the command it named, or the paths.
 leftovers.go	pruner.npmGlobals	found.Problem != ""	branch	The core could not name the folder of the node versions, so nothing may be removed.
-leftovers.go	pruner.npmGlobals	if place != ""	nesting	The core said that this copy is not mise's, and where it is; the person reads it.
+leftovers.go	pruner.npmGlobals	if removal.Remark != ""	nesting	The core said why this copy is left; the person reads it.
 leftovers.go	pruner.npmGlobals	len(found.Copies) > 0	branch	Shims change only when a copy was there.
-leftovers.go	pruner.npmGlobals	npmrogue.Elsewhere(installs, parts)	pingpong	The core found the copies first; where the links on the way to a copy lead is read for those only, and the core judges it.
-leftovers.go	pruner.npmGlobals	place != ""	branch	The core said that this copy is not mise's, and where it is; the person reads it.
+leftovers.go	pruner.npmGlobals	removal.Remark != ""	branch	The core said why this copy is left; the person reads it.
+leftovers.go	pruner.npmGlobals	rogue.Removal(installs, p.parts(installs, rogue))	pingpong	The core found the copies first; what the disk has of a copy is read for those only, and the core judges it.
 leftovers.go	pruner.parts	if p.stands(path.Join(installs, name))	nesting	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
 leftovers.go	pruner.parts	p.stands(path.Join(installs, name))	branch	The core names the folders and the starters that a copy can have; only the disk knows which ones are there.
 leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.

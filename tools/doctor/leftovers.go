@@ -96,15 +96,13 @@ func (p pruner) npmGlobals() int {
 	installs := cmp.Or(filepath.ToSlash(p.target(found.Installs)), found.Installs)
 	remaining := 0
 	for _, rogue := range found.Copies {
-		parts := p.parts(installs, rogue)
-		if place := npmrogue.Elsewhere(installs, parts); place != "" {
+		removal := rogue.Removal(installs, p.parts(installs, rogue))
+		if removal.Remark != "" {
 			remaining++
-			p.say("left %s in node %s: a link leads to %s, which is not mise's -- "+
-				"remove it there with what installed it, or take the link away, and run this again",
-				rogue.Package, rogue.Node, place)
+			p.say("%s", removal.Remark)
 			continue
 		}
-		if err := p.removeCopy(installs, rogue, parts); err != nil {
+		if err := p.removeCopy(installs, rogue, removal.Names); err != nil {
 			remaining++
 			p.say("could NOT remove %s from node %s (%v) -- close it and run this again", rogue.Package, rogue.Node, err)
 			continue
@@ -152,11 +150,11 @@ func (p pruner) direct(installs, name string) string {
 	return p.part(installs, name).Direct(installs)
 }
 
-func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, parts []npmrogue.Part) error {
+func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, names []string) error {
 	folders := rogue.Folders()
 	var failed error
-	for _, part := range parts {
-		failed = errors.Join(failed, p.removal.RemoveBelow(installs, p.direct(installs, part.Name)))
+	for _, name := range names {
+		failed = errors.Join(failed, p.removal.RemoveBelow(installs, name))
 	}
 	for _, folder := range folders {
 		scope := path.Dir(folder)

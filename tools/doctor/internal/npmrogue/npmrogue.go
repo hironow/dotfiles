@@ -129,16 +129,26 @@ type Part struct {
 
 func (p Part) real() string { return path.Join(p.Folder, path.Base(p.Name)) }
 
-// Elsewhere is where the first part is that a link keeps outside the folder of
-// the node versions, or nothing when there is none. What is there is not
-// mise's, so a prune leaves the whole copy.
-func Elsewhere(installs string, parts []Part) string {
+// Removal is what a prune does with a copy: it takes away these names, which
+// have no link on the way, or it leaves the whole copy and says why.
+type Removal struct {
+	Names  []string
+	Remark string
+}
+
+// Removal leaves a copy when a link keeps a part of it outside the folder of
+// the node versions. What is there is not mise's.
+func (c Copy) Removal(installs string, parts []Part) Removal {
+	var names []string
 	for _, part := range parts {
 		if part.Folder != "" && !strings.HasPrefix(part.real(), installs+"/") {
-			return part.real()
+			return Removal{Remark: fmt.Sprintf("left %s in node %s: a link leads to %s, which is not mise's -- "+
+				"remove it there with what installed it, or take the link away, and run this again",
+				c.Package, c.Node, part.real())}
 		}
+		names = append(names, part.Direct(installs))
 	}
-	return ""
+	return Removal{Names: names}
 }
 
 // Direct is the name of the part without a link on the way to it. A part that

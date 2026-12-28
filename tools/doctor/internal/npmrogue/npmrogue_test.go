@@ -105,9 +105,10 @@ func TestACopyIsThereWhenOneOfItsTwoFoldersIs(t *testing.T) {
 	}
 }
 
-func TestAPartIsElsewhereOnlyWhenItIsKnownToBeOutsideTheFolder(t *testing.T) {
+func TestACopyIsLeftWhenAPartIsKnownToBeOutsideTheFolder(t *testing.T) {
 	t.Parallel()
 	const installs = "/m/installs/node"
+	codex := candidates([]string{"20"})[0]
 	inside := Part{Name: "24/bin/codex", Folder: installs + "/24/bin"}
 	cases := []struct {
 		name              string
@@ -123,15 +124,22 @@ func TestAPartIsElsewhereOnlyWhenItIsKnownToBeOutsideTheFolder(t *testing.T) {
 		{"nobody knows where", Part{Name: "20/bin/codex"}, "", "20/bin/codex"},
 	}
 	for _, c := range cases {
-		if got := Elsewhere(installs, []Part{inside, c.part, inside}); got != c.elsewhere {
-			t.Errorf("%s: Elsewhere() = %q, want %q", c.name, got, c.elsewhere)
-		}
 		if got := c.part.Direct(installs); got != c.direct {
 			t.Errorf("%s: Direct() = %q, want %q", c.name, got, c.direct)
 		}
+		got := codex.Removal(installs, []Part{inside, c.part, inside})
+		if c.elsewhere == "" {
+			if want := []string{"24/bin/codex", c.direct, "24/bin/codex"}; got.Remark != "" || !slices.Equal(got.Names, want) {
+				t.Errorf("%s: Removal() = %+v, want %q", c.name, got, want)
+			}
+			continue
+		}
+		if want := "left @openai/codex in node 20: a link leads to " + c.elsewhere + ","; got.Names != nil || !strings.HasPrefix(got.Remark, want) {
+			t.Errorf("%s: Removal() = %+v, want %q", c.name, got, want)
+		}
 	}
-	if got := Elsewhere(installs, nil); got != "" {
-		t.Errorf("Elsewhere() of no part = %q", got)
+	if got := codex.Removal(installs, nil); got.Names != nil || got.Remark != "" {
+		t.Errorf("Removal() without a part = %+v", got)
 	}
 }
 
