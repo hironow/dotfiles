@@ -9,8 +9,10 @@
 package npmrogue
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -42,6 +44,27 @@ func NodeInstalls(where machine.Answer) (string, error) {
 		return "", fmt.Errorf("`mise where node` answered %q, which is no node version of mise", version)
 	}
 	return installs, nil
+}
+
+// Node is a name in the folder of the node versions, and the folder it leads
+// to, or nothing when that cannot be followed.
+type Node struct {
+	Name   string
+	Folder string
+}
+
+// Versions leaves out the other names of a node version: mise links `24` and
+// `latest` to `24.1.0`. A version goes by the name of its own folder, and one
+// that is linked from elsewhere by its first name.
+func Versions(nodes []Node) []string {
+	names := map[string]string{}
+	for _, node := range nodes {
+		folder := cmp.Or(node.Folder, node.Name)
+		if _, known := names[folder]; !known || node.Name == path.Base(folder) {
+			names[folder] = node.Name
+		}
+	}
+	return slices.Sorted(maps.Values(names))
 }
 
 // Places are the folders of every copy that could be there, below the folder

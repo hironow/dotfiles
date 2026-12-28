@@ -25,7 +25,7 @@ func (d *doctor) npmRogue() npmrogue.Found {
 	if err != nil {
 		return npmrogue.Found{Problem: err.Error()}
 	}
-	nodes, err := d.files.ListDir(installs)
+	nodes, err := d.nodeVersions(installs)
 	if err != nil {
 		return npmrogue.Found{Problem: err.Error()}
 	}
@@ -33,6 +33,20 @@ func (d *doctor) npmRogue() npmrogue.Found {
 		return !d.exists(path.Join(installs, place))
 	})
 	return npmrogue.Found{Installs: installs, Copies: npmrogue.CopiesAt(nodes, there)}
+}
+
+// nodeVersions are the node versions in the folder where mise keeps them.
+func (d *doctor) nodeVersions(installs string) ([]string, error) {
+	names, err := d.files.ListDir(installs)
+	if err != nil {
+		return nil, err
+	}
+	nodes := make([]npmrogue.Node, 0, len(names))
+	for _, name := range names {
+		folder := filepath.ToSlash(d.target(path.Join(installs, name)))
+		nodes = append(nodes, npmrogue.Node{Name: name, Folder: folder})
+	}
+	return npmrogue.Versions(nodes), nil
 }
 
 // pythonRetired asks every tool that may have brought a retired copy.

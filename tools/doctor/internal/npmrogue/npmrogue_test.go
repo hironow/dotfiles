@@ -32,6 +32,24 @@ func TestTheFolderOfTheNodeVersionsComesFromWhatMiseSaid(t *testing.T) {
 	}
 }
 
+func TestANodeVersionCountsOnceByTheNameOfItsFolder(t *testing.T) {
+	t.Parallel()
+	const installs = "/m/installs/node/"
+	got := Versions([]Node{
+		{Name: "18", Folder: "/opt/node"},
+		{Name: "18.1", Folder: "/opt/node"},
+		{Name: "22.9.0", Folder: installs + "22.9.0"},
+		{Name: "24", Folder: installs + "24.1.0"},
+		{Name: "24.1.0", Folder: installs + "24.1.0"},
+		{Name: "gone"},
+		{Name: "latest", Folder: installs + "24.1.0"},
+		{Name: "lost"},
+	})
+	if want := []string{"18", "22.9.0", "24.1.0", "gone", "lost"}; !slices.Equal(got, want) {
+		t.Errorf("Versions() = %q, want %q", got, want)
+	}
+}
+
 func TestEveryManagedCLIIsLookedForInEveryNodeVersionAndBothLayouts(t *testing.T) {
 	t.Parallel()
 	copies := candidates([]string{"24.15.0", "26.15.1"})

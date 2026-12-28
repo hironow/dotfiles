@@ -77,6 +77,22 @@ func TestANpmCopyIsFoundInBothLayouts(t *testing.T) {
 	}
 }
 
+func TestACopyCountsOnceWhateverNamesItsNodeVersionHas(t *testing.T) {
+	t.Parallel()
+	r := roguesOnBothSystems()
+	for _, alias := range []string{"24", "24.15", "latest"} {
+		r.files.Link(nodes+alias, nodes+"24.15.0")
+	}
+	want := []string{"22.9.0:@anthropic-ai/claude-code:claude", "24.15.0:@openai/codex:codex"}
+	if got := r.npmRogue().Sweep(); !slices.Equal(got.Findings, want) || got.Unanswered != nil {
+		t.Errorf("sweep = %+v, want %q", got, want)
+	}
+	if exit := r.npmGlobals(); exit != 0 || !strings.HasSuffix(r.out.String(), "2 removed, 0 still there\n") {
+		t.Errorf("prune = %d, %q", exit, r.out)
+	}
+	r.has(t, nodes+"latest/node_modules/@openai/codex", false)
+}
+
 func TestANodeFolderThatCannotBeFoundIsNotACleanMachine(t *testing.T) {
 	t.Parallel()
 	cases := map[string]fake.Reply{
