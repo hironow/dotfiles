@@ -1,6 +1,7 @@
 // Command forbidden-tokens keeps locally declared tokens out of this public
 // repository. The list lives outside it: ~/.config/dotfiles/forbidden-tokens,
-// or the file that $DOTFILES_FORBIDDEN_TOKENS names.
+// the file that $DOTFILES_FORBIDDEN_TOKENS names, or, for a host without the
+// file, the text in $DOTFILES_FORBIDDEN_TOKENS_TEXT.
 //
 // Without a list it finds nothing and passes, so it is no secret scanner for
 // CI. The commit hooks and `just ci` pass --require-list and --min-tokens,
@@ -66,12 +67,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	list, tokens, err := loadList(stderr)
+	source, tokens, err := loadList(stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: %v\n", err)
 		return 2
 	}
-	if refusal := gate.Refusal(list, tokens); refusal != "" {
+	if refusal := gate.Refusal(source, tokens); refusal != "" {
 		fmt.Fprintf(stderr, "check-forbidden-tokens: FAILED -- %s\n", refusal)
 		return 1
 	}
@@ -86,38 +87,58 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if len(tokens) == 0 {
-		fmt.Fprintln(stdout, "check-forbidden-tokens: no forbidden token loaded ($DOTFILES_FORBIDDEN_TOKENS, or dotfiles/forbidden-tokens in $XDG_CONFIG_HOME or ~/.config); token scan skipped.")
+		fmt.Fprintln(stdout, "check-forbidden-tokens: no forbidden token loaded ($DOTFILES_FORBIDDEN_TOKENS, $DOTFILES_FORBIDDEN_TOKENS_TEXT, or dotfiles/forbidden-tokens in $XDG_CONFIG_HOME or ~/.config); token scan skipped.")
 		return 0
 	}
 	fmt.Fprintf(stdout, "check-forbidden-tokens: OK -- %s scan clean against %d forbidden token(s).\n", mode, len(tokens))
 	return 0
 }
 
-// loadList reads the first list that exists. It returns the path it read, or
-// "" when there is none.
+// loadList reads the first list that exists. It returns the name of its source,
+// or "" when there is none.
 func loadList(stderr io.Writer) (string, tokenscan.Tokens, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", nil, err
 	}
-	for _, list := range tokenscan.ListPaths(os.Getenv("DOTFILES_FORBIDDEN_TOKENS"), os.Getenv("XDG_CONFIG_HOME"), home) {
-		text, err := os.ReadFile(list) //nolint:gosec // G703: the operator names their own list; only its tokens are read.
+	text, hasText := os.LookupEnv("DOTFILES_FORBIDDEN_TOKENS_TEXT")
+	for _, source := range tokenscan.Sources(tokenscan.Settings{
+		File: os.Getenv("DOTFILES_FORBIDDEN_TOKENS"), Text: text, HasText: hasText, XDGConfig: os.Getenv("XDG_CONFIG_HOME"), Home: home,
+	}) {
+		text, err := readSource(source, stderr)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return "", nil, err
-		}
-		info, err := os.Stat(list) //nolint:gosec // G703: the same list, for its mode.
-		if err != nil {
-			return "", nil, err
-		}
-		if warning := tokenscan.PermissionWarning(runtime.GOOS, list, uint32(info.Mode().Perm())); warning != "" {
-			fmt.Fprintf(stderr, "check-forbidden-tokens: %s\n", warning)
-		}
-		return list, tokenscan.ParseTokens(string(text)), nil
+		return source.Name, tokenscan.ParseTokens(text), err
 	}
 	return "", nil, nil
+}
+
+func readSource(source tokenscan.Source, stderr io.Writer) (string, error) {
+	if source.Path == "" {
+		return source.Text, nil
+	}
+	text, err := os.ReadFile(source.Path)
+	if err != nil {
+		return "", withoutPath(source.Name, err)
+	}
+	info, err := os.Stat(source.Path)
+	if err != nil {
+		return "", withoutPath(source.Name, err)
+	}
+	if warning := tokenscan.PermissionWarning(runtime.GOOS, source.Name, uint32(info.Mode().Perm())); warning != "" {
+		fmt.Fprintf(stderr, "check-forbidden-tokens: %s\n", warning)
+	}
+	return string(text), nil
+}
+
+// withoutPath names the source of the list in place of the path, which is the
+// list itself when somebody put the text into the variable for the path.
+func withoutPath(name string, err error) error {
+	if failed, ok := errors.AsType[*os.PathError](err); ok {
+		err = failed.Err
+	}
+	return fmt.Errorf("cannot read the list of forbidden tokens (%s): %w", name, err)
 }
 
 func scan(mode, base string, files []string, tokens tokenscan.Tokens) (tokenscan.Result, error) {

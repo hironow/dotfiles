@@ -44,15 +44,33 @@ func ParseTokens(text string) Tokens {
 	return out
 }
 
-// ListPaths is where the list may be, best first. The list stays outside the
+// Settings is what the environment says about the list.
+type Settings struct {
+	File      string // $DOTFILES_FORBIDDEN_TOKENS
+	Text      string // $DOTFILES_FORBIDDEN_TOKENS_TEXT
+	HasText   bool   // that variable is set, perhaps to nothing
+	XDGConfig string
+	Home      string
+}
+
+// Source is a place where the list may be: a file, or without a Path the Text
+// itself. A message shows the Name only, since the value of a variable can be
+// the list, also of the wrong variable.
+type Source struct{ Name, Path, Text string }
+
+// Sources is where the list may be, best first. The list stays outside the
 // repository: to track it would publish what it protects.
-func ListPaths(explicit, xdgConfig, home string) []string {
-	if explicit != "" {
-		return []string{explicit}
+func Sources(s Settings) []Source {
+	const file = "/dotfiles/forbidden-tokens"
+	switch {
+	case s.File != "":
+		return []Source{{Name: "$DOTFILES_FORBIDDEN_TOKENS", Path: s.File}}
+	case s.HasText:
+		return []Source{{Name: "$DOTFILES_FORBIDDEN_TOKENS_TEXT", Text: s.Text}}
 	}
-	out := []string{home + "/.config/dotfiles/forbidden-tokens"}
-	if xdgConfig != "" {
-		out = append([]string{xdgConfig + "/dotfiles/forbidden-tokens"}, out...)
+	out := []Source{{Name: "~/.config" + file, Path: s.Home + "/.config" + file}}
+	if s.XDGConfig != "" {
+		out = append([]Source{{Name: "$XDG_CONFIG_HOME" + file, Path: s.XDGConfig + file}}, out...)
 	}
 	return out
 }
@@ -73,13 +91,18 @@ type Gate struct {
 	MinTokens   int
 }
 
-// Refusal is why the gate stops the scan, or "".
-func (g Gate) Refusal(list string, tokens Tokens) string {
+// Refusal is why the gate stops the scan, or "". The source is the name of the
+// one that was read, or "" when there was none.
+func (g Gate) Refusal(source string, tokens Tokens) string {
 	switch {
-	case g.RequireList && len(tokens) == 0:
-		return fmt.Sprintf("--require-list was given and no forbidden token loaded (list: %s). Point $DOTFILES_FORBIDDEN_TOKENS at the list, or drop --require-list to allow the skip.", list)
+	case !g.RequireList && len(tokens) >= g.MinTokens:
+		return ""
+	case source == "":
+		return "there is no list of forbidden tokens. Set $DOTFILES_FORBIDDEN_TOKENS to the path of the list, or $DOTFILES_FORBIDDEN_TOKENS_TEXT to its text, or put it at ~/.config/dotfiles/forbidden-tokens."
+	case len(tokens) == 0:
+		return fmt.Sprintf("the list of forbidden tokens is empty (%s). It needs one token per line; a line that starts with # is a comment.", source)
 	case len(tokens) < g.MinTokens:
-		return fmt.Sprintf("--min-tokens %d was given and the list holds %d. An entry was dropped, or the floor is stale; neither may pass silently.", g.MinTokens, len(tokens))
+		return fmt.Sprintf("the list of forbidden tokens has %d entries, and at least %d are required (%s). Put back what is missing; lower --min-tokens only when an entry was taken out on purpose.", len(tokens), g.MinTokens, source)
 	}
 	return ""
 }

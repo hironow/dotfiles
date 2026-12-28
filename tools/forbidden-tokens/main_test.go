@@ -25,8 +25,8 @@ func repository(t *testing.T) string {
 	} {
 		t.Setenv(name, value)
 	}
-	// Inside a commit hook, git sets these for the real repository.
-	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_EDITOR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+	// Inside a commit hook, git sets most of these for the real repository.
+	for _, name := range []string{"DOTFILES_FORBIDDEN_TOKENS_TEXT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_EDITOR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
@@ -377,9 +377,9 @@ func TestTheListIsFoundAndHeldToTheGate(t *testing.T) {
 	repository(t)
 	stage(t, "a.md", secret+"\n")
 	expect(t, 0, "token scan skipped", "staged")
-	expect(t, 1, "--require-list", "staged", "--require-list")
+	expect(t, 1, "there is no list", "staged", "--require-list")
 	t.Setenv("DOTFILES_FORBIDDEN_TOKENS", filepath.Join(t.TempDir(), "typo"))
-	expect(t, 1, "--require-list", "tree", "--require-list")
+	expect(t, 1, "there is no list", "tree", "--require-list")
 	t.Setenv("DOTFILES_FORBIDDEN_TOKENS", "")
 
 	home, err := os.UserHomeDir()
@@ -388,7 +388,7 @@ func TestTheListIsFoundAndHeldToTheGate(t *testing.T) {
 	}
 	write(t, filepath.Join(home, ".config", "dotfiles", "forbidden-tokens"), secret+"\n")
 	expect(t, 1, "a.md:1 matches", "staged", "--require-list", "--min-tokens", "1")
-	expect(t, 1, "the list holds 1", "staged", "--require-list", "--min-tokens", "2")
+	expect(t, 1, "has 1 entries, and at least 2", "staged", "--require-list", "--min-tokens", "2")
 
 	xdg := t.TempDir()
 	write(t, filepath.Join(xdg, "dotfiles", "forbidden-tokens"), "another\n")
@@ -396,6 +396,33 @@ func TestTheListIsFoundAndHeldToTheGate(t *testing.T) {
 	expect(t, 0, "OK", "staged", "--require-list")
 	t.Setenv("DOTFILES_FORBIDDEN_TOKENS", t.TempDir())
 	expect(t, 2, "check-forbidden-tokens: ", "staged")
+}
+
+// A host without the file, such as a CI runner, gets the list as a text. No
+// message shows it, also when it is in the variable for the path by mistake.
+func TestTheListCanBeTheTextOfAVariable(t *testing.T) {
+	repository(t)
+	stage(t, "a.md", secret+"\n")
+	t.Setenv("DOTFILES_FORBIDDEN_TOKENS_TEXT", "# synthetic\r\n"+secret+"\r\nanother\r\n")
+	expect(t, 1, "a.md:1 matches", "staged", "--require-list", "--min-tokens", "2")
+	expect(t, 1, "has 2 entries, and at least 3 are required ($DOTFILES_FORBIDDEN_TOKENS_TEXT)", "staged", "--require-list", "--min-tokens", "3")
+
+	declare(t, "another")
+	expect(t, 0, "OK", "staged", "--require-list")
+	t.Setenv("DOTFILES_FORBIDDEN_TOKENS", "")
+	t.Setenv("DOTFILES_FORBIDDEN_TOKENS_TEXT", "")
+	expect(t, 1, "is empty ($DOTFILES_FORBIDDEN_TOKENS_TEXT)", "staged", "--require-list", "--min-tokens", "2")
+
+	for name, text := range map[string]string{"one line": secret, "too long for a name": strings.Repeat(secret+"\n", 1000)} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DOTFILES_FORBIDDEN_TOKENS", text)
+			var stdout, stderr strings.Builder
+			code := run([]string{"staged", "--require-list"}, &stdout, &stderr)
+			if all := stdout.String() + stderr.String(); code == 0 || strings.Contains(all, secret) || !strings.Contains(all, "$DOTFILES_FORBIDDEN_TOKENS") {
+				t.Errorf("code = %d\n%s", code, all)
+			}
+		})
+	}
 }
 
 func TestAReadableListWarnsAndStillGuards(t *testing.T) {

@@ -1508,22 +1508,17 @@ pre-commit:
 # ------------------------------
 # Confidentiality guard (this repo is PUBLIC).
 #
-# The forbidden-token list lives OUTSIDE the repo
-# (~/.config/dotfiles/forbidden-tokens, mode 0600, or $DOTFILES_FORBIDDEN_TOKENS):
-# tracking it would publish the very strings it protects.
+# The forbidden-token list lives OUTSIDE the repo: tracking it would publish the
+# very strings it protects. It is ~/.config/dotfiles/forbidden-tokens (mode 0600),
+# the file that $DOTFILES_FORBIDDEN_TOKENS names, or, for a host without the file,
+# the text in $DOTFILES_FORBIDDEN_TOKENS_TEXT.
 #
-# The two recipes `just ci` runs AND the two pre-commit hooks
-# (hk.pkl) pass FORBIDDEN_TOKEN_GATE, which makes a missing or
-# empty list a FAILURE rather than a skip: a list that moved, or a typo in the
-# env var, would otherwise leave the gate printing "OK" while scanning nothing --
-# and a commit-time hook that skipped silently is how a private identifier
-# reached `main` before (see #496). `--min-tokens` is the floor underneath that --
-# it is what notices an entry being dropped, including the one naming where this
-# stack's work moved to. Raise it when the list grows; lowering it is a decision,
-# not a fix. Nothing in GitHub Actions runs `just ci` or the hooks (the workflows
-# call pytest and tofu directly), so this cannot break CI; the CLI without those
-# flags still skips with no list, but a clone with no list can no longer commit
-# -- the deliberate price of the wall.
+# The two recipes `just ci` runs AND the two pre-commit hooks (hk.pkl) pass
+# FORBIDDEN_TOKEN_GATE, which makes a missing or empty list a FAILURE rather than
+# a skip: a commit-time hook that skipped silently is how a private identifier
+# reached `main` before (see #496). `--min-tokens` notices an entry being dropped.
+# Raise it, here and in hk.pkl, when the list grows; lowering it is a decision,
+# not a fix. A clone with no list cannot commit -- the deliberate price of the wall.
 # ------------------------------
 
 FORBIDDEN_TOKEN_GATE := "--require-list --min-tokens 11"

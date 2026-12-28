@@ -31,38 +31,48 @@ func TestParseTokens(t *testing.T) {
 	}
 }
 
-func TestListPaths(t *testing.T) {
-	for _, c := range []struct {
-		name, explicit, xdg, home string
-		want                      []string
+func TestSources(t *testing.T) {
+	file := Source{Name: "$DOTFILES_FORBIDDEN_TOKENS", Path: "/list"}
+	xdg := Source{Name: "$XDG_CONFIG_HOME/dotfiles/forbidden-tokens", Path: "/xdg/dotfiles/forbidden-tokens"}
+	home := Source{Name: "~/.config/dotfiles/forbidden-tokens", Path: "/home/me/.config/dotfiles/forbidden-tokens"}
+	for name, c := range map[string]struct {
+		settings Settings
+		want     []Source
 	}{
-		{"the variable wins alone", "/list", "/xdg", "/home/me", []string{"/list"}},
-		{"then XDG, then the home", "", "/xdg", "/home/me", []string{"/xdg/dotfiles/forbidden-tokens", "/home/me/.config/dotfiles/forbidden-tokens"}},
-		{"no XDG", "", "", "/home/me", []string{"/home/me/.config/dotfiles/forbidden-tokens"}},
+		"the file of the variable wins alone": {Settings{File: "/list", Text: "a", HasText: true, XDGConfig: "/xdg", Home: "/home/me"}, []Source{file}},
+		"then the text of the variable":       {Settings{Text: "a", HasText: true, XDGConfig: "/xdg", Home: "/home/me"}, []Source{{Name: "$DOTFILES_FORBIDDEN_TOKENS_TEXT", Text: "a"}}},
+		"also an empty one":                   {Settings{HasText: true, Home: "/home/me"}, []Source{{Name: "$DOTFILES_FORBIDDEN_TOKENS_TEXT"}}},
+		"then XDG, then the home":             {Settings{XDGConfig: "/xdg", Home: "/home/me"}, []Source{xdg, home}},
+		"no XDG":                              {Settings{Home: "/home/me"}, []Source{home}},
 	} {
-		if got := ListPaths(c.explicit, c.xdg, c.home); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		if got := Sources(c.settings); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }
 
 func TestGateFailsClosed(t *testing.T) {
 	two := Tokens{"a", "b"}
+	const set = "Set $DOTFILES_FORBIDDEN_TOKENS to the path of the list, or $DOTFILES_FORBIDDEN_TOKENS_TEXT to its text"
 	for _, c := range []struct {
 		name   string
 		gate   Gate
+		source string
 		tokens Tokens
 		want   string
 	}{
-		{"no gate, no list", Gate{}, nil, ""},
-		{"no list", Gate{RequireList: true}, nil, "--require-list was given and no forbidden token loaded (list: /l)"},
-		{"a list", Gate{RequireList: true}, two, ""},
-		{"a list below the floor", Gate{RequireList: true, MinTokens: 3}, two, "--min-tokens 3 was given and the list holds 2"},
-		{"a list at the floor", Gate{RequireList: true, MinTokens: 2}, two, ""},
-		{"a list above the floor", Gate{RequireList: true, MinTokens: 1}, two, ""},
-		{"a floor alone", Gate{MinTokens: 1}, nil, "--min-tokens 1 was given and the list holds 0"},
+		{"no gate, no list", Gate{}, "", nil, ""},
+		{"no gate, an empty list", Gate{}, "$L", nil, ""},
+		{"no list", Gate{RequireList: true, MinTokens: 3}, "", nil, "there is no list of forbidden tokens. " + set},
+		{"no list, a floor alone", Gate{MinTokens: 1}, "", nil, "there is no list of forbidden tokens. " + set},
+		{"an empty list", Gate{RequireList: true, MinTokens: 3}, "$L", nil, "the list of forbidden tokens is empty ($L)"},
+		{"an empty list, a floor alone", Gate{MinTokens: 1}, "$L", nil, "the list of forbidden tokens is empty ($L)"},
+		{"a list", Gate{RequireList: true}, "$L", two, ""},
+		{"a list below the floor", Gate{RequireList: true, MinTokens: 3}, "$L", two, "the list of forbidden tokens has 2 entries, and at least 3 are required ($L)"},
+		{"a list at the floor", Gate{RequireList: true, MinTokens: 2}, "$L", two, ""},
+		{"a list above the floor", Gate{RequireList: true, MinTokens: 1}, "$L", two, ""},
 	} {
-		got := c.gate.Refusal("/l", c.tokens)
+		got := c.gate.Refusal(c.source, c.tokens)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: refusal = %q, want %q", c.name, got, c.want)
 		}
