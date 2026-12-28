@@ -76,6 +76,8 @@ func (c Copies) findings(host machine.Host, name, pkg string) []machine.Finding 
 		}
 	}
 	switch {
+	case len(others) == 0 && !c.Version.Worked():
+		return one(report.Warn, name, "does not work: "+c.Version.Failure())
 	case len(others) == 0:
 		return one(report.OK, name, c.shown()+" via mise")
 	case len(c.Paths) == 1:

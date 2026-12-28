@@ -242,10 +242,10 @@ func TestEveryCopyOnPathIsMises(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, one.want)
 		}
 	}
-	silent := complete()
-	silent.Headroom.Version = failed("no answer")
-	if got := shown(aitools.Report(silent))[2]; got != "OK   headroom - ? via mise" {
-		t.Errorf("a tool that says no version: %s", got)
+	broken := complete()
+	broken.Headroom.Version = failed("no answer")
+	if got := shown(aitools.Report(broken))[2]; got != "WARN headroom - does not work: exit 1: no answer" {
+		t.Errorf("a tool that does not work: %s", got)
 	}
 }
 
