@@ -1819,8 +1819,8 @@ def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
 
 
 def _is_child_name(name: object) -> bool:
-    """Whether an entry of the manifest names one thing right in a folder, on
-    every OS. Sync gives no hidden one, so none can be there."""
+    """Whether an entry of the manifest, or a part of a path in a home, names
+    one thing right in a folder, on every OS. Sync gives no hidden one."""
     return (
         isinstance(name, str)
         and name[:1] not in ("", ".")
@@ -1852,6 +1852,10 @@ def _dotfiles_not_plain(dotfiles_dir: Path, agents: list[AgentTarget]) -> dict:
     sources = [base, dotfiles_dir / OVERLAY_FILE, *dotfiles_dir.glob("ROOT_AGENTS_*")]
     for source in [*sources, dotfiles_dir / HOOK_SETTINGS_FRAGMENT, *layers]:
         found |= _not_plain(dotfiles_dir, source)
+    for source in dotfiles_dir.glob("ROOT_AGENTS_*"):
+        place = _convert_path(source.name)
+        if not all(_is_child_name(part) for part in place.split("/")):
+            found[source] = f"its name leads to {place!r}, which is no place in a home"
     return found
 
 

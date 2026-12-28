@@ -612,6 +612,31 @@ def test_a_manifest_name_that_is_no_plain_child_name_stops_every_run(
     assert _snapshot(tmp_path) == before
 
 
+@pytest.mark.parametrize("name", [".._memo.md", "_memo.md", "agents__memo.md", ""])
+def test_an_instruction_file_whose_name_leads_out_of_a_home_stops_every_run(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    source = _write(dotfiles / f"ROOT_AGENTS_{name}", "newer\n")
+    _write(gemini.directory.parent / "memo.md", "mine\n")
+    before = _snapshot(tmp_path)
+    for run in (
+        sync.preview_mode,
+        partial(sync.sync_mode, auto_yes=True),
+        sync.import_only_mode,
+        sync.orphans_mode,
+    ):
+        with pytest.raises(SystemExit) as stopped:
+            run(dotfiles, agents=[gemini])
+        assert stopped.value.code == 1
+        [line] = [x for x in capsys.readouterr().out.splitlines() if "⛔" in x]
+        assert f"⛔ {source}: its name leads to " in line
+    assert _snapshot(tmp_path) == before
+
+
 @posix_user
 @pytest.mark.parametrize("no_manifest", [False, True])
 def test_a_manifest_that_cannot_be_written_stops_the_run(
