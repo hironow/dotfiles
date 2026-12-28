@@ -205,6 +205,7 @@ def test_a_green_target_does_not_keep_its_lines(gate, capsys, parts, name):
         ),
         pytest.param(("scripts/new.py",), (), "scripts/new.py: ", id="a new script"),
         pytest.param(("scripts/new.py",), ("scripts/new.py",), None, id="its line"),
+        pytest.param(("scripts/lib/new.py",), (), None, id="not directly in it"),
         pytest.param((), (ALPHA[0],), "tools/alpha: only", id="a part of a target"),
         pytest.param((), ALPHA, None, id="a whole target"),
         pytest.param((), ("tools/gone",), "tools/gone: ", id="no such path"),
@@ -229,6 +230,16 @@ def test_all_code_is_in_a_target_or_in_the_file(gate, capsys, files, lines, prob
     red = _red(capsys)
     assert len(red) == (0 if problem is None else 1)
     assert problem is None or red[0].startswith(f"RED inventory: {problem}")
+
+
+def test_deleted_code_needs_no_line(gate, capsys):
+    subprocess.run(["git", "add", "."], cwd=gate.ROOT, check=True)
+    (gate.ROOT / LOOSE).unlink()
+    assert gate.run("check-required", 1) == 1
+    assert _red(capsys)[0].startswith(f"RED inventory: {LOOSE}: has a line")
+
+    _leave_out(gate, FAKE)
+    assert gate.run("check-required", 1) == 0
 
 
 def test_moved_code_is_told_what_to_do(gate, capsys):
