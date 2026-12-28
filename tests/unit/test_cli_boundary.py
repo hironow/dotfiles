@@ -132,6 +132,7 @@ def test_a_run_goes_on_after_a_red_target_and_names_all_at_the_end(
 @pytest.mark.parametrize(
     "failure",
     [
+        3,
         ValueError("digest mismatch"),
         FileNotFoundError("no decision list"),
         SyntaxError("a core does not parse"),
@@ -139,21 +140,30 @@ def test_a_run_goes_on_after_a_red_target_and_names_all_at_the_end(
     ],
     ids=lambda failure: type(failure).__name__,
 )
-def test_a_platform_that_cannot_be_judged_is_red_and_hides_no_other(
+def test_a_platform_that_is_red_or_cannot_be_judged_hides_no_other(
     gate, monkeypatch, capsys, failure
 ):
+    visited = []
+
     def check(target, *_, platform):
-        if target.module == "tools/beta" and platform == ("linux", "amd64"):
-            raise failure
-        return int(platform[0] == "windows")
+        if target.module != "tools/beta":
+            return 0
+        visited.append(platform)
+        if platform != ("linux", "amd64"):
+            return int(platform[0] == "windows")
+        if isinstance(failure, int):
+            return failure
+        raise failure
 
     monkeypatch.setattr(gate, "check_packages", check)
     monkeypatch.setattr(gate, "check_repo_lint", lambda *_: 2)
 
     assert gate.run("check", 1) == 1
 
+    assert visited == list(gate.EVERY_PLATFORM)
+    why = f"exit {failure}" if isinstance(failure, int) else f"not judged: {failure}"
     assert _red(capsys) == [
-        f"RED tools/beta linux/amd64: not judged: {failure}",
+        f"RED tools/beta linux/amd64: {why}",
         "RED tools/beta windows/amd64: exit 1",
         "RED tools/repo-lint: exit 2",
     ]
