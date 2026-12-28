@@ -130,19 +130,24 @@ func (f *Files) Link(name, target string) { f.links[clean(name)] = clean(target)
 // removed.
 func (f *Files) Use(name string) { f.inUse = append(f.inUse, clean(name)) }
 
-// follow is where a path leads after every link on the way.
-func (f *Files) follow(name string) string {
+// follow is where a path leads after every link on the way. It gives up after
+// as many links as filepath.EvalSymlinks does.
+func (f *Files) follow(name string, walked int) (string, error) {
+	if walked > 255 {
+		return "", fmt.Errorf("%s: too many links", name)
+	}
 	tidy := clean(name)
 	for link, target := range f.links {
 		if below, through := strings.CutPrefix(tidy+"/", link+"/"); through {
-			return f.follow(target + "/" + below)
+			return f.follow(target+"/"+below, walked+1)
 		}
 	}
-	return tidy
+	return tidy, nil
 }
 
 func (f *Files) Target(name string) (string, error) {
-	return filepath.FromSlash(f.follow(name)), nil
+	target, err := f.follow(name, 0)
+	return filepath.FromSlash(target), err
 }
 
 func (f *Files) Remove(name string) error {
@@ -183,7 +188,10 @@ func (f *Files) ReadFile(name string) ([]byte, error) {
 }
 
 func (f *Files) Stat(name string) (port.FileInfo, error) {
-	tidy := f.follow(name)
+	tidy, err := f.follow(name, 0)
+	if err != nil {
+		return port.FileInfo{}, err
+	}
 	if body, ok := f.contents[tidy]; ok {
 		return port.FileInfo{Exists: true, Executable: true, Size: int64(len(body))}, nil
 	}

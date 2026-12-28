@@ -93,6 +93,21 @@ func TestACopyCountsOnceWhateverNamesItsNodeVersionHas(t *testing.T) {
 	r.has(t, nodes+"latest/node_modules/@openai/codex", false)
 }
 
+func TestANodeVersionInACircleOfLinksIsNotLost(t *testing.T) {
+	t.Parallel()
+	r := roguesOnBothSystems()
+	r.files.Link(nodes+"24", nodes+"latest")
+	r.files.Link(nodes+"latest", nodes+"24")
+	versions := []string{"22.9.0", "24", "24.15.0", "latest"}
+	if got, err := r.nodeVersions(nodes); err != nil || !slices.Equal(got, versions) {
+		t.Errorf("nodeVersions() = %q, %v; want %q", got, err, versions)
+	}
+	copies := []string{"22.9.0:@anthropic-ai/claude-code:claude", "24.15.0:@openai/codex:codex"}
+	if got := r.npmRogue().Sweep(); !slices.Equal(got.Findings, copies) || got.Unanswered != nil {
+		t.Errorf("sweep = %+v, want %q", got, copies)
+	}
+}
+
 func TestANodeFolderThatCannotBeFoundIsNotACleanMachine(t *testing.T) {
 	t.Parallel()
 	cases := map[string]fake.Reply{

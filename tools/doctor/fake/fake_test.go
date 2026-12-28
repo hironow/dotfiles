@@ -135,6 +135,19 @@ func TestAPathGoesThroughALinkToAFolder(t *testing.T) {
 	}
 }
 
+func TestACircleOfLinksIsAnError(t *testing.T) {
+	t.Parallel()
+	files := fake.NewFiles(nil)
+	files.Link("/m/24", "/m/latest")
+	files.Link("/m/latest", "/m/24")
+	if got, err := files.Target("/m/24"); err == nil || got != "" {
+		t.Errorf("Target() = %q, %v; want an error, as filepath.EvalSymlinks has it", got, err)
+	}
+	if got, err := files.Stat("/m/24/bin/node"); err == nil || got.Exists {
+		t.Errorf("Stat() = %+v, %v; want an error", got, err)
+	}
+}
+
 func TestPersistedEnvKeepsTheTwoScopesApart(t *testing.T) {
 	t.Parallel()
 	env := fake.NewPersistedEnv()
