@@ -257,6 +257,14 @@ func TestBranchScansEveryCommitNotOnlyTheEnds(t *testing.T) {
 			stage(t, ".gitattributes", "*.md -diff\n")
 			commit(t, "a.md", secret+"\n", "feat: a")
 		}, []string{"rm", "-q", "a.md"}},
+		{"a text that the same commit calls binary", `file "a.md": 1`, func(t *testing.T) {
+			stage(t, ".gitattributes", "*.md binary\n")
+			commit(t, "a.md", secret+"\n", "feat: a")
+		}, []string{"rm", "-q", "a.md"}},
+		{"a text that an earlier commit calls binary", `file "a.md": 1`, func(t *testing.T) {
+			commit(t, ".gitattributes", "*.md binary\n", "chore: attributes")
+			commit(t, "a.md", secret+"\n", "feat: a")
+		}, []string{"rm", "-q", "a.md"}},
 		{"a name that git quotes", `file "a\tb/<redacted>": 2`, func(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Skip("Windows has no such file name")
