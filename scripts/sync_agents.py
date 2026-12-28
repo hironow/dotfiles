@@ -1897,7 +1897,7 @@ class _ImportAction:
     relative_path: str
     is_directory: bool
     is_symlink: bool
-    status: Literal["import", "conflict", "exists", "deleted"]
+    status: Literal["import", "conflict", "exists", "deleted", "linked"]
 
 
 @dataclass
@@ -1916,13 +1916,28 @@ def _build_import_plan(
     """Build import plan: detect importable items in target's SYNC_DIRECTORIES.
 
     Uses manifest to distinguish genuinely new items from previously deleted ones.
-    Both symlinks and regular directories/files are considered for import.
+    Both symlinks and regular directories/files are considered for import. What
+    a home holds behind any other linked folder is not: it is not the home's, and
+    dotfiles is public.
     """
     actions: list[_ImportAction] = []
 
     for dir_name in agent.get_sync_directories():
         target_dir = agent.directory / dir_name
         if not target_dir.is_dir():
+            continue
+        if _linked_folder(agent, target_dir):
+            actions.append(
+                _ImportAction(
+                    source_path=target_dir,
+                    resolved_path=target_dir,
+                    dotfiles_dest=dotfiles_dir / dir_name,
+                    relative_path=dir_name,
+                    is_directory=True,
+                    is_symlink=True,
+                    status="linked",
+                )
+            )
             continue
 
         manifest_items = set(manifest.items.get(dir_name, []))
@@ -1948,9 +1963,13 @@ def _build_import_plan(
                 # Broken symlink, skip
                 continue
 
-            if child.name in dotfiles_items:
+            status: Literal["import", "conflict", "exists", "deleted", "linked"]
+            if not is_symlink and any(
+                path.is_symlink() and path.is_dir() for path in child.rglob("*")
+            ):
+                status = "linked"
+            elif child.name in dotfiles_items:
                 # Already exists in dotfiles
-                status: Literal["import", "conflict", "exists", "deleted"]
                 if _clashes(dotfiles_dest, resolved):
                     status = "conflict"
                 elif resolved.is_dir():
@@ -2030,6 +2049,8 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
     for c in (a for a in plan.items if a.status == "conflict"):
         print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
+    for link in (a for a in plan.items if a.status == "linked"):
+        print(f"  ⛔ {link.relative_path}: Skipped (linked folder)")
     return has_imports
 
 
@@ -2054,6 +2075,8 @@ def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
                 )
         elif action.status == "conflict":
             print(f"  ⚠️  {icon} {action.relative_path} [CONFLICT] (skipped)")
+        elif action.status == "linked":
+            print(f"  ⛔ {icon} {action.relative_path} [SKIP: linked folder]")
         elif verbose:
             print(f"  ✅ {icon} {action.relative_path} [EXISTS]")
 
