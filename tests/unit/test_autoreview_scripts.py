@@ -17,7 +17,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from itertools import product
 from pathlib import Path
 
 import pytest
@@ -197,75 +196,82 @@ def test_next_target_retires_category_at_iteration_cap(tmp_path: Path) -> None:
     assert "skip: naming: reached max_iterations_per_category (3)" in result.stderr
 
 
-def test_next_target_reports_done_on_oscillation(tmp_path: Path) -> None:
+def _next_after(
+    tmp_path: Path, histories: dict[str, int], max_stall: int
+) -> subprocess.CompletedProcess[str]:
+    """Pick the next target. Each category is named after its statuses, oldest
+    first, and has the given number of findings left. One run judges them all,
+    because every run starts a shell."""
     _setup(
         tmp_path,
-        _config(["naming"], max_iter=10, max_stall=10),
+        _config(list(histories), max_iter=10, max_stall=max_stall),
         [
-            _row("naming", "a.py", 5, 4, "keep"),
-            _row("naming", "a.py", 4, 4, "revert"),
-            _row("naming", "a.py", 4, 3, "keep"),
+            _row(name, "a.py", left, left, status)
+            for name, left in histories.items()
+            for status in name.split("-")
         ],
     )
-    result = _next(tmp_path)
+    return _next(tmp_path)
+
+
+def test_next_target_reports_done_on_oscillation(tmp_path: Path) -> None:
+    histories = {
+        "keep-revert-keep": 1,
+        "revert-keep-revert": 1,
+        "keep-keep-revert-keep": 1,
+    }
+    result = _next_after(tmp_path, histories, max_stall=10)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith("DONE\t")
-    assert "skip: naming: keep/revert oscillation" in result.stderr
+    assert result.stdout == "DONE\tall categories are capped or skipped\n"
+    assert result.stderr.splitlines() == [
+        f"skip: {name}: keep/revert oscillation in the last 3 iterations"
+        for name in histories
+    ]
 
 
-def test_next_target_sees_oscillation_only_when_statuses_alternate(
+def test_next_target_goes_on_unless_the_last_three_statuses_alternate(
     tmp_path: Path,
 ) -> None:
-    # given one category for each order of three keeps and reverts
-    histories = {"-".join(h): h for h in product(("keep", "revert"), repeat=3)}
-    _setup(
-        tmp_path,
-        _config(list(histories), max_iter=10, max_stall=10),
-        [_row(name, "a.py", 5, 4, s) for name, h in histories.items() for s in h],
+    histories = {
+        "keep-keep-keep": 1,
+        "keep-keep-revert": 2,
+        "revert-revert-keep": 3,
+        # the first three alternate, the last three do not
+        "keep-revert-keep-keep": 6,
+        "revert-keep-revert-revert": 5,
+        "revert-revert-revert": 4,
+    }
+    result = _next_after(tmp_path, histories, max_stall=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "keep-revert-keep-keep\ta.py\t6 findings remaining after 4 iteration(s)\n"
     )
-    # when the next target is picked, then only the alternating ones retire
-    retired = _next(tmp_path).stderr.splitlines()
-    assert [line.split(": ")[1] for line in retired] == [
-        "keep-revert-keep",
-        "revert-keep-revert",
+    assert result.stderr == ""
+
+
+def test_next_target_retires_category_after_consecutive_stalls(tmp_path: Path) -> None:
+    result = _next_after(
+        tmp_path, {"keep-revert-crash": 1, "revert-revert-revert": 1}, max_stall=2
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "DONE\tall categories are capped or skipped\n"
+    assert [line.split(" without")[0] for line in result.stderr.splitlines()] == [
+        "skip: keep-revert-crash: 2 consecutive iterations",
+        "skip: revert-revert-revert: 3 consecutive iterations",
     ]
 
 
 def test_next_target_counts_only_the_stalls_since_the_last_keep(
     tmp_path: Path,
 ) -> None:
-    histories = {
-        "once": ["revert"],
-        "improved-between": ["revert", "keep", "keep", "revert"],
-        "twice": ["keep", "revert", "revert"],
-        "beyond-the-cap": ["revert", "revert", "revert"],
-    }
-    _setup(
-        tmp_path,
-        _config(list(histories), max_iter=10, max_stall=2),
-        [_row(name, "a.py", 5, 4, s) for name, h in histories.items() for s in h],
+    result = _next_after(
+        tmp_path, {"revert": 3, "revert-keep-keep-revert": 5}, max_stall=2
     )
-    retired = _next(tmp_path).stderr.splitlines()
-    assert [line.split(" consecutive")[0] for line in retired] == [
-        "skip: twice: 2",
-        "skip: beyond-the-cap: 3",
-    ]
-
-
-def test_next_target_retires_category_after_consecutive_stalls(tmp_path: Path) -> None:
-    _setup(
-        tmp_path,
-        _config(["naming"], max_iter=10, max_stall=2),
-        [
-            _row("naming", "a.py", 5, 4, "keep"),
-            _row("naming", "a.py", 4, 4, "revert"),
-            _row("naming", "a.py", 4, 4, "crash"),
-        ],
-    )
-    result = _next(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith("DONE\t")
-    assert "skip: naming: 2 consecutive iterations without improvement" in result.stderr
+    assert result.stdout == (
+        "revert-keep-keep-revert\ta.py\t5 findings remaining after 4 iteration(s)\n"
+    )
+    assert result.stderr == ""
 
 
 def test_next_target_skip_rows_retire_category_silently(tmp_path: Path) -> None:
