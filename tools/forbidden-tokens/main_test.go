@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,7 +76,9 @@ func declare(t *testing.T, tokens ...string) string {
 	return list
 }
 
-func expect(t *testing.T, code int, want string, args ...string) {
+// expect runs the command, checks its exit code and that its output has a text,
+// and returns the output.
+func expect(t *testing.T, code int, want string, args ...string) string {
 	t.Helper()
 	var stdout, stderr strings.Builder
 	got := run(args, &stdout, &stderr)
@@ -91,6 +92,7 @@ func expect(t *testing.T, code int, want string, args ...string) {
 	if (code == 0) != (stderr.String() == "") {
 		t.Errorf("%q: code = %d, stderr = %q", args, got, stderr.String())
 	}
+	return all
 }
 
 func TestStaged(t *testing.T) {
@@ -464,8 +466,9 @@ func TestTheListCanBeTheTextOfAVariable(t *testing.T) {
 	}
 }
 
-// An output can reach a public log. It must be the same for every list: it says
-// neither how long the list is nor which of its words is in the text.
+// An output can reach a public log. It names each place that has a word, and is
+// the same for every list: it says neither how long the list is nor which of
+// its words is in the text.
 func TestNoOutputTellsOneListFromAnother(t *testing.T) {
 	const text = secret + " and zz-synthetic-beta\n"
 	repository(t)
@@ -473,29 +476,30 @@ func TestNoOutputTellsOneListFromAnother(t *testing.T) {
 	commit(t, "docs/"+secret+"-zz-synthetic-beta.md", text, "feat: a\n\n"+text)
 	stage(t, "a.md", text)
 	body, clean := write(t, "BODY", text), write(t, "CLEAN", "clean\n")
-	outputs := func(words ...string) string {
-		declare(t, words...)
-		var out strings.Builder
-		for _, args := range [][]string{
-			{"staged"},
-			{"commit-msg", body},
-			{"branch"},
-			{"tree"},
-			{"file", body},
-			{"commit-msg", clean},
-			{"branch", "--base", "HEAD"},
-			{"file", clean},
-			{"staged", "--require-list", "--min-tokens", "99"},
-		} {
-			fmt.Fprintln(&out, args)
-			run(args, &out, &out)
-		}
-		return out.String()
-	}
-	one := outputs(secret)
-	for _, words := range [][]string{{"zz-synthetic-beta"}, {"zz-x", "zz-synthetic-beta", "zz-y", secret, "zz-z"}} {
-		if other := outputs(words...); other != one {
-			t.Errorf("with one word:\n%s\nwith %d words:\n%s", one, len(words), other)
+	// The whole list of findings, with what stands before and behind it.
+	found := func(places ...string) string { return ":\n  - " + strings.Join(places, "\n  - ") + "\nThe" }
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"staged"}, 1, found("staged added line a.md:1 matches a forbidden token")},
+		{[]string{"commit-msg", body}, 1, found("commit message line 1 matches a forbidden token")},
+		{[]string{"branch"}, 1, found("commit "+head(t)+`, file "docs/<redacted>": 2`, "commit "+head(t)+", message: 1")},
+		{[]string{"tree"}, 1, found("tracked path 'docs/<redacted>' matches a forbidden token", "tracked docs/<redacted>:1 matches a forbidden token")},
+		{[]string{"file", body}, 1, found("BODY:1 matches a forbidden token")},
+		{[]string{"commit-msg", clean}, 0, "OK -- commit-msg scan clean.\n"},
+		{[]string{"branch", "--base", "HEAD"}, 0, "OK -- branch scan clean.\n"},
+		{[]string{"file", clean}, 0, "OK -- file scan clean.\n"},
+		{[]string{"staged", "--require-list", "--min-tokens", "99"}, 1, "the list of forbidden tokens is too short ($DOTFILES_FORBIDDEN_TOKENS)."},
+	} {
+		declare(t, secret)
+		one := expect(t, c.code, c.want, c.args...)
+		for _, words := range [][]string{{"zz-synthetic-beta"}, {"zz-x", "zz-synthetic-beta", "zz-y", secret, "zz-z"}} {
+			declare(t, words...)
+			if other := expect(t, c.code, c.want, c.args...); other != one {
+				t.Errorf("%q: with one word:\n%s\nwith %d words:\n%s", c.args, one, len(words), other)
+			}
 		}
 	}
 }
