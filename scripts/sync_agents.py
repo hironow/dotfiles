@@ -1778,16 +1778,16 @@ def _not_writable(place: Path) -> dict[Path, str]:
     }
 
 
-# Every change, and every file that git does not track, one by one
-GIT_STATE = ("status", "--porcelain", "-z", "--untracked-files=all", "--ignored")
+# What changed since the last commit, and every file that git tracks
+GIT_STATE = ("status", "--porcelain", "-z", "--untracked-files=no")
 GIT_FILES = ("ls-files", "-v", "-z")
 
 
 def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
     """What git could not give back of a place in dotfiles, or that it does not
-    say; empty only when it has all that is there. Its list of files is asked
-    for too, since its state leaves out what is in a submodule, and a file that
-    it was told to overlook (assume-unchanged, skip-worktree)."""
+    say; empty only when it has all that is there. A file that is not in its
+    list is untracked, ignored, or in a submodule, and a mark other than H says
+    that git was told to overlook changes (assume-unchanged, skip-worktree)."""
     # A hook sets GIT_DIR and others, for a repository that may be another one
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     git = ["git", "--no-optional-locks", "--literal-pathspecs"]
@@ -1802,7 +1802,7 @@ def _not_in_git(dotfiles_dir: Path, place: Path) -> str:
         answers.append([entry for entry in answer.stdout.split("\0") if entry])
     state, watched = answers
     there = [path.relative_to(dotfiles_dir).as_posix() for path in _files_in(place)]
-    return ", ".join(state or [x for x in there if f"H {x}" not in watched])
+    return ", ".join([*state, *(x for x in there if f"H {x}" not in watched)])
 
 
 def _is_child_name(name: object) -> bool:

@@ -218,6 +218,7 @@ def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
 UNSAVED = ["edit", "staged edit", "staged file", "untracked", "ignored"]
 UNSAVED += ["assume-unchanged", "skip-worktree", "no repository", "no git"]
 UNSAVED += ["submodule"]  # git status does not name what is in one
+UNSAVED += ["no commit"]  # git status fails, and git ls-files does not
 
 
 FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
@@ -249,6 +250,8 @@ def test_an_import_replaces_only_what_git_could_give_back(
     if what.startswith("no "):
         if what == "no repository":
             (dotfiles / ".git").rename(workspace["target_b"] / ".git")
+        elif what == "no commit":
+            (dotfiles / ".git/HEAD").write_text(f"{'1' * 40}\n", encoding="utf-8")
         else:
             monkeypatch.setenv("PATH", str(workspace["target_b"]))
     elif "edit" in what or "-" in what:
