@@ -337,6 +337,14 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		"another combined file":                "::100644 100644 100644 aaaa bbbb cccc MM\talpha\n",
 		"a file of a commit without content":   header + "diff --git a/alpha b/alpha\nindex 1..2 100644\nBinary files a/alpha and b/alpha differ\n",
 		"a cut end":                            diffOf("alpha", "@@ -0,0 +1 @@\n+y\n") + "comm",
+		"a cut line":                           diffOf("alpha", "@@ -0,0 +1 @@\n+y"),
+		"a hunk without a line":                diffOf("alpha", "@@ -0,0 +1 @@\n"),
+		"a hunk without its last new line":     diffOf("alpha", "@@ -0,0 +1,2 @@\n+y\n"),
+		"a hunk without its last old line":     diffOf("alpha", "@@ -1,2 +1 @@\n-y\n+y\n"),
+		"a hunk without its last context line": diffOf("alpha", "@@ -1,2 +1,2 @@\n y\n"),
+		"a short hunk before the next one":     diffOf("alpha", "@@ -0,0 +1,2 @@\n+y\n@@ -4,0 +9 @@\n+y\n"),
+		"a short hunk before the next file":    diffOf("alpha", "@@ -0,0 +1,2 @@\n+y\n") + diffOf("b", "@@ -0,0 +1 @@\n+y\n"),
+		"a short hunk before the next commit":  header + diffOf("alpha", "@@ -0,0 +1,2 @@\n+y\n") + "\ncommit fedcba9876543210\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := tokens.Branch(BranchLog{Changes: diff})
@@ -361,6 +369,8 @@ func TestAnUnreadableDiffIsNoCleanDiff(t *testing.T) {
 		"a commit without its people":            {BranchLog{Changes: header, Messages: id + "\nalpha\nx"}, "cannot read entry 1 of git's log of the messages"},
 		"a commit twice":                         {BranchLog{Changes: header + header, Messages: message}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
 		"a merge more often than it has parents": {BranchLog{Changes: strings.Repeat("commit "+id+" aaaa bbbb\n", 3), Messages: message}, "cannot read line 3 of git's diff (commit 0123456789ab)"},
+		"a short hunk at the end":                {BranchLog{Changes: header + diffOf("b.md", "@@ -0,0 +1,2 @@\n+y\n"), Messages: message}, "cannot read line 9 of git's diff (commit 0123456789ab)"},
+		"a short hunk before a header":           {BranchLog{Changes: header + diffOf("b.md", "@@ -0,0 +1,2 @@\n+y\n") + "\n", Messages: message}, "cannot read line 9 of git's diff (commit 0123456789ab)"},
 		"no commits behind one of a range":       {BranchLog{Changes: header, Messages: message, Shallow: second + "\n" + id + "\n"}, "without the commits behind 0123456789ab"},
 	} {
 		if got, err := tokens.Branch(c.log); err == nil || !strings.Contains(err.Error(), c.want) {

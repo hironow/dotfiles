@@ -271,31 +271,50 @@ type addition struct {
 // additions reads the diff of the index, or what `git log --raw --patch` prints
 // with a line "commit ID PARENT..." before the diff with each parent. The first
 // character says what a line of a hunk is: a sign, also before a text that
-// looks like a header ("+++ x"). The next header starts with another one, so
-// the number of lines in the header of a hunk is not needed. The ids are those
-// of every commit in the log.
+// looks like a header ("+++ x"). The next header starts with another one. The
+// ids are those of every commit in the log.
 //
 // A line that is none of these is an error, never skipped: what follows it
-// would go unread. So is a commit that comes once more than it has parents.
-// The error does not show the line.
+// would go unread. So is a commit that comes once more than it has parents, a
+// hunk with fewer lines than its header says, and a line without its end: there
+// the diff was cut. The error does not show the line.
 func additions(diff string) ([]addition, map[string]int, error) {
 	commit := regexp.MustCompile(`^commit ([0-9a-f]+) ?((?:[0-9a-f]+ ?)*)\n$`)
 	// The mode and the id before and after, the status, and for a rename the old name first.
 	file := regexp.MustCompile(`^:\d+ \d+ [0-9a-f]+ [0-9a-f]+ ([A-Z])\d*\t(?:[^\t]+\t)?([^\t]+)\n$`)
-	hunk := regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+	hunk := regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 	header := regexp.MustCompile(`^(?:\n|diff --git |index |(?:old|new|new file|deleted file) mode |(?:dis)?similarity index |(?:rename|copy) (?:from|to) |--- )`)
 	// Only the diff of the index has these: a binary, which Staged refuses, and a file in conflict.
 	contentless := regexp.MustCompile(`^(?:Binary files |\* Unmerged path )`)
 
 	// One for each parent, and one for a commit without any.
 	diffs := func(parents string) int { return max(1, len(strings.Fields(parents))) }
+	// How many lines a hunk has on one side. git leaves out a 1.
+	count := func(digits string) int {
+		if digits == "" {
+			return 1
+		}
+		lines, _ := strconv.Atoi(digits)
+		return lines
+	}
 
 	var out []addition
 	ids := map[string]int{}
 	at := addition{parents: 1}
 	inHunk, read := false, 0
+	oldLeft, newLeft := 0, 0 // the lines of the hunk that are still to come
+	unreadable := func() error {
+		where := ""
+		if at.commit != "" {
+			where = fmt.Sprintf(" (commit %.12s)", at.commit)
+		}
+		return fmt.Errorf("cannot read line %d of git's diff%s, so the scan is not complete", read, where)
+	}
 	for line := range strings.Lines(diff) {
 		read++
+		if !strings.HasSuffix(line, "\n") {
+			return nil, nil, unreadable()
+		}
 		if inHunk && strings.ContainsRune(`+- \`, rune(line[0])) {
 			if line[0] == '+' {
 				at.text = line[1:]
@@ -303,8 +322,15 @@ func additions(diff string) ([]addition, map[string]int, error) {
 			}
 			if line[0] == '+' || line[0] == ' ' {
 				at.number++
+				newLeft--
+			}
+			if line[0] == '-' || line[0] == ' ' {
+				oldLeft--
 			}
 			continue
+		}
+		if oldLeft > 0 || newLeft > 0 {
+			return nil, nil, unreadable()
 		}
 		inHunk = false
 		if m := commit.FindStringSubmatch(line); m != nil && ids[m[1]] < diffs(m[2]) {
@@ -318,18 +344,19 @@ func additions(diff string) ([]addition, map[string]int, error) {
 			at.file = strings.TrimPrefix(unquoted(strings.TrimSpace(name)), "b/")
 		} else if m := hunk.FindStringSubmatch(line); m != nil && at.file != "" {
 			inHunk = true
-			at.number, _ = strconv.Atoi(m[1])
+			at.number, _ = strconv.Atoi(m[2])
+			oldLeft, newLeft = count(m[1]), count(m[3])
 		} else if header.MatchString(line) || at.commit == "" && contentless.MatchString(line) {
 			if strings.HasPrefix(line, "diff ") {
 				at.file = ""
 			}
 		} else {
-			where := ""
-			if at.commit != "" {
-				where = fmt.Sprintf(" (commit %.12s)", at.commit)
-			}
-			return nil, nil, fmt.Errorf("cannot read line %d of git's diff%s, so the scan is not complete", read, where)
+			return nil, nil, unreadable()
 		}
+	}
+	if oldLeft > 0 || newLeft > 0 {
+		read++ // the line that is not there
+		return nil, nil, unreadable()
 	}
 	return out, ids, nil
 }
