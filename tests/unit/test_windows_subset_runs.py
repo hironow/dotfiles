@@ -579,3 +579,48 @@ def test_a_brewless_host_still_dumps(tmp_path: Path) -> None:
     assert (repo.repo / "dump/gitignore-global").read_text(
         encoding="utf-8"
     ) == "*.swp\n"
+
+
+@pytest.mark.parametrize(
+    ("uname", "tool", "record", "stub"),
+    [
+        ("MSYS_NT-10.0-26100", "scoop", "scoop.json", "exit 1\n"),
+        (
+            "MSYS_NT-10.0-26100",
+            "scoop",
+            "scoop.json",
+            f"echo '{json.dumps(SCOOP_EXPORT)}'\nexit 1\n",
+        ),
+        ("MSYS_NT-10.0-26100", "scoop", "scoop.json", "exit 0\n"),
+        (
+            "MSYS_NT-10.0-26100",
+            "scoop",
+            "scoop.json",
+            'echo \'{"buckets": [], "apps": []}\'\n',
+        ),
+        ("Linux", "brew", "Brewfile", "exit 1\n"),
+        ("Linux", "brew", "Brewfile", "echo 'brew \"jq\"' > Brewfile\nexit 1\n"),
+        ("Linux", "brew", "Brewfile", "exit 0\n"),
+        # What Homebrew writes when nothing is installed: one newline.
+        ("Linux", "brew", "Brewfile", "echo > Brewfile\n"),
+    ],
+    ids=[
+        f"{tool}-{how}"
+        for tool in ("scoop", "brew")
+        for how in ("failed", "failed-after-output", "silent", "empty")
+    ],
+)
+def test_a_tool_that_fails_or_lists_nothing_keeps_the_record(
+    tmp_path: Path, uname: str, tool: str, record: str, stub: str
+) -> None:
+    repo = DumpRepo(tmp_path, uname)
+    _stub(repo.bin, tool, stub)
+    host = repo.repo / "dump/testhost"
+    host.mkdir(parents=True)
+    (host / record).write_text("previous\n", encoding="utf-8")
+    done = repo.dump()
+    left = {path.name: path.read_text(encoding="utf-8") for path in host.iterdir()}
+    assert left == {record: "previous\n"}
+    assert done.returncode != 0
+    assert "Dump complete" not in done.stdout
+    assert f"dump/testhost/{record} left as-is" in done.stderr

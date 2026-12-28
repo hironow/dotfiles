@@ -893,7 +893,7 @@ clean-work-env target:
 [group('setup')]
 [script]
 dump:
-    set -eu
+    set -eu -o pipefail
     host="$(bash scripts/dump_host.sh resolve-dump)"
     mkdir -p "./dump/$host"
     # Replace a record only from a listing that worked: a failed or empty one
@@ -913,10 +913,14 @@ dump:
           echo "==> jq not on PATH; cannot normalize (install jq via scoop first)" >&2
           exit 1
         fi
-        scoop export | jq '{
+        if ! scoop export | jq 'select(.apps != []) | {
           buckets: [.buckets[] | {Name, Source}] | sort_by(.Name),
           apps:    [.apps[]    | {Name, Version, Source}] | sort_by(.Name)
-        }' | tr -d '\r' > "./dump/$host/scoop.json"
+        }' | tr -d '\r' > "$work/scoop.json" || [ ! -s "$work/scoop.json" ]; then
+          echo "==> ERROR: scoop did not list its apps; dump/$host/scoop.json left as-is" >&2
+          exit 1
+        fi
+        mv "$work/scoop.json" "./dump/$host/scoop.json"
         echo "==> Dump complete (dump/$host/scoop.json; record-only per ADR 0019)"
         exit 0
         ;;
@@ -929,7 +933,12 @@ dump:
     if command -v brew >/dev/null 2>&1; then
       # --no-vscode: Homebrew asks any editor on PATH (code, cursor, ...) for its
       # extensions, and a restore would install VS Code to hold them.
-      rm -f "./dump/$host/Brewfile" && (cd "./dump/$host" && brew bundle dump --no-vscode)
+      # With nothing installed it writes an empty line, so `-s` is not enough.
+      if ! (cd "$work" && brew bundle dump --no-vscode) || ! grep -qs . "$work/Brewfile"; then
+        echo "==> ERROR: brew did not list its packages; dump/$host/Brewfile left as-is" >&2
+        exit 1
+      fi
+      mv "$work/Brewfile" "./dump/$host/Brewfile"
     else
       echo "==> WARN: brew not on PATH; skipping Brewfile dump (dump/$host/Brewfile left as-is)" >&2
     fi
