@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,7 @@ check-except-go:
     just js-lint
     just js-typecheck
     just pi-jev-test
-    git -C site --work-tree=.. ls-files -z x | xargs -0 -r mise x -- vp -C site fmt --check
+    git -C site --work-tree=.. ls-files -z {{ JS_FILES }} | xargs -0 -r mise x -- vp -C site fmt --check
     @mise exec -- go run tools/text-hygiene/main.go
     @just repo-lint
 
@@ -72,7 +73,7 @@ rttm-typecheck:
     @{{ UV_RUN }} --group lint ty check
 
 rttm-check: rttm-lint rttm-typecheck
-    @cd tools/rttm && {{ UV_RUN }} --group lint python -m pytest -q tests
+    @cd tools/rttm && MPLBACKEND=Agg {{ UV_RUN }} --group lint python -m pytest -q tests
 
 runner-watchdog-install: run-hidden-build
     powershell.exe -File scripts/runner_watchdog_win.ps1 -Install
@@ -122,6 +123,14 @@ func TestJustfileGateLegs(t *testing.T) {
 		{"go-lint stops using golangci-lint", edit(j, "golangci-lint run ./...", "go vet ./..."), "golangci-lint run"},
 		{"vp lints", edit(j, "    @just rttm-fmt\n", "    @just rttm-fmt\n    mise x -- vp -C site lint\n"), "vp -C site lint"},
 		{"vp checks", edit(j, "    @just rttm-fmt\n", "    @just rttm-fmt\n    mise x -- vp -C site check\n"), "vp -C site check"},
+		{"ci only mentions the branch scan", edit(j, "ci: check check-forbidden-tokens-branch", "ci: check # check-forbidden-tokens-branch"), "check-forbidden-tokens-branch"},
+		{"an installer only mentions run-hidden", edit(j, "runner-gc-install: run-hidden-build", "runner-gc-install: # run-hidden-build"), "recipe runner-gc-install must depend on run-hidden-build"},
+		{"rttm-check only mentions its type check", edit(j, "rttm-check: rttm-lint rttm-typecheck", "rttm-check: rttm-lint # rttm-typecheck"), "recipe rttm-check must run rttm-typecheck"},
+		{"a longer name is another recipe", edit(j, "    just js-lint\n", "    just js-lint-fix\n"), "recipe check-except-go must run just js-lint"},
+		{"go-lint formats, go-fmt does not", func(in Inputs) {
+			edit(j, "golangci-lint fmt ./...", "go fmt ./...")(in)
+			edit(j, "    golangci-lint run ./...\n", "    golangci-lint run ./...\n    golangci-lint fmt --diff ./...\n")(in)
+		}, "go-fmt must invoke golangci-lint fmt"},
 		{"an RTTM recipe is gone", edit(j, "rttm-fmt:\n    @{{ UV_RUN }} --only-group lint ruff format .\n", ""), "rttm-fmt"},
 	})
 	// What the replaced tests accepted stays accepted.
@@ -130,11 +139,70 @@ func TestJustfileGateLegs(t *testing.T) {
 		"harden-env delegates to a recipe":  edit(j, "harden-env:\n    bash scripts/harden_env.sh", "harden-env: harden-inner\n\nharden-inner:\n    bash scripts/harden_env.sh"),
 		"an echo of --fix is not a fix":     edit(j, "    @just rttm-check\n", "    @just rttm-check\n    echo 'run ruff --fix yourself'\n"),
 		"rttm-check names its type check":   edit(j, "rttm-check: rttm-lint rttm-typecheck", "rttm-check: rttm-lint\n    @just rttm-typecheck"),
+		"a comment behind a leg":            edit(j, "    just js-lint\n", "    just js-lint # oxlint\n"),
+		"the Go recipes visit each module": func(in Inputs) {
+			const visit = `    (cd "$dir" && mise exec aqua:golangci/golangci-lint -- golangci-lint fmt --config "$config" ./...)`
+			edit(j, "    golangci-lint fmt ./...", visit)(in)
+			edit(j, "    golangci-lint run ./...", strings.NewReplacer("&& ", `&& GOOS="$goos" `, " fmt ", " run ").Replace(visit))(in)
+		},
 	} {
 		in := base()
 		change(in)
 		if got := findingsOf(t, justfileGateLegs(), in); len(got) != 0 {
 			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// Each form leaves the text of a leg in its recipe, but just does not run the
+// leg, or does not fail when the leg fails.
+func TestJustfileGateLegsCountsOnlyALegThatCanFailItsGate(t *testing.T) {
+	forms := []struct{ name, format string }{
+		{"in a comment", "    # %s"},
+		{"in a comment at the end of a line", "    @echo skip # %s"},
+		{"in a string", "    @echo '%s'"},
+		{"behind another command", "    @true || %s"},
+		{"as an argument", "    @echo %s"},
+		{"as an argument on the next line", "    @echo skip \\\n    %s"},
+		{"below a comment that goes on", "    # skip \\\n    %s"},
+		{"with its failure hidden", "    %s || true"},
+		{"with its failure ignored", "    -%s"},
+	}
+	for _, leg := range []struct{ recipe, line, want string }{
+		{"check", "@just check-except-go", "recipe check must run @just check-except-go"},
+		{"check", "just go-lint", "recipe check must run the Go lint gate"},
+		{"check-except-go", "@just rttm-check", "recipe check-except-go must run just rttm-check"},
+		{"check-except-go", "just js-lint", "recipe check-except-go must run just js-lint"},
+		{"check-except-go", "just js-typecheck", "recipe check-except-go must run just js-typecheck"},
+		{"check-except-go", "just pi-jev-test", "recipe check-except-go must run just pi-jev-test"},
+		{"check-except-go", "git -C site --work-tree=.. ls-files -z {{ JS_FILES }} | xargs -0 -r mise x -- vp -C site fmt --check", "vp -C site fmt --check"},
+		{"check-except-go", "@mise exec -- go run tools/text-hygiene/main.go", "recipe check-except-go must run @mise exec -- go run tools/text-hygiene/main.go"},
+		{"check-except-go", "@just repo-lint", "recipe check-except-go must run @just repo-lint"},
+		{"lint", "@just rttm-lint rttm-typecheck", "recipe lint must run just rttm-lint"},
+		{"lint", "just js-lint", "recipe lint must run just js-lint"},
+		{"lint", "just js-typecheck", "recipe lint must run just js-typecheck"},
+		{"lint", "just pi-jev-test", "recipe lint must run just pi-jev-test"},
+		{"lint", "@just repo-lint", "recipe lint must run @just repo-lint"},
+		{"fmt", "@just rttm-fmt", "recipe fmt must run just rttm-fmt"},
+		{"harden-env", "bash scripts/harden_env.sh", "the harden-env recipe must invoke scripts/harden_env.sh"},
+		{"rttm-typecheck", "@{{ UV_RUN }} --group lint ty check", "--group lint ty check"},
+		{"rttm-check", "@cd tools/rttm && MPLBACKEND=Agg {{ UV_RUN }} --group lint python -m pytest -q tests", "--group lint python -m pytest"},
+		{"go-lint", "golangci-lint run ./...", "go-lint must invoke golangci-lint run"},
+		{"go-fmt", "golangci-lint fmt ./...", "go-fmt must invoke golangci-lint fmt"},
+	} {
+		before, recipe, found := strings.Cut(gateJustfile, "\n"+leg.recipe+":")
+		if !found || !strings.Contains(recipe, "    "+leg.line+"\n") {
+			t.Fatalf("the fixture's %s lacks %s", leg.recipe, leg.line)
+		}
+		for _, form := range forms {
+			t.Run(leg.recipe+" has "+leg.line+" "+form.name, func(t *testing.T) {
+				disabled := strings.Replace(form.format, "%s", leg.line, 1)
+				text := before + "\n" + leg.recipe + ":" + strings.Replace(recipe, "    "+leg.line, disabled, 1)
+				got := findingsOf(t, justfileGateLegs(), Inputs{justfilePath: text})
+				if !slices.ContainsFunc(got, func(f Finding) bool { return strings.Contains(f.Message, leg.want) }) {
+					t.Errorf("%q: findings %v do not mention %q", disabled, got, leg.want)
+				}
+			})
 		}
 	}
 }

@@ -23,8 +23,15 @@ func recipeHeader(name string) *regexp.Regexp {
 // dropped.
 func recipeCommands(justfile, name string) []string {
 	body, _ := recipeBody(justfile, name)
+	return justCommands(body)
+}
+
+// justCommands is recipeCommands for a text. A backslash at the end of a line
+// joins the next line to it, in a comment too: just joins them before the
+// shell reads them.
+func justCommands(text string) []string {
 	var out []string
-	for line := range strings.SplitSeq(body, "\n") {
+	for line := range strings.SplitSeq(regexp.MustCompile(`\\\n[ \t]*`).ReplaceAllString(text, ""), "\n") {
 		if line = strings.TrimSpace(dropShellComment(line)); line != "" {
 			out = append(out, line)
 		}

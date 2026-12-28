@@ -31,8 +31,6 @@ func TestRuleRegexpsReadLikePython(t *testing.T) {
 		{"baseToolsDecl", reOf(newBaseToolsDecl()), "group1", "$baseTools\u00a0= @('git')", "'git'"},
 		{"invokeWingetBody (rewritten)", reOf(newInvokeWingetBody()), "match", "function Invoke-Winget\u00e9 {\n}", "<none>"},
 		{"wingetCall", pyOf(newWingetCall()), "count", "winget a\nwinget\u00e9", "1"},
-		{"runsHiddenBuild", pyOf(newRunsHiddenBuild()), "found", "x: run-hidden-build\u00e9", "false"},
-		{"checkRunsGoLint (rewritten)", reOf(newCheckRunsGoLint()), "found", "just go-lint\u00e9", "false"},
 		{"goTools go-lint", reOf(newGoTools()[0].pattern), "found", "golangci-lint\u00a0run", "true"},
 		{"goTools go-fmt", reOf(newGoTools()[1].pattern), "found", "golangci-lint\u00a0fmt", "true"},
 		{"deprecated windows-shell", pyOf(newDeprecatedJust()[0].pattern), "found", "set\u00a0windows-shell := []", "true"},

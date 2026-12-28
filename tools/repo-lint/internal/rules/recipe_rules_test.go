@@ -6,9 +6,10 @@ import (
 	"testing"
 )
 
-func TestCodeLinesSkipsCommentsAndBlanks(t *testing.T) {
-	if got := codeLines("  # note\n\n    echo ready  "); !slices.Equal(got, []string{"echo ready"}) {
-		t.Errorf("code lines = %q", got)
+func TestJustCommandsAreWhatJustHandsToTheShell(t *testing.T) {
+	text := "  # note\n\n    echo ready  \n    echo a \\\n\t  b # c\n    # note \\\n    echo lost\n    echo 'a\\n b'\n"
+	if got, want := justCommands(text), []string{"echo ready", "echo a b", `echo 'a\n b'`}; !slices.Equal(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
 	}
 }
 
