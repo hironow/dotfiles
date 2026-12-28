@@ -1514,15 +1514,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "update-submodule-changelog",
-      "upstream_name": "update-submodule-changelog",
-      "lock_key": "update-submodule-changelog",
-      "source": "hironow/skills",
-      "skill_path": "update-submodule-changelog/SKILL.md",
-      "skill_folder_hash": "7af30d5d6dace67235a5d7dfe8722cce23aca2fa",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "variant",
       "upstream_name": "variant",
       "lock_key": "variant",

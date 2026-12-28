@@ -80,7 +80,7 @@ func TestCryptoAnchorsFindsAKnownKeyPinnedInAnUnlistedFile(t *testing.T) {
 
 func TestCryptoAnchorsIgnoresTestsRecordsAndTestData(t *testing.T) {
 	files := pinned()
-	for _, p := range []string{"tests/unit/test_x.py", "tools/a/b_test.go", "tools/a/testdata/x.json", "docs/adr/0001-x.md", "docs/changelogs.md", "tools/a/corpus.jsonl", cryptoBaseline} {
+	for _, p := range []string{"tests/unit/test_x.py", "tools/a/b_test.go", "tools/a/testdata/x.json", "docs/adr/0001-x.md", "tools/a/corpus.jsonl", cryptoBaseline} {
 		files[p] = "0000000000000000000000000000000000000000 " + fprMise + "\n"
 	}
 	if fs := cryptoFindings(t, files); len(fs) != 0 {

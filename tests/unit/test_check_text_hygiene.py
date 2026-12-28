@@ -145,8 +145,6 @@ def test_empty_repo_passes(hygiene_tool: Path, tmp_path: Path) -> None:
         "node_modules/a.txt",
         ".venv/a.txt",
         "tools/rttm/.venv/a.txt",
-        "docs/changelogs.md",
-        "docs/changelogs.md.old",
         "site/vendor/pkg/web.js",
     ],
 )

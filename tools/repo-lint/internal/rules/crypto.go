@@ -20,7 +20,7 @@ const (
 // data, not as pins.
 func anchorScope(p string) bool {
 	switch {
-	case p == cryptoBaseline, p == "docs/changelogs.md",
+	case p == cryptoBaseline,
 		strings.HasPrefix(p, "tests/"), strings.HasPrefix(p, "docs/adr/"),
 		strings.HasSuffix(p, "_test.go"), strings.HasSuffix(p, ".jsonl"),
 		strings.HasPrefix(p, "testdata/"), strings.Contains(p, "/testdata/"):

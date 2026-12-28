@@ -12,7 +12,6 @@ gitignore: false
 #   - templates/ is a vendored new-project scaffold (agent-baseline).
 #   - Submodule directories check in as pointers but their contents are
 #     vendored markdown we do not own.
-#   - docs/changelogs.md is auto-generated.
 #   - glossary/docs/generated/ is written by `just glossary generate`, and
 #     `just glossary-check` compares every byte of it.
 ignores:
@@ -24,7 +23,6 @@ ignores:
   - gcloud/**
   - protocols/**
   - skills/**
-  - docs/changelogs.md
   - glossary/docs/generated/**
   - node_modules/**
   - .venv/**
