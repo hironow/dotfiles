@@ -4,8 +4,10 @@ Tests that:
 1. import_only_mode runs Phase 1 (target -> dotfiles) and skips Phase 2-3.
 2. The is_import_source filter is dropped when running import-only:
    ALL selected agents become import candidates.
+3. In a sync, a home's copy replaces the one in dotfiles only when it is newer.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from sync_agents import (
     _build_import_plan,
     _SyncManifest,
     import_only_mode,
+    sync_mode,
 )
 
 
@@ -97,3 +100,31 @@ def test_import_only_mode_does_not_create_target_files(
 
     # then: dotfiles' unique skill was NOT pushed into target-a
     assert not (workspace["target_a"] / "skills" / "only-in-dotfiles").exists()
+
+
+@pytest.mark.parametrize("item", ["agents/rule.md", "agents/rule/agent.md"])
+@pytest.mark.parametrize(
+    ("home_is_newer_by", "winner"), [(-60, "dotfiles"), (0, "dotfiles"), (60, "home")]
+)
+def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
+    workspace: dict[str, Path], item: str, home_is_newer_by: int, winner: str
+) -> None:
+    # given: the same file, or folder, with another text on each side
+    copies = {
+        "dotfiles": workspace["dotfiles"] / item,
+        "home": workspace["target_a"] / item,
+    }
+    changed_at = 1_800_000_000
+    for side, path in copies.items():
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{side}\n", encoding="utf-8")
+        mtime = changed_at + (home_is_newer_by if side == "home" else 0)
+        os.utime(path, (mtime, mtime))
+    agent = AgentTarget(workspace["target_a"], name="A", key="a", is_import_source=True)
+
+    # when
+    sync_mode(workspace["dotfiles"], auto_yes=True, agents=[agent])
+
+    # then: both sides hold the same version
+    texts = {side: path.read_text(encoding="utf-8") for side, path in copies.items()}
+    assert texts == {"dotfiles": f"{winner}\n", "home": f"{winner}\n"}
