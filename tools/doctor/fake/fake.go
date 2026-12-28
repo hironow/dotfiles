@@ -209,7 +209,7 @@ func (f *Files) below(folder, name string) (string, error) {
 		return "", fmt.Errorf("%s: %w", folder, fs.ErrNotExist)
 	}
 	direct := path.Join(root, clean(name))
-	if place, err := f.place(direct); err != nil || place != direct || !strings.HasPrefix(direct, root+"/") {
+	if place, err := f.place(direct); err != nil || place != direct || direct == root || !filepath.IsLocal(name) {
 		return "", fmt.Errorf("%s: a link on the way, or not below %s", name, folder)
 	}
 	return direct, nil
