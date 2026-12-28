@@ -9,6 +9,7 @@
 | ID | What to decide (in brief) | Type | Author | Author contact | Decider | Approver contact | Due date | Status | Consultation log | Last nudged | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ADR-0112 | Scan for forbidden tokens before every push to the queue, and once more on GitHub before a change lands, with the list as a secret that only `main` can read | ADR (extends 0084 D2 and 0105 D4, D6, D8) | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-11 | Proposed | [issue #889](https://github.com/hironow/dotfiles/issues/889) | — | Only the check before the push prevents a leak: a push to the queue is already public. Cross-DR check: 0083 unchanged | [0112](adr/0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) |
+| ADR-0113 | Delete a finished plan once every fact to keep has a checked new place that CI holds; a table in `docs/adr/README.md` keeps its name and the last commit that has it | ADR (exception to the shared docs guide, this repository only) | Claude Code (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-11 | Proposed | [issue #896](https://github.com/hironow/dotfiles/issues/896) | — | Deletes nothing yet; the plan of disk-gc is to be the first. To settle: no CI check can hold a fact that moves to an ADR or a runbook. Cross-DR check: 0051, 0092, 0093 unchanged | [0113](adr/0113-delete-finished-plans.md) |
 
 ## Decision log
 
