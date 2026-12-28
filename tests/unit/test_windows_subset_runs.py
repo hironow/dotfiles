@@ -650,6 +650,24 @@ def test_a_tool_that_fails_or_lists_nothing_keeps_the_record(
     assert f"dump/testhost/{record} left as-is" in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("tool", "named"),
+    [("scoop", "scoop"), ("jq", "jq"), ("tr", "write")],
+    ids=["export", "normalize", "write"],
+)
+def test_the_scoop_error_covers_the_step_that_failed(
+    tmp_path: Path, tool: str, named: str
+) -> None:
+    repo = DumpRepo(tmp_path, "MSYS_NT-10.0-26100")
+    _stub(repo.bin, tool, "exit 1\n")
+    done = repo.dump()
+    assert done.returncode != 0
+    error = next(line for line in done.stderr.splitlines() if "ERROR" in line)
+    reason = error.partition(";")[0]
+    assert named in reason
+    assert not (repo.repo / "dump/testhost/scoop.json").exists()
+
+
 def test_a_copy_that_fails_half_way_keeps_the_shared_gitignore(tmp_path: Path) -> None:
     repo = DumpRepo(tmp_path, "Linux")
     _stub(repo.bin, "cp", 'for to; do :; done\nprintf half > "$to"\nexit 1\n')

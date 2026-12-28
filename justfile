@@ -919,7 +919,7 @@ dump:
           buckets: [.buckets[] | {Name, Source}] | sort_by(.Name),
           apps:    [.apps[]    | {Name, Version, Source}] | sort_by(.Name)
         }' | tr -d '\r' > "$work/scoop.json" || ! has_text "$work/scoop.json"; then
-          echo "==> ERROR: scoop did not list its apps; dump/$host/scoop.json left as-is" >&2
+          echo "==> ERROR: scoop, jq or the write failed, or scoop listed no app; dump/$host/scoop.json left as-is" >&2
           exit 1
         fi
         mv "$work/scoop.json" "./dump/$host/scoop.json"
