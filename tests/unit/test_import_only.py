@@ -292,7 +292,9 @@ def test_an_import_replaces_only_what_git_could_give_back(
 
 
 @requires_symlinks
-@pytest.mark.parametrize("link", ["agents", "agents/kit", "agents/kit/more.md"])
+@pytest.mark.parametrize(
+    "link", ["agents", "agents/kit", "agents/kit/more.md", "agents/new.md"]
+)
 @pytest.mark.parametrize("mode", RUNS)
 def test_a_symlink_stops_the_import_and_no_edit_is_lost(
     workspace: dict[str, Path],
