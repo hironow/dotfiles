@@ -1063,23 +1063,24 @@ def test_gather_runs_both_shell_paths_with_unique_tokens(
 ) -> None:
     Path(os.environ["CODEX_HOME"]).mkdir()
     _fake_shell(Path(os.environ["SHELL"]), mode)
-    monkeypatch.setattr(codex_shells, "SHELL_TIMEOUT", 1)
+    if mode == "timeout":
+        monkeypatch.setattr(codex_shells, "SHELL_TIMEOUT", 1)
+    started = time.monotonic()
     facts = check.gather(isolated)
-    assert len(facts.shells) == 2
-    assert len({shell.token for shell in facts.shells}) == 2
-    assert all(
-        re.fullmatch(r"agent-hook-probe-[a-f0-9]{16}", shell.token)
-        for shell in facts.shells
-    )
-    assert all(
-        shell.clean == clean and shell.outcome.exit_code == code
-        for shell in facts.shells
-    )
-    assert facts.shells[0].argv[1] == "-c" and facts.shells[1].argv[1] == "-lc"
+    took = time.monotonic() - started
+    seen = [(s.outcome.exit_code, s.outcome.reason, s.clean) for s in facts.shells]
+    report = f"gather took {took:.2f} s; exit code, reason, clean: {seen}"
+    assert len(facts.shells) == 2, report
+    assert len({shell.token for shell in facts.shells}) == 2, report
+    for shell in facts.shells:
+        assert re.fullmatch(r"agent-hook-probe-[a-f0-9]{16}", shell.token), report
+        assert shell.clean == clean, report
+        assert shell.outcome.exit_code == code, report
+        assert shell.outcome.timed_out == (mode == "timeout"), report
+    assert [shell.argv[1] for shell in facts.shells] == ["-c", "-lc"], report
     if mode == "output":
-        assert all(
-            shell.outcome.stdout_bytes == len(shell.token) + 6 for shell in facts.shells
-        )
+        for shell in facts.shells:
+            assert shell.outcome.stdout_bytes == len(shell.token) + 6, report
 
 
 def test_guard_detection_uses_managed_scripts_and_ignores_third_party_blocks(
