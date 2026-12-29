@@ -156,10 +156,8 @@ func TestNoStageOfTheHookStartsAfterItsTime(t *testing.T) {
 	if h.left() != "container a, image b" || !exists(trash) || !exists(bun) {
 		t.Errorf("left %s, the trash is there: %v, the litter of bun is there: %v\n%s", h.left(), exists(trash), exists(bun), out)
 	}
-	for _, line := range h.fakes.Ran {
-		if !strings.HasPrefix(line, "podman ") {
-			t.Errorf("ran %q", line)
-		}
+	if len(h.fakes.Ran) != 0 {
+		t.Errorf("ran %q", h.fakes.Ran)
 	}
 }
 
