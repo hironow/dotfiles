@@ -2,9 +2,10 @@
 
 - **id**: ADR-0114
 - **title**: name が複数の image も、使われていなければ消す
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-28
 - **deadline**: 2027-01-11
+- **decided-date**: 2026-12-29
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code (owner session)
@@ -12,14 +13,14 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [0035](0035-runner-disk-gc.md)、[0067](0067-use-podman-for-managed-containers.md)、[0113](0113-delete-finished-plans.md)
-- **consultation-trace**: [issue #896](https://github.com/hironow/dotfiles/issues/896)。決定を入れた変更は [PR #836](https://github.com/hironow/dotfiles/pull/836)
+- **consultation-trace**: [issue #896](https://github.com/hironow/dotfiles/issues/896)、[所有者の裁定](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)。決定を入れた変更は [PR #836](https://github.com/hironow/dotfiles/pull/836)
 
 ## やさしい説明
 
 runner の掃除は、使われていない古い Podman の image を、name(tag)が 2 つ以上あっても消す。
 今の手順は commit `f78eaf0f`(2026-12-25)の形で、name を全部は外さず、最後の 1 つは `podman rmi` が image と一緒に消すまで残す。
 所有者が 2026-12-24 に決め、コードはもう `main` にある。
-待っているのは、この記録の採択だけである。
+この記録は 2026-12-29 に採択した。
 
 ## Context
 
@@ -48,17 +49,29 @@ runner の掃除は、使われていない古い Podman の image を、name(ta
 - **dry run は、その image を name ごと出す。** `DRY-RUN: podman: would remove image <id>, names ["one:1" "two:2"]`。
 - **Podman が断った理由を log に出す。** 標準エラーの 1 行目を、200 文字まで。ポートを広げて、プログラムの苦情を呼び手が読めるようにした。
 
+## Options considered
+
+- A. name が複数でも消し、最後の 1 つは `podman rmi` に任せる。利点: 古い image が残らず、最後の守りも残る。欠点: 途中で断られると、name が減る。選んだ案。
+- B. name が複数の image は残す(2026-12-24 より前の形)。利点: 手順が増えない。却下の理由: 使われていない古い image が、disk に残り続ける。
+- C. `--force` で消す。利点: 1 回の命令で済む。却下の理由: image を使う container ごと消える。
+- D. name を先に全部外してから消す(はじめの形)。利点: 手順が単純になる。却下の理由: 後から付いた `keep/` と、使い始めた container を、Podman が守れなくなる。
+
 ## Consequences
 
 - Positive: name が複数ある古い image も、disk に残り続けない。
 - Negative: 途中で Podman が断ると、image は name が減って残る。外した name は、人が log を見て戻す。
+- Negative: 2 回目の確認の時に name が 1 つも無い image は、その後に付いた name では守られない。`keep/` の name でも同じである。
 - Neutral: この ADR は、コードも計画も変えない。計画が消えるまで、同じ文が両方にある。
 
 ## Consistency with other decision records
 
 - ADR-0035: 変えない。2 時間の保存期間と `keep/` の保護は、そのまま効く。
 - ADR-0067 (決定 6): 変えない。強制削除と、親の image への連鎖削除は使わない。
+- 採択の前に、全部の記録を `rmi`、`untag`、`keep/`、`image prune`、「画像回収」で検索した。runner の disk にある image の削除を決めた記録は、上の 2 つだけである。ADR-0002 と ADR-0034 は、Artifact Registry に置いた image の話で、別の対象である。矛盾は無い。
 
-## Decision (pending)
+## Decision (2026-12-29)
 
-- [ ] Accept / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- [x] Accept (A 案) / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- 決定者と日付: Hiroto N.(@hironow)。中身は 2026-12-24 に決めた。この記録の採択は 2026-12-29 19:14 JST。Claude Code が要点を示して採用を勧め、採用として記録して `main` に入れてよいかを聞いた。所有者は「yes」と答えた。この欄は、[裁定の記録](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)から Claude Code が代わりに書いた。
+- 採択と一緒に足したもの: 「Options considered」と、name が 1 つも無い image の例外。どちらも、上の原文、コード、`docs/runbook/runner-disk-gc.md` にある事実で、決定は変えていない。
+- 次にすること: 無い。コードはもう `main` にある。
