@@ -53,11 +53,20 @@ $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 
 function Write-WdLog {
     param([string]$Message)
-    # Keep the file small: it is a heartbeat, not an archive.
-    if ((Test-Path $logPath) -and ((Get-Item $logPath).Length -gt 1MB)) {
-        Get-Content $logPath -Tail 200 | Set-Content $logPath
+    # A log that cannot be written must not stop the check: every tick died
+    # here once the log was full, and a dead runner stayed down (#911).
+    try {
+        # Keep the file small: it is a heartbeat, not an archive. Read the tail
+        # to its end first: in one pipeline Get-Content still holds the file
+        # open when Set-Content wants it.
+        if ((Test-Path $logPath) -and ((Get-Item $logPath).Length -gt 1MB)) {
+            $tail = @(Get-Content $logPath -Tail 200)
+            Set-Content $logPath $tail
+        }
+        ('{0} {1}' -f (Get-Date -Format 'o'), $Message) | Add-Content $logPath
+    } catch {
+        Write-Warning "could not write ${logPath}: $_"
     }
-    ('{0} {1}' -f (Get-Date -Format 'o'), $Message) | Add-Content $logPath
 }
 
 if ($Uninstall) {

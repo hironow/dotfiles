@@ -10,7 +10,8 @@ here by running copies of the scripts:
 - an unelevated re-run keeps a task it cannot replace and goes on;
 - a launcher (run-hidden.exe) that cannot be copied stops the run before
   any task is removed;
-- the watchdog fires the runner task only when Runner.Listener is gone.
+- the watchdog fires the runner task only when Runner.Listener is gone, also
+  when its own log is full or cannot be written.
 
 Native Windows only: the scripts need the ScheduledTasks module and a Windows
 identity. The wrapper imports ScheduledTasks first (its commands are module
@@ -52,6 +53,9 @@ GC_TASK = "dotfiles-runner-gc"
 AUTOSTART_TASK = "dotfiles-wsl-autostart"
 WATCH_TASK = "dotfiles-runner-watchdog"
 RUNNER_TASK = "dotfiles-runner-interactive"
+WATCH_LOG = "runner-watchdog-win.log"
+# Over 1 MB, the size at which the watchdog trims its log.
+FULL_LOG = "".join(f"old line {n:06} {'x' * 60}\n" for n in range(15000))
 
 pytestmark = pytest.mark.skipif(
     PWSH is None, reason="native Windows with PowerShell only"
@@ -109,6 +113,9 @@ foreach ($n in $shadows) {
     $c = Get-Command -Name $n
     if ($c.CommandType -ne 'Function' -or $c.Module) { throw "SHADOW FAILED $n resolves to $($c.CommandType) $($c.Source)" }
 }
+if ($global:S.lockLog) {
+    $global:Held = [IO.File]::Open((Join-Path $env:TEMP 'runner-watchdog-win.log'), 'OpenOrCreate', 'ReadWrite', 'None')
+}
 $global:LASTEXITCODE = 0
 try {
     & '__SCRIPT__' __ARGS__
@@ -138,6 +145,8 @@ def run_script(
     listener: bool = False,
     listener_after_start: bool = False,
     stop_at_start: bool = False,
+    log: str = "",
+    lock_log: bool = False,
 ) -> list[str]:
     """Run a copy of scripts/<name> and return the calls it made."""
     assert PWSH is not None
@@ -155,6 +164,8 @@ def run_script(
     home = tmp_path / "home"
     for sub in ("Temp", "Local", "Roaming"):
         (home / sub).mkdir(parents=True)
+    if log:
+        (home / "Temp" / WATCH_LOG).write_text(log, encoding="utf-8")
     settings = tmp_path / "settings.json"
     settings.write_text(
         json.dumps(
@@ -164,6 +175,7 @@ def run_script(
                 "listener": listener,
                 "listenerAfterStart": listener_after_start,
                 "stopAtStart": stop_at_start,
+                "lockLog": lock_log,
             }
         ),
         encoding="utf-8",
@@ -369,3 +381,37 @@ def test_the_watchdog_fires_the_runner_only_when_the_listener_is_gone(
     tmp_path: Path,
 ) -> None:
     check_watchdog_fires_the_runner_only_when_the_listener_is_gone(tmp_path, SCRIPTS)
+
+
+def test_the_watchdog_trims_its_full_log_and_goes_on(tmp_path: Path) -> None:
+    calls = run_script(
+        tmp_path,
+        SCRIPTS,
+        "runner_watchdog_win.ps1",
+        "",
+        existing=[RUNNER_TASK],
+        listener=True,
+        log=FULL_LOG,
+    )
+    assert calls == ["exit 0"], calls
+    log = (tmp_path / "home" / "Temp" / WATCH_LOG).read_text(encoding="utf-8")
+    lines = log.splitlines()
+    assert lines[:-1] == FULL_LOG.splitlines()[-200:], len(lines)
+    assert "ok: Runner.Listener pid 4242" in lines[-1], lines[-1]
+
+
+@pytest.mark.parametrize("lock_log", [False, True], ids=["full", "locked"])
+def test_the_watchdog_fires_the_runner_whatever_its_log_does(
+    tmp_path: Path, lock_log: bool
+) -> None:
+    calls = run_script(
+        tmp_path,
+        SCRIPTS,
+        "runner_watchdog_win.ps1",
+        "",
+        existing=[RUNNER_TASK],
+        listener_after_start=True,
+        log=FULL_LOG,
+        lock_log=lock_log,
+    )
+    assert calls == [f"Start {RUNNER_TASK}", "exit 0"], calls
