@@ -2,9 +2,10 @@
 
 - **id**: ADR-0112
 - **title**: Scan for forbidden tokens before a push and in the queue
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-28
 - **deadline**: 2027-01-11
+- **decided-date**: 2026-12-29
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code (owner session)
@@ -12,7 +13,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [0083](0083-git-hooks-run-no-whole-repository-check.md), [0084](0084-git-hooks-only-check.md), [0105](0105-dotfiles-lands-changes-through-a-commit-queue.md)
-- **consultation-trace**: [issue #889](https://github.com/hironow/dotfiles/issues/889)
+- **consultation-trace**: [issue #889](https://github.com/hironow/dotfiles/issues/889), [the owner's ruling](https://github.com/hironow/dotfiles/issues/889#issuecomment-8180611634)
 
 ## Plain summary
 
@@ -36,11 +37,11 @@ Only the first one can prevent a leak. A push to `queue/` already publishes the 
 
 ## Options considered
 
-- A. Both checks. Benefits: the first prevents a leak, and the second does not depend on how a machine is set up. Costs: every machine that pushes needs the list, and the owner has to keep a second copy of it on GitHub. Proposed.
-- B. Only the check before the push. Costs: a clone without the hooks of `tbd`, or a push with `--no-verify`, lands unseen.
-- C. Only the check on GitHub. Costs: it finds each word after it is public.
-- D. The scan as a step of `tbd-queue.yaml`, with a secret of the repository. Costs: the pushed commit brings its own workflow, so it could print the secret or drop the scan.
-- E. A, and a required status check that only a GitHub App of the owner can report. Benefits: a change could no longer leave the scan out. Costs: see "A change can leave this check out". A later decision.
+- A. Both checks. Benefits: the first prevents a leak, and the second does not depend on how a machine is set up. Costs: every machine that pushes needs the list, and the owner has to keep a second copy of it on GitHub. Chosen.
+- B. Only the check before the push. Rejected: a clone without the hooks of `tbd`, or a push with `--no-verify`, lands unseen.
+- C. Only the check on GitHub. Rejected: it finds each word after it is public.
+- D. The scan as a step of `tbd-queue.yaml`, with a secret of the repository. Rejected: the pushed commit brings its own workflow, so it could print the secret or drop the scan.
+- E. A, and a required status check that only a GitHub App of the owner can report. Benefits: a change could no longer leave the scan out. Costs: see "A change can leave this check out". Not taken now: a later decision.
 
 ## Consequences
 
@@ -84,7 +85,15 @@ Set `build.local_cmd` to `""`, take the job out of `tbd-queue.yaml`, and delete 
 - ADR-0083: unchanged. The hook reads the commits of the push, not the whole repository.
 - ADR-0084 (D2) and ADR-0105 (D6, D8): extended. They let `pre-push` check the commit rules and a red `main` only. This adds one more guard against what cannot be undone, which ADR-0084 (D1a) already allows at a commit.
 - ADR-0105 (D4): extended by one path.
+- ADR-0085 (D1): unchanged. Its nine hooks stay as they are; the scan before a push runs inside the `pre-push` hook of `tbd`.
+- Before the acceptance, all records were searched for `pre-push`, `forbidden`, `local_cmd`, `workflow_dispatch`, required checks and secrets on GitHub. No other record conflicts.
 
-## Decision (pending)
+## Decision (2026-12-29)
 
-- [ ] Accept / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- [x] Accept (option A) / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- Decision-maker and date: Hiroto N. (@hironow), 2026-12-29 18:08 JST. Claude Code showed a short form of this record, with the reason to accept it and the work that follows, and asked whether to record it as accepted and land that change. The owner answered "yes". The decision fields were filled in on the owner's behalf from [that ruling](https://github.com/hironow/dotfiles/issues/889#issuecomment-8180611634).
+- Action, in this order. Until step 2 lands, the scan runs only where it runs today.
+    1. The owner puts the list on every machine that pushes. A machine without it cannot push after step 2.
+    2. Set `build.local_cmd` (D1) and make `tools/forbidden-tokens/` a path that needs approval (D4). The same change notes in the status lines of 0084 and 0105 that this record extends them.
+    3. The owner creates the Environment and its secret. Then the workflow lands (D2), and after it, as a change of its own, the job that waits for it (D3). GitHub cannot start a workflow that is not on `main` yet, so one change with both would wait for a run that never comes.
+- Steps 2 and 3 change `.tbd/` and `.github/`, so each needs the owner's approval in the queue.
