@@ -65,7 +65,10 @@ function Write-Log([string]$Message) {
     $line = '[wsl-autostart] {0} {1}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'), $Message
     Write-Host $line
     if ((Test-Path -LiteralPath $autostartLog) -and ((Get-Item -LiteralPath $autostartLog).Length -gt 1MB)) {
-        Get-Content -LiteralPath $autostartLog -Tail 200 | Set-Content -LiteralPath $autostartLog -Encoding ascii
+        # Read the tail to its end first: in one pipeline Get-Content still
+        # holds the file open when Set-Content wants it (#911).
+        $tail = @(Get-Content -LiteralPath $autostartLog -Tail 200)
+        Set-Content -LiteralPath $autostartLog -Value $tail -Encoding ascii
     }
     Add-Content -LiteralPath $autostartLog -Value $line -Encoding ascii
 }

@@ -208,6 +208,20 @@ def test_payload_keeps_its_lines_in_a_log_file(tmp_path: Path) -> None:
 
 
 @pwshonly
+def test_a_full_log_is_trimmed_to_its_last_lines(tmp_path: Path) -> None:
+    old = [f"old line {n:06} {'x' * 60}" for n in range(15000)]
+    log = tmp_path / "wsl-autostart.log"
+    log.write_text("\n".join(old) + "\n", encoding="utf-8")
+    proc, _ = _run_payload(
+        tmp_path, {"STUB_RUNNING_NAMES": "Ubuntu", "STUB_KEEPALIVE": "1"}
+    )
+    assert proc.returncode == 0 and not proc.stderr, proc.stdout + proc.stderr
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[:200] == old[-200:], len(lines)
+    assert "already running" in lines[200] and "nothing to do" in lines[-1], lines[200:]
+
+
+@pwshonly
 def test_duplicate_listeners_warn_but_do_not_fail(tmp_path: Path) -> None:
     """Duplicates are someone else's launch, not this script's failure —
     folding them into the exit code turns the task permanently red."""
