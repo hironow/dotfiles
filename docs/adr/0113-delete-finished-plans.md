@@ -2,9 +2,10 @@
 
 - **id**: ADR-0113
 - **title**: 終わった計画は、条件がそろったら消す
-- **status**: Proposed
+- **status**: Accepted
 - **date**: 2026-12-28
 - **deadline**: 2027-01-11
+- **decided-date**: 2026-12-29
 - **decision-maker**: Hiroto N.
 - **decision-maker-contact**: @hironow
 - **author**: Claude Code (owner session)
@@ -12,7 +13,7 @@
 - **supersedes**: none
 - **superseded-by**: none
 - **related**: [0051](0051-adopt-decision-queue-for-new-records.md)、[0092](0092-generated-docs-code-as-spec-provable-glossary.md)、[0093](0093-tests-check-code-not-file-text.md)
-- **consultation-trace**: [issue #896](https://github.com/hironow/dotfiles/issues/896)
+- **consultation-trace**: [issue #896](https://github.com/hironow/dotfiles/issues/896)、[所有者の裁定](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)
 
 ## やさしい説明
 
@@ -38,8 +39,8 @@
 
 ## Options considered
 
-- A. 条件がそろったら消す。利点: 古い案が、今の事実として読まれない。欠点: 消す前に確かめる手間がかかる。提案する案。
-- B. 印を付けて残す(共通の guide)。利点: 手間が少ない。欠点: コードと食い違う本文が残り、検索にも出る。
+- A. 条件がそろったら消す。利点: 古い案が、今の事実として読まれない。欠点: 消す前に確かめる手間がかかる。選んだ案。
+- B. 印を付けて残す(共通の guide)。利点: 手間が少ない。却下の理由: コードと食い違う本文が残り、検索にも出る。
 
 ## Consequences
 
@@ -58,7 +59,10 @@
 - ADR-0092 (D4): 変えない。計画は手で書く記録のままで、終わった後の扱いだけを決める。
 - ADR-0093: 変えない。文面を読むテストは足さない。
 - ADR-0051: 変えない。
+- 採択の前に、全部の記録を `docs/plan`、`../plan/`、`done(`、「終わった計画」で検索した。計画への link を持つ記録はあるが、終わった計画を残すと決めた記録は無く、矛盾は無い。
 
-## Decision (pending)
+## Decision (2026-12-29)
 
-- [ ] Accept / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- [x] Accept (A 案) / [ ] Accept with changes / [ ] Reject / [ ] Defer
+- 決定者と日付: Hiroto N.(@hironow)、2026-12-29 19:14 JST。Claude Code が要点を示して採用を勧め、採用として記録して `main` に入れてよいかを聞いた。所有者は「yes」と答えた。この欄は、[裁定の記録](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)から Claude Code が代わりに書いた。
+- 次にすること: 先に core/shell gate を CI で走らせる([issue #892](https://github.com/hironow/dotfiles/issues/892))。その後で、D1 の条件を満たしてから `docs/plan/disk-gc-job-guard.md` を消し、表に足す。
