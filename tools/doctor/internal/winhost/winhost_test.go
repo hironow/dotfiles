@@ -405,6 +405,17 @@ func completeProfileFacts() map[string]string {
 	}
 }
 
+func TestAProfileMarkerProblemNeverReportsASuccessfulDeploy(t *testing.T) {
+	t.Parallel()
+	facts := completeProfileFacts()
+	facts["marker-error"] = "old.ps1:2: repair this line"
+	_, warnings := winhost.ProfileFacts(0, facts)
+	line := only(t, warnings)
+	if line.Level != report.Warn || line.Name != "win-profile-marker" || !strings.Contains(line.Detail, facts["marker-error"]) {
+		t.Errorf("marker diagnostic = %+v", line)
+	}
+}
+
 func TestProfileFactsThatNeverArrivedClaimNothingAboutTheBlocks(t *testing.T) {
 	t.Parallel()
 	answer, findings := winhost.ProfileFacts(127, map[string]string{})

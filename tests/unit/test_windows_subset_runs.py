@@ -325,6 +325,122 @@ def test_an_unclosed_mise_block_is_left_as_it_is(mingw: Host) -> None:
     assert "no end marker" in done.stdout
 
 
+@pytest.mark.parametrize(
+    "broken",
+    [
+        BEGIN["starship"] + "\n" + OPERATOR_LINE + "\n" + OLD_MISE_BLOCK,
+        BEGIN["jev"] + "\nold\n" + END + "\n" + BEGIN["jev"] + "\n" + OPERATOR_LINE,
+        BEGIN["starship"] + "\n#\n" + END + "\n" + OLD_MISE_BLOCK,
+    ],
+)
+def test_deploy_does_not_edit_a_damaged_profile(mingw: Host, broken: str) -> None:
+    profile = mingw.seed(str(mingw.profile.relative_to(mingw.home)), broken)
+    before = profile.read_bytes()
+
+    done = mingw.run("deploy.sh")
+
+    assert profile.read_bytes() == before
+    assert "WARNING" in done.stdout and str(profile) in done.stdout
+    assert GIT_BLOCK in mingw.gitconfig.read_text(encoding="utf-8")
+
+
+def test_deploy_preserves_blank_lines_and_survives_a_failed_write(mingw: Host) -> None:
+    own = (OPERATOR_LINE + "\r\n\r\n").encode()
+    profile = mingw.seed(str(mingw.profile.relative_to(mingw.home)), "")
+    before = STARSHIP_BLOCK.encode() + own + OLD_MISE_BLOCK.encode()
+    profile.write_bytes(before)
+    _stub(mingw.bin, "mv", "exit 1\n")
+
+    done = mingw.run("deploy.sh")
+
+    assert "WARNING" in done.stdout
+    assert profile.read_bytes() == before
+    assert list(profile.parent.iterdir()) == [profile]
+    (mingw.bin / "mv").unlink()
+    _ok(mingw.run("deploy.sh"))
+    assert profile.read_bytes().startswith(own)
+
+
+def test_marker_names_in_comments_do_not_count_as_blocks(mingw: Host) -> None:
+    note = "# See dotfiles managed block: "
+    text = "".join(
+        note + name + "\n"
+        for name in ("mise activate", "starship init", "mise node corepack")
+    )
+    mingw.seed(str(mingw.profile.relative_to(mingw.home)), text)
+    mingw.seed(
+        str(mingw.legacy_profile.relative_to(mingw.home)), note + "starship init\n"
+    )
+
+    facts = mingw.run("ps_profile_facts.sh")
+
+    _ok(facts)
+    for key in ("block-activate", "block-init", "block-corepack", "legacy-blocks"):
+        assert key + "=no" in facts.stdout.splitlines()
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_profile_facts_identify_the_line_to_repair(mingw: Host, legacy: bool) -> None:
+    profile = mingw.legacy_profile if legacy else mingw.profile
+    text = END if legacy else BEGIN["mise"] + "\n#\n" + END
+    mingw.seed(str(profile.relative_to(mingw.home)), text)
+
+    facts = mingw.run("ps_profile_facts.sh")
+
+    _ok(facts)
+    assert f"marker-error={profile}:{1 if legacy else 2}:" in facts.stdout
+    if not legacy:
+        assert "repair this line" in facts.stdout
+        assert "no end marker" not in facts.stdout
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_profile_facts_report_an_inaccessible_parent(mingw: Host, legacy: bool) -> None:
+    profile = mingw.legacy_profile if legacy else mingw.profile
+    mingw.seed(str(profile.parent.relative_to(mingw.home)), "not a directory")
+
+    facts = mingw.run("ps_profile_facts.sh")
+
+    _ok(facts)
+    assert f"marker-error=cannot read {profile}" in facts.stdout
+
+
+def test_deploy_ignores_quoted_marker_examples(mingw: Host) -> None:
+    examples = "".join(f"# Example: {marker}\n" for marker in (*BEGIN.values(), END))
+    mingw.seed(str(mingw.profile.relative_to(mingw.home)), examples)
+
+    _ok(mingw.run("deploy.sh"))
+    facts = mingw.run("ps_profile_facts.sh")
+
+    _ok(facts)
+    assert mingw.profile.read_text(encoding="utf-8").startswith(examples)
+    for key in ("block-activate", "block-init", "block-corepack"):
+        assert key + "=yes" in facts.stdout.splitlines()
+    assert "jev-block=current" in facts.stdout
+
+
+@pytest.mark.parametrize("at", ["snapshot", "adjacent"])
+def test_deploy_preserves_a_concurrent_profile_edit(mingw: Host, at: str) -> None:
+    before = f"{BEGIN['jev']}\nold\n{END}\n"
+    profile = mingw.seed(str(mingw.profile.relative_to(mingw.home)), before)
+    edit = f"{BEGIN['jev']}\n{OPERATOR_LINE}\n"
+    when = '[ "$#" -eq 0 ]' if at == "snapshot" else '[ "$#" -gt 0 ]'
+    _stub(
+        mingw.bin,
+        "mktemp",
+        f'if {when} && [ ! -f "$TMPDIR/edited" ]; then\n'
+        '  touch "$TMPDIR/edited"\n'
+        f'  printf "%s" \'{edit}\' >> "$DOTFILES_PS_PROFILE"\n'
+        'fi\nPATH=/usr/bin:/bin exec mktemp "$@"\n',
+    )
+
+    done = mingw.run("deploy.sh")
+
+    assert profile.read_bytes() == (before + edit).encode()
+    assert "WARNING" in done.stdout
+    assert list(profile.parent.iterdir()) == [profile]
+
+
 def test_a_stale_mise_block_is_rewritten_in_place(mingw: Host) -> None:
     after = "Set-Alias gs git-status"
     mingw.seed(

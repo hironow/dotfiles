@@ -7,6 +7,6 @@
 { line = $0; sub(/\r$/, "", line) }
 line == b { skip = 1; if (pending > 0) pending--; next }
 skip { if (line == e) skip = 0; next }
-line == "" { pending++; next }
-{ while (pending > 0) { print ""; pending-- } print }
-END { while (pending > 0) { print ""; pending-- } }
+line == "" { blank[++pending] = $0; next }
+{ for (i = 1; i <= pending; i++) print blank[i]; pending = 0; print }
+END { for (i = 1; i <= pending; i++) print blank[i] }

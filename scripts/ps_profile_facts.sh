@@ -16,9 +16,17 @@ legacy="$(ps_profile_legacy)"
 printf 'profile=%s\n' "$profile"
 printf 'legacy=%s\n' "$legacy"
 
-# The three managed blocks, named by their last word, as doctor.sh named them.
+if ! marks="$(managed_block_lines "$profile")"; then
+  printf 'marker-error=%s\n' "${marks:-cannot read $profile}"
+  exit 0
+fi
+legacy_marks=''
+if [ "$legacy" != "$profile" ] && ! legacy_marks="$(managed_block_lines "$legacy")"; then
+  printf 'marker-error=%s\n' "${legacy_marks:-cannot read $legacy}"
+  exit 0
+fi
 for marker in 'starship init' 'mise activate' 'mise node corepack'; do
-  if grep -qF "dotfiles managed block: ${marker}" "$profile" 2>/dev/null; then
+  if grep -qF "$marker=" <<<"$marks"; then
     printf 'block-%s=yes\n' "${marker##* }"
   else
     printf 'block-%s=no\n' "${marker##* }"
@@ -35,7 +43,7 @@ fi
 printf 'mise-block=%s\n' "$(ps_profile_mise_state "$profile")"
 printf 'jev-block=%s\n' "$(ps_profile_jev_state "$profile")"
 
-if [ "$legacy" != "$profile" ] && grep -qF 'dotfiles managed block:' "$legacy" 2>/dev/null; then
+if [ -n "$legacy_marks" ]; then
   printf 'legacy-blocks=yes\n'
 else
   printf 'legacy-blocks=no\n'

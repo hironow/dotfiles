@@ -16,7 +16,26 @@ BEGIN {
   n = split(ENVIRON["PS_BLOCK"], want, "\n")
   state = 0  # 0 before the block, 1 inside it, 2 after it
 }
+function problem(at, message) {
+  if (!error) error = FILENAME ":" at ": " message
+}
 { raw = $0; line = raw; cr = sub(/\r$/, "", line) }
+mode == "lines" {
+  if (line ~ /^# >>> dotfiles managed block: [^>]+ >>>$/) {
+    if (opened) problem(opened, "no end marker before the next block")
+    opened = NR
+    block = substr(line, length(any) + 2)
+    sub(/ >>>$/, "", block)
+  } else if (line == e) {
+    if (!opened) problem(NR, "end marker without a begin marker")
+    else if (block ~ /^(starship init|mise activate|mise node corepack|Jev launchers)$/)
+      marks = marks block "=" opened "\n"
+    opened = 0
+  } else if (line ~ /^[ \t]*# (>>> dotfiles managed block:|<<< end dotfiles managed block)/ || (opened && line ~ /^[ \t]*#[ \t]*$/)) {
+    problem(NR, "repair this line before changing the managed block")
+  }
+  next
+}
 state == 0 && line == b {
   state = 1; got = 1; body[got] = line
   if (mode == "upgrade") { eol = cr ? "\r" : ""; for (i = 1; i <= n; i++) printf "%s%s\n", want[i], eol }
@@ -30,6 +49,12 @@ state == 1 {
 }
 mode == "upgrade" { print raw }
 END {
+  if (mode == "lines") {
+    if (opened) problem(opened, "no end marker after this block")
+    if (error) { print error; exit 3 }
+    printf "%s", marks
+    exit
+  }
   if (state == 0) result = "absent"
   else if (state == 1 || unclosed) result = "unclosed"
   else {

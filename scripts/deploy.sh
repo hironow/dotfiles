@@ -64,17 +64,13 @@ ps_marker_end="# <<< end dotfiles managed block <<<"
 # $HOME/Documents (OneDrive redirects it; scripts/ps_profile_lib.sh).
 deploy_ps_profile() {
   local ps_profile="$1" ps_mise_marker_begin ps_marker_begin ps_corepack_marker_begin ps_jev_marker_begin ps_jev_state
-  mkdir -p "$(dirname "$ps_profile")"
-  # Write only what changes: controlled folder access refuses even a new
-  # modification time. Each append returns its own failure: an older bash may
-  # not apply set -e to a refused redirect of a { } group.
-  [ -e "$ps_profile" ] || touch "$ps_profile"
+  # This is a private candidate. Install it only after every edit succeeds.
   # Activate mise before starship. Replace stale blocks for the CI guard (ADR-0086),
   # but never rewrite an unclosed block: it may contain user settings.
   ps_mise_marker_begin="# >>> dotfiles managed block: mise activate >>>"
   if ps_profile_mise_unclosed "$ps_profile"; then
     echo "==> WARNING: PowerShell \$PROFILE has '${ps_mise_marker_begin}' with no end marker after it; close or remove that block, then run just deploy again (left as is)"
-  elif ! grep -qF "$ps_mise_marker_begin" "$ps_profile"; then
+  elif ! grep -qFx -e "$ps_mise_marker_begin" -e "$ps_mise_marker_begin"$'\r' "$ps_profile"; then
     { printf '\n'; ps_profile_mise_block; } >> "$ps_profile" || return
     echo "==> PowerShell \$PROFILE updated with mise-activate block"
   elif ps_profile_mise_stale "$ps_profile"; then
@@ -92,7 +88,7 @@ deploy_ps_profile() {
     echo "==> PowerShell \$PROFILE starship-init block moved after mise activate"
   fi
   ps_marker_begin="# >>> dotfiles managed block: starship init >>>"
-  if grep -qF "$ps_marker_begin" "$ps_profile"; then
+  if grep -qFx -e "$ps_marker_begin" -e "$ps_marker_begin"$'\r' "$ps_profile"; then
     echo "==> PowerShell \$PROFILE starship-init block already present (skip)"
   else
     {
@@ -115,7 +111,7 @@ deploy_ps_profile() {
   # (fresh marker) appends even on hosts that already carry the starship
   # (0022) / mise-activate (0024) blocks.
   ps_corepack_marker_begin="# >>> dotfiles managed block: mise node corepack >>>"
-  if grep -qF "$ps_corepack_marker_begin" "$ps_profile"; then
+  if grep -qFx -e "$ps_corepack_marker_begin" -e "$ps_corepack_marker_begin"$'\r' "$ps_profile"; then
     echo "==> PowerShell \$PROFILE mise-corepack block already present (skip)"
   else
     {
@@ -147,6 +143,44 @@ deploy_ps_profile() {
   fi
 }
 
+# Build away from Documents so an unchanged profile needs no write there.
+# The last rename stays on the same volume and never replaces a user's link.
+install_ps_profile() (
+  set -e
+  target="$1"
+  adjacent=''
+  original=''
+  candidate="$(mktemp)"
+  trap 'rm -f "$candidate"; if [ -n "$original" ]; then rm -f "$original"; fi; if [ -n "$adjacent" ]; then rm -f "$adjacent"; fi' EXIT
+  if [ -f "$target" ]; then
+    original="$(mktemp)"
+    cp -p "$target" "$original"
+    cp -p "$original" "$candidate"
+  elif [ -e "$target" ] || [ -L "$target" ]; then
+    echo "==> WARNING: cannot read $target (left as is)"
+    return 0
+  fi
+  if ! check="$(managed_block_lines "$candidate")"; then
+    echo "==> WARNING: $target${check#"$candidate"} (left as is)"
+    return 0
+  fi
+  deploy_ps_profile "$candidate"
+  if [ -f "$target" ] && cmp -s "$candidate" "$target"; then return 0; fi
+  if [ -L "$target" ]; then
+    echo "==> WARNING: $target is a link. Update the linked profile by hand (left as is)"
+    return 0
+  fi
+  mkdir -p "$(dirname "$target")"
+  adjacent="$(mktemp "$target.XXXXXX")"
+  cp -p "$candidate" "$adjacent"
+  if [ -L "$target" ] || { [ -z "$original" ] && [ -e "$target" ]; } ||
+    { [ -n "$original" ] && ! cmp -s "$original" "$target"; }; then
+    echo "==> WARNING: $target changed during deploy (left as is)"
+    return 0
+  fi
+  mv -f "$adjacent" "$target"
+)
+
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "==> Deploy dotfiles (windows subset)..."
@@ -162,12 +196,12 @@ case "$(uname -s)" in
     # reports what is missing. set -e does not stop a function called in `if`
     # or after `||`, so the subshell turns it back on and its status is read.
     set +e
-    (set -e; deploy_ps_profile "$ps_profile")
+    install_ps_profile "$ps_profile"
     ps_profile_status=$?
     set -e
     if [ "$ps_profile_status" -ne 0 ]; then
       echo "==> WARNING: cannot write the PowerShell \$PROFILE ($ps_profile); Windows Defender's controlled folder access may have refused it (event 1123). The other steps go on."
-      echo "==>   To finish it: turn controlled folder access off for a moment, run just deploy again, and turn it back on. just doctor (win-deploy) lists what is missing."
+      echo "==>   Check the protection history and use just doctor (win-deploy) to see which blocks need attention."
     fi
     # Install the global mise toolset (ADR 0033). deploy copies the config
     # above; native Windows mise reads ~/.config/mise/config.toml (verified

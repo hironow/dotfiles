@@ -271,6 +271,9 @@ func ProfileFacts(exitCode int, facts map[string]string) (ProfileAnswer, []machi
 			"scripts/ps_profile_facts.sh exited "+strconv.Itoa(exitCode)+
 				"; the PowerShell profile was not read -- run: bash scripts/ps_profile_facts.sh")
 	}
+	if problem := facts["marker-error"]; problem != "" {
+		return ProfileAnswer{}, one(report.Warn, "win-profile-marker", problem)
+	}
 	var missing []string
 	for _, key := range profileKeys() {
 		if _, found := facts[key]; !found {

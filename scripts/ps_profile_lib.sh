@@ -76,10 +76,25 @@ resolve_ps_profile() {
   ps_profile_legacy
 }
 
-# Line number of a managed block's begin marker in $1, or nothing.
+# Validate the entire profile before using any of its shared end markers.
+managed_block_lines() {
+  local parent="$1" previous
+  while [ ! -e "$parent" ]; do
+    [ ! -L "$parent" ] || return 1
+    previous="$parent"
+    parent="$(dirname "$parent")" || return 1
+    [ "$parent" != "$previous" ] || return 1
+  done
+  if [ "$parent" != "$1" ]; then
+    [ -d "$parent" ] && [ -x "$parent" ]
+    return
+  fi
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  LC_ALL=C awk -v mode=lines -f "$_PS_PROFILE_LIB_DIR/managed_block.awk" "$1"
+}
+
 _ps_profile_block_line() {
-  grep -nF "# >>> dotfiles managed block: $2 >>>" "$1" 2>/dev/null \
-    | head -n 1 | cut -d: -f1 || true
+  managed_block_lines "$1" | awk -F= -v name="$2" '$1 == name && !seen++ { print $2 }'
 }
 
 # Succeeds when the starship block comes before `mise activate`. starship is
@@ -100,7 +115,7 @@ ps_profile_starship_before_mise() {
 ps_profile_drop_block() {
   local tmp rc=0
   tmp="$(mktemp)" || return 1
-  awk -v b="# >>> dotfiles managed block: $2 >>>" -v e="# <<< end dotfiles managed block <<<" \
+  awk -v BINMODE=3 -v b="# >>> dotfiles managed block: $2 >>>" -v e="# <<< end dotfiles managed block <<<" \
     -f "$_PS_PROFILE_LIB_DIR/drop_managed_block.awk" "$1" >"$tmp" \
     && cat "$tmp" >"$1" || rc=$?
   rm -f "$tmp"
@@ -179,7 +194,7 @@ ps_profile_mise_upgrade() {
   local tmp rc=0
   tmp="$(mktemp)" || return 1
   PS_BLOCK="$(ps_profile_mise_block)" \
-    awk -v name='mise activate' -v mode=upgrade -f "$_PS_PROFILE_LIB_DIR/managed_block.awk" "$1" >"$tmp" \
+    awk -v BINMODE=3 -v name='mise activate' -v mode=upgrade -f "$_PS_PROFILE_LIB_DIR/managed_block.awk" "$1" >"$tmp" \
     && cat "$tmp" >"$1" || rc=$?
   rm -f "$tmp"
   return "$rc"

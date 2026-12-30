@@ -10,10 +10,6 @@ import pytest
 from _bash_hook import bash_path, resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
-STEPS_BLOCK = DEPLOY[
-    DEPLOY.index("AGENT_STEPS='") : DEPLOY.index('case "$(uname -s)" in')
-]
 # Every step runs through its own recipe, so its binary is built first.
 RELEASE_RECIPES = (
     "pi-extensions-install",
@@ -84,9 +80,10 @@ def _isolated_deploy(
     pi: bool = False,
     python3: bool = False,
     release: bool = True,
+    fail_recipe: str = "",
 ) -> tuple[str, list[list[str]], Path]:
-    bash = shutil.which("bash")
-    if bash is None:
+    bash = resolve_bash()
+    if shutil.which(bash) is None:
         pytest.skip("needs bash")
     home = tmp_path / "home with spaces"
     bin_dir = tmp_path / "bin"
@@ -99,23 +96,30 @@ def _isolated_deploy(
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, target)
 
-    # No ambient PATH, credentials, tools, or startup files. Link only the
-    # filesystem tools the script needs into the otherwise private bin.
-    for name in (
-        "awk",
-        "cat",
-        "cp",
-        "cut",
-        "dirname",
-        "grep",
-        "head",
-        "ln",
-        "mkdir",
-        "touch",
-    ):
-        executable = shutil.which(name, path=os.defpath)
-        assert executable is not None, f"missing core utility: {name}"
-        (bin_dir / name).symlink_to(executable)
+    # Git Bash supplies its own core utilities. Keep user tools off PATH.
+    path = bash_path(bin_dir)
+    if os.name == "nt":
+        path += ":/usr/bin:/bin"
+    else:
+        for name in (
+            "awk",
+            "cat",
+            "cmp",
+            "cp",
+            "cut",
+            "dirname",
+            "grep",
+            "head",
+            "ln",
+            "mkdir",
+            "mktemp",
+            "mv",
+            "rm",
+            "touch",
+        ):
+            executable = shutil.which(name, path=os.defpath)
+            assert executable is not None, f"missing core utility: {name}"
+            (bin_dir / name).symlink_to(executable)
 
     def stub(name: str, body: str) -> None:
         exe = bin_dir / name
@@ -142,6 +146,7 @@ def _isolated_deploy(
         stub(
             "mise",
             log_mise
+            + '\nif [ -n "$FAIL_RECIPE" ] && [ "$8" = "$FAIL_RECIPE" ]; then exit 1; fi'
             + '\ncase "$8" in *-plugins-install|pi-extensions-install) echo "release=$DOTFILES_EGM_TAG $DOTFILES_EGM_COMMIT";; esac',
         )
     if pi:
@@ -152,14 +157,15 @@ def _isolated_deploy(
     log = tmp_path / "calls"
     log.touch()
     done = subprocess.run(
-        [bash, "--noprofile", "--norc", str(ROOT / "scripts/deploy.sh")],
-        cwd=home,
+        [bash, "--noprofile", "--norc", "scripts/deploy.sh"],
+        cwd=ROOT,
         env={
-            "HOME": str(home),
-            "PATH": str(bin_dir),
-            "CALLS": str(log),
-            "TMPDIR": str(scratch),
-            "DOTFILES_PS_PROFILE": str(home / "profile.ps1"),
+            "HOME": bash_path(home),
+            "PATH": path,
+            "CALLS": bash_path(log),
+            "TMPDIR": bash_path(scratch),
+            "DOTFILES_PS_PROFILE": bash_path(home / "profile.ps1"),
+            "FAIL_RECIPE": fail_recipe,
         },
         capture_output=True,
         text=True,
@@ -169,6 +175,8 @@ def _isolated_deploy(
         timeout=20,
     )
     assert done.returncode == 0, (done.stdout, done.stderr)
+    if uname.startswith("MINGW"):
+        assert (home / "profile.ps1").is_file(), (done.stdout, done.stderr)
     calls = [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()]
     return done.stdout, calls, home / "dotfiles/scripts"
 
@@ -209,40 +217,17 @@ def test_release_failure_keeps_plugins_and_runs_mcp(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_each_step_runs_through_mise_and_a_failure_only_warns(tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "calls"
-    mise = bin_dir / "mise"
-    mise.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s %s\\n" "${{MISE_NODE_COREPACK:-}}" "$8" >> "{log.as_posix()}"\n'
-        'case "$8" in claude-plugins-install) exit 1 ;; esac\n',
-        encoding="utf-8",
-        newline="\n",
+    output, calls, _scripts = _isolated_deploy(
+        tmp_path,
+        uname="MINGW64_NT-10.0",
+        mise=True,
+        fail_recipe="claude-plugins-install",
     )
-    mise.chmod(0o755)
-    script = (
-        f'PATH="{bash_path(bin_dir)}:$PATH"\n'
-        + 'just() { echo "v0.2.0 '
-        + "a" * 40
-        + '"; }\n'
-        + STEPS_BLOCK
-        + "(export MISE_NODE_COREPACK=0 && run_agent_steps)\n"
-    )
-    done = subprocess.run(
-        [resolve_bash(), "-c", script],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    calls = log.read_text(encoding="utf-8").splitlines()
-    assert [call.split() for call in calls] == [["0", r] for r in AGENT_RECIPES]
+    steps = [(c[0], c[-1]) for c in calls if c[1:5] == ["mise", "-C", "/", "exec"]]
+    assert steps == [("0", recipe) for recipe in AGENT_RECIPES]
     warning = "claude-plugins-install failed; run 'just claude-plugins-install'"
-    assert f"WARN: {warning}" in done.stdout
-    assert "==> Registering headroom's MCP server..." in done.stdout
+    assert f"WARN: {warning}" in output
+    assert "==> Registering headroom's MCP server..." in output
 
 
 @needs_posix
