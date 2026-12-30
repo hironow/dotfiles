@@ -4,7 +4,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -172,6 +174,66 @@ func TestAPruneRemovesTheNpmCopiesAndNothingElse(t *testing.T) {
 	// The second run has nothing to do.
 	if exit := r.npmGlobals(); exit != 0 || reshim() != 1 || !strings.HasSuffix(r.out.String(), "0 removed, 0 still there\n") {
 		t.Errorf("second prune = %d with %d reshims: %q", exit, reshim(), r.out)
+	}
+}
+
+func TestAFailedRemovalLeavesTheRestOfThatCopy(t *testing.T) {
+	t.Parallel()
+	const node = "24.15.0/"
+	const pkg = node + "node_modules/@openai/codex"
+	for _, busy := range []string{pkg + "/package.json", node + "codex.cmd"} {
+		r := roguesOnBothSystems()
+		r.files.Use(nodes + busy)
+		if exit := r.npmGlobals(); exit != 1 {
+			t.Fatalf("prune = %d, want a failure", exit)
+		}
+		r.has(t, nodes+node+"codex.ps1", true)
+		r.has(t, nodes+node+"node_modules/@openai/.codex-Ab12/codex.exe", true)
+		if busy == node+"codex.cmd" {
+			r.has(t, nodes+pkg, false)
+			r.has(t, nodes+node+"codex", false)
+			if !strings.Contains(r.out.String(), "already removed: "+pkg+", "+node+"codex\n") {
+				t.Errorf("missing list of removed names: %s", r.out)
+			}
+		} else {
+			r.has(t, nodes+node+"codex", true)
+			if strings.Contains(r.out.String(), "already removed:") {
+				t.Errorf("nothing of the busy copy was removed: %s", r.out)
+			}
+		}
+	}
+}
+
+func TestAPruneLeavesTheStarterAndTheJunctionToAnOutsideScope(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	node, outside := filepath.Join(root, "installs/node/20"), filepath.Join(root, "elsewhere")
+	scope := filepath.Join(node, "node_modules/@openai")
+	starter := filepath.Join(node, "codex.cmd")
+	manifest := filepath.Join(outside, "codex/package.json")
+	if err := errors.Join(
+		os.MkdirAll(filepath.Dir(scope), 0o750),
+		os.MkdirAll(filepath.Dir(manifest), 0o750),
+		os.WriteFile(starter, nil, 0o600),
+		os.WriteFile(manifest, nil, 0o600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", scope, outside).CombinedOutput(); err != nil {
+			t.Fatalf("mklink: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(outside, scope); err != nil {
+		t.Fatal(err)
+	}
+	r := onDisk(node)
+	if exit := r.npmGlobals(); exit != 1 || !strings.Contains(r.out.String(), "removed nothing of it: a link leads to") {
+		t.Errorf("prune = %d, %s", exit, r.out)
+	}
+	for _, file := range []string{starter, scope, manifest} {
+		if _, err := os.Lstat(file); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

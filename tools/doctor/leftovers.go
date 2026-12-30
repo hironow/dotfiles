@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/hironow/dotfiles/tools/doctor/internal/npmrogue"
 	"github.com/hironow/dotfiles/tools/doctor/internal/pythonretired"
@@ -173,9 +174,13 @@ func (p pruner) direct(installs, name string) string {
 
 func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, names []string) error {
 	folders := rogue.Folders()
-	var failed error
-	for _, name := range names {
-		failed = errors.Join(failed, p.removal.RemoveBelow(installs, name))
+	for i, name := range names {
+		if err := p.removal.RemoveBelow(installs, name); err != nil {
+			if i > 0 {
+				p.say("already removed: %s", strings.Join(names[:i], ", "))
+			}
+			return err
+		}
 	}
 	for _, folder := range folders {
 		scope := path.Dir(folder)
@@ -188,7 +193,7 @@ func (p pruner) removeCopy(installs string, rogue npmrogue.Copy, names []string)
 		// Another package of the same scope keeps the folder.
 		_ = p.removal.RemoveEmptyBelow(installs, p.direct(installs, scope))
 	}
-	return failed
+	return nil
 }
 
 // pythonTools removes the retired Python tools with what brought them.
