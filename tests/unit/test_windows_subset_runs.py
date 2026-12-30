@@ -419,6 +419,17 @@ def test_deploy_ignores_quoted_marker_examples(mingw: Host) -> None:
     assert "jev-block=current" in facts.stdout
 
 
+def test_clean_leaves_quoted_markers_but_removes_real_blocks(mingw: Host) -> None:
+    example = f"# Example: {BEGIN['starship']}\n"
+    mingw.seed(str(mingw.profile.relative_to(mingw.home)), example)
+    _ok(mingw.run("deploy.sh"))
+
+    _ok(mingw.run("clean.sh"))
+
+    assert mingw.profile.read_text(encoding="utf-8").strip() == example.strip()
+    assert not (mingw.home / ".config/mise/config.toml").exists()
+
+
 @pytest.mark.parametrize("at", ["snapshot", "adjacent"])
 def test_deploy_preserves_a_concurrent_profile_edit(mingw: Host, at: str) -> None:
     before = f"{BEGIN['jev']}\nold\n{END}\n"
@@ -439,6 +450,27 @@ def test_deploy_preserves_a_concurrent_profile_edit(mingw: Host, at: str) -> Non
     assert profile.read_bytes() == (before + edit).encode()
     assert "WARNING" in done.stdout
     assert list(profile.parent.iterdir()) == [profile]
+
+
+def test_an_acl_denial_is_not_a_defender_block(mingw: Host) -> None:
+    _ok(mingw.run("deploy.sh"))
+    _stub(
+        mingw.bin,
+        "powershell.exe",
+        'case "$*" in *Get-WinEvent*) echo 0;; *) echo 1;; esac\n',
+    )
+    _stub(
+        mingw.bin,
+        "mktemp",
+        'case "$*" in *profile.ps1*) echo "mktemp: Permission denied" >&2; exit 1;; esac\n'
+        'PATH=/usr/bin:/bin exec mktemp "$@"\n',
+    )
+
+    done = mingw.run("clean.sh")
+
+    assert done.returncode == 1
+    assert "ERROR: PowerShell $PROFILE" in done.stderr
+    assert (mingw.home / ".config/mise/config.toml").is_file()
 
 
 def test_a_stale_mise_block_is_rewritten_in_place(mingw: Host) -> None:
@@ -533,6 +565,70 @@ def test_windows_clean_undoes_deploy_and_nothing_else(windows: Host) -> None:
     # The Unix rm block never ran.
     for rel, path in users.items():
         assert path.read_text(encoding="utf-8") == f"the user's {rel}\n", rel
+
+
+@pytest.mark.parametrize(
+    ("tool", "error", "blocked"),
+    [
+        ("mktemp", "No such file or directory", True),
+        ("mktemp", "Permission denied", True),
+        ("mv", "Permission denied", True),
+        ("mktemp", "No space left on device", False),
+        ("mv", "Input/output error", False),
+    ],
+)
+def test_clean_keeps_mise_while_the_profile_still_starts_starship(
+    mingw: Host, tool: str, error: str, blocked: bool
+) -> None:
+    mingw.seed(str(mingw.profile.relative_to(mingw.home)), OPERATOR_LINE + "\n")
+    _ok(mingw.run("deploy.sh"))
+    profile = mingw.profile.read_bytes()
+    mise = mingw.home / ".config/mise/config.toml"
+    config = mise.read_bytes()
+    _stub(mingw.bin, "powershell.exe", "echo 1\n")
+    # Git Bash reports a missing file when Defender refuses the adjacent copy.
+    _stub(
+        mingw.bin,
+        tool,
+        f'case "$*" in *profile.ps1*) echo "{tool}: {error}" >&2; exit 1;; esac\n'
+        f'PATH=/usr/bin:/bin exec {tool} "$@"\n',
+    )
+
+    done = mingw.run("clean.sh")
+
+    assert mingw.profile.read_bytes() == profile
+    assert list(mingw.profile.parent.iterdir()) == [mingw.profile]
+    assert mise.read_bytes() == config
+    assert not (mingw.home / ".config/git/ignore").exists()
+    assert GIT_BLOCK not in mingw.gitconfig.read_text(encoding="utf-8")
+    assert str(mingw.profile) not in done.stdout
+    if blocked:
+        _ok(done)
+        assert "WARNING: PowerShell $PROFILE" in done.stderr
+        assert "controlled folder access" in done.stderr
+    else:
+        assert done.returncode == 1
+        assert "ERROR: PowerShell $PROFILE" in done.stderr
+    assert error in done.stderr
+    _ok(mingw.run("deploy.sh"))
+    assert mingw.profile.read_bytes() == profile
+    assert mingw.gitconfig.read_text(encoding="utf-8").count(GIT_BLOCK) == 1
+
+
+@pytest.mark.parametrize("error", ["No such file or directory", "Permission denied"])
+def test_a_failed_write_without_folder_protection_is_an_error(
+    mingw: Host, error: str
+) -> None:
+    _ok(mingw.run("deploy.sh"))
+    _stub(mingw.bin, "powershell.exe", "echo 0\n")
+    _stub(mingw.bin, "mktemp", f'echo "mktemp: {error}" >&2\nexit 1\n')
+
+    done = mingw.run("clean.sh")
+
+    assert done.returncode == 1
+    assert "ERROR: PowerShell $PROFILE" in done.stderr
+    assert "ERROR: ~/.gitconfig" in done.stderr
+    assert (mingw.home / ".config/mise/config.toml").is_file()
 
 
 # ---------- dump -------------------------------------------------------

@@ -16,13 +16,51 @@ report_uncleaned() {
   failed=1
 }
 
-# Removes the managed blocks named $3... from the file $1, called $2 in messages.
+# Git Bash reports a missing path when Defender blocks mktemp beside an
+# existing profile. Never infer that from a missing path alone.
+profile_write_blocked() {
+  local reason="$1" tool="$2" file="$3" since="$4" protection
+  case "$reason" in
+    *': Permission denied') ;;
+    *': No such file or directory') [ "$tool" = mktemp ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  [ -n "$since" ] || return 1
+  if command -v cygpath >/dev/null 2>&1; then file="$(cygpath -aw "$file")" || return 1; fi
+  # shellcheck disable=SC2016  # The event fields are PowerShell expressions.
+  protection="$(PROFILE_FILE="$file" PROFILE_TOOL="$tool.exe" PROFILE_SINCE="$since" \
+    powershell.exe -NoProfile -NonInteractive -Command '
+      $filter = @{
+        LogName = "Microsoft-Windows-Windows Defender/Operational"
+        Id = 1123
+        StartTime = [DateTimeOffset]::FromUnixTimeSeconds([long]$env:PROFILE_SINCE).LocalDateTime
+      }
+      $folder = [IO.Path]::GetDirectoryName($env:PROFILE_FILE)
+      # Defender can publish 1123 a few seconds after the write fails.
+      $elapsed = [Diagnostics.Stopwatch]::StartNew()
+      do {
+        foreach ($event in Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue) {
+          $data = ([xml]$event.ToXml()).Event.EventData.Data
+          $path = ($data | Where-Object Name -eq "Path")."#text"
+          $program = ($data | Where-Object Name -eq "Process Name")."#text"
+          $blocked = [Environment]::ExpandEnvironmentVariables($path).TrimEnd([char]92)
+          if ([IO.Path]::GetFileName($program) -eq $env:PROFILE_TOOL -and
+              ($blocked -eq $folder -or $blocked -eq $env:PROFILE_FILE)) { 1; exit 0 }
+        }
+        Start-Sleep -Milliseconds 250
+      } while ($elapsed.Elapsed.TotalSeconds -lt 8)
+      exit 1' 2>/dev/null)" || return 1
+  [ "${protection%$'\r'}" = 1 ]
+}
+
+# The block names follow the file, its label and the optional --profile flag.
 # A file that does not show where each of them ends stays as it is (ADR-0086 D2).
 # One call for each file: the blocks share their end marker, so once one block is
 # gone, another one can seem to end where it does not.
 remove_managed_blocks() {
-  local file="$1" label="$2" cut rc=0 link new='' binary=''
+  local file="$1" label="$2" cut rc=0 link new binary='' reason='' tool='mktemp' profile=0 since=''
   shift 2
+  if [ "$1" = --profile ]; then profile=1; shift; fi
   [ -f "$file" ] || return 0
   # Follow a link first: the file that awk judges must be the one that is
   # rewritten, and the link itself stays. $(...) drops the newlines at the end of
@@ -42,13 +80,14 @@ remove_managed_blocks() {
   # next end marker, before another block begins, and each marker is alone on its
   # line: other text there can be the user's. LC_ALL=C: macOS awk stops at bytes
   # that are no UTF-8.
-  cut="$(IFS='|'; LC_ALL=C awk -v names="$*" '
+  cut="$(IFS='|'; LC_ALL=C awk -v profile="$profile" -v names="$*" '
     BEGIN {
       n = split(names, name, "|")
       any = "# >>> dotfiles managed block:"
       e = "# <<< end dotfiles managed block <<<"
     }
     { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line) }
+    profile && !first && index(line, "#") == 1 && index(line, any) > 1 { next }
     index(line, any) {
       if (first) exit
       for (i = 1; i <= n; i++) {
@@ -66,7 +105,11 @@ remove_managed_blocks() {
     echo "==> WARNING: $label does not show where '$cut' ends; close or remove that block, each marker on its own line, then run just clean again (left as is)" >&2
     return 0
   fi
-  if [ "$rc" -eq 0 ] && [ -z "$cut" ]; then
+  if [ "$rc" -ne 0 ]; then
+    report_uncleaned "$label"
+    return 0
+  fi
+  if [ -z "$cut" ]; then
     return 0
   fi
   # Git Bash's sed drops the CR of a CRLF line unless --binary forbids it; the
@@ -76,13 +119,24 @@ remove_managed_blocks() {
   fi
   # A finished copy takes the place of the file, so a failure on the way leaves
   # it whole.
-  if [ "$rc" -eq 0 ] && new="$(mktemp "$file.XXXXXX")" && cp -p "$file" "$new" &&
-    sed ${binary:+"$binary"} "$cut" "$file" >"$new" && mv -f "$new" "$file"; then
-    echo "==> $label: managed blocks removed"
+  if [ "$profile" = 1 ]; then since="$(date +%s)" || since=''; fi
+  if ! new="$(LC_ALL='' LC_MESSAGES=C mktemp "$file.XXXXXX" 2>&1)"; then
+    reason="$new"
   else
-    [ -z "$new" ] || rm -f "$new"
-    report_uncleaned "$label"
+    tool='mv'
+    if cp -p "$file" "$new" && sed ${binary:+"$binary"} "$cut" "$file" >"$new" &&
+      reason="$(LC_ALL='' LC_MESSAGES=C mv -f "$new" "$file" 2>&1)"; then
+      echo "==> $label: managed blocks removed"
+      return 0
+    fi
+    rm -f "$new"
   fi
+  [ -z "$reason" ] || printf '%s\n' "$reason" >&2
+  if [ "$profile" = 1 ] && [ -f "$file" ] && profile_write_blocked "$reason" "$tool" "$file" "$since"; then
+    echo "==> WARNING: $label cannot be updated. Windows Defender's controlled folder access may have blocked it (event 1123). Its managed blocks stay." >&2
+    return 0
+  fi
+  report_uncleaned "$label"
 }
 
 case "$(uname -s)" in
@@ -90,15 +144,22 @@ case "$(uname -s)" in
     echo "==> Remove dotfiles (windows subset)..."
     rm -vrf ~/.config/starship.toml
     rm -vrf ~/.config/git/ignore
-    rm -vrf ~/.config/mise/config.toml
     # PowerShell 7 Microsoft.PowerShell_profile.ps1: the one pwsh loads, plus
     # the legacy $HOME/Documents path that deploy used before it resolved the
     # real $PROFILE (hosts with OneDrive-redirected Documents still carry the
     # managed blocks there). Sweeping the same file twice is a no-op.
-    for ps_profile in "$(resolve_ps_profile)" "$(ps_profile_legacy)"; do
+    active_profile="$(resolve_ps_profile)"
+    for ps_profile in "$active_profile" "$(ps_profile_legacy)"; do
       # The blocks of ADR 0022, 0024 and 0031, and the Jev launchers.
-      remove_managed_blocks "$ps_profile" "PowerShell \$PROFILE ($ps_profile)" 'starship init' 'mise activate' 'mise node corepack' 'Jev launchers'
+      remove_managed_blocks "$ps_profile" "PowerShell \$PROFILE ($ps_profile)" --profile 'starship init' 'mise activate' 'mise node corepack' 'Jev launchers'
     done
+    # A remaining Starship shim needs its version from the global mise config.
+    if [ -f "$HOME/.config/mise/config.toml" ] && [ -f "$active_profile" ] &&
+      { grep -Eq '^[[:space:]]*# >>> dotfiles managed block: starship init >>>[[:space:]]*$' "$active_profile" || [ "$?" -gt 1 ]; }; then
+      echo "==> Keeping the mise config because the PowerShell profile still starts Starship." >&2
+    else
+      rm -vrf ~/.config/mise/config.toml
+    fi
     # The git aliases include (ADR 0033).
     # shellcheck disable=SC2088 # the name in messages, not a path
     remove_managed_blocks "$HOME/.gitconfig" "~/.gitconfig" 'git aliases include'
