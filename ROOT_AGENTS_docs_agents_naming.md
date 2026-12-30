@@ -98,7 +98,7 @@ or agent: they must learn it first, and a search for it finds nothing.
   own, build a glossary first.** Do this before you define the terms one by
   one. Look for a glossary skill among the installed skills, and use it to
   choose better terms and write their definitions: the `domain-modeling`
-  skill, the `ubiquitous-language` skill, or the `provable-glossary` skill.
+  skill or the `provable-glossary` skill.
   When none of them fits, the `find-skills` skill finds others. The project's
   own domain terms then go into its provable glossary (below).
 - **An existing term is not exempt.** Follow a term already in the repo only

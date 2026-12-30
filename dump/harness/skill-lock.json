@@ -250,7 +250,7 @@
       "lock_key": "caveman",
       "source": "hironow/skills",
       "skill_path": "caveman/SKILL.md",
-      "skill_folder_hash": "00066249e70f929754dc407e9c3886e38944b093",
+      "skill_folder_hash": "59d6e08e8cbc8f88d464c7489dc3c0a79029871e",
       "resolved_by": "installed"
     },
     {
@@ -340,7 +340,7 @@
       "lock_key": "decision-mapping",
       "source": "hironow/skills",
       "skill_path": "decision-mapping/SKILL.md",
-      "skill_folder_hash": "4d55a9cb8997127f48f2102d1013b47266c89687",
+      "skill_folder_hash": "04e458d476f55f42219c6d16436e96172a209832",
       "resolved_by": "installed"
     },
     {
@@ -371,30 +371,12 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "design-an-interface",
-      "upstream_name": "design-an-interface",
-      "lock_key": "design-an-interface",
-      "source": "hironow/skills",
-      "skill_path": "design-an-interface/SKILL.md",
-      "skill_folder_hash": "28a3eb855f0b9f41afea25ec0d26a4933f2cbe29",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "develop-web-game",
-      "upstream_name": "develop-web-game",
-      "lock_key": "develop-web-game",
-      "source": "hironow/skills",
-      "skill_path": "develop-web-game/SKILL.md",
-      "skill_folder_hash": "0f9ab92b44650f7991dd050e8e66e47afb409551",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "diagnose",
       "upstream_name": "diagnose",
       "lock_key": "diagnose",
       "source": "hironow/skills",
       "skill_path": "diagnose/SKILL.md",
-      "skill_folder_hash": "3119a548172bce39a6dc5a1f8035009608e2b9f5",
+      "skill_folder_hash": "f82be03b3f25133581d3615e85ef851ed0fda7ec",
       "resolved_by": "installed"
     },
     {
@@ -440,15 +422,6 @@
       "source": "elevenlabs/skills",
       "skill_path": "dubbing/SKILL.md",
       "skill_folder_hash": "1325db2fbd89a789570dc8d0331c434c13cdf8bc",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "edit-article",
-      "upstream_name": "edit-article",
-      "lock_key": "edit-article",
-      "source": "hironow/skills",
-      "skill_path": "edit-article/SKILL.md",
-      "skill_folder_hash": "ad14eb63aeced025d96046e85ae2de48c568fbbb",
       "resolved_by": "installed"
     },
     {
@@ -566,24 +539,6 @@
       "source": "cli/cli",
       "skill_path": "skills/gh/SKILL.md",
       "skill_folder_hash": "08529e3397aae44c4dcfe65b3afe67b751b6988a",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "gh-address-comments",
-      "upstream_name": "gh-address-comments",
-      "lock_key": "gh-address-comments",
-      "source": "hironow/skills",
-      "skill_path": "gh-address-comments/SKILL.md",
-      "skill_folder_hash": "fce45e17c6cf07c9df487b907b743296e20bdbf1",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "gh-fix-ci",
-      "upstream_name": "gh-fix-ci",
-      "lock_key": "gh-fix-ci",
-      "source": "hironow/skills",
-      "skill_path": "gh-fix-ci/SKILL.md",
-      "skill_folder_hash": "4221079f065f740e733ea99205e3d29d32d8c9ee",
       "resolved_by": "installed"
     },
     {
@@ -929,24 +884,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "hatch-pet",
-      "upstream_name": "hatch-pet",
-      "lock_key": "hatch-pet",
-      "source": "hironow/skills",
-      "skill_path": "hatch-pet/SKILL.md",
-      "skill_folder_hash": "e2f0c2a02aac04ba578853e94af2fdf839c69e00",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "imagegen",
-      "upstream_name": "imagegen",
-      "lock_key": "imagegen",
-      "source": "hironow/skills",
-      "skill_path": "imagegen/SKILL.md",
-      "skill_folder_hash": "4c149a49a9f37ba344da37b60f025e14ac95fe4f",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "implement",
       "upstream_name": "implement",
       "lock_key": "implement",
@@ -997,7 +934,7 @@
       "lock_key": "japanese-tech-writing",
       "source": "hironow/skills",
       "skill_path": "japanese-tech-writing/SKILL.md",
-      "skill_folder_hash": "71905ff1c9e0903c0a95d6888df3ca97c18066c9",
+      "skill_folder_hash": "9ecc5732c05f1f1655c68263f95bfe0f5dc3dd12",
       "resolved_by": "installed"
     },
     {
@@ -1078,7 +1015,7 @@
       "lock_key": "mutation-sweep",
       "source": "hironow/skills",
       "skill_path": "mutation-sweep/SKILL.md",
-      "skill_folder_hash": "ee163af1e3bf9ea3e8066ce11096f0f1aec3b6e0",
+      "skill_folder_hash": "4a6591f9797063120aca2f52db3d0ff3d43499ee",
       "resolved_by": "installed"
     },
     {
@@ -1127,15 +1064,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "obsidian-vault",
-      "upstream_name": "obsidian-vault",
-      "lock_key": "obsidian-vault",
-      "source": "hironow/skills",
-      "skill_path": "obsidian-vault/SKILL.md",
-      "skill_folder_hash": "03dc190329dbd2d03522033fe4c8aaf1937474ba",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "onboarding",
       "upstream_name": "onboarding",
       "lock_key": "onboarding",
@@ -1145,30 +1073,12 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "openai-docs",
-      "upstream_name": "openai-docs",
-      "lock_key": "openai-docs",
-      "source": "hironow/skills",
-      "skill_path": "openai-docs/SKILL.md",
-      "skill_folder_hash": "30aeadda04ac3b494d340fc62acf874bdc932b9e",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "pdf",
       "upstream_name": "pdf",
       "lock_key": "pdf",
       "source": "anthropics/skills",
       "skill_path": "skills/pdf/SKILL.md",
       "skill_folder_hash": "ff7f37394819e5fa311324f953e3c0053a12309d",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "playwright-cli",
-      "upstream_name": "playwright-cli",
-      "lock_key": "playwright-cli",
-      "source": "hironow/skills",
-      "skill_path": "playwright-cli/SKILL.md",
-      "skill_folder_hash": "d531985eb7798d3077c60cec34cf1c85158dfbca",
       "resolved_by": "installed"
     },
     {
@@ -1204,16 +1114,7 @@
       "lock_key": "provable-glossary",
       "source": "hironow/skills",
       "skill_path": "provable-glossary/SKILL.md",
-      "skill_folder_hash": "052fa38c673fc99e979dd3bcdd9a01f7008f54dd",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "qa",
-      "upstream_name": "qa",
-      "lock_key": "qa",
-      "source": "hironow/skills",
-      "skill_path": "qa/SKILL.md",
-      "skill_folder_hash": "a9688ecf233a79362fa35a6c85beced42392a908",
+      "skill_folder_hash": "a63686cee6577ba6edb5b298cef93669ce1299ff",
       "resolved_by": "installed"
     },
     {
@@ -1235,15 +1136,6 @@
       "resolved_by": "skillPath"
     },
     {
-      "installed_dir": "request-refactor-plan",
-      "upstream_name": "request-refactor-plan",
-      "lock_key": "request-refactor-plan",
-      "source": "hironow/skills",
-      "skill_path": "request-refactor-plan/SKILL.md",
-      "skill_folder_hash": "76a1e8d9f297390fde94a22f39dbad0a6db30753",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "research",
       "upstream_name": "research",
       "lock_key": "research",
@@ -1258,7 +1150,7 @@
       "lock_key": "review",
       "source": "hironow/skills",
       "skill_path": "review/SKILL.md",
-      "skill_folder_hash": "75f38b17c26b171c7c89d48846740bdfa529374c",
+      "skill_folder_hash": "77954b63d4f17bb1c4ca0f3374a30120c3d0bba6",
       "resolved_by": "installed"
     },
     {
@@ -1268,15 +1160,6 @@
       "source": "mattpocock/skills",
       "skill_path": "skills/misc/scaffold-exercises/SKILL.md",
       "skill_folder_hash": "44a0ee332b9d67ebbd59389c7eb4e5aff1ce845c",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "screenshot",
-      "upstream_name": "screenshot",
-      "lock_key": "screenshot",
-      "source": "hironow/skills",
-      "skill_path": "screenshot/SKILL.md",
-      "skill_folder_hash": "5fd3e17f0031e94b3eb16c657cc7c207421ba23b",
       "resolved_by": "installed"
     },
     {
@@ -1442,24 +1325,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "to-issues",
-      "upstream_name": "to-issues",
-      "lock_key": "to-issues",
-      "source": "hironow/skills",
-      "skill_path": "to-issues/SKILL.md",
-      "skill_folder_hash": "58a4ef96ca822fc7589244826666d5d0bbac989a",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "to-prd",
-      "upstream_name": "to-prd",
-      "lock_key": "to-prd",
-      "source": "hironow/skills",
-      "skill_path": "to-prd/SKILL.md",
-      "skill_folder_hash": "223df4a55c3c6e9a6ea2625791c54cb0f610aafe",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "to-questionnaire",
       "upstream_name": "to-questionnaire",
       "lock_key": "to-questionnaire",
@@ -1493,15 +1358,6 @@
       "source": "hironow/skills",
       "skill_path": "trunk-based-development/SKILL.md",
       "skill_folder_hash": "f5aa063e833a30d129bde3221a15eebde746e041",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "ubiquitous-language",
-      "upstream_name": "ubiquitous-language",
-      "lock_key": "ubiquitous-language",
-      "source": "hironow/skills",
-      "skill_path": "ubiquitous-language/SKILL.md",
-      "skill_folder_hash": "8793d294a8b0bc9577a3cca1babc538119711f81",
       "resolved_by": "installed"
     },
     {
@@ -1739,30 +1595,12 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "xcodebuildmcp-cli",
-      "upstream_name": "xcodebuildmcp-cli",
-      "lock_key": "xcodebuildmcp-cli",
-      "source": "hironow/skills",
-      "skill_path": "xcodebuildmcp-cli/SKILL.md",
-      "skill_folder_hash": "64545a6d858f5929c78bb3d4f5fd97448501723d",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "xlsx",
       "upstream_name": "xlsx",
       "lock_key": "xlsx",
       "source": "anthropics/skills",
       "skill_path": "skills/xlsx/SKILL.md",
       "skill_folder_hash": "aad9fca510bd437479fdd5f55cbd70247f7b5780",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "yeet",
-      "upstream_name": "yeet",
-      "lock_key": "yeet",
-      "source": "hironow/skills",
-      "skill_path": "yeet/SKILL.md",
-      "skill_folder_hash": "7ad4f6919ce8126bfc3f6e178ca8997cca533752",
       "resolved_by": "installed"
     },
     {
