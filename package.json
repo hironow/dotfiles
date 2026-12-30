@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "@types/bun": "1.4.5",
-    "oxlint": "1.98.0",
-    "oxlint-tsgolint": "7.0.2009"
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@types/bun": "1.5.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000"
   }
 }
