@@ -62,7 +62,7 @@ def _findings(path: Path, root: Path = ROOT) -> list[str]:
 
 
 def _sources() -> list[Path]:
-    files = [*ROOT.glob("ROOT_AGENTS_hooks_*.py")]
+    files: list[Path] = []
     for scope in SCOPES:
         files.extend(
             path
@@ -76,7 +76,7 @@ def test_the_scan_sees_our_code() -> None:
     names = {path.relative_to(ROOT).as_posix() for path in _sources()}
     assert "scripts/sync_agents.py" in names
     assert "tools/rttm/to_eaf.py" in names
-    assert "ROOT_AGENTS_hooks_rtk-hook-claude.py" in names
+    assert "scripts/agent_hook_sync.py" in names
 
 
 @pytest.mark.parametrize(

@@ -5,13 +5,9 @@ Codex runs a non-managed hook only when `hooks.state.<key>.trusted_hash` in
 ~/.codex/config.toml equals the hook's current hash (codex-rs hooks/src/engine/
 discovery.rs). The TUI's /hooks review records it with two app-server calls,
 `hooks/list` and `config/batchWrite` (codex-rs tui/src/hooks_rpc.rs); this does
-the same, for exactly the entries sync renders from the one source,
-.claude/settings.hooks.json (event, matcher, full command), in <codex
-home>/hooks.json, and only while every hook file sync placed there is
-byte-identical to its source. While hooks.json holds an agent-hook group, it
-also trusts agent-hook's three guards exactly as agent-hook renders them
-through the home's stable link (G, PR 3d.2). In a home whose scripts are gone
-it trusts all that agent-hook renders, and no script. Nothing else is trusted.
+the same for exact matches to agent-hook's render through the stable link.
+While scripts are still registered it trusts only the three rendered guards.
+No legacy script receives a new trust record.
 It also reports a project hook in the dotfiles checkout that runs one of those
 again.
 
@@ -49,9 +45,6 @@ from sync_agents import (
     AgentTarget,
     _is_agent_hook_group,
     _is_managed_hook_block,
-    _render_hook_command,
-    _wants_hook,
-    hook_fragment,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,29 +76,6 @@ def _codex(home: Path) -> AgentTarget:
 def _event_key(event: str) -> str:
     """The fragment's `PreToolUse` as hooks/list names it: `preToolUse`."""
     return event[:1].lower() + event[1:]
-
-
-def expected_hooks(
-    dotfiles_dir: Path,
-    codex_home: Path,
-    system: str | None = None,
-    binary: Mapping[str, Sequence[dict]] | None = None,
-) -> set[Hook]:
-    """The hooks to trust: the fragment's scripts as sync renders them, and
-    `binary`'s (G) as agent-hook rendered them."""
-    agent = _codex(codex_home)
-    fragment = hook_fragment(dotfiles_dir, agent) or {}
-    scripts = {
-        (
-            _event_key(event),
-            block.get("matcher"),
-            _render_hook_command(hook["command"], agent, system=system),
-        )
-        for event, blocks in fragment.get("hooks", {}).items()
-        for block in blocks
-        for hook in block.get("hooks", [])
-    }
-    return scripts | rendered_hooks(binary or {})
 
 
 def rendered_hooks(hooks: Mapping[str, Sequence[dict]]) -> set[Hook]:
@@ -188,20 +158,6 @@ def render_to_trust(
         return {}, f"no {link} (run just sync-agents x)"
     rendered, reason = render(link, system)
     return (rendered, "") if rendered is not None else ({}, f"render: {reason}")
-
-
-def changed_files(dotfiles_dir: Path, codex_home: Path) -> list[str]:
-    """Hook files sync places for Codex that are missing or differ from their source."""
-    agent = _codex(codex_home)
-    changed = []
-    for source in sorted(dotfiles_dir.glob("ROOT_AGENTS_hooks_*")):
-        name = source.name.removeprefix("ROOT_AGENTS_hooks_")
-        if not _wants_hook(agent, f"hooks/{name}"):
-            continue
-        placed = codex_home / "hooks" / name
-        if not placed.is_file() or placed.read_bytes() != source.read_bytes():
-            changed.append(name)
-    return changed
 
 
 def _same_path(a: str, b: Path) -> bool:
@@ -457,24 +413,12 @@ def main(argv: Sequence[str]) -> int:
         return 1
     hooks = registered_hooks(codex_home)
     alone = runs_alone(hooks, codex_home)
-    changed = [] if alone else changed_files(ROOT, codex_home)
-    if changed:
-        detail = (
-            f"hook files differ from the repo ({', '.join(changed)}): "
-            "run just sync-agents x"
-        )
-        print(fmt(("WARN", NAME, detail)))
-        return 1
     rendered, unchecked = render_to_trust(
         hooks, os.environ, platform.system(), render_codex
     )
     declared = codex_guards(rendered)
     guards = rendered_hooks(declared)
-    expected = (
-        rendered_hooks(rendered)
-        if alone
-        else expected_hooks(ROOT, codex_home, binary=declared)
-    )
+    expected = rendered_hooks(rendered) if alone else guards
     try:
         with app_server(codex) as client:
             entries = list_hooks(client, Path.home())

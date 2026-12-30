@@ -6,7 +6,7 @@ that the tests keep those fixes apart from the faithful port. So every ID a
 corpus uses is in REGISTRY, and the "fixed" kind holds exactly the places where
 the binary differs from the old scripts on purpose, because they had a bug:
 
-- fixed-<name>: a named edit to an old script (scripts/old_script_fixes.py);
+- fixed-<name>: a correction recorded when the script corpus was captured,
 - path-relative, rtk-answer-unreadable: fixes the binary made before the
   edits existed (PR 2c), still recorded under their own IDs;
 - BINARY_ONLY: fixes with no old-script counterpart, so no corpus holds them;
@@ -27,14 +27,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import old_script_fixes
 from _agent_hooks_go import STRICT_GO, why_go_cannot_build_the_module
 
 CORPORA = ROOT / "tools/agent-hooks/internal"
 REAL_GO = shutil.which("go")
+
+FIXES = {
+    "dash-line": "A leading dash made basename fail, so the guard skipped this and later lines.",
+    "notebook-path": "The guard ignored NotebookEdit's notebook_path.",
+    "docs-agents-relative": "The guard blocked relative paths under docs/agents/.",
+    "one-path": "The formatter split a file name at newlines and could format other files.",
+}
 
 # Each ID, by kind: "fixed" (an old bug the binary fixes), "policy" (a decided
 # change), "limit" (the reference's own limits), "noise" (diagnostics the
@@ -61,9 +66,7 @@ REGISTRY: dict[str, tuple[str, str]] = {
         "fixed",
         "rtk's answer that is not one JSON value is not forwarded (PR 2c)",
     ),
-} | {
-    f"fixed-{name}": ("fixed", fix.bug) for name, fix in old_script_fixes.FIXES.items()
-}
+} | {f"fixed-{name}": ("fixed", bug) for name, bug in FIXES.items()}
 
 # The binary's fixes that no old script can show: each ID, its bug, and the Go
 # test that holds it (its file and function).
@@ -112,7 +115,7 @@ def test_every_difference_in_every_corpus_is_registered() -> None:
 
 def test_the_fixed_kind_holds_every_fix_and_nothing_else() -> None:
     fixed = {name for name, (kind, _) in REGISTRY.items() if kind == "fixed"}
-    named = {f"fixed-{name}" for name in old_script_fixes.FIXES}
+    named = {f"fixed-{name}" for name in FIXES}
     assert named <= fixed
     assert (
         fixed - named == {"path-relative", "rtk-answer-unreadable"} | BINARY_ONLY.keys()
@@ -130,7 +133,7 @@ def test_every_named_fix_is_earned_somewhere() -> None:
         for difference in differences
         for part in difference.split("+")
     }
-    for name in old_script_fixes.FIXES:
+    for name in FIXES:
         assert f"fixed-{name}" in used, f"no corpus input needs fixed-{name}"
 
 

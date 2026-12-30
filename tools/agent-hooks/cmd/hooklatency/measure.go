@@ -35,7 +35,7 @@ func execute(config options, cases []latency.Case) ([]latency.Row, error) {
 	if err := prepareFileLog(state); err != nil {
 		return nil, err
 	}
-	// Both sides share one state directory, one Python environment for the
+	// Use one state directory, one Python environment for the
 	// formatter's `uv run`, and one ruff cache, all temporary: the binary's
 	// file log, the project's .venv, and its .ruff_cache stay untouched. uv's
 	// own cache is the user's, which uv only adds to: a temporary one would
@@ -54,7 +54,8 @@ func execute(config options, cases []latency.Case) ([]latency.Row, error) {
 			return nil, err
 		}
 	}
-	if err := absoluteCommands(&config); err != nil {
+	config.binary, err = filepath.Abs(config.binary)
+	if err != nil {
 		return nil, err
 	}
 	m := measurement{config: config, runner: shellRunner{project: project, env: env}, files: files, state: state}
@@ -81,17 +82,6 @@ func prepareFileLog(state string) error {
 	return nil
 }
 
-func absoluteCommands(config *options) error {
-	for _, path := range []*string{&config.binary, &config.claudeHooks, &config.codexHooks} {
-		absolute, err := filepath.Abs(*path)
-		if err != nil {
-			return err
-		}
-		*path = absolute
-	}
-	return nil
-}
-
 type measurement struct {
 	config       options
 	runner       commandRunner
@@ -102,8 +92,7 @@ type preparedCase struct {
 	latency.Case
 	payload  []byte
 	expected answer
-	// formatted is what today's formatter left in the case's file in its
-	// warm-up: every later run of either side must leave the same.
+	// Every round must reproduce the warm-up output.
 	formatted string
 	row       latency.Row
 }
@@ -116,22 +105,18 @@ func (m measurement) warm(cases []latency.Case) ([]preparedCase, error) {
 			return nil, fmt.Errorf("%s payload: %w", c.Name, err)
 		}
 		p := preparedCase{Case: c, payload: payload, row: latency.Row{Name: c.Name}}
-		expected, after, _, err := m.sample(p, false)
+		expected, after, _, err := m.sample(p)
 		if err != nil {
-			return nil, fmt.Errorf("%s warm-up old: %w", c.Name, err)
+			return nil, fmt.Errorf("%s warm-up: %w", c.Name, err)
 		}
-		// The answer must show what the case is named for: a missing rtk or
-		// gofmt passes on both sides, fast and alike, and would time nothing.
+		// A missing formatter or rtk would time an empty operation.
 		if err := c.Shows(latency.Answer{Exit: expected.exit, Stdout: expected.stdout, Stderr: expected.stderr}); err != nil {
-			return nil, fmt.Errorf("%s warm-up old: %w", c.Name, err)
+			return nil, fmt.Errorf("%s warm-up: %w", c.Name, err)
 		}
 		if err := c.WarmFile(after); err != nil {
 			return nil, err
 		}
 		p.expected, p.formatted = expected, after
-		if _, err := m.checked(p, true); err != nil {
-			return nil, fmt.Errorf("%s warm-up binary: %w", c.Name, err)
-		}
 		prepared = append(prepared, p)
 	}
 	return prepared, nil
@@ -145,17 +130,11 @@ func (m measurement) run(cases []latency.Case) ([]latency.Row, error) {
 	for round := 1; round <= m.config.runs; round++ {
 		for i := range prepared {
 			p := &prepared[i]
-			for _, binary := range latency.BinaryOrder(round) {
-				elapsed, err := m.checked(*p, binary)
-				if err != nil {
-					return nil, fmt.Errorf("%s round %d: %w", p.Name, round, err)
-				}
-				if binary {
-					p.row.Binary = append(p.row.Binary, elapsed)
-				} else {
-					p.row.Old = append(p.row.Old, elapsed)
-				}
+			elapsed, err := m.checked(*p)
+			if err != nil {
+				return nil, fmt.Errorf("%s round %d: %w", p.Name, round, err)
 			}
+			p.row.Binary = append(p.row.Binary, elapsed)
 		}
 	}
 	rows := make([]latency.Row, 0, len(prepared))
@@ -165,17 +144,17 @@ func (m measurement) run(cases []latency.Case) ([]latency.Row, error) {
 	return rows, nil
 }
 
-func (m measurement) checked(p preparedCase, binary bool) (time.Duration, error) {
-	got, after, elapsed, err := m.sample(p, binary)
+func (m measurement) checked(p preparedCase) (time.Duration, error) {
+	got, after, elapsed, err := m.sample(p)
 	if err != nil {
 		return 0, err
 	}
-	if err := p.CheckFile(after, p.formatted, binary); err != nil {
+	if err := p.CheckFile(after, p.formatted); err != nil {
 		return 0, err
 	}
 	if !sameAnswer(got, p.expected) {
-		return 0, fmt.Errorf("answer mismatch (binary=%t):\n- old warm-up: exit=%d stdout=%q stderr=%q\n+ got: exit=%d stdout=%q stderr=%q",
-			binary, p.expected.exit, p.expected.stdout, p.expected.stderr, got.exit, got.stdout, got.stderr)
+		return 0, fmt.Errorf("answer mismatch:\n- warm-up: exit=%d stdout=%q stderr=%q\n+ got: exit=%d stdout=%q stderr=%q",
+			p.expected.exit, p.expected.stdout, p.expected.stderr, got.exit, got.stdout, got.stderr)
 	}
 	return elapsed, nil
 }
@@ -183,8 +162,7 @@ func (m measurement) checked(p preparedCase, binary bool) (time.Duration, error)
 // sameAnswer reports whether two answers are the same as a harness reads
 // them: the exit code and stderr byte for byte, and stdout byte for byte or,
 // when both are JSON, as the same value (toolhookcorpus.SameJSON, as the
-// parity corpora compare). Python's json.dumps spaces its separators, and the
-// binary does not.
+// parity corpora compare).
 func sameAnswer(a, b answer) bool {
 	switch latency.CompareAnswer(latency.Answer{Exit: a.exit, Stdout: a.stdout, Stderr: a.stderr}, latency.Answer{Exit: b.exit, Stdout: b.stdout, Stderr: b.stderr}) {
 	case latency.Different:
@@ -199,35 +177,28 @@ func sameAnswer(a, b answer) bool {
 // sample runs one side once. For a formatter case it resets the file before
 // and reads it after, both outside the timed span, and returns what the run
 // left in it.
-func (m measurement) sample(p preparedCase, binary bool) (answer, string, time.Duration, error) {
+func (m measurement) sample(p preparedCase) (answer, string, time.Duration, error) {
 	file := filepath.Join(m.files, p.FileName)
 	if p.Reset {
 		if err := os.WriteFile(file, []byte(p.Content), 0o600); err != nil {
 			return answer{}, "", 0, fmt.Errorf("reset formatter file: %w", err)
 		}
 	}
-	command := p.OldCommand(filepath.Join(p.ScriptDirectory(m.config.claudeHooks, m.config.codexHooks), p.Script))
-	before := 0
-	if binary {
-		command = p.BinaryCommand(m.config.binary)
-		var err error
-		before, err = countLogLines(m.state)
-		if err != nil {
-			return answer{}, "", 0, err
-		}
+	command := p.BinaryCommand(m.config.binary)
+	before, err := countLogLines(m.state)
+	if err != nil {
+		return answer{}, "", 0, err
 	}
 	got, elapsed, err := m.runner.Run(command, p.payload)
 	if err != nil {
 		return answer{}, "", 0, fmt.Errorf("run %s: %w", command, err)
 	}
-	if binary {
-		after, err := countLogLines(m.state)
-		if err != nil {
-			return answer{}, "", 0, err
-		}
-		if err := latency.CheckLogGrowth(before, after); err != nil {
-			return answer{}, "", 0, err
-		}
+	after, err := countLogLines(m.state)
+	if err != nil {
+		return answer{}, "", 0, err
+	}
+	if err := latency.CheckLogGrowth(before, after); err != nil {
+		return answer{}, "", 0, err
 	}
 	left := ""
 	if p.Reset {

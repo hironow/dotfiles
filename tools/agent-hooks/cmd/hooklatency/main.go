@@ -1,4 +1,4 @@
-// Command hooklatency compares deployed hook scripts with agent-hook.
+// Command hooklatency measures the agent-hook release.
 package main
 
 import (
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -15,10 +14,10 @@ import (
 )
 
 type options struct {
-	runs                             int
-	claudeHooks, codexHooks, project string
-	binary, only                     string
-	budget                           time.Duration
+	runs         int
+	project      string
+	binary, only string
+	budget       time.Duration
 }
 
 func main() {
@@ -28,7 +27,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	for _, arg := range args {
 		if arg == "--help" || arg == "-h" {
-			fmt.Fprintln(stdout, "usage: hooklatency [--root DIR | --project DIR] [--binary PATH] [--runs N] [--only REGEXP] [--budget DURATION] [--claude-hooks DIR] [--codex-hooks DIR]\nMeasure hook timings in the selected local checkout. --project is the legacy name.")
+			fmt.Fprintln(stdout, "usage: hooklatency [--root DIR | --project DIR] [--binary PATH] [--runs N] [--only REGEXP] [--budget DURATION]\nMeasure hook timings in the selected local checkout. --project is the legacy name.")
 			return 0
 		}
 	}
@@ -52,7 +51,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	for _, row := range rows {
-		if !latency.WithinBudget(latency.Percentile(row.Old, 95), latency.Percentile(row.Binary, 95), config.budget) {
+		if !latency.WithinBudget(latency.Percentile(row.Binary, 95), config.budget) {
 			return 1
 		}
 	}
@@ -61,20 +60,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func parse(args []string) (options, []latency.Case, error) {
 	var config options
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return config, nil, err
-	}
 	flags := flag.NewFlagSet("hooklatency", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.IntVar(&config.runs, "runs", 200, "rounds per case")
-	flags.StringVar(&config.claudeHooks, "claude-hooks", filepath.Join(home, ".claude", "hooks"), "deployed Claude hooks directory")
-	flags.StringVar(&config.codexHooks, "codex-hooks", filepath.Join(home, ".codex", "hooks"), "deployed Codex hooks directory")
 	root := flags.String("root", "", "local checkout (default: git root)")
 	flags.StringVar(&config.project, "project", "", "legacy name for --root")
 	flags.StringVar(&config.binary, "binary", "", "agent-hook path (default: build once)")
 	flags.StringVar(&config.only, "only", "", "case name regexp")
-	flags.DurationVar(&config.budget, "budget", 15*time.Millisecond, "allowed p95 increase")
+	flags.DurationVar(&config.budget, "budget", 15*time.Millisecond, "maximum p95")
 	if err := flags.Parse(args); err != nil {
 		return config, nil, err
 	}

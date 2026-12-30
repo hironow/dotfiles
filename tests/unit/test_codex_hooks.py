@@ -1,37 +1,31 @@
 """Codex gets the dotfiles guard hooks and rtk's Codex hook, managed like Claude's.
 
-Codex reads `<codex home>/hooks.json` (Claude-shaped blocks; its shell tool is
-`Bash`, apply_patch answers to `Write|Edit`). Copies of the guards sat there
-outside the sync and never ran. Sync now distributes the hook files (minus the
-Claude-only rtk wrapper, plus a Codex-only rtk shim) and merges a fragment
-rendered from `.claude/settings.hooks.json` with the same ownership rules as Claude's:
-blocks pointing into `<codex home>/hooks/` are sync's, others are left alone,
-and the block `rtk init --codex` writes is retired.
+The release replaces old guards while preserving user-owned commands.
 """
 
 import json
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable
-from pathlib import Path, PureWindowsPath
-from typing import cast
+from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import sync_agents
-from _bash_hook import bash_path, resolve_bash
-from sync_agents import (
-    AgentTarget,
-    _merge_hook_settings,
-    _render_hook_command,
-    _wants_hook,
-    codex_fragment_from_claude,
-)
+from agent_hook_codex_plan import merge
+from sync_agents import AgentTarget, _wants_hook
 
-ROOT = Path(__file__).resolve().parents[2]
+
+def _merge_codex(agent: AgentTarget) -> dict:
+    path = agent.directory / "hooks.json"
+    previous = json.loads(path.read_bytes())["hooks"]
+    rtk = {"matcher": "Bash", "hooks": [RENDERED_CODEX["sh, stable link"]]}
+    groups = {"PreToolUse": [rtk]}
+    classes = sync_agents.codex_classes(agent, sync_agents._third_party_hooks(agent))
+    merged = merge(previous, {}, groups, classes).hooks
+    assert merge(merged, {}, groups, classes).hooks == merged
+    return {"hooks": merged}
 
 
 def _codex(home: Path) -> AgentTarget:
@@ -68,130 +62,6 @@ def test_hook_files_are_split_by_agent(
     assert _wants_hook(plain, path) is (not path.startswith("hooks/"))
 
 
-def test_codex_commands_render_into_the_codex_home() -> None:
-    windows = AgentTarget(
-        directory=cast(Path, PureWindowsPath(r"C:\Users\x\.codex")), name="Codex"
-    )
-    command = 'bash "$CODEX_HOME/hooks/rtk-hook-codex.sh"'
-    # Codex runs hooks through the session shell (pwsh on Windows), which
-    # resolves bare bash to System32's WSL launcher: Git's sh instead
-    assert _render_hook_command(command, windows, system="Windows") == (
-        'sh "C:/Users/x/.codex/hooks/rtk-hook-codex.sh"'
-    )
-    posix = AgentTarget(directory=Path("/home/u/.codex"), name="Codex")
-    assert _render_hook_command(command, posix, system="Linux") == (
-        'bash "/home/u/.codex/hooks/rtk-hook-codex.sh"'
-    )
-
-
-def _claude_source() -> dict:
-    return json.loads(
-        (ROOT / ".claude/settings.hooks.json").read_text(encoding="utf-8")
-    )
-
-
-def _hook(command: str) -> dict:
-    return {"type": "command", "command": command}
-
-
-# The Codex fragment the repo kept by hand as `.codex/hooks.json` until it was
-# rendered from the one source; rendering must reproduce it exactly.
-CODEX_FRAGMENT = {
-    "hooks": {
-        "PreToolUse": [
-            {
-                "matcher": "Write|Edit|NotebookEdit",
-                "hooks": [
-                    _hook(
-                        'bash "$CODEX_HOME/hooks/guard-codex.sh" block-prohibited-files.sh'
-                    ),
-                    _hook('bash "$CODEX_HOME/hooks/guard-codex.sh" block-secrets.sh'),
-                ],
-            },
-            {
-                "matcher": "Bash",
-                "hooks": [
-                    _hook(
-                        'bash "$CODEX_HOME/hooks/guard-codex.sh" block-prohibited-commands.sh'
-                    )
-                ],
-            },
-            {
-                "matcher": "Bash",
-                "hooks": [_hook('bash "$CODEX_HOME/hooks/rtk-hook-codex.sh"')],
-            },
-        ],
-    }
-}
-
-
-def test_the_codex_fragment_is_rendered_from_the_claude_source() -> None:
-    # One source: Codex's hooks are derived from .claude/settings.hooks.json,
-    # so the repo ships no .codex/hooks.json that Codex would also load as
-    # project hooks (they ran twice inside this repo).
-    assert codex_fragment_from_claude(_claude_source()) == CODEX_FRAGMENT
-    assert not (ROOT / ".codex" / "hooks.json").exists()
-
-
-def test_a_hook_removed_from_the_source_leaves_codex_too() -> None:
-    source = _claude_source()
-    source["hooks"]["PreToolUse"] = [
-        group
-        for group in source["hooks"]["PreToolUse"]
-        if "rtk-hook-claude.sh" not in json.dumps(group)
-    ]
-    rendered = json.dumps(codex_fragment_from_claude(source))
-    assert "rtk-hook-codex.sh" not in rendered
-    assert "guard-codex.sh" in rendered
-
-
-def test_the_formatter_is_not_registered_for_codex() -> None:
-    # The manifest marks the formatter unregistered; Codex takes its hooks
-    # from this source, so it must not run format-after-edit.sh either.
-    assert "format-after-edit.sh" not in json.dumps(
-        codex_fragment_from_claude(_claude_source())
-    )
-
-
-def test_an_unknown_hook_command_stops_the_render() -> None:
-    source = {
-        "hooks": {
-            "PreToolUse": [{"matcher": "Bash", "hooks": [_hook("rtk hook claude")]}]
-        }
-    }
-    with pytest.raises(ValueError, match="rtk hook claude"):
-        codex_fragment_from_claude(source)
-
-
-def test_the_codex_fragment_runs_the_guards_and_rtk() -> None:
-    fragment = codex_fragment_from_claude(_claude_source())
-    commands = {
-        (event, block["matcher"], hook["command"])
-        for event, blocks in fragment["hooks"].items()
-        for block in blocks
-        for hook in block["hooks"]
-    }
-    # the exit-2 guards go through the deny adapter (test_codex_guard_adapter)
-    guarded = 'bash "$CODEX_HOME/hooks/guard-codex.sh" '
-    for script in ("block-prohibited-files.sh", "block-secrets.sh"):
-        assert (
-            "PreToolUse",
-            "Write|Edit|NotebookEdit",
-            guarded + script,
-        ) in commands
-    assert (
-        "PreToolUse",
-        "Bash",
-        guarded + "block-prohibited-commands.sh",
-    ) in commands
-    # rtk answers with JSON on stdout already
-    assert (
-        "PreToolUse",
-        "Bash",
-        'bash "$CODEX_HOME/hooks/rtk-hook-codex.sh"',
-    ) in commands
-
-
 def test_merging_keeps_foreign_blocks_and_retires_rtks_own(tmp_path: Path) -> None:
     agent = _codex(tmp_path / "codex")
     hooks_dir = agent.directory / "hooks"
@@ -225,79 +95,14 @@ def test_merging_keeps_foreign_blocks_and_retires_rtks_own(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    assert _merge_hook_settings(ROOT, agent, system="Linux")
-    merged = json.loads((agent.directory / "hooks.json").read_text(encoding="utf-8"))
+    merged = _merge_codex(agent)
     commands = [h["command"] for b in merged["hooks"]["PreToolUse"] for h in b["hooks"]]
     assert "rtk hook codex" not in commands
     assert f"sh '{hooks_dir}/block-prohibited-commands.sh'" not in commands
-    assert f'bash "{agent.directory.as_posix()}/hooks/rtk-hook-codex.sh"' in commands
+    assert RENDERED_CODEX["sh, stable link"]["command"] in commands
     assert merged["hooks"]["SessionStart"] == [herdr]
     # the Claude settings file is not Codex's
     assert not (agent.directory / "settings.json").exists()
-    assert not _merge_hook_settings(ROOT, agent, system="Linux")
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the fake rtk is a shell script, which native Python cannot run; "
-    "test_rtk_hook_codex covers the logic on every OS",
-)
-@pytest.mark.parametrize(("rtk_dir", "named"), [("bin", True), ("shims", False)])
-def test_the_rtk_shim_names_the_real_binary_and_fails_open(
-    tmp_path: Path, rtk_dir: str, named: bool
-) -> None:
-    """The shell entry runs the Python companion (test_rtk_hook_codex) with the
-    first real Python, as the command guard's does. A shim-only rtk forwards
-    nothing: it needs mise's config, which Codex's sandbox cannot read."""
-    bash = resolve_bash()
-    shim = ROOT / "ROOT_AGENTS_hooks_rtk-hook-codex.sh"
-    companion = ROOT / "ROOT_AGENTS_hooks_rtk-hook-codex.py"
-    staged = tmp_path / "hooks"
-    staged.mkdir()
-    shutil.copy(shim, staged / "rtk-hook-codex.sh")
-    shutil.copy(companion, staged / "rtk-hook-codex.py")
-    bin_dir = tmp_path / rtk_dir
-    bin_dir.mkdir()
-    answer = (
-        '{"hookSpecificOutput":{"hookEventName":"PreToolUse",'
-        '"permissionDecision":"allow","updatedInput":{"command":"rtk git status"}}}'
-    )
-    fake = bin_dir / "rtk"
-    fake.write_text(
-        f"#!/bin/sh\ncat >/dev/null\nprintf '%s' '{answer}'\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    fake.chmod(0o755)
-    python_dir = bash_path(Path(sys.executable).parent)
-
-    def run(path: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [
-                bash,
-                "-c",
-                f'PATH="{path}"; . "{(staged / "rtk-hook-codex.sh").as_posix()}"',
-            ],
-            input='{"tool_name":"Bash","tool_input":{"command":"git status"}}',
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-
-    with_rtk = run(f"$(cd '{bin_dir.as_posix()}' && pwd):{python_dir}:/usr/bin:/bin")
-    assert with_rtk.returncode == 0, with_rtk.stderr
-    if named:
-        out = json.loads(with_rtk.stdout)["hookSpecificOutput"]
-        assert out["permissionDecision"] == "allow"
-        command = out["updatedInput"]["command"]
-        assert command.endswith("/rtk git status")
-        assert command != "rtk git status"
-    else:
-        assert with_rtk.stdout == ""
-    without = run(f"{python_dir}:/usr/bin:/bin")
-    assert (without.returncode, without.stdout) == (0, "")
 
 
 @pytest.mark.parametrize(
@@ -454,7 +259,13 @@ def test_a_claude_block_that_names_a_release_is_the_users(
     # given a Claude block that runs a release directly, sync does not own it
     assert not sync_agents._is_managed_hook_block(block, claude)
     # and a sync keeps it as it is
-    merged = _merged_after_revert(claude, "settings.json", hook)
+    from test_merge_settings_fragment import _merge_hook_settings
+
+    claude.directory.mkdir()
+    path = claude.directory / "settings.json"
+    path.write_text(json.dumps({"hooks": {"PreToolUse": [block]}}), encoding="utf-8")
+    _merge_hook_settings(tmp_path, claude)
+    merged = json.loads(path.read_bytes())
     assert block in merged["hooks"]["PreToolUse"]
 
 
@@ -485,7 +296,10 @@ def test_a_codex_block_that_names_a_release_is_the_users(
     # given a Codex block that runs a release directly, sync does not own it
     assert not sync_agents._is_managed_hook_block(block, codex)
     # and a sync keeps it as it is
-    merged = _merged_after_revert(codex, "hooks.json", hook)
+    codex.directory.mkdir()
+    path = codex.directory / "hooks.json"
+    path.write_text(json.dumps({"hooks": {"PreToolUse": [block]}}), encoding="utf-8")
+    merged = _merge_codex(codex)
     assert block in merged["hooks"]["PreToolUse"]
 
 
@@ -638,8 +452,7 @@ def test_a_script_handler_with_a_member_sync_never_writes_is_not_managed(
     (codex.directory / "hooks.json").write_text(
         json.dumps({"hooks": {"PreToolUse": [user_block]}}), encoding="utf-8"
     )
-    _merge_hook_settings(ROOT, codex, system="Linux")
-    merged = json.loads((codex.directory / "hooks.json").read_text(encoding="utf-8"))
+    merged = _merge_codex(codex)
     assert user_block in merged["hooks"]["PreToolUse"]
 
 
@@ -655,43 +468,5 @@ def test_a_user_block_that_mentions_a_release_survives_a_sync(
     (agent.directory / "hooks.json").write_text(
         json.dumps({"hooks": {"PreToolUse": [user_block]}}), encoding="utf-8"
     )
-    _merge_hook_settings(ROOT, agent, system="Linux")
-    merged = json.loads((agent.directory / "hooks.json").read_text(encoding="utf-8"))
+    merged = _merge_codex(agent)
     assert user_block in merged["hooks"]["PreToolUse"]
-
-
-def _merged_after_revert(agent: AgentTarget, file: str, hook: dict) -> dict:
-    """Sync a home whose only block is an agent-hook one, as after a revert."""
-    (agent.directory / "hooks").mkdir(parents=True)
-    release_block = {"matcher": "Bash", "hooks": [hook]}
-    (agent.directory / file).write_text(
-        json.dumps({"hooks": {"PreToolUse": [release_block]}}), encoding="utf-8"
-    )
-    _merge_hook_settings(ROOT, agent, system="Linux")
-    return json.loads((agent.directory / file).read_text(encoding="utf-8"))
-
-
-def _commands(merged: dict) -> list[str]:
-    return [
-        hook["command"]
-        for block in merged["hooks"]["PreToolUse"]
-        for hook in block["hooks"]
-    ]
-
-
-@pytest.mark.parametrize("hook", RENDERED_CODEX.values(), ids=RENDERED_CODEX.keys())
-def test_syncing_codex_after_a_revert_replaces_agent_hook_blocks(
-    tmp_path: Path, hook: dict
-) -> None:
-    merged = _merged_after_revert(_codex(tmp_path / "codex"), "hooks.json", hook)
-    assert {"matcher": "Bash", "hooks": [hook]} not in merged["hooks"]["PreToolUse"]
-    assert any("guard-codex.sh" in command for command in _commands(merged))
-
-
-@pytest.mark.parametrize("hook", RENDERED_CLAUDE.values(), ids=RENDERED_CLAUDE.keys())
-def test_syncing_claude_after_a_revert_replaces_agent_hook_blocks(
-    tmp_path: Path, hook: dict
-) -> None:
-    merged = _merged_after_revert(_claude(tmp_path / "claude"), "settings.json", hook)
-    assert {"matcher": "Bash", "hooks": [hook]} not in merged["hooks"]["PreToolUse"]
-    assert any("block-prohibited-files.sh" in command for command in _commands(merged))

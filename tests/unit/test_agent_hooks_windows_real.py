@@ -101,10 +101,13 @@ def machine(tmp_path_factory: pytest.TempPathFactory) -> Generator[Machine]:
             base / ".codex", "Codex", key="codex", receives_codex_hooks=True
         ),
     )
-    codex = sync.homesync_home(ROOT, machine.codex, "Windows")
-    machine.codex.directory.mkdir()
+    script = machine.codex.directory / "hooks" / "guard-codex.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    command = f'sh "{script.as_posix()}" block-prohibited-commands.sh'
+    group = {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
     (machine.codex.directory / "hooks.json").write_text(
-        json.dumps({"hooks": codex.scripts}), encoding="utf-8"
+        json.dumps({"hooks": {"PreToolUse": [group]}}), encoding="utf-8"
     )
     with pytest.MonkeyPatch.context() as patch:
         # Codex's own trust step asks an installed Codex. No answer here, so

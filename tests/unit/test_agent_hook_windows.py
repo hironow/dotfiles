@@ -87,12 +87,11 @@ class FakeHomesync:
 
 
 SCRIPTS = {"Stop": []}
-BARE = Registered({}, scripts=False, files=False)
+BARE = Registered({}, scripts={}, files=False)
 HOME = windows.Home(
     "claude",
     Path("C:/h/.claude"),
     "claude",
-    SCRIPTS,
     ("rtk-rewrite.sh",),
     lambda: BARE,
 )
@@ -110,13 +109,14 @@ class Host:
     def run(self) -> windows.Machine:
         guard = lists.guard_hash(offered(declared("codex"), "").guards)
 
-        def unread(key: str) -> Registered:
-            raise AssertionError("only the end of a sync reads a home here")
+        def read_home(key: str) -> Registered:
+            assert key == "codex"
+            return BARE
 
         def retirement() -> ScriptRetirement:
             return ScriptRetirement(
                 self.roots,
-                unread,
+                read_home,
                 lambda: [Listed(p, ("codex",), None) for p in self.running],
                 lambda: Answer(guard, self.trusts),
             )
@@ -170,7 +170,7 @@ def test_a_session_asks_for_its_homes_and_tells_what_homesync_plans(
                     "key": "claude",
                     "directory": str(HOME.directory),
                     "harness": "claude",
-                    "scripts": {"Stop": []},
+                    "scripts": {},
                     "third_party": ["rtk-rewrite.sh"],
                     "older_guards": False,
                     "everything": True,
@@ -213,7 +213,7 @@ def planned(key: str, action: str, reason: str = "") -> dict:
     return {"homes": [home], "changed": True}
 
 
-OURS = Registered(declared("codex"), scripts=True, files=True)
+OURS = Registered(declared("codex"), scripts=SCRIPTS, files=True)
 KEPT = {"scripts": SCRIPTS, "older_guards": True, "everything": False}
 DROPPED = {"scripts": {}, "older_guards": False, "everything": True}
 NEW = {"scripts": {}, "older_guards": True, "everything": True}  # it has none
@@ -226,7 +226,6 @@ def codex_home(*registered: Registered) -> windows.Home:
         "codex",
         Path("C:/h/.codex"),
         "codex",
-        SCRIPTS,
         (),
         lambda: left.pop(0) if len(left) > 1 else left[0],
     )
@@ -263,17 +262,20 @@ def test_a_codex_home_loses_its_scripts_when_every_listed_process_ended(
     assert [asked(home) for home in host.homesync.runs] == [DROPPED]
 
 
-def test_a_home_that_homesync_cannot_wire_is_asked_for_again_with_its_scripts(
+def test_a_new_home_that_homesync_cannot_wire_reports_the_failure(
     host: Host,
 ) -> None:
     # given: a new home, which agent-hook alone would guard
     why = "Codex's shell cannot run agent-hook"
     host.homesync = FakeHomesync(planned("codex", "scripts", why))
     with windows.open_session("sync", [codex_home(BARE)], host.run()) as session:
-        # then: the scripts guard it
-        assert session.retirement.places_scripts("codex")
+        _, problems = session.retirement.end(["codex"], None)
+        assert any(why in problem for problem in problems)
         assert session.plans["codex"].reason == why
-    assert [asked(home) for home in host.homesync.runs] == [NEW, KEPT]
+    assert [asked(home) for home in host.homesync.runs] == [
+        NEW,
+        {**KEPT, "scripts": {}},
+    ]
 
 
 def test_a_home_that_changed_before_the_lock_is_decided_again(host: Host) -> None:
@@ -300,8 +302,8 @@ def test_a_registration_that_changed_after_the_decision_is_not_written(
 ) -> None:
     host.homesync = FakeHomesync(planned("codex", "register"))
     host.waits_for(FILES, 41)
-    alone = replace(OURS, scripts=False)
-    home = codex_home(alone, alone, replace(alone, scripts=True))
+    alone = replace(OURS, scripts={})
+    home = codex_home(alone, alone, replace(alone, scripts=SCRIPTS))
     with windows.open_session("sync", [home], host.run()) as session:
         result = session.apply_home("codex")
     assert (result.status, result.message) == (

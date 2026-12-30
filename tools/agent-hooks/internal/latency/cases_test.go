@@ -25,7 +25,7 @@ func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
 				t.Fatalf("duplicate case %q", c.Name)
 			}
 			names = append(names, c.Name)
-			if c.OldCommand(filepath.Join(c.ScriptDirectory("/claude/hooks", "/codex/hooks"), c.Script)) == "" || c.BinaryCommand("/bin/agent-hook") == "" {
+			if c.BinaryCommand("/bin/agent-hook") == "" {
 				t.Fatal("both command strings are required")
 			}
 			payload, err := json.Marshal(c.Payload(project, filepath.Join(files, c.FileName), filepath.Join(files, "transcript.jsonl")))
@@ -89,28 +89,9 @@ func TestCasesHaveUniqueNamesCommandsAndHarnessPayloads(t *testing.T) {
 	}
 }
 
-func TestCommandsUseRegisteredWrappers(t *testing.T) {
-	scripts := map[string]string{
-		"command-guard": "block-prohibited-commands.sh",
-		"files-guard":   "block-prohibited-files.sh",
-		"secrets-guard": "block-secrets.sh",
-		"formatter":     "format-after-edit.sh",
-	}
+func TestCommandsUseTheRelease(t *testing.T) {
 	for _, c := range latency.Cases() {
-		got := c.OldCommand(filepath.Join(c.ScriptDirectory("/claude hooks", "/codex hooks"), c.Script))
-		script := scripts[c.Hook]
-		argument := ""
-		if c.Hook == "rtk" {
-			script = "rtk-hook-" + c.Harness + ".sh"
-		} else if c.Harness == "codex" && c.Event == "pre" {
-			argument, script = " "+script, "guard-codex.sh"
-		}
-		path := filepath.Join(string(filepath.Separator), c.Harness+" hooks", script)
-		want := `bash "` + strings.ReplaceAll(path, `\`, `\\`) + `"` + argument
-		if got != want {
-			t.Errorf("%s old command = %q, want %q", c.Name, got, want)
-		}
-		want = `"/binary path/agent-hook" ` + c.Harness + " " + c.Event + " --hook " + c.Hook
+		want := `"/binary path/agent-hook" ` + c.Harness + " " + c.Event + " --hook " + c.Hook
 		if got := c.BinaryCommand("/binary path/agent-hook"); got != want {
 			t.Errorf("%s binary command = %q, want %q", c.Name, got, want)
 		}

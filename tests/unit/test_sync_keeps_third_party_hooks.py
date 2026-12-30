@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from sync_agents import (
     AgentTarget,
     _detect_managed_dir_orphans,
-    _merge_hook_settings,
     hook_scripts,
 )
+from test_merge_settings_fragment import _merge_hook_settings
 
 HERDR_HEADER = (
     "# installed by herdr\n"
@@ -86,30 +86,6 @@ def test_block_calling_installer_owned_hook_survives_merge(
     (agent.directory / "settings.json").write_text(
         json.dumps({"hooks": {"SessionStart": [herdr]}}), encoding="utf-8"
     )
-    fragment = tmp_path / "dotfiles" / ".claude" / "settings.hooks.json"
-    fragment.parent.mkdir(parents=True)
-    fragment.write_text(
-        json.dumps(
-            {
-                "hooks": {
-                    "PreToolUse": [
-                        {
-                            "matcher": "Bash",
-                            "hooks": [
-                                {
-                                    "type": "command",
-                                    "command": 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/block-secrets.sh"',
-                                }
-                            ],
-                        }
-                    ]
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    # when the hook fragment is merged
     _merge_hook_settings(tmp_path / "dotfiles", agent)
 
     # then herdr's block is still registered
@@ -125,11 +101,6 @@ def test_block_calling_a_missing_hook_file_is_still_managed(
     (agent.directory / "settings.json").write_text(
         json.dumps({"hooks": {"SessionStart": [stale]}}), encoding="utf-8"
     )
-    fragment = tmp_path / "dotfiles" / ".claude" / "settings.hooks.json"
-    fragment.parent.mkdir(parents=True)
-    fragment.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
-
-    # when the hook fragment is merged
     _merge_hook_settings(tmp_path / "dotfiles", agent)
 
     # then the dangling block is dropped as before
@@ -147,10 +118,6 @@ def test_bom_hook_keeps_its_file_and_settings_block(
     settings.write_text(
         json.dumps({"hooks": {"SessionStart": [herdr]}}), encoding="utf-8"
     )
-    fragment = tmp_path / "dotfiles" / ".claude" / "settings.hooks.json"
-    fragment.parent.mkdir(parents=True)
-    fragment.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
-
     assert _scripts(agent) == []
     _merge_hook_settings(tmp_path / "dotfiles", agent)
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"][
@@ -177,10 +144,6 @@ def test_quoted_hook_with_spaces_keeps_its_settings_block(
     settings.write_text(
         json.dumps({"hooks": {"SessionStart": [block]}}), encoding="utf-8"
     )
-    fragment = tmp_path / "dotfiles" / ".claude" / "settings.hooks.json"
-    fragment.parent.mkdir(parents=True)
-    fragment.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
-
     assert _scripts(agent) == []
     _merge_hook_settings(tmp_path / "dotfiles", agent)
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"][

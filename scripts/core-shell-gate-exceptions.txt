@@ -24,14 +24,9 @@ scripts/cli_boundary.py the gate itself, not split into a core and a shell
 scripts/codex_hooks_trust.py one file holds both the I/O and the decisions
 scripts/codex_sandbox_tools.py one file holds both the I/O and the decisions
 scripts/codex_shells.py one file holds both the I/O and the decisions
-scripts/command_guard_corpus.py records test data for the Go port of the old hook scripts
 scripts/doctor_lines.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
-scripts/file_guards_corpus.py records test data for the Go port of the old hook scripts
-scripts/hook_payload_corpus.py records test data for the Go port of the old hook scripts
-scripts/old_script_fixes.py defines corrections of the old hook scripts, applies them to copies and judges what they change
 scripts/ollama_host.py one file holds both the I/O and the decisions
 scripts/sync_agents.py one file holds both the I/O and the decisions
-scripts/tool_hooks_corpus.py records test data for the Go port of the old hook scripts
 templates/agent-baseline/tools/commitmarkers its target is red: 1 pingpong: it judges one commit message after the other
 templates/agent-baseline/tools/commitmarkers/internal/markers its target is red: 1 pingpong: it judges one commit message after the other
 templates/agent-baseline/tools/consumerpolicy its target is red: 2 pingpong in locks: the plan says which old lock file it reads and compares

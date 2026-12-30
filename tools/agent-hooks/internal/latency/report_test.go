@@ -35,12 +35,11 @@ func TestPercentileUsesNearestRankWithoutChangingSamples(t *testing.T) {
 }
 
 func TestBudgetIncludesItsBoundary(t *testing.T) {
-	old := 10 * time.Millisecond
 	budget := 15 * time.Millisecond
-	if !latency.WithinBudget(old, old+budget, budget) {
+	if !latency.WithinBudget(budget, budget) {
 		t.Error("exactly at the budget must pass")
 	}
-	if latency.WithinBudget(old, old+budget+time.Nanosecond, budget) {
+	if latency.WithinBudget(budget+time.Nanosecond, budget) {
 		t.Error("one nanosecond over the budget must fail")
 	}
 }

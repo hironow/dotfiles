@@ -16,25 +16,20 @@ import (
 // recordingCommands simulates formatting and logging, with fixed wall times.
 type recordingCommands struct {
 	state, file string
-	order       []bool
+	calls       int
 	logLines    int
 	driftAt     int
 	fail        bool
 	// initial is what file must hold before every run (it was reset).
-	initial string
-	// written is what each side writes to file (false: today's script,
-	// true: the binary); a side not in it leaves file as it is.
-	written map[bool]string
-	// laterOld, when set, is what today's script writes after its warm-up.
-	laterOld string
-	oldRuns  int
-	// reply is what each side answers.
-	reply map[bool]answer
+	initial        string
+	written, later string
 }
 
 func (r *recordingCommands) Run(command string, _ []byte) (answer, time.Duration, error) {
-	binary := strings.HasPrefix(command, `"binary"`)
-	r.order = append(r.order, binary)
+	if !strings.HasPrefix(command, `"binary"`) {
+		return answer{}, 0, errors.New("unexpected command")
+	}
+	r.calls++
 	if r.fail {
 		return answer{}, 0, errors.New("cannot start")
 	}
@@ -46,39 +41,30 @@ func (r *recordingCommands) Run(command string, _ []byte) (answer, time.Duration
 		if string(content) != r.initial {
 			return answer{}, 0, errors.New("formatter file was not reset")
 		}
-		if !binary {
-			r.oldRuns++
+		text := r.written
+		if r.calls > 1 && r.later != "" {
+			text = r.later
 		}
-		text, ok := r.written[binary]
-		if !binary && r.oldRuns > 1 && r.laterOld != "" {
-			text, ok = r.laterOld, true
-		}
-		if ok {
+		if text != "" {
 			if err := os.WriteFile(r.file, []byte(text), 0o600); err != nil {
 				return answer{}, 0, err
 			}
 		}
 	}
-	if binary {
-		dir := logsink.LogsDir(r.state)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return answer{}, 0, err
-		}
-		path := filepath.Join(dir, "2026-11-05.jsonl")
-		previous, _ := os.ReadFile(path)
-		if err := os.WriteFile(path, append(previous, strings.Repeat("{}\n", r.logLines)...), 0o600); err != nil {
-			return answer{}, 0, err
-		}
+	dir := logsink.LogsDir(r.state)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return answer{}, 0, err
 	}
-	result := r.reply[binary]
-	if len(r.order) == r.driftAt {
+	path := filepath.Join(dir, "2026-11-05.jsonl")
+	previous, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, append(previous, strings.Repeat("{}\n", r.logLines)...), 0o600); err != nil {
+		return answer{}, 0, err
+	}
+	var result answer
+	if r.calls == r.driftAt {
 		result.stderr = "changed stderr\n"
 	}
-	elapsed := time.Millisecond
-	if binary {
-		elapsed = 2 * time.Millisecond
-	}
-	return result, elapsed, nil
+	return result, 2 * time.Millisecond, nil
 }
 
 func trial(t *testing.T) (measurement, *recordingCommands) {
@@ -88,22 +74,22 @@ func trial(t *testing.T) (measurement, *recordingCommands) {
 	return measurement{config: options{runs: 3, binary: "binary", project: dir}, runner: runner, files: dir, state: dir}, runner
 }
 
-func TestRoundsAlternateAndResetBothFormatterSides(t *testing.T) {
+func TestEachRoundResetsTheFormatterInput(t *testing.T) {
 	m, runner := trial(t)
 	cases := []latency.Case{{
 		Name: "claude/post/formatter/md", Harness: "claude", Event: "post", Hook: "formatter",
-		Script: "format-after-edit.sh", FileName: "notes.md", Content: "hello\n", Reset: true,
+		FileName: "notes.md", Content: "hello\n", Reset: true,
 	}}
 	runner.file = filepath.Join(m.files, "notes.md")
-	runner.written = map[bool]string{false: "formatted\n", true: "formatted\n"}
+	runner.written = "formatted\n"
 	rows, err := m.run(cases)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []bool{false, true, true, false, false, true, true, false}; !slices.Equal(runner.order, want) {
-		t.Errorf("binary order = %v, want %v (warm-up, then 3 alternating rounds)", runner.order, want)
+	if runner.calls != 4 {
+		t.Errorf("calls = %d, want warm-up and 3 rounds", runner.calls)
 	}
-	if len(rows) != 1 || !slices.Equal(rows[0].Old, []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}) ||
+	if len(rows) != 1 ||
 		!slices.Equal(rows[0].Binary, []time.Duration{2 * time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond}) {
 		t.Errorf("timed samples must exclude warm-ups: %+v", rows)
 	}
@@ -120,7 +106,7 @@ func TestMeasurementRejectsMissingExtraLogsAndChangingAnswers(t *testing.T) {
 		{"missing log", 0, 0, false, "log grew by 0"},
 		{"extra log", 2, 0, false, "log grew by 2"},
 		{"binary drift", 1, 3, false, "changed stderr"},
-		{"old drift", 1, 4, false, "changed stderr"},
+		{"last round drift", 1, 4, false, "changed stderr"},
 		{"cannot start", 1, 0, true, "cannot start"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -160,25 +146,19 @@ func TestSameAnswerReadsStdoutAsAHarnessReadsIt(t *testing.T) {
 func TestMeasurementRejectsAFormatterThatDoesNotFormat(t *testing.T) {
 	goCase := latency.Case{
 		Name: "claude/post/formatter/go", Harness: "claude", Event: "post", Hook: "formatter",
-		Script: "format-after-edit.sh", FileName: "x.go", Content: "hello\n", Reset: true, Changes: true,
+		FileName: "x.go", Content: "hello\n", Reset: true, Changes: true,
 	}
-	same := map[bool]string{false: "formatted\n", true: "formatted\n"}
 	for _, test := range []struct {
-		name     string
-		written  map[bool]string
-		laterOld string
-		want     string
+		name, written, later, want string
 	}{
-		// gofmt missing on PATH: both sides skip the file, fast, and alike.
-		{"neither side formats", map[bool]string{}, "", "left x.go as it was"},
-		{"the binary formats differently", map[bool]string{false: "formatted\n", true: "other\n"}, "", "the binary left x.go"},
-		{"today's script formats differently later", same, "drifted\n", "today's script left x.go"},
-		{"both sides format alike every time", same, "", ""},
+		{"missing formatter", "", "", "left x.go as it was"},
+		{"changed after warm-up", "formatted\n", "drifted\n", "the binary left x.go"},
+		{"stable result", "formatted\n", "", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m, runner := trial(t)
 			runner.file = filepath.Join(m.files, "x.go")
-			runner.written, runner.laterOld = test.written, test.laterOld
+			runner.written, runner.later = test.written, test.later
 			_, err := m.run([]latency.Case{goCase})
 			if test.want == "" {
 				if err != nil {
@@ -196,9 +176,9 @@ func TestMeasurementRejectsAFormatterThatDoesNotFormat(t *testing.T) {
 func TestMeasurementRejectsAnAnswerThatTimesSomethingElse(t *testing.T) {
 	rtk := latency.Case{
 		Name: "claude/pre/rtk/git-status", Harness: "claude", Event: "pre", Hook: "rtk",
-		Script: "rtk-hook-claude.sh", Command: "git status", Want: latency.WantRewrite,
+		Command: "git status", Want: latency.WantRewrite,
 	}
-	// given rtk missing from PATH: both sides fail open and print nothing
+	// given rtk missing from PATH: the hook fails open and prints nothing
 	m, _ := trial(t)
 	_, err := m.run([]latency.Case{rtk})
 	// then the measurement stops, since it would time no rewrite

@@ -12,7 +12,7 @@ way as the hook fragment. Ownership model (stronger than the hook merge):
   target keys (theme, language, enabledPlugins, hooks, statusLine, ...) are
   preserved untouched. Top-level key removal is NOT auto-propagated (v1).
 
-The function is idempotent and dry-run aware, mirroring `_merge_hook_settings`.
+The function is idempotent and supports previews.
 """
 
 import json
@@ -25,10 +25,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+from agent_hook_sync import HomeRules
+from agent_hook_wiring import Roots
 from sync_agents import (
     AgentTarget,
-    _merge_hook_settings,
     _merge_settings_fragment,
+    _write_settings,
+    hook_home,
 )
 
 
@@ -55,12 +58,28 @@ def _write_shared_fragment(dotfiles_dir: Path, data: dict) -> Path:
     return path
 
 
-def _write_hook_fragment(dotfiles_dir: Path, data: dict) -> Path:
-    """Write the hook settings fragment under <dotfiles>/.claude/."""
-    path = dotfiles_dir / ".claude" / "settings.hooks.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+RTK = "/state/dotfiles/agent-hooks/current/claude/agent-hook"
+
+
+def _merge_hook_settings(
+    dotfiles: Path, agent: AgentTarget, dry_run: bool = False, system: str = "Linux"
+) -> bool:
+    """Run the home's real merge with a release's rtk registration."""
+    roots = Roots(dotfiles / "data", dotfiles / "state")
+    rules = hook_home(dotfiles, agent, roots, system).read_rules()
+    assert isinstance(rules, HomeRules)
+    hook = {
+        "type": "command",
+        "command": RTK,
+        "args": ["claude", "pre", "--hook", "rtk"],
+    }
+    desired = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}
+    path = agent.directory / "settings.json"
+    current = json.loads(path.read_bytes()) if path.exists() else {}
+    merged = rules.hook_merge(current, desired)
+    if merged != current and not dry_run:
+        _write_settings(path, merged)
+    return merged != current
 
 
 def _write_target(target_dir: Path, data: dict) -> Path:
@@ -79,8 +98,6 @@ def test_a_merge_does_not_write_into_another_name_of_the_settings(
     workspace: dict[str, Path], merge: Callable[[Path, AgentTarget], bool]
 ) -> None:
     # given: settings that others cannot read, and a second name of the file
-    group = {"hooks": [{"type": "command", "command": "true"}]}
-    _write_hook_fragment(workspace["dotfiles"], {"hooks": {"Stop": [group]}})
     _write_shared_fragment(workspace["dotfiles"], {"env": {"A": "1"}})
     settings = _write_target(workspace["target"], {"mine": 1})
     settings.chmod(0o640)
@@ -276,24 +293,6 @@ def test_integration_hooks_then_settings(workspace: dict[str, Path]) -> None:
     """
     # given
     agent = _make_agent(workspace["target"])
-    _write_hook_fragment(
-        workspace["dotfiles"],
-        {
-            "hooks": {
-                "PreToolUse": [
-                    {
-                        "matcher": "Bash",
-                        "hooks": [
-                            {
-                                "type": "command",
-                                "command": '"$CLAUDE_PROJECT_DIR/.claude/hooks/foo.sh"',
-                            }
-                        ],
-                    }
-                ]
-            }
-        },
-    )
     _write_shared_fragment(workspace["dotfiles"], {"env": {"A": "1"}})
     _write_target(workspace["target"], {"env": {"STALE": "x"}})
 
@@ -303,10 +302,7 @@ def test_integration_hooks_then_settings(workspace: dict[str, Path]) -> None:
 
     # then
     result = _read_target(workspace["target"])
-    # as_posix, not str(): rendered hook commands are posix-style on every
-    # host (see _render_hook_command), so str() only matches on mac/linux.
-    expected_cmd = f'"{agent.directory.as_posix()}/hooks/foo.sh"'
-    assert result["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == expected_cmd
+    assert result["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == RTK
     assert result["env"] == {"A": "1"}
 
 
@@ -542,7 +538,7 @@ def test_missing_layers_noop(workspace: dict[str, Path]) -> None:
 #
 # Its command does not point at <agent>/hooks/, so _is_managed_hook_block
 # classifies it as a user block and sync PRESERVES it — forever. That block
-# now has a dotfiles-managed replacement (hooks/rtk-hook-claude.sh), and
+# now has a dotfiles-managed replacement (agent-hook rtk), and
 # leaving both in place means rtk rewrites git again and the worktree carve-out
 # never fires. Retirement must also be repeatable, because rtk's installer can
 # re-add the entry on the next upgrade (dotfiles owns the hook, ADR 0047).
@@ -552,26 +548,6 @@ STRAY_RTK_BLOCK = {
     "matcher": "Bash",
     "hooks": [{"type": "command", "command": "rtk hook claude"}],
 }
-
-
-def _hook_fragment_with(command_name: str) -> dict:
-    return {
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "Bash",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": (
-                                f'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/{command_name}"'
-                            ),
-                        }
-                    ],
-                }
-            ]
-        }
-    }
 
 
 def _commands(result: dict) -> list[str]:
@@ -586,9 +562,6 @@ def test_stray_rtk_hook_block_is_retired(workspace: dict[str, Path]) -> None:
     """The installer-written `rtk hook claude` block is dropped on sync."""
     # given
     agent = _make_agent(workspace["target"])
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(
         workspace["target"],
         {"hooks": {"PreToolUse": [STRAY_RTK_BLOCK]}},
@@ -601,7 +574,7 @@ def test_stray_rtk_hook_block_is_retired(workspace: dict[str, Path]) -> None:
     assert changed is True
     commands = _commands(_read_target(workspace["target"]))
     assert "rtk hook claude" not in commands
-    assert any(c.endswith('hooks/rtk-hook-claude.sh"') for c in commands)
+    assert RTK in commands
 
 
 def test_unrelated_user_hook_blocks_survive_retirement(
@@ -614,9 +587,6 @@ def test_unrelated_user_hook_blocks_survive_retirement(
         "matcher": "Bash",
         "hooks": [{"type": "command", "command": "my-own-audit-hook"}],
     }
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(
         workspace["target"],
         {"hooks": {"PreToolUse": [STRAY_RTK_BLOCK, user_block]}},
@@ -649,9 +619,6 @@ def test_user_block_mixing_retired_command_is_preserved(
             {"type": "command", "command": "my-own-audit-hook"},
         ],
     }
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(workspace["target"], {"hooks": {"PreToolUse": [mixed]}})
 
     # when
@@ -667,9 +634,6 @@ def test_retirement_is_idempotent(workspace: dict[str, Path]) -> None:
     """Re-running with nothing to retire reports no change."""
     # given
     agent = _make_agent(workspace["target"])
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(workspace["target"], {"hooks": {"PreToolUse": [STRAY_RTK_BLOCK]}})
 
     # when
@@ -685,9 +649,6 @@ def test_retirement_self_heals_after_reinstall(workspace: dict[str, Path]) -> No
     """rtk's installer re-adding the block is undone by the next sync."""
     # given
     agent = _make_agent(workspace["target"])
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(workspace["target"], {"hooks": {"PreToolUse": [STRAY_RTK_BLOCK]}})
     _merge_hook_settings(workspace["dotfiles"], agent)
 
@@ -706,9 +667,6 @@ def test_retirement_is_dry_run_aware(workspace: dict[str, Path]) -> None:
     """--preview reports the retirement without writing it."""
     # given
     agent = _make_agent(workspace["target"])
-    _write_hook_fragment(
-        workspace["dotfiles"], _hook_fragment_with("rtk-hook-claude.sh")
-    )
     _write_target(workspace["target"], {"hooks": {"PreToolUse": [STRAY_RTK_BLOCK]}})
 
     # when

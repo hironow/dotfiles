@@ -6,7 +6,7 @@ The sync-agents command syncs ROOT_AGENTS files to agent instruction directories
 File naming convention:
     ROOT_AGENTS.md                      -> <agent>/AGENT.md (base file)
     ROOT_AGENTS_commands_strict.md      -> <agent>/commands/strict.md
-    ROOT_AGENTS_hooks_formatter.py      -> <agent>/hooks/formatter.py
+    ROOT_AGENTS_samples_formatter.py      -> <agent>/samples/formatter.py
 """
 
 import json
@@ -106,7 +106,7 @@ def _run_in_container(
     cmd: str,
     check: bool = True,
     *,
-    go: bool = False,
+    go: bool = True,
     network: bool = True,
 ) -> subprocess.CompletedProcess:
     """Run a command inside a uniquely labelled Podman container.
@@ -115,9 +115,7 @@ def _run_in_container(
         docker_image: legacy fixture spelling for this run's immutable image ID
         cmd: Command to run inside container
         check: If True, raise error on non-zero exit code
-        go: If False (the default), Go is out of mise's reach, so sync builds
-            no agent-hook release and registers today's scripts, which this
-            suite pins. test_sync_wires_claude_with_a_real_release sets it.
+        go: Set False to simulate a home that cannot build a release.
         network: If False, the container has no network.
 
     Returns:
@@ -314,30 +312,30 @@ def test_sync_agents_converts_underscore_to_path(docker_image):
     """Test that ROOT_AGENTS_xxx_yyy.md becomes xxx/yyy.md.
 
     Scenario:
-    - given: ROOT_AGENTS_hooks_formatter.md is created (legacy naming)
+    - given: ROOT_AGENTS_samples_formatter.md is created (legacy naming)
     - when: Run sync-agents
-    - then: File is synced to hooks/formatter.md
+    - then: File is synced to samples/formatter.md
     """
     cmd = """
     set -euo pipefail
 
     # Create a legacy-named file
-    echo "# Legacy Hook" > /root/dotfiles/ROOT_AGENTS_hooks_formatter.md
+    echo "# Legacy Hook" > /root/dotfiles/ROOT_AGENTS_samples_formatter.md
 
     # Verify source file exists
-    [ -f /root/dotfiles/ROOT_AGENTS_hooks_formatter.md ] && echo "source exists"
+    [ -f /root/dotfiles/ROOT_AGENTS_samples_formatter.md ] && echo "source exists"
 
     # Run sync-agents
     cd /root/dotfiles && just sync-agents all
 
     # Verify converted path
-    [ -f /root/.claude/hooks/formatter.md ] && echo "hooks/formatter.md exists"
+    [ -f /root/.claude/samples/formatter.md ] && echo "samples/formatter.md exists"
     """
     result = _run_in_container(docker_image, cmd)
 
     # then: Path conversion works
     assert "source exists" in result.stdout
-    assert "hooks/formatter.md exists" in result.stdout
+    assert "samples/formatter.md exists" in result.stdout
 
 
 def test_sync_agents_handles_directory_sources(docker_image):
@@ -400,30 +398,30 @@ def test_sync_agents_handles_directory_sources(docker_image):
 
 
 def test_sync_agents_handles_python_file_extension(docker_image):
-    """Test that ROOT_AGENTS_hooks_formatter.py becomes hooks/formatter.py.
+    """Test that ROOT_AGENTS_samples_formatter.py becomes samples/formatter.py.
 
     Scenario:
-    - given: ROOT_AGENTS_hooks_formatter.py exists
+    - given: ROOT_AGENTS_samples_formatter.py exists
     - when: Run sync-agents
-    - then: File is synced to hooks/formatter.py
+    - then: File is synced to samples/formatter.py
     """
     cmd = """
     set -euo pipefail
 
     # Create a test Python file
-    echo '#!/usr/bin/env python3' > /root/dotfiles/ROOT_AGENTS_hooks_formatter.py
-    echo 'print("Hello")' >> /root/dotfiles/ROOT_AGENTS_hooks_formatter.py
+    echo '#!/usr/bin/env python3' > /root/dotfiles/ROOT_AGENTS_samples_formatter.py
+    echo 'print("Hello")' >> /root/dotfiles/ROOT_AGENTS_samples_formatter.py
 
     # Run sync-agents
     cd /root/dotfiles && just sync-agents all
 
     # Verify converted path
-    [ -f /root/.claude/hooks/formatter.py ] && echo "hooks/formatter.py exists"
+    [ -f /root/.claude/samples/formatter.py ] && echo "samples/formatter.py exists"
     """
     result = _run_in_container(docker_image, cmd)
 
     # then: Python file is synced
-    assert "hooks/formatter.py exists" in result.stdout
+    assert "samples/formatter.py exists" in result.stdout
 
 
 # =============================================================================
@@ -1280,7 +1278,7 @@ def test_just_sync_agents_override_default_scope_does_not_touch_work_a(docker_im
 
 # =============================================================================
 # Hub-and-spoke layout: ROOT_AGENTS.md (base) + ROOT_CLAUDE.md (overlay) +
-# ROOT_AGENTS_docs_agents_* (spokes) + ROOT_AGENTS_hooks_* + settings merge.
+# ROOT_AGENTS_docs_agents_* (spokes) and the release's settings.
 # =============================================================================
 
 
@@ -1294,9 +1292,9 @@ def test_hub_and_spoke_claude_gets_overlay_base_spokes_hooks(docker_image):
     grep -q '^@AGENTS.md' /root/.claude/CLAUDE.md && echo "overlay-imports-base"
     grep -q '^# AGENTS.md$' /root/.claude/AGENTS.md && echo "base-is-agents-md"
     [ -f /root/.claude/docs/agents/python-tooling.md ] && echo "spoke-present"
-    [ -x /root/.claude/hooks/block-prohibited-commands.sh ] && echo "hook-executable"
+    [ -x /root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook ] && echo "hook-executable"
     grep -q '/root/.claude/docs/agents/python-tooling.md' /root/.claude/AGENTS.md && echo "spoke-ref-absolute"
-    grep -q '/root/.claude/hooks/block-prohibited-commands.sh' /root/.claude/settings.json && echo "settings-merged-absolute"
+    grep -q '/root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook' /root/.claude/settings.json && echo "settings-merged-absolute"
     """
     result = _run_in_container(docker_image, cmd)
     for marker in (
@@ -1313,8 +1311,7 @@ def test_hub_and_spoke_claude_gets_overlay_base_spokes_hooks(docker_image):
 def test_hub_and_spoke_codex_gets_codex_hooks_gemini_base_only(docker_image):
     """codex/gemini get the base directly (no overlay); spokes present with refs
     rewritten to each agent's own absolute path. Codex also gets the guards,
-    its deny adapter and rtk shim (never the Claude rtk wrapper) registered in
-    hooks.json by absolute path; gemini gets no hooks."""
+    formatter and rtk through its own link. Gemini gets no hooks."""
     cmd = r"""
     set -euo pipefail
     cd /root/dotfiles && just sync-agents x g
@@ -1323,11 +1320,12 @@ def test_hub_and_spoke_codex_gets_codex_hooks_gemini_base_only(docker_image):
     grep -q '^# AGENTS.md$' /root/.gemini/GEMINI.md && echo "gemini-base"
     [ -f /root/.codex/docs/agents/testing.md ] && echo "codex-spoke"
     grep -q '/root/.codex/docs/agents/testing.md' /root/.codex/AGENTS.md && echo "codex-spoke-ref-absolute"
-    [ -x /root/.codex/hooks/guard-codex.sh ] && echo "codex-guard-adapter"
-    [ -x /root/.codex/hooks/block-prohibited-commands.sh ] && echo "codex-guard"
-    [ -f /root/.codex/hooks/rtk-hook-codex.sh ] && echo "codex-rtk-shim"
-    [ -e /root/.codex/hooks/rtk-hook-claude.sh ] && echo "ERR-codex-claude-wrapper" || echo "codex-no-claude-wrapper"
-    grep -q '/root/.codex/hooks/guard-codex.sh' /root/.codex/hooks.json && echo "codex-hooks-json-absolute"
+    link=/root/.local/share/dotfiles/agent-hooks/current/codex/agent-hook
+    [ -x "$link" ] && echo "codex-executable"
+    for hook in files-guard secrets-guard command-guard rtk; do
+        grep -Fq -- "'$link' codex pre --hook $hook" /root/.codex/hooks.json && echo "codex-$hook"
+    done
+    [ ! -e /root/.codex/hooks/guard-codex.sh ] && echo "codex-no-script"
     # nothing left to copy: Codex's trust step still runs (a failed one retries)
     just sync-agents x 2>&1 | grep -q 'codex-hooks' && echo "codex-steps-rerun"
     [ -d /root/.gemini/hooks ] && echo "ERR-gemini-hooks" || echo "gemini-no-hooks"
@@ -1339,19 +1337,18 @@ def test_hub_and_spoke_codex_gets_codex_hooks_gemini_base_only(docker_image):
         "gemini-base",
         "codex-spoke",
         "codex-spoke-ref-absolute",
-        "codex-guard-adapter",
-        "codex-guard",
-        "codex-rtk-shim",
-        "codex-no-claude-wrapper",
-        "codex-hooks-json-absolute",
+        "codex-executable",
+        "codex-files-guard",
+        "codex-secrets-guard",
+        "codex-command-guard",
+        "codex-rtk",
+        "codex-no-script",
         "codex-steps-rerun",
         "gemini-no-hooks",
         "codex-no-overlay",
     ):
         assert marker in result.stdout, f"missing {marker}\n{result.stdout}"
     assert "ERR-" not in result.stdout, result.stdout
-    # with no Go, the Codex home keeps today's scripts and says why (PR 3d.2)
-    assert "agent-hook: codex scripts: mise which go" in result.stdout, result.stdout
 
 
 def test_hub_and_spoke_settings_merge_idempotent_preserves_user_keys(docker_image):
@@ -1383,9 +1380,9 @@ assert s.get("editorMode") == "vim", "user key lost"
 pre = s["hooks"]["PreToolUse"]
 cmds = [h["command"] for b in pre for h in b["hooks"]]
 assert "echo user-hook" in cmds, "user hook lost"
-managed = [c for c in cmds if c.endswith('block-prohibited-files.sh"')]
+managed = [h for b in pre for h in b["hooks"] if "files-guard" in h.get("args", [])]
 assert len(managed) == 1, f"managed hook not idempotent: {managed}"
-assert all("/root/.claude/hooks/" in c for c in cmds if "block-" in c), "hook path not absolute"
+assert managed[0]["command"] == "/root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook", managed
 print("settings-merge-ok")
 PY
     """
@@ -1394,21 +1391,19 @@ PY
 
 
 def test_hub_and_spoke_settings_merge_updates_managed_in_place(docker_image):
-    """When a managed hook command changes in the fragment, the old managed
-    block is REPLACED in settings.json (not left as a stale duplicate)."""
+    """Sync replaces an existing legacy registration with the release."""
     cmd = r"""
     set -euo pipefail
     cd /root/dotfiles
-    just sync-agents p
+    mkdir -p /root/.claude
+    cat > /root/.claude/settings.json <<'JSON'
+{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"bash /root/.claude/hooks/block-secrets.sh"}]}]}}
+JSON
     grep -q 'hooks/block-secrets.sh' /root/.claude/settings.json && echo "v1-present"
-
-    # change a managed hook command in the fragment, then re-sync
-    sed -i 's#/.claude/hooks/block-secrets.sh#/.claude/hooks/block-secrets-v2.sh#' \
-        .claude/settings.hooks.json
     just sync-agents p
-
-    grep -q 'hooks/block-secrets-v2.sh' /root/.claude/settings.json && echo "v2-present"
-    if grep -q 'hooks/block-secrets\.sh"' /root/.claude/settings.json; then
+    just sync-agents p
+    grep -q 'secrets-guard' /root/.claude/settings.json && echo "v2-present"
+    if grep -q 'hooks/block-secrets.sh' /root/.claude/settings.json; then
         echo "ERR-v1-stale"
     else
         echo "v1-removed"
@@ -1420,10 +1415,8 @@ def test_hub_and_spoke_settings_merge_updates_managed_in_place(docker_image):
     assert "ERR-v1-stale" not in result.stdout, result.stdout
 
 
-def test_spoke_orphans_are_cleaned_and_scripts_stay_together(docker_image):
-    """A distributed spoke whose ROOT_AGENTS_* source is gone is removed as an
-    orphan on the next sync. A hook script is not: one script runs another, so a
-    home loses all of them at once, and only once agent-hook guards it."""
+def test_spoke_orphans_are_cleaned_and_user_scripts_stay(docker_image):
+    """Sync removes obsolete spokes and leaves unowned hooks alone."""
     cmd = r"""
     set -euo pipefail
     cd /root/dotfiles
@@ -1432,6 +1425,7 @@ def test_spoke_orphans_are_cleaned_and_scripts_stay_together(docker_image):
 
     # plant files with no backing ROOT_AGENTS_* source
     echo "# stale" > /root/.claude/docs/agents/removed-spoke.md
+    mkdir -p /root/.claude/hooks
     echo "#!/bin/sh" > /root/.claude/hooks/removed-hook.sh
 
     just sync-agents p
@@ -1439,7 +1433,7 @@ def test_spoke_orphans_are_cleaned_and_scripts_stay_together(docker_image):
     [ -f /root/.claude/docs/agents/removed-spoke.md ] && echo "ERR-spoke-stale" || echo "spoke-orphan-removed"
     [ -f /root/.claude/hooks/removed-hook.sh ] && echo "older-hook-kept"
     [ -f /root/.claude/docs/agents/testing.md ] && echo "current-spoke-kept"
-    [ -x /root/.claude/hooks/block-secrets.sh ] && echo "current-hook-kept"
+    [ -x /root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook ] && echo "current-hook-kept"
     """
     result = _run_in_container(docker_image, cmd)
     for marker in (
@@ -1505,20 +1499,23 @@ EOF
 # =============================================================================
 
 
-def test_sync_without_go_keeps_todays_scripts_and_says_why(docker_image):
-    """Given no Go within mise's reach (the suite's default), sync registers
-    today's scripts and says why it built no release."""
+def test_sync_without_go_cannot_guard_a_new_home(docker_image):
+    """A new home cannot fall back to scripts when Go is unavailable."""
     result = _run_in_container(
         docker_image,
         """
     set -euo pipefail
-    cd /root/dotfiles && just sync-agents
-    grep -q '/root/.claude/hooks/block-prohibited-commands.sh' /root/.claude/settings.json && echo "scripts-registered"
+    cd /root/dotfiles
+    rc=0
+    just sync-agents p || rc=$?
     [ -e /root/.local/share/dotfiles/agent-hooks/current/claude/agent-hook ] || echo "no-link"
+    exit "$rc"
     """,
+        go=False,
+        check=False,
     )
-    assert "agent-hook: claude scripts: mise which go" in result.stdout, result.stdout
-    assert "scripts-registered" in result.stdout
+    assert result.returncode == 1, result
+    assert "mise which go" in result.stdout + result.stderr
     assert "no-link" in result.stdout
 
 
@@ -1587,7 +1584,7 @@ def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
     scripts, through the home's stable link; the next takes the scripts out of
     hooks.json, which has all of agent-hook's handlers instead; the last deletes
     their files. Each time the trust step, through the image's codex
-    app-server, trusts every handler of hooks.json. No Codex runs here that
+    app-server, trusts the release handlers only. No Codex runs here that
     could still rely on a script, so no sync has to wait."""
     keep = (
         "export GOMODCACHE=/root/dotfiles/.e2e-cache/go-mod"
@@ -1610,7 +1607,11 @@ def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
     set -euo pipefail
     {keep}
     cd /root/dotfiles
-    MISE_DISABLE_TOOLS=go just sync-agents x
+    mkdir -p /root/.codex/hooks
+    touch /root/.codex/hooks/guard-codex.sh
+    cat > /root/.codex/hooks.json <<'JSON'
+{{"hooks":{{"PreToolUse":[{{"matcher":"Bash","hooks":[{{"type":"command","command":"bash \\"/root/.codex/hooks/guard-codex.sh\\" block-prohibited-commands.sh"}}]}}]}}}}
+JSON
     for sync in 1 2 3; do
         echo "=== sync"
         just sync-agents x
@@ -1624,8 +1625,7 @@ def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
         network=False,
     )
     link = "/root/.local/share/dotfiles/agent-hooks/current/codex/agent-hook"
-    first, *runs = result.stdout.split("=== sync\n")
-    assert "agent-hook: codex scripts: mise which go" in first, first
+    _, *runs = result.stdout.split("=== sync\n")
     found = []
     for run in runs:
         out, rest = run.split("--- scripts\n", 1)
@@ -1639,8 +1639,8 @@ def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
         trusted = re.search(
             r"codex-hooks - (\d+) dotfiles hooks trusted and enabled", out
         )
-        assert trusted and int(trusted[1]) == len(commands), out
         ours = [command for command in commands if command.startswith(f"'{link}' ")]
+        assert trusted and int(trusted[1]) == len(ours), out
         guards = [
             command.split(" --hook ", 1)[1].split()[0]
             for command in ours
@@ -1651,7 +1651,7 @@ def test_syncs_retire_the_codex_scripts_with_a_real_release(docker_image):
             (len(ours) == 3, len(ours) == len(commands), "guard-codex.sh" in files)
         )
     assert found == [
-        # the guards alone, no script registered, script files there
+        # The release's guards coexist with the registered script at first.
         (True, False, True),
         (False, True, True),
         (False, True, False),

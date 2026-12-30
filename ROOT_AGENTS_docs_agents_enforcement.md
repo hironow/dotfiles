@@ -41,23 +41,22 @@ tail.
 
 ## What each hook covers
 
-One program, `agent-hook`, runs these hooks. A home that still waits for old
-sessions to end also runs the scripts that it replaces. The names below are
-the program's, with the script in parentheses.
+One program, `agent-hook`, runs these hooks. Sync keeps existing scripts
+while earlier sessions still need them.
 
-- `files-guard` (`block-prohibited-files.sh`; Write|Edit): `.yml` filenames and deprecated
+- `files-guard` (Write|Edit) blocks `.yml` filenames and deprecated
   Compose v1 names (`docker-compose.y{a,}ml`).
-- `secrets-guard` (`block-secrets.sh`; Write|Edit): obvious secrets in file writes
+- `secrets-guard` (Write|Edit) blocks obvious secrets in file writes
   (OpenAI/Anthropic/GitHub/AWS/Slack/GitLab/Google-API-key/Tailscale shapes,
   made-up ones included, + PEM headers).
-- `command-guard` (`block-prohibited-commands.sh`; Bash). Blocks:
+- `command-guard` checks Bash commands. It blocks
   `pip`/`poetry`/`pipenv`; `npm`/`yarn`/`pnpm` and `corepack <pm>` (provisioning
   `corepack enable`/`prepare`/`use` stays allowed); `make`; root deletion;
   force-push to main/master; `gcloud` mutations that cause drift; and creating
   `.yml` files via Bash (redirects, `touch`/`tee`, `cp`/`mv` destinations). It
   also unwraps `rtk` (including `rtk proxy|run|err|test|summary|smart <cmd>`) so
   `rtk pnpm install` is blocked like `pnpm install`.
-- `rtk` (`rtk-hook-claude.sh` / `rtk-hook-codex.sh`; Bash): wraps `rtk hook` for
+- `rtk` (Bash) wraps `rtk hook` for
   the output proxy (dotfiles ADR 0047). Fails open (`exit 0` on error).
   For Claude it strips `permissionDecision`, so rewritten commands keep the
   normal permission flow; for Codex it forwards it, because Codex reads it only

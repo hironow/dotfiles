@@ -23,10 +23,8 @@ func isPythonSpace(r rune) bool {
 	}
 }
 
-// isPythonWord is Python re's \w on str patterns. It reads Python's own table
-// (pythonWordTable, written from Python by `just command-guard-corpus`), not
-// Go's: Go's tables are a newer Unicode version, and every letter they add
-// would hide a name from the guard (fewer word boundaries, fewer blocks).
+// isPythonWord follows the Python 3.14 word boundaries. A newer Unicode
+// table can hide a prohibited name by treating an adjacent rune as a letter.
 func isPythonWord(r rune) bool {
 	return pythonWordTable(r)
 }

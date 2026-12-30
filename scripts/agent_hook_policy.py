@@ -45,7 +45,7 @@ def _decision(operation: str, facts: Registration) -> tuple[str, str]:
         if facts.wired:
             return (
                 "stop",
-                f"uninstalled, yet wired; run just agent-hooks-uninstall {facts.key} or just agent-hooks-install {facts.key}",
+                f"uninstalled, yet wired; run just agent-hooks-install {facts.key}",
             )
         return "uninstalled", ""
     if facts.rendered is not None and facts.release is not None:
@@ -55,7 +55,7 @@ def _decision(operation: str, facts: Registration) -> tuple[str, str]:
     if facts.wired:
         reason = facts.reason
         if facts.target is None:
-            reason += f"; every hook of {facts.key} blocks until a release is ready or the home is uninstalled"
+            reason += f"; every hook of {facts.key} blocks until a release is ready"
         return "keep", reason
     return "scripts", facts.reason
 

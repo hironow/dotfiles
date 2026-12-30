@@ -96,7 +96,7 @@ def test_an_offer_says_why_the_guards_cannot_be_registered(rendered, reason, off
 )
 def test_the_guards_are_declared_when_each_group_is_registered(groups, declared, older):
     home = facts.observed(
-        "codex", False, Offer(G, ""), "hash", Registered(groups, True, True)
+        "codex", False, Offer(G, ""), "hash", Registered(groups, {"Stop": []}, True)
     )
 
     assert (home.declared, home.older_guards) == (declared, older)
@@ -105,7 +105,7 @@ def test_the_guards_are_declared_when_each_group_is_registered(groups, declared,
 def test_a_home_nothing_can_be_offered_to_has_no_declared_guard():
     # given: no render, so the registered guards cannot be compared
     home = facts.observed(
-        "codex", False, Offer({}, "no release"), "hash", Registered(G, False, True)
+        "codex", False, Offer({}, "no release"), "hash", Registered(G, {}, True)
     )
 
     # then: they count as another declaration, which stays
@@ -121,7 +121,11 @@ def test_a_home_nothing_can_be_offered_to_has_no_declared_guard():
 )
 def test_the_other_facts_pass_through(harness, trusts, marked, scripts, files):
     home = facts.observed(
-        harness, marked, Offer(G, "why"), "hash", Registered(G, scripts, files)
+        harness,
+        marked,
+        Offer(G, "why"),
+        "hash",
+        Registered(G, {"Stop": []} if scripts else {}, files),
     )
 
     assert home == Home(

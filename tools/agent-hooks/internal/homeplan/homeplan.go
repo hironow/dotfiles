@@ -142,7 +142,7 @@ func claudeAction(facts Facts, owned registrationfile.Hooks, wired bool) (Action
 	case facts.Operation == Install && facts.Marked:
 		return Installed, ""
 	case facts.Marked && wired:
-		return Stop, "uninstalled, yet wired; run just agent-hooks-uninstall " + facts.Key + " or just agent-hooks-install " + facts.Key
+		return Stop, "uninstalled, yet wired; run just agent-hooks-install " + facts.Key
 	case facts.Marked:
 		return Uninstalled, ""
 	case facts.ready() && (!owned.Equal(facts.Rendered) || hasRetired(facts.Home, facts.File.Hooks())):
@@ -152,7 +152,7 @@ func claudeAction(facts Facts, owned registrationfile.Hooks, wired bool) (Action
 	case facts.ready():
 		return Nothing, ""
 	case wired && facts.Target == "":
-		return Keep, facts.Reason + "; every hook of " + facts.Key + " blocks until a release is ready or the home is uninstalled"
+		return Keep, facts.Reason + "; every hook of " + facts.Key + " blocks until a release is ready"
 	case wired:
 		return Keep, facts.Reason
 	default:

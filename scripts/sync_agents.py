@@ -11,7 +11,7 @@ Manifest-based sync algorithm:
 File naming convention:
     ROOT_AGENTS.md                      -> <agent>/AGENT.md (base file)
     ROOT_AGENTS_commands_strict.md      -> <agent>/commands/strict.md
-    ROOT_AGENTS_hooks_formatter.py      -> <agent>/hooks/formatter.py
+    ROOT_AGENTS_samples_formatter.py    -> <agent>/samples/formatter.py
     ROOT_AGENTS_agents_subagent/        -> <agent>/agents/subagent/
 
 The '_' in filenames (after ROOT_AGENTS_) are converted to '/' for target path.
@@ -63,9 +63,6 @@ BASE_FILE = "ROOT_AGENTS.md"
 # Claude-only overlay (imports the base via `@AGENTS.md`). Distributed as the
 # main_file for claude-family agents; the base is written alongside as AGENTS.md.
 OVERLAY_FILE = "ROOT_CLAUDE.md"
-# The one source of the dotfiles hooks: merged into each claude-family agent's
-# settings.json, and rendered for every other harness (codex_fragment_from_claude).
-HOOK_SETTINGS_FRAGMENT = ".claude/settings.hooks.json"
 # Hook commands a third-party installer writes into the agent home that dotfiles
 # has since replaced with a managed hook. Their commands do not point at
 # <agent>/hooks/, so _is_managed_hook_block would classify them as user blocks
@@ -790,26 +787,6 @@ def _wants_hook(agent: AgentTarget, relative_path: str) -> bool:
     return False
 
 
-def _render_hook_command(
-    command: str, agent: AgentTarget, system: str | None = None
-) -> str:
-    """Point a hook command at the agent's global hooks dir, not a project dir.
-
-    Paths render posix-style everywhere (identical to str() on mac/linux,
-    ``C:/...`` on Windows). On Windows the ``bash`` prefix becomes ``sh``:
-    bare ``bash`` resolves to the System32 WSL bash before Git Bash, while
-    ``sh`` has no System32 shadow and resolves to Git for Windows' sh (which
-    is bash) — same strategy as the justfile's Windows `set shell` (ADR 0037).
-    """
-    hooks_prefix = f'"{agent.directory.as_posix()}/hooks/'
-    rendered = command.replace(
-        '"$CLAUDE_PROJECT_DIR/.claude/hooks/', hooks_prefix
-    ).replace('"$CODEX_HOME/hooks/', hooks_prefix)
-    if (system or platform.system()) == "Windows":
-        rendered = rendered.replace(f"bash {hooks_prefix}", f"sh {hooks_prefix}")
-    return rendered
-
-
 def _is_third_party_hook(path: Path) -> bool:
     """A hooks/ file whose header names a third-party installer as its owner."""
     path = Path(path)  # callers may hold a PurePath stand-in (tests)
@@ -967,64 +944,6 @@ def _is_retired_hook_block(block: dict) -> bool:
     )
 
 
-_CLAUDE_HOOK_COMMAND = re.compile(
-    r'^bash "\$CLAUDE_PROJECT_DIR/\.claude/hooks/([\w.-]+)"$'
-)
-
-
-def _codex_hook_command(command: str) -> str:
-    """One Claude hook command as Codex runs it.
-
-    The exit-2 guards (`block-*`) go through `guard-codex.sh`, which turns exit 2
-    into Codex's deny JSON (pwsh turns exit 2 into 1, and Codex fails open on
-    1). A `-claude.` script has a `-codex.` twin. The rest run as they are.
-    """
-    match = _CLAUDE_HOOK_COMMAND.match(command)
-    if match is None:
-        msg = f"hook command not in the form the renderer knows: {command}"
-        raise ValueError(msg)
-    script = match.group(1)
-    if script.startswith("block-"):
-        return f'bash "$CODEX_HOME/hooks/guard-codex.sh" {script}'
-    return f'bash "$CODEX_HOME/hooks/{script.replace("-claude.", "-codex.")}"'
-
-
-def codex_fragment_from_claude(fragment: dict) -> dict:
-    """Codex's hooks.json fragment, rendered from the one Claude source.
-
-    Codex reads Claude-shaped blocks with the same event and matcher names, so
-    only the commands change. Keeping no second copy in the repo also keeps
-    Codex from loading a project `.codex/hooks.json` there on top of the
-    global one, which ran every hook twice inside this repository.
-    """
-    return {
-        "hooks": {
-            event: [
-                {
-                    "matcher": block.get("matcher"),
-                    "hooks": [
-                        {**hook, "command": _codex_hook_command(hook["command"])}
-                        for hook in block.get("hooks", [])
-                    ],
-                }
-                for block in blocks
-            ]
-            for event, blocks in fragment.get("hooks", {}).items()
-        }
-    }
-
-
-def hook_fragment(dotfiles_dir: Path, agent: AgentTarget) -> dict | None:
-    """The hook fragment for this agent, from the one source (None without it)."""
-    source = dotfiles_dir / HOOK_SETTINGS_FRAGMENT
-    if not source.exists():
-        return None
-    fragment = json.loads(source.read_text(encoding="utf-8"))
-    return (
-        codex_fragment_from_claude(fragment) if agent.receives_codex_hooks else fragment
-    )
-
-
 def merge_hook_values(
     target: dict,
     desired: dict[str, list[dict]],
@@ -1054,81 +973,6 @@ def merge_hook_values(
     else:
         target.pop("hooks", None)
     return target, changed
-
-
-def render_hook_values(fragment: dict, agent: AgentTarget, system: str) -> dict:
-    """Render the scripts' fragment from values, with the OS passed explicitly."""
-    return {
-        "hooks": {
-            event: [
-                {
-                    "matcher": block.get("matcher"),
-                    "hooks": [
-                        {
-                            **handler,
-                            "command": _render_hook_command(
-                                handler["command"], agent, system=system
-                            ),
-                        }
-                        for handler in block.get("hooks", [])
-                    ],
-                }
-                for block in blocks
-            ]
-            for event, blocks in fragment.get("hooks", {}).items()
-        }
-    }
-
-
-def _merge_hook_settings(
-    dotfiles_dir: Path,
-    agent: AgentTarget,
-    dry_run: bool = False,
-    system: str | None = None,
-) -> bool:
-    """Merge the hook fragment into the agent's settings.json, update-in-place.
-
-    NOT manifest-tracked: settings.json is a user-owned shared file, so the
-    item-granular manifest (whole-file add/delete) would clobber user hooks on an
-    orphan sweep. Instead, sync OWNS exactly the hook blocks whose commands all
-    point at ``<agent>/hooks/`` (see _is_managed_hook_block): on each run those
-    managed blocks are replaced by the current fragment (so a changed/removed
-    hook command does not leave a stale duplicate), while user-authored blocks
-    and other settings keys are preserved untouched. The one exception to
-    "preserve user blocks" is RETIRED_HOOK_COMMAND (see _is_retired_hook_block):
-    third-party installer blocks dotfiles now replaces, dropped on every run so a
-    reinstall cannot resurrect them. Re-running with an unchanged fragment is a
-    no-op. With dry_run=True nothing is written. Returns True if the file would
-    change.
-    """
-    fragment = hook_fragment(dotfiles_dir, agent)
-    if fragment is None:
-        return False
-    target_path = agent.directory / (
-        "hooks.json" if agent.receives_codex_hooks else "settings.json"
-    )
-    target = (
-        json.loads(target_path.read_text(encoding="utf-8"))
-        if target_path.exists()
-        else {}
-    )
-
-    # Desired managed blocks per event, rendered to the agent's absolute hooks path.
-    desired = render_hook_values(fragment, agent, system or platform.system())["hooks"]
-
-    managed = {
-        event: {
-            index
-            for index, block in enumerate(blocks)
-            if _is_managed_hook_block(block, agent)
-        }
-        for event, blocks in target.get("hooks", {}).items()
-    }
-    target, changed = merge_hook_values(target, desired, managed)
-
-    if changed and not dry_run:
-        _write_settings(target_path, target)
-    return changed
 
 
 def _settings_layer_paths(
@@ -1204,11 +1048,15 @@ def registered_hooks(agent: AgentTarget, registration: dict) -> Registered:
             for event, groups in events.items()
             if (ours := [g for g in groups if _is_agent_hook_group(g, codex=codex)])
         },
-        any(
-            _is_script_group(group, agent, third_party)
-            for groups in events.values()
-            for group in groups
-        ),
+        {
+            event: scripts
+            for event, groups in events.items()
+            if (
+                scripts := [
+                    g for g in groups if _is_script_group(g, agent, third_party)
+                ]
+            )
+        },
         bool(hook_scripts(agent)),
     )
 
@@ -1220,12 +1068,6 @@ def hook_home(
 
     def read_rules() -> hook_sync.HomeRules:
         validate_hook_layers(dotfiles_dir, [agent], system)
-        script_fragment = hook_fragment(dotfiles_dir, agent)
-        scripts = (
-            None
-            if script_fragment is None
-            else render_hook_values(script_fragment, agent, system)
-        )
         shared = _compose_settings_fragments(dotfiles_dir, agent, system)
         third_party = _third_party_hooks(agent)
 
@@ -1276,7 +1118,7 @@ def hook_home(
             )
 
         return hook_sync.HomeRules(
-            scripts, hook_merge, shared_merge, managed_from, wired_from, retired_from
+            hook_merge, shared_merge, managed_from, wired_from, retired_from
         )
 
     return hook_sync.HookHome(
@@ -1320,19 +1162,13 @@ def codex_home(
     shells: list[tuple[bool, str]] = []
 
     def read_rules() -> hook_sync.CodexRules:
-        fragment = hook_fragment(dotfiles_dir, agent)
-        scripts = (
-            None
-            if fragment is None
-            else render_hook_values(fragment, agent, system)["hooks"]
-        )
         if not shells:
             shells.append(
                 check_codex_shells(system, os.environ if env is None else env)
             )
         ok, reason = shells[0]
         return hook_sync.CodexRules(
-            scripts, codex_classes(agent, _third_party_hooks(agent)), ok, reason
+            codex_classes(agent, _third_party_hooks(agent)), ok, reason
         )
 
     return hook_sync.HookHome(
@@ -1362,14 +1198,10 @@ def session_home(
 def homesync_home(dotfiles_dir: Path, agent: AgentTarget, system: str) -> homesync.Home:
     """The same home for homesync: F, the hook files that are not ours, and what
     it has registered."""
-    fragment = hook_fragment(dotfiles_dir, agent)
     return homesync.Home(
         agent.key,
         agent.directory,
         "codex" if agent.receives_codex_hooks else "claude",
-        None
-        if fragment is None
-        else render_hook_values(fragment, agent, system)["hooks"],
         tuple(sorted(_third_party_hooks(agent))),
         partial(_read_registered, agent),
     )
@@ -1569,8 +1401,7 @@ def _merge_settings_fragment(
 ) -> bool:
     """Merge the composed settings fragments into the agent's settings.json.
 
-    Update-in-place, parallel to _merge_hook_settings but with a STRONGER
-    ownership model: the composed ``env`` block is owned wholesale (the
+    The composed ``env`` block is owned wholesale (the
     target's env is replaced, so keys dropped from the fragments are removed) --
     machine-local env therefore belongs in the agent home's
     ``settings.sync-local.json`` layer (composed last; sync never edits it).
@@ -1857,7 +1688,7 @@ def _dotfiles_not_plain(dotfiles_dir: Path, agents: list[AgentTarget]) -> dict:
         if dotfiles_dir in path.parents
     ]
     sources = [base, dotfiles_dir / OVERLAY_FILE, *dotfiles_dir.glob("ROOT_AGENTS_*")]
-    for source in [*sources, dotfiles_dir / HOOK_SETTINGS_FRAGMENT, *layers]:
+    for source in [*sources, *layers]:
         found |= _not_plain(dotfiles_dir, source)
     for source in dotfiles_dir.glob("ROOT_AGENTS_*"):
         place = _convert_path(source.name)
@@ -2046,16 +1877,6 @@ def _print_plan(
                 f"  📄 {planned.registration} [agent-hook: {planned.action}]"
                 + (f" {planned.reason}" if planned.reason else "")
             )
-        elif (
-            plan.agent.receives_hooks or plan.agent.receives_codex_hooks
-        ) and _merge_hook_settings(
-            dotfiles_dir, plan.agent, dry_run=True, system=system
-        ):
-            hooks_file = (
-                "hooks.json" if plan.agent.receives_codex_hooks else "settings.json"
-            )
-            print(f"  📝 📄 {hooks_file} [HOOKS MERGE]")
-            has_changes = True
 
         if (
             plan.agent.receives_hooks
@@ -2661,9 +2482,6 @@ def _sync_mode_files(
                 else:
                     print(f"  ⏭️  {icon} {action.relative_path}: Skipped")
 
-        # Register the hooks: the session for a home it plans (the Claude
-        # homes, and Codex since PR 3d.2), else the scripts' merge.
-        # Idempotent and manifest-independent.
         for path in _merged_files(plan.agent):
             _stop_if_changed(plan.agent.directory, path)
         if hook_session is not None and plan.agent.key in hook_session.plans:
@@ -2676,13 +2494,6 @@ def _sync_mode_files(
                 # take a script the registration it kept still runs.
                 stopped.append(result.message)
                 continue
-        elif (
-            plan.agent.receives_hooks or plan.agent.receives_codex_hooks
-        ) and _merge_hook_settings(dotfiles_dir, plan.agent, system=system):
-            hooks_file = (
-                "hooks.json" if plan.agent.receives_codex_hooks else "settings.json"
-            )
-            print(f"  ✅ 📄 {hooks_file}: hooks merged")
 
         # Merge the shared settings fragment (env owned wholesale + curated
         # top-level keys; claude-family only). Sequential after the hook merge so

@@ -173,9 +173,10 @@ HELD = [{"marked": True}, {"unready": "no release"}]
         ({"scripts": True, "declared": True}, True),
         ({"scripts": False, "declared": True}, False),
         ({"scripts": False, "declared": False, "older_guards": True}, False),
+        ({"scripts": True, "declared": False}, True),
         ({"scripts": False, "declared": False}, True),
     ],
-    ids=["both", "guards", "older guards", "neither"],
+    ids=["both", "guards", "older guards", "scripts only", "neither"],
 )
 def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
     # given: a list no process of which runs any more
@@ -189,7 +190,12 @@ def test_a_home_agent_hook_cannot_serve_keeps_what_it_has(held, ours, scripts):
     assert not decision.deletes_files
     assert decision.awaited == awaited
     assert not policy.needs_answers(home, awaited)
-    assert policy.ending(home, awaited, False) == policy.Ending(awaited, "", "", "")
+    problem = ""
+    if held.get("unready") and not (ours["declared"] or ours.get("older_guards")):
+        problem = "cannot register agent-hook: no release"
+    assert policy.ending(home, awaited, False) == policy.Ending(
+        awaited, "", "", problem
+    )
 
 
 @pytest.mark.parametrize(

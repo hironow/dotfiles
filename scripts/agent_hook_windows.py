@@ -56,7 +56,6 @@ class Home:
     key: str
     directory: Path
     harness: str
-    scripts: dict | None  # F's hooks value; None: no scripts fragment
     third_party: tuple[str, ...]  # hook files that are not dotfiles' own
     registered: Callable[[], Registered]  # what it has now
 
@@ -64,16 +63,18 @@ class Home:
     def registration(self) -> str:
         return "hooks.json" if self.harness == CODEX else "settings.json"
 
-    def request(self, decision: Decision | None) -> dict:
+    def request(self, decision: Decision | None, registered: Registered | None) -> dict:
         """The home's part of the first line. A decision changes only what
         Codex registers: Claude Code needs no trust, so agent-hook takes the
         scripts' place there at once. No decision: the scripts guard the home."""
-        scripts, older_guards, everything = self.scripts, False, True
+        scripts = registered.scripts if registered else {}
+        older_guards, everything = False, True
         if self.harness == CODEX:
             older_guards = decision is None or decision.older_guards
             everything = decision is not None and decision.everything
             drops = decision is not None and not decision.scripts
-            scripts = {} if drops and scripts is not None else scripts
+            if drops:
+                scripts = {}
         return {
             "key": self.key,
             "directory": str(self.directory),
@@ -192,7 +193,6 @@ class Session:
         now = _see(home, lambda _: None)
         if now.registered is None:
             return now.problem
-        # Sync itself may have put script files there since.
         if now.registered.groups == seen.registered.groups and (
             now.registered.scripts == seen.registered.scripts
         ):
@@ -379,7 +379,10 @@ def _decide(
 
 
 def _requests(homes: Sequence[Home], seen: Mapping[str, Seen]) -> list[dict]:
-    return [home.request(seen[home.key].decision) for home in homes]
+    return [
+        home.request(seen[home.key].decision, seen[home.key].registered)
+        for home in homes
+    ]
 
 
 def _learnt(offers: Mapping[str, Offer], planned: Sequence[dict]) -> dict[str, Offer]:
@@ -402,7 +405,7 @@ def open_session(
 ) -> Generator[Session]:
     """A run that wires these homes, or tells how it would (preview)."""
     if operation == "uninstall":  # each home goes back to its scripts
-        requests = [home.request(None) for home in homes]
+        requests = [home.request(None, home.registered()) for home in homes]
         with _asked(operation, machine, requests) as (homesync, told):
             yield Session(homesync, homes, told, machine.retirement(), {})
         return

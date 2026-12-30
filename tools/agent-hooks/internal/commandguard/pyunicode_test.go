@@ -1,6 +1,8 @@
 package commandguard
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"slices"
 	"testing"
@@ -47,6 +49,23 @@ func TestStripPythonRemovesOnlyPythonSpaces(t *testing.T) {
 		if got := StripPython(in); got != want {
 			t.Errorf("StripPython(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func TestPythonWordMatchesPython314OverAllCodePoints(t *testing.T) {
+	// Python 3.14: sha256(bytes(bool(re.fullmatch(r"\w", chr(c))) for c in range(0x110000))).
+	const want = "af76ab8e55c35b23d2d30a4d01529ec0b3f77181c8bf3dd6b512ba9c30548fac"
+	if pythonUnicodeVersion != "16.0.0" {
+		t.Fatalf("unexpected Unicode version %s", pythonUnicodeVersion)
+	}
+	matches := make([]byte, unicode.MaxRune+1)
+	for r := range matches {
+		if isPythonWord(rune(r)) {
+			matches[r] = 1
+		}
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(matches)); got != want {
+		t.Fatalf("word characters differ from Python 3.14: got %s, want %s", got, want)
 	}
 }
 

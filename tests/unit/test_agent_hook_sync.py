@@ -171,24 +171,6 @@ def workspace(
     dotfiles.mkdir()
     (dotfiles / "ROOT_AGENTS.md").write_text("base\n", encoding="utf-8")
     (dotfiles / ".claude").mkdir()
-    fragment = {
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "Bash",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh"',
-                        }
-                    ],
-                }
-            ]
-        }
-    }
-    (dotfiles / sync.HOOK_SETTINGS_FRAGMENT).write_text(
-        json.dumps(fragment), encoding="utf-8"
-    )
     agent = sync.AgentTarget(
         tmp_path / "home/.claude",
         "Claude",
@@ -270,7 +252,7 @@ def test_sync_mode_does_not_early_return_before_first_wiring(
     dotfiles, agent, roots, source = workspace
     agent.directory.mkdir(parents=True)
     (agent.directory / "AGENTS.md").write_text("base\n", encoding="utf-8")
-    sync._merge_hook_settings(dotfiles, agent)
+    register_scripts(workspace)
     sync.sync_mode(
         dotfiles,
         auto_yes=True,
@@ -420,12 +402,19 @@ def configuration(workspace: tuple) -> hooks.HookConfiguration:
 
 
 def register_scripts(workspace: tuple) -> None:
-    """The home as a sync without a release leaves it."""
-    source = workspace[3]
-    source.available = False
-    with open_session(workspace) as session:
-        assert session.apply_home("claude").action == "scripts"
-    source.available = True
+    """An unmigrated home still running its own script."""
+    agent = workspace[1]
+    script = agent.directory / "hooks/check.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    hook = {"type": "command", "command": f'bash "{script.as_posix()}"'}
+    group = {"matcher": "Bash", "hooks": [hook]}
+    path = agent.directory / (
+        "hooks.json" if agent.receives_codex_hooks else "settings.json"
+    )
+    settings = json.loads(path.read_bytes()) if path.exists() else {}
+    settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(group)
+    path.write_text(json.dumps(settings), encoding="utf-8")
 
 
 def test_uninstall_twice_sync_scripts_then_install_preserves_user_hooks(
@@ -1153,32 +1142,11 @@ def test_a_home_whose_change_did_not_commit_keeps_the_scripts_it_registers(
         receives_hooks=True,
         main_file="AGENTS.md",
     )
-    # given claude running today's script, placed by a first sync with no release
-    (dotfiles / "ROOT_AGENTS_hooks_check.sh").write_text(
-        "#!/bin/sh\nexit 0\n", encoding="utf-8"
-    )
-    offline = FakeSource(roots, available=False)
-    sync.sync_mode(
-        dotfiles,
-        auto_yes=True,
-        agents=[agent],
-        hook_source=offline,
-        env=dict(os.environ),
-        system="Darwin",
-    )
+    register_scripts(workspace)
     settings = agent.directory / "settings.json"
     registered = json.loads(settings.read_bytes())["hooks"]
     assert "/hooks/check.sh" in json.dumps(registered)
     assert (agent.directory / "hooks/check.sh").is_file()
-    # and the source renaming that script, so the placed one is an orphan
-    (dotfiles / "ROOT_AGENTS_hooks_check.sh").rename(
-        dotfiles / "ROOT_AGENTS_hooks_check2.sh"
-    )
-    fragment = dotfiles / sync.HOOK_SETTINGS_FRAGMENT
-    fragment.write_text(
-        fragment.read_text(encoding="utf-8").replace("check.sh", "check2.sh"),
-        encoding="utf-8",
-    )
     # when sync wires claude and work-a, and claude's change does not commit
     source = FailingClaudeSelftest(roots)
     steps = EditBeforeTheFileStep(settings) if failure == "settings edited" else None
@@ -1310,7 +1278,7 @@ def test_a_recovery_is_printed_and_is_no_nothing_to_do(
                 os._exit(0)
 
     # given a change that crashed at verify, with every file already in place
-    sync._merge_hook_settings(dotfiles, agent)
+    register_scripts(workspace)
     child = os.fork()
     if child == 0:
         try:
@@ -1807,12 +1775,7 @@ def guard_ids(groups: list[dict]) -> list[str]:
 
 
 def register_codex_scripts(codex_workspace: tuple) -> None:
-    """The Codex home as a sync without a release leaves it."""
-    source = codex_workspace[3]
-    source.available = False
-    with open_codex_session(codex_workspace) as session:
-        assert session.apply_home("codex").action == "scripts"
-    source.available = True
+    register_scripts(codex_workspace)
 
 
 def codex_render(codex_workspace: tuple) -> dict:
@@ -1897,6 +1860,26 @@ def sync_of(
     ]
 
 
+def test_a_new_home_without_a_release_fails_sync(
+    workspace: tuple, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, agent, _, _ = workspace
+    with pytest.raises(SystemExit) as stopped:
+        sync_of(workspace, capsys, available=False)
+    assert stopped.value.code == 1
+    assert "missing Go" in capsys.readouterr().out
+    assert not sync._read_registered(agent).scripts
+
+
+def test_a_new_codex_home_needs_no_script_fragment(
+    codex_workspace: tuple,
+) -> None:
+    _, codex, _, _ = codex_workspace
+    with open_codex_session(codex_workspace) as session:
+        assert session.apply_home("codex").status == "committed"
+    assert codex_groups(codex) == codex_render(codex_workspace)["PreToolUse"]
+
+
 def script_files(agent: sync.AgentTarget) -> list[str]:
     return sorted(path.name for path in (agent.directory / "hooks").glob("*"))
 
@@ -1905,8 +1888,13 @@ def test_a_claude_homes_script_files_go_after_the_sessions_that_name_them(
     workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     dotfiles, agent, roots, _ = workspace
+    register_scripts(workspace)
     script_checkout(dotfiles)
-    assert sync_of(workspace, capsys, available=False) == []
+    with pytest.raises(SystemExit) as stopped:
+        sync_of(workspace, capsys, available=False)
+    assert stopped.value.code == 1
+    assert "cannot register agent-hook" in capsys.readouterr().out
+    assert sync._read_registered(workspace[1]).scripts
     placed = ["check.py", "check.sh"]
     assert script_files(agent) == placed
     installed = agent.directory / "hooks/herdr.py"
@@ -1945,9 +1933,14 @@ def test_a_codex_home_loses_its_scripts_one_step_after_another(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     dotfiles, codex, roots, _ = codex_workspace
+    register_codex_scripts(codex_workspace)
     script_checkout(dotfiles)
     codex_says(codex_workspace, monkeypatch, runs=True)
-    sync_of(codex_workspace, capsys, available=False)
+    with pytest.raises(SystemExit) as stopped:
+        sync_of(codex_workspace, capsys, available=False)
+    assert stopped.value.code == 1
+    assert "cannot register agent-hook" in capsys.readouterr().out
+    assert sync._read_registered(codex_workspace[1]).scripts
     ready = (
         "agent-hook: codex scripts-held: no process holds them; the next sync goes on"
     )
@@ -2054,6 +2047,7 @@ def test_a_codex_sync_without_a_release_keeps_the_scripts_and_says_why(
     codex_workspace: tuple,
 ) -> None:
     _, codex, roots, source = codex_workspace
+    register_codex_scripts(codex_workspace)
     source.available = False
     with open_codex_session(codex_workspace) as session:
         result = session.apply_home("codex")
@@ -2067,6 +2061,7 @@ def test_codex_shells_that_cannot_run_the_launcher_keep_what_is_there(
     codex_workspace: tuple, codex_shells: dict
 ) -> None:
     _, codex, _, _ = codex_workspace
+    register_codex_scripts(codex_workspace)
     codex_shells["result"] = (
         False,
         "session shell /bin/fish is fish, not a POSIX shell",
@@ -2169,9 +2164,7 @@ def test_a_codex_crash_after_the_file_write_is_restored(
     codex_workspace: tuple,
 ) -> None:
     _, codex, roots, source = codex_workspace
-    source.available = False
-    with open_codex_session(codex_workspace) as session:
-        assert session.apply_home("codex").status == "committed"
+    register_codex_scripts(codex_workspace)
     scripts_only = (codex.directory / "hooks.json").read_bytes()
     source.available = True
     hooks_json = codex.directory / "hooks.json"
@@ -2224,9 +2217,7 @@ def test_a_codex_crash_before_the_file_write_leaves_hooks_json_as_it_was(
     codex_workspace: tuple,
 ) -> None:
     _, codex, roots, source = codex_workspace
-    source.available = False
-    with open_codex_session(codex_workspace) as session:
-        assert session.apply_home("codex").status == "committed"
+    register_codex_scripts(codex_workspace)
     hooks_json = codex.directory / "hooks.json"
     scripts_only = hooks_json.read_bytes()
     source.available = True
@@ -2285,7 +2276,6 @@ def test_a_link_in_a_wired_home_stops_the_run_before_agent_hook_is_asked(
 @pytest.mark.parametrize(
     "layer",
     [
-        sync.HOOK_SETTINGS_FRAGMENT,
         sync.SHARED_SETTINGS_FRAGMENT,
         f"{sync.PROFILE_SETTINGS_DIR}/claude.json",
     ],

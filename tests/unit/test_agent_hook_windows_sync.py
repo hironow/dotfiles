@@ -23,7 +23,6 @@ from test_agent_hook_windows import FakeHomesync, declared
 
 COMMITTED = {"status": "committed", "message": "agent-hook: claude wired (1111)"}
 STOPPED = {"status": "stopped", "message": "agent-hook: claude stopped: why"}
-SCRIPT = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh"'
 
 
 def _told(action: str, *, changed: bool, release: str = "") -> dict:
@@ -48,11 +47,6 @@ def checkout(tmp_path: Path) -> tuple[Path, sync.AgentTarget]:
     dotfiles = tmp_path / "dotfiles"
     (dotfiles / ".claude").mkdir(parents=True)
     (dotfiles / "ROOT_AGENTS.md").write_text("base\n", encoding="utf-8")
-    hook = {"type": "command", "command": SCRIPT}
-    _write(
-        dotfiles / sync.HOOK_SETTINGS_FRAGMENT,
-        {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}},
-    )
     _write(dotfiles / sync.SHARED_SETTINGS_FRAGMENT, {"env": {"A": "1"}})
     agent = sync.AgentTarget(
         tmp_path / "home/.claude",
@@ -149,6 +143,13 @@ def test_homesync_registers_and_sync_still_writes_the_shared_settings(
     checkout: tuple[Path, sync.AgentTarget], capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, agent = checkout
+    agent.directory.mkdir(parents=True)
+    command = f'sh "{agent.directory.as_posix()}/hooks/check.sh"'
+    hook = {"type": "command", "command": command}
+    _write(
+        agent.directory / "settings.json",
+        {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}},
+    )
     fake = WiringHomesync(_told("register", changed=True))
     _sync(checkout, fake)
     out = capsys.readouterr().out
@@ -157,7 +158,7 @@ def test_homesync_registers_and_sync_still_writes_the_shared_settings(
     # Python left the hooks to homesync, and wrote the env block.
     settings = json.loads((agent.directory / "settings.json").read_bytes())
     assert settings == {"env": {"A": "1"}, "hooks": declared("claude")}
-    # homesync got the scripts as sync renders them for this home.
+    # homesync got the existing script registration verbatim.
     [first, apply] = fake.asked
     assert apply == {"apply": "claude"}
     [home] = first["homes"]

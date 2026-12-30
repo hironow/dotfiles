@@ -80,7 +80,16 @@ def test_the_extras_job_has_its_steps_named_in_the_queue_too(tmp_path: Path) -> 
     steps: dict[str, list[str]] = {}
     for job, step in named:
         steps.setdefault(job, []).append(step)
-    extras = "unit extras (Python 3.14 corpora, real Go)"
-    assert set(steps) == {extras, f"unit-test / {extras}"}
-    assert steps[extras] == steps[f"unit-test / {extras}"]
-    assert len(steps[extras]) == 2
+    real_go = "Agent-hook's real Go tests, with the module's Go"
+    expected = {
+        "unit extras (Python 3.14 corpora, real Go)": [
+            "Command guard, payload, and tool-hooks corpora on Python 3.14",
+            real_go,
+        ],
+        "unit extras (real Go)": [real_go],
+    }
+    assert steps == {
+        prefix + job: recipes
+        for job, recipes in expected.items()
+        for prefix in ("", "unit-test / ")
+    }

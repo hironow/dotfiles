@@ -170,7 +170,6 @@ class GoReleaseSource:
 
 @dataclass(frozen=True)
 class HomeRules:
-    scripts: dict | None
     hook_merge: Callable[[dict, dict], dict]
     shared_merge: Callable[[dict, dict], tuple[dict, dict]]
     managed_from: Callable[[dict], dict]
@@ -182,7 +181,6 @@ class HomeRules:
 class CodexRules:
     """What the Codex home's plan reads besides its files (PR 3d.2)."""
 
-    scripts: dict | None  # F's hooks value; None: no scripts fragment
     classes: Classes
     shells_ok: bool  # both of Codex's shells run the sh launcher cleanly
     shells_reason: str
@@ -514,7 +512,7 @@ class SyncSession:
     def _decide(
         self,
         home: HookHome,
-        registration: dict,
+        registered: Registered,
         marked: bool,
         rendered: dict | None,
         reason: str,
@@ -527,7 +525,7 @@ class SyncSession:
             home.harness,
             marked and self.operation != "install",
             offer,
-            home.registered(registration),
+            registered,
         )
 
     def read_plan(self, home: HookHome) -> PlannedHome:
@@ -554,7 +552,8 @@ class SyncSession:
         marked = self.disk.exists(self.roots.mark(home.key))
         # The answer is about the script files alone: Claude Code's scripts
         # leave the registration as agent-hook enters it.
-        self._decide(home, value, marked, rendered, "" if rendered else reason)
+        registered = home.registered(value)
+        self._decide(home, registered, marked, rendered, "" if rendered else reason)
         facts = HomeFacts(
             home.key,
             settings,
@@ -565,7 +564,7 @@ class SyncSession:
             marked,
             evidence,
             rendered,
-            rules.scripts,
+            {"hooks": registered.scripts},
             rules.hook_merge,
             rules.shared_merge,
             rules.managed_from,
@@ -598,8 +597,8 @@ class SyncSession:
         )
         marked = self.disk.exists(self.roots.mark(home.key))
         unready = reason if rendered is None else rules.shells_reason
-        decision = self._decide(home, value, marked, rendered, unready)
-        keeps_scripts = decision.scripts or rules.scripts is None
+        registered = home.registered(value)
+        decision = self._decide(home, registered, marked, rendered, unready)
         facts = CodexFacts(
             home.key,
             settings,
@@ -609,7 +608,7 @@ class SyncSession:
             evidence,
             None if rendered is None else rendered["hooks"],
             reason,
-            rules.scripts if keeps_scripts else {},
+            registered.scripts if decision.scripts else {},
             rules.shells_ok,
             rules.shells_reason,
             rules.classes,

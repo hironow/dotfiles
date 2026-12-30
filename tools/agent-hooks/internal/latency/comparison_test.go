@@ -11,16 +11,13 @@ func TestSampleAcceptance(t *testing.T) {
 	if c.WarmFile("original") == nil || c.WarmFile("formatted") != nil {
 		t.Fatal("required formatter change not enforced")
 	}
-	if c.CheckFile("different", "formatted", true) == nil || c.CheckFile("formatted", "formatted", false) != nil {
+	if c.CheckFile("different", "formatted") == nil || c.CheckFile("formatted", "formatted") != nil {
 		t.Fatal("formatted payload mismatch")
 	}
 	c.Reset = false
 	c.Changes = false
-	if c.WarmFile("original") != nil || c.CheckFile("different", "formatted", true) != nil {
+	if c.WarmFile("original") != nil || c.CheckFile("different", "formatted") != nil {
 		t.Fatal("nonformatter case should ignore file content")
-	}
-	if latency.BinaryOrder(1) != [2]bool{true, false} || latency.BinaryOrder(2) != [2]bool{false, true} {
-		t.Fatal("run order must alternate")
 	}
 	for _, tc := range []struct {
 		n  int

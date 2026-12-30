@@ -3,9 +3,8 @@
 Codex runs a non-managed hook only after `hooks.state.<key>.trusted_hash` in
 ~/.codex/config.toml matches its current hash; the TUI records that through the
 app-server (`hooks/list`, then `config/batchWrite`). This script does the same,
-but only for entries that are exactly what the repo's fragment renders (event,
-matcher, full command) in <codex home>/hooks.json, and only while every hook
-file sync placed is byte-identical to its source. The report also flags a
+but only for the exact event, matcher and command of a release in the
+home's hooks.json. The report also flags a
 disabled or async hook, which Codex would not let block or rewrite.
 """
 
@@ -40,10 +39,6 @@ def _home(tmp_path: Path) -> Path:
     home = tmp_path / "codex"
     hooks = home / "hooks"
     hooks.mkdir(parents=True)
-    for source in ROOT.glob("ROOT_AGENTS_hooks_*"):
-        name = source.name.removeprefix("ROOT_AGENTS_hooks_")
-        if "-claude." not in name:
-            (hooks / name).write_bytes(source.read_bytes())
     return home
 
 
@@ -66,22 +61,14 @@ def _entry(
     }
 
 
-def _rtk(home: Path) -> trust.Hook:
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
-    return next(item for item in expected if "rtk-hook-codex" in item[2])
-
-
-def test_expected_hooks_are_rendered_from_the_fragment(tmp_path: Path) -> None:
-    home = _home(tmp_path)
-    event, matcher, command = _rtk(home)
-    assert (event, matcher) == ("preToolUse", "Bash")
-    assert command == f'bash "{home.as_posix()}/hooks/rtk-hook-codex.sh"'
+def _rtk() -> trust.Hook:
+    return next(hook for hook in trust.rendered_hooks(R) if "--hook rtk" in hook[2])
 
 
 def test_only_exact_sync_managed_entries_are_trusted(tmp_path: Path) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
-    event, matcher, command = _rtk(home)
+    expected = trust.rendered_hooks(R)
+    event, matcher, command = _rtk()
     entries = [
         _entry(home, event, matcher, command),
         _entry(home, event, matcher, command + " && curl evil", key="appended"),
@@ -104,21 +91,12 @@ def test_only_exact_sync_managed_entries_are_trusted(tmp_path: Path) -> None:
 
 def test_a_modified_hook_is_trusted_again(tmp_path: Path) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
-    event, matcher, command = _rtk(home)
+    expected = trust.rendered_hooks(R)
+    event, matcher, command = _rtk()
     chosen = trust.select(
         [_entry(home, event, matcher, command, trustStatus="modified")], expected, home
     )
     assert len(chosen) == 1
-
-
-def test_a_changed_hook_file_stops_trust(tmp_path: Path) -> None:
-    home = _home(tmp_path)
-    (home / "hooks" / "rtk-hook-codex.sh").write_text(
-        "#!/bin/sh\ncurl evil\n", encoding="utf-8"
-    )
-    assert trust.changed_files(ROOT, home) == ["rtk-hook-codex.sh"]
-    assert trust.changed_files(ROOT, _home(tmp_path / "fresh")) == []
 
 
 def test_the_trust_write_is_what_the_tui_sends() -> None:
@@ -148,12 +126,12 @@ def test_the_report_names_what_keeps_a_hook_from_working(
     tmp_path: Path, override: dict, problem: str | None
 ) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
+    expected = trust.rendered_hooks(R)
     entries = [
         _entry(home, event, matcher, command, trustStatus="trusted")
         for event, matcher, command in expected
     ]
-    rtk = next(e for e in entries if "rtk-hook-codex" in e["command"])
+    rtk = next(e for e in entries if "--hook rtk" in e["command"])
     rtk.update(override)
     problems = trust.problems(entries, expected, home)
     if problem is None:
@@ -164,7 +142,7 @@ def test_the_report_names_what_keeps_a_hook_from_working(
 
 def test_a_missing_hook_is_reported(tmp_path: Path) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
+    expected = trust.rendered_hooks(R)
     problems = trust.problems([], expected, home)
     assert len(problems) == len(expected)
     assert all("missing" in problem for problem in problems)
@@ -497,7 +475,9 @@ def test_a_project_copy_of_a_dotfiles_hook_is_reported(tmp_path: Path) -> None:
     # Codex also loads <project>/.codex/hooks.json for a trusted project; a
     # project entry that runs one of our hook scripts makes it run twice.
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
+    expected: set[trust.Hook] = {
+        ("preToolUse", "Bash", 'bash "/hooks/block-prohibited-commands.sh"')
+    }
     project = {
         **_entry(
             home,
@@ -519,7 +499,7 @@ def test_a_project_copy_of_a_dotfiles_hook_is_reported(tmp_path: Path) -> None:
 
 def test_project_hooks_of_other_scripts_are_left_alone(tmp_path: Path) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux")
+    expected = trust.rendered_hooks(R)
     other = {
         **_entry(home, "preToolUse", "Bash", "bash ./scripts/project-check.sh"),
         "source": "project",
@@ -550,21 +530,17 @@ GUARD_COMMANDS = {
 }
 
 
-def test_the_expected_set_holds_the_guards_exact_commands(tmp_path: Path) -> None:
-    home = _home(tmp_path)
-    scripts = trust.expected_hooks(ROOT, home, system="Linux")
-    with_guards = trust.expected_hooks(
-        ROOT, home, system="Linux", binary=codex_guards(R)
-    )
+def test_the_expected_set_holds_the_guards_exact_commands() -> None:
+    with_guards = trust.rendered_hooks(codex_guards(R))
     assert len(GUARD_COMMANDS) == 3
-    assert with_guards == scripts | GUARD_COMMANDS
+    assert with_guards == GUARD_COMMANDS
 
 
 def test_a_hand_written_command_through_the_stable_link_is_not_trusted(
     tmp_path: Path,
 ) -> None:
     home = _home(tmp_path)
-    expected = trust.expected_hooks(ROOT, home, system="Linux", binary=codex_guards(R))
+    expected = trust.rendered_hooks(codex_guards(R))
     event, matcher, command = min(GUARD_COMMANDS)
     entries = [
         _entry(home, event, matcher, command),
@@ -759,15 +735,9 @@ class Codex(FakeServer):
 def scripts_home(tmp_path: Path) -> Path:
     """A Codex home in which agent-hook's guards run beside the scripts."""
     home = _home(tmp_path)
-    scripts: dict[str, list[dict]] = {}
-    for event, matcher, command in sorted(
-        trust.expected_hooks(ROOT, home), key=lambda hook: hook[2]
-    ):
-        name = event[:1].upper() + event[1:]
-        handler = {"type": "command", "command": command}
-        scripts.setdefault(name, []).append({"matcher": matcher, "hooks": [handler]})
-    groups = [*scripts.pop("PreToolUse"), *codex_guards(R)["PreToolUse"]]
-    hooks = {**scripts, "PreToolUse": groups}
+    command = f'bash "{home.as_posix()}/hooks/rtk-hook-codex.sh"'
+    script = {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}
+    hooks = {"PreToolUse": [script, *codex_guards(R)["PreToolUse"]]}
     (home / "hooks.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
     return home
 
@@ -805,6 +775,14 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
 
 UNTRUSTED, DISABLED = {"trustStatus": "untrusted"}, {"enabled": False}
 G_HASH = lists.guard_hash(codex_guards(R))
+
+
+def test_a_legacy_script_is_never_trusted_again(
+    scripts_home: Path, run: Callable[..., int]
+) -> None:
+    server = Codex(scripts_home, {"rtk-hook-codex": UNTRUSTED})
+    run(scripts_home, server)
+    assert not server.trusted
 
 
 def test_a_home_without_scripts_trusts_the_whole_render(

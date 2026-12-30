@@ -53,16 +53,11 @@ func TestCLIWithRealProcesses(t *testing.T) {
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hooks := filepath.Join(root, "hooks with spaces $cash `literal` \"quote\" \\backslash")
-	if err := os.Mkdir(hooks, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// The old side passes and records the log count it can see. In round 3
-	// the binary runs first, so the final old run sees every binary line.
-	// Its first run, before any binary run, also records whether the
-	// binary's log directory and salt are already there.
+	binary := filepath.Join(root, "agent hook")
+	buildCommand(t, "./cmd/agent-hook", binary)
+	t.Setenv("TEST_AGENT_HOOK", binary)
+	probe := filepath.Join(root, "observe state")
 	script := `#!/bin/sh
-cat >/dev/null
 own="$XDG_STATE_HOME"/dotfiles/agent-hooks
 if [ ! -e first-state ]; then
     if [ -d "$own/logs" ] && [ -f "$own/salt" ]; then echo ready; else echo empty; fi > first-state
@@ -76,17 +71,16 @@ printf '%s\n' "$count" > log-count
 printf '%s\n' "$XDG_STATE_HOME" > measured-state
 printf '%s\n' "$UV_PROJECT_ENVIRONMENT" > measured-venv
 printf '%s\n' "$RUFF_CACHE_DIR" > measured-ruff-cache
+exec "$TEST_AGENT_HOOK" "$@"
 `
-	for _, name := range []string{"block-prohibited-commands.sh", "guard-codex.sh"} {
-		if err := os.WriteFile(filepath.Join(hooks, name), []byte(script), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(probe, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	// A preexisting value must be replaced, without writing there.
 	untouched := filepath.Join(root, "user-state")
 	t.Setenv("XDG_STATE_HOME", untouched)
 	args := []string{
-		"--runs", "3", "--root", project, "--claude-hooks", hooks, "--codex-hooks", hooks,
+		"--runs", "3", "--root", project, "--binary", probe,
 		"--only", `^(claude|codex)/pre/command-guard/pass$`, "--budget", "1h",
 	}
 	exit, stdout, stderr := commandResult(t, tool, args...)
@@ -103,8 +97,8 @@ printf '%s\n' "$RUFF_CACHE_DIR" > measured-ruff-cache
 		t.Errorf("missing run count: %s", stdout)
 	}
 	count, err := os.ReadFile(filepath.Join(project, "log-count"))
-	if err != nil || string(count) != "8\n" {
-		t.Fatalf("log count = %q (%v), want 2 cases * (3 rounds + 1 warm-up) = 8", count, err)
+	if err != nil || string(count) != "7\n" {
+		t.Fatalf("log count before the last call = %q (%v), want 2 cases * (3 rounds + 1 warm-up) - 1", count, err)
 	}
 	// The binary's first run would make its log directory and salt, which
 	// can pass the logging deadline and drop that run's line. The
@@ -139,15 +133,11 @@ printf '%s\n' "$RUFF_CACHE_DIR" > measured-ruff-cache
 		}
 	}
 
-	// The supplied binary path also works, and a different old answer fails.
-	binary := filepath.Join(root, "agent hook")
-	buildCommand(t, "./cmd/agent-hook", binary)
-	if err := os.WriteFile(filepath.Join(hooks, "block-prohibited-commands.sh"), []byte("#!/bin/sh\nprintf 'different answer'\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	exit, _, stderr = commandResult(t, tool, append(args, "--binary", binary)...)
-	if exit != 2 || !strings.Contains(stderr, "claude/pre/command-guard/pass") || !strings.Contains(stderr, "different answer") {
-		t.Errorf("wrong answer: exit %d, stderr %q; want 2 and the case's answer diff", exit, stderr)
+	// The default build also works. A zero budget rejects a real sample.
+	exit, _, stderr = commandResult(t, tool, "--root", project, "--runs", "1",
+		"--only", "^claude/pre/command-guard/pass$", "--budget", "0s")
+	if exit != 1 {
+		t.Errorf("zero budget: exit %d, stderr %q; want 1", exit, stderr)
 	}
 }
 
@@ -171,6 +161,8 @@ func TestBadFlagsFailMeasurement(t *testing.T) {
 		{"--only", "["},
 		{"--budget", "-1ns"},
 		{"--budget", "no"},
+		{"--claude-hooks", "old"},
+		{"--codex-hooks", "old"},
 		{"--unknown"},
 		{"extra"},
 		{"--only", "^no-case$"},

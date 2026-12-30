@@ -42,7 +42,6 @@ func newRetiredOperationalFiles() []retiredFile {
 		{"config/mise/config.toml", []string{"google/ax", "ko-build/ko"}},
 		{".github/dependabot.yaml", []string{"exe-reaper"}},
 		{".gitignore", []string{"exe-reaper"}},
-		{"ROOT_AGENTS_hooks_block-prohibited-commands.py", []string{"cdr"}},
 	}
 }
 

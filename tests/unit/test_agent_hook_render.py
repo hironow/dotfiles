@@ -10,8 +10,7 @@ gives those answers. This side checks the other half of the contract
   other harness, so a revert plus a sync replaces it with no duplicate;
 - every path the renderer refuses, written by hand into the same form, is not
   owned either, so the two rules agree in both directions;
-- the rendered blocks run the same hooks, on the same events and matchers, in
-  the same order, as the scripts registered from .claude/settings.hooks.json.
+- the three guards and rtk run in the expected order.
 """
 
 import json
@@ -26,20 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import sync_agents
-from sync_agents import AgentTarget, codex_fragment_from_claude
+from sync_agents import AgentTarget
 
 CORPUS = ROOT / "tools/agent-hooks/internal/rendercorpus/render.jsonl"
-SOURCE = ROOT / ".claude/settings.hooks.json"
-
-# Each script registered today, by the agent-hook id that replaces it.
-SCRIPT_HOOKS = {
-    "block-prohibited-files.sh": "files-guard",
-    "block-secrets.sh": "secrets-guard",
-    "block-prohibited-commands.sh": "command-guard",
-    "rtk-hook-claude.sh": "rtk",
-    "rtk-hook-codex.sh": "rtk",
-    "format-after-edit.sh": "formatter",
-}
 
 
 def _claude(home: Path) -> AgentTarget:
@@ -147,19 +135,6 @@ def test_a_path_render_refuses_is_not_owned_either(tmp_path: Path, case: dict) -
     )
 
 
-def _script_blocks(fragment: dict) -> list[tuple[str, str, list[str]]]:
-    """(event, matcher, hook ids) for each block of a scripts fragment."""
-    blocks = []
-    for event, event_blocks in fragment["hooks"].items():
-        for block in event_blocks:
-            ids = []
-            for hook in block["hooks"]:
-                scripts = re.findall(r"[\w.-]+\.sh", hook["command"])
-                ids.append(SCRIPT_HOOKS[scripts[-1]])
-            blocks.append((event, block["matcher"], ids))
-    return blocks
-
-
 def _rendered_blocks(fragment: dict) -> list[tuple[str, str, list[str]]]:
     """(event, matcher, hook ids) for each block of a rendered fragment."""
     blocks = []
@@ -181,8 +156,11 @@ def _rendered_blocks(fragment: dict) -> list[tuple[str, str, list[str]]]:
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_the_rendered_blocks_run_todays_hooks_in_todays_order(harness: str) -> None:
-    source = json.loads(SOURCE.read_text(encoding="utf-8"))
-    today = source if harness == "claude" else codex_fragment_from_claude(source)
+    today = [
+        ("PreToolUse", "Write|Edit|NotebookEdit", ["files-guard", "secrets-guard"]),
+        ("PreToolUse", "Bash", ["command-guard"]),
+        ("PreToolUse", "Bash", ["rtk"]),
+    ]
     for case in _rendered():
         if _flag(case["args"], "--harness") == harness:
-            assert _rendered_blocks(json.loads(case["stdout"])) == _script_blocks(today)
+            assert _rendered_blocks(json.loads(case["stdout"])) == today

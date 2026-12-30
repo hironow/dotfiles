@@ -14,13 +14,13 @@ func Percentile(samples []time.Duration, percent int) time.Duration {
 	return ordered[(len(ordered)*percent+99)/100-1]
 }
 
-// WithinBudget includes a binary p95 exactly at the allowed increase.
-func WithinBudget(old, binary, budget time.Duration) bool {
-	return binary-old <= budget
+// WithinBudget includes a p95 exactly at the limit.
+func WithinBudget(binary, budget time.Duration) bool {
+	return binary <= budget
 }
 
 // Row holds the timed samples for one case, without its warm-ups.
 type Row struct {
-	Name        string
-	Old, Binary []time.Duration
+	Name   string
+	Binary []time.Duration
 }

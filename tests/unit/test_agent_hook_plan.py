@@ -256,7 +256,12 @@ def test_a_retired_block_turns_an_equal_registration_into_register() -> None:
 def test_keep_without_a_link_says_every_hook_blocks() -> None:
     observed = plan.plan_home("sync", facts(wired=True, available=False, linked=False))
     assert observed.action == "keep"
+    assert "every hook of claude blocks until a release is ready" in observed.reason
+    assert "uninstall" not in observed.reason
+
+
+def test_a_mark_beside_the_release_recommends_only_install() -> None:
+    observed = plan.plan_home("sync", facts(wired=True, marked=True))
     assert (
-        "every hook of claude blocks until a release is ready or the home is uninstalled"
-        in observed.reason
+        observed.reason == "uninstalled, yet wired; run just agent-hooks-install claude"
     )

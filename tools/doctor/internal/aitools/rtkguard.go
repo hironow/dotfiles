@@ -47,8 +47,8 @@ func (f Facts) rtkGuard() []machine.Finding {
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
 		return one(report.Warn, name, fmt.Sprintf(
-			"rtk %s has subcommands nobody has reviewed for the command guards (%s): add each to RTK_RUN_SUBCOMMANDS "+
-				"(ROOT_AGENTS_hooks_block-prohibited-commands.py) and its two copies in Go if it runs its operands, "+
+			"rtk %s has subcommands nobody has reviewed for the command guards (%s): add each to the Go command guard "+
+				"and doctor's rtkRunSubcommands if it runs its operands, "+
 				"else to rtkFilterSubcommands (tools/doctor/internal/aitools/rtkguard.go)",
 			f.Rtk.shown(), strings.Join(unknown, ", ")))
 	}

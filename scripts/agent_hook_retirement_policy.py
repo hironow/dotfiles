@@ -166,7 +166,10 @@ def ending(
     """What a sync does last: list the running processes for the next step,
     once agent-hook's guards run. It counts them only after it asked."""
     if home.marked or home.unready:
-        return Ending(awaited, "", "", "")
+        problem = ""
+        if not home.marked and not (home.declared or home.older_guards):
+            problem = f"cannot register agent-hook: {home.unready}"
+        return Ending(awaited, "", "", problem)
     runs = _guards_run(home, trusted)
     step = _next_step(home)
     kept = awaited if _listed(home, awaited) else None

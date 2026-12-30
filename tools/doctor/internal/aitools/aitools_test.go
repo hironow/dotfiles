@@ -377,8 +377,8 @@ func TestANewRtkSubcommandIsReviewed(t *testing.T) {
 	wantChanges(t, map[string]change{
 		"two new ones": {
 			help(said(strings.ReplaceAll(rtkHelp, "  help ", "  shell          Run it\n  exec           Run it\n  help "))),
-			"WARN rtk-guard - rtk 0.50.0 has subcommands nobody has reviewed for the command guards (exec, shell): add each to RTK_RUN_SUBCOMMANDS " +
-				"(ROOT_AGENTS_hooks_block-prohibited-commands.py) and its two copies in Go if it runs its operands, " +
+			"WARN rtk-guard - rtk 0.50.0 has subcommands nobody has reviewed for the command guards (exec, shell): add each to the Go command guard " +
+				"and doctor's rtkRunSubcommands if it runs its operands, " +
 				"else to rtkFilterSubcommands (tools/doctor/internal/aitools/rtkguard.go)",
 		},
 		"the line ends of Windows": {help(said(strings.ReplaceAll(rtkHelp, "\n", "\r\n"))), ""},

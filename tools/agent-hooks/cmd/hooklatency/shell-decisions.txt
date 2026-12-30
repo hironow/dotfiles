@@ -16,11 +16,8 @@ cmd/hooklatency/main.go	run	if arg == "--help" || arg == "-h"	nesting	Print CLI 
 cmd/hooklatency/main.go	run	runtime.GOOS == "windows"	branch	Refuse timed measurements without the file-log adapter, which is unavailable on Windows.
 cmd/hooklatency/measure.go	execute	config.binary == ""	branch	Build the default binary only when no executable path was supplied.
 cmd/hooklatency/measure.go	measurement.checked	!sameAnswer(got, p.expected)	branch	Report a mismatch from the harness-answer comparison before accepting the timed sample.
-cmd/hooklatency/measure.go	measurement.run	range latency.BinaryOrder(round)	nesting	Invoke each side in the order returned by the core.
 cmd/hooklatency/measure.go	measurement.run	range prepared	nesting	Run the prepared hook commands once each per requested round.
 cmd/hooklatency/measure.go	measurement.run	round <= m.config.runs	branch	Execute exactly the number of measured rounds requested by the CLI.
-cmd/hooklatency/measure.go	measurement.sample	binary	branch	Use the selected execution adapter: only the binary writes the log sampled before and after the command.
-cmd/hooklatency/measure.go	measurement.sample	binary	branch	Use the selected execution adapter: only the binary writes the log sampled before and after the command.
 cmd/hooklatency/measure.go	measurement.sample	p.Reset	branch	For cases marked Reset prepare the input file and read its resulting bytes outside the timed interval.
 cmd/hooklatency/measure.go	measurement.sample	p.Reset	branch	For cases marked Reset prepare the input file and read its resulting bytes outside the timed interval.
 cmd/hooklatency/measure.go	prepareFileLog	!ok	branch	Fail preparation when the log sink cannot provide its salt before timing.

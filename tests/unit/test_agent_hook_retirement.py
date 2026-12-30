@@ -77,7 +77,7 @@ def machine(tmp_path: Path) -> Machine:
 
 
 def home(harness: str, *, scripts: bool, files: bool = True) -> Registered:
-    return Registered(offer(harness).guards, scripts, files)
+    return Registered(offer(harness).guards, {"Stop": []} if scripts else {}, files)
 
 
 def sync(
@@ -100,7 +100,7 @@ def test_a_claude_home_loses_its_files_once_every_older_session_ended(
         home("claude", scripts=False, files=False),
     )
     # when: the first sync wires the home
-    run, waits, _ = sync(machine, "claude", Registered({}, True, True), wired)
+    run, waits, _ = sync(machine, "claude", Registered({}, {"Stop": []}, True), wired)
     assert (run.places_scripts("claude"), run.deletes_scripts("claude")) == (
         True,
         False,
@@ -134,7 +134,7 @@ def test_a_codex_home_waits_for_its_guards_and_then_for_its_files(
 ) -> None:
     both, alone = home("codex", scripts=True), home("codex", scripts=False)
     # given: no Codex runs, so each step ends at the next sync
-    run, waits, _ = sync(machine, "codex", Registered({}, True, True), both)
+    run, waits, _ = sync(machine, "codex", Registered({}, {"Stop": []}, True), both)
     ready = "no process holds them; the next sync goes on"
     assert waits == [f"agent-hook: codex scripts-held: {ready}"]
     assert (run.places_scripts("codex"), machine.asked) == (True, 0)
@@ -174,7 +174,9 @@ def test_a_list_is_dropped_before_the_home_gets_its_guards_back(
     sync(machine, "codex", both, both)
     # when: somebody took the guards out, and the sync is cut after it wrote them
     run = machine.run()
-    run.decide("codex", "codex", False, offer("codex"), Registered({}, True, True))
+    run.decide(
+        "codex", "codex", False, offer("codex"), Registered({}, {"Stop": []}, True)
+    )
     assert machine.listed("codex") == {7}
     run.begin("codex")
     # then
@@ -282,7 +284,7 @@ def test_what_agent_hook_really_renders_is_an_offer(
     assert real.unready == "" and real.guards
     harness = case.split("/")[1]
     run = machine.run()
-    registered = Registered(rendered, harness == "codex", True)
+    registered = Registered(rendered, {"Stop": []} if harness == "codex" else {}, True)
     run.decide(harness, harness, False, real, registered)
     machine.homes[harness] = registered
     run.end([harness], Answer(lists.guard_hash(real.guards), True))

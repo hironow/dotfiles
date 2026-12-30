@@ -431,8 +431,7 @@ ci-audit *args:
     for a in "${args[@]}"; do
       case "$a" in *.yaml) named=1 ;; --recipe-step) steps=1 ;; --repo|--repo=*) explicit_repo=1 ;; esac
     done
-    # The unit extras job runs two recipe steps: running is their span. Its name
-    # is longer where the queue calls its workflow.
+    # Keep step names for the earlier two-step unit extras job in audit history.
     # In front: Go's flag package stops at the first workflow name.
     if [ "$steps" -eq 0 ]; then
       for job in "unit extras (Python 3.14 corpora, real Go)" "unit-test / unit extras (Python 3.14 corpora, real Go)"; do
@@ -441,6 +440,9 @@ ci-audit *args:
           --recipe-step "$job=Agent-hook's real Go tests, with the module's Go"
           "${args[@]}"
         )
+      done
+      for job in "unit extras (real Go)" "unit-test / unit extras (real Go)"; do
+        args=(--recipe-step "$job=Agent-hook's real Go tests, with the module's Go" "${args[@]}")
       done
     fi
     if [ "$named" -eq 0 ]; then
@@ -1016,7 +1018,7 @@ test:
     {{ UV_RUN }} --group dev pytest -v -ra tests/test_just_sandbox.py tests/test_devcontainer.py tests/test_sync_agents.py
 
 # Test (unit): fast host-side unit tests — no containers. Covers sync_agents
-# helpers and the agent hook scripts (tests/unit/). Runs as part of `ci`.
+# and the agent-hook integration (tests/unit/). Runs as part of `ci`.
 # pytest-xdist runs them on every CPU (7 min serial -> under 2 min on a
 # 32-thread Windows host); --dist loadgroup keeps each xdist_group on one
 # worker so a module-scoped batch runs once. `-n 0` serializes when debugging.
@@ -1297,47 +1299,6 @@ healthcheck-build go="mise x -- go":
       CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" {{ go }} build -trimpath -o "dist/tcp-healthcheck-$os-$arch$suffix" .
     done
 
-# tools/agent-hooks/internal/guardcorpus/command-guard.jsonl is what the Go command guard is
-# tested against, and commandguard/pyword_table.go is Python's \w for it. Both follow
-# Python 3.14 (Unicode 16.0). Run this after changing the Python guard or its tests
-# (tests/unit/test_command_guard_corpus.py fails until you do).
-# Rewrite the Go command guard's test corpus from the Python guard (the reference).
-[doc('Rewrite the Go command guard test corpus from the Python guard')]
-[group('test')]
-command-guard-corpus:
-    @{{ UV_RUN }} --python 3.14 scripts/command_guard_corpus.py
-
-# tools/agent-hooks/internal/guardcorpus/{files,secrets}-guard.jsonl are what the Go
-# file and secrets guards are tested against. Run this after changing either shell
-# guard or its tests (tests/unit/test_file_guards_corpus.py fails until you do).
-# Rewrite the Go file and secrets guards' test corpora by running the shell guards.
-[doc('Rewrite the Go file and secrets guard corpora from the shell guards')]
-[group('test')]
-file-guards-corpus:
-    @{{ UV_RUN }} scripts/file_guards_corpus.py
-
-# tools/agent-hooks/internal/guardcorpus/payloads.jsonl is what the agent-hook binary is
-# tested against: every payload run through every old hook script as Claude Code and
-# Codex run them, with the answer the binary must give. Needs Python 3.14 and both
-# basename(1) flavors (on macOS, gbasename). Run this after changing a guard, its
-# tests, or guard-codex.sh (tests/unit/test_hook_payload_corpus.py fails until you do).
-# Rewrite the agent-hook binary's payload corpus by running the old hook scripts.
-[doc('Rewrite the agent-hook payload corpus by running the old hook scripts')]
-[group('test')]
-hook-payload-corpus:
-    @{{ UV_RUN }} --python 3.14 scripts/hook_payload_corpus.py
-
-# tools/agent-hooks/internal/toolhookcorpus/{rtk,formatter}.jsonl are what the agent-hook
-# binary's rtk and formatter hooks are tested against: every scenario run through the
-# old scripts with fake rtk, mise, uv, and gofmt programs, with what the binary must do.
-# Needs Python 3.14 and bash 5. Run this after changing those scripts or their tests
-# (tests/unit/test_tool_hooks_corpus.py fails until you do).
-# Rewrite the agent-hook binary's rtk and formatter corpora by running the old scripts.
-[doc('Rewrite the agent-hook rtk and formatter corpora from the old scripts')]
-[group('test')]
-tool-hooks-corpus:
-    @{{ UV_RUN }} --python 3.14 scripts/tool_hooks_corpus.py
-
 # tools/agent-hooks/internal/pipath/corpus.jsonl records Pi 1.4.0's POSIX path
 # resolution. Run this after changing the path cases. Needs node and Pi 1.4.0.
 # Rewrite the Go Pi path corpus by running Pi's own resolveToCwd.
@@ -1365,15 +1326,13 @@ agent-hooks-render-corpus:
 agent-hooks-log *args:
     cd tools/agent-hooks && mise x -- go run ./cmd/agent-hook log {{ args }}
 
-# Times today's hook scripts against the binary (p50/p95 per hook); slow (N=200 by default).
-# Measure the agent-hook binary's latency against today's hook scripts.
-[doc('Measure the agent-hook binary against the hook scripts (p50/p95, slow)')]
+[doc('Measure agent-hook latency and check its p95 budget (slow)')]
 [group('agents')]
 [positional-arguments]
 [script]
 agent-hooks-latency *args:
     set -eu
-    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just agent-hooks-latency [--root DIR | --project DIR] [--runs N] [--binary PATH] [--only REGEXP] [--budget DURATION] [--claude-hooks DIR] [--codex-hooks DIR]'; exit 0 ;; esac
+    case "${1:-}" in -h|--help) printf '%s\n' 'usage: just agent-hooks-latency [--root DIR | --project DIR] [--runs N] [--binary PATH] [--only REGEXP] [--budget DURATION]'; exit 0 ;; esac
     export DOTFILES_CLI_CWD={{ quote(invocation_directory()) }}
     mise exec -- go -C tools/agent-hooks run -exec "bash ../../scripts/just_cli_cwd.sh" ./cmd/hooklatency "$@"
 

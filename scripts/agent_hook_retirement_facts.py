@@ -25,7 +25,7 @@ class Registered:
     """What a home has."""
 
     groups: Hooks  # agent-hook's groups in its registration
-    scripts: bool  # a script is registered
+    scripts: Hooks  # script groups already registered in the home
     files: bool  # script files are in its hooks folder
 
 
@@ -58,6 +58,6 @@ def observed(
         guard=guard,
         declared=are_declared(offer.guards, registered.groups),
         older_guards=any(older.values()),
-        scripts=registered.scripts,
+        scripts=bool(registered.scripts),
         files=registered.files,
     )

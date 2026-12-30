@@ -119,7 +119,7 @@ jobs:
           if-no-files-found: error
 
   unit-extras:
-    name: unit extras (Python 3.14 corpora, real Go)
+    name: unit extras (real Go)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
 
@@ -138,23 +138,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/uv" tool install rust-just==1.59.0
 
-      # The command guard corpus, its word table, and the agent-hook payload
-      # and tool-hooks corpora follow Python 3.14 (Unicode 16.0). The system
-      # Python above skips the checks that need it; this step makes them on
-      # 3.14, where a skip fails instead.
-      - name: Command guard, payload, and tool-hooks corpora on Python 3.14
-        env:
-          COMMAND_GUARD_CORPUS_STRICT: "1"
-        run: >-
-          uvx --python 3.14 pytest -q -ra
-          tests/unit/test_command_guard_corpus.py
-          tests/unit/test_hook_payload_corpus.py
-          tests/unit/test_tool_hooks_corpus.py
-
       # Doctor's real-hookrelease test and the installed-release recipe's test
       # need the Go that tools/agent-hooks/go.mod asks for. The runner's system
-      # Go is older, so the run above skips them; this step gives them that Go,
-      # and a skip fails instead.
+      # Go is older. Give these tests that Go and fail on a skip.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tools/agent-hooks/go.mod

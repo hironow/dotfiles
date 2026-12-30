@@ -5,11 +5,9 @@ import (
 	"strings"
 )
 
-// Case describes one payload and the commands that must answer it alike.
-// Reset restores FileName to Content before either formatter is timed.
+// Case describes a hook payload. Reset restores the formatter input before each run.
 type Case struct {
 	Name, Harness, Event, Hook string
-	Script, Argument           string
 	Command, FileName, Content string
 	Reset                      bool
 	// Want, Changes, and Stderr say what the answer must show, so that a
@@ -85,12 +83,6 @@ func Cases() []Case {
 		for _, c := range pre {
 			c.Harness, c.Event = harness, "pre"
 			c.Name = harness + "/pre/" + c.Hook + "/" + c.Name
-			c.Script = script(c.Hook)
-			if c.Hook == "rtk" {
-				c.Script = "rtk-hook-" + harness + ".sh"
-			} else if harness == "codex" {
-				c.Argument, c.Script = c.Script, "guard-codex.sh"
-			}
 			cases = append(cases, c)
 		}
 		for _, file := range []struct {
@@ -103,7 +95,7 @@ func Cases() []Case {
 		} {
 			cases = append(cases, Case{
 				Name: harness + "/post/formatter/" + file.extension, Harness: harness, Event: "post", Hook: "formatter",
-				Script: "format-after-edit.sh", FileName: file.name, Content: file.content, Reset: true,
+				FileName: file.name, Content: file.content, Reset: true,
 				Changes: file.changes, Stderr: file.stderr,
 			})
 		}
@@ -111,37 +103,7 @@ func Cases() []Case {
 	return cases
 }
 
-func script(hook string) string {
-	switch hook {
-	case "command-guard":
-		return "block-prohibited-commands.sh"
-	case "files-guard":
-		return "block-prohibited-files.sh"
-	case "secrets-guard":
-		return "block-secrets.sh"
-	default:
-		return ""
-	}
-}
-
-// ScriptDirectory selects the directory for this case's registered harness.
-func (c Case) ScriptDirectory(claudeHooks, codexHooks string) string {
-	if c.Harness == "codex" {
-		return codexHooks
-	}
-	return claudeHooks
-}
-
-// OldCommand builds the registered shell command with a native path supplied by the caller.
-func (c Case) OldCommand(scriptPath string) string {
-	command := "bash " + quote(scriptPath)
-	if c.Argument != "" {
-		command += " " + c.Argument
-	}
-	return command
-}
-
-// BinaryCommand selects the same hook through the binary's CLI.
+// BinaryCommand selects a hook through the release CLI.
 func (c Case) BinaryCommand(binary string) string {
 	return quote(binary) + " " + c.Harness + " " + c.Event + " --hook " + c.Hook
 }
