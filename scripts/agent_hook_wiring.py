@@ -335,7 +335,7 @@ def switch_lock(
         os.close(descriptor)
 
 
-HOMES = frozenset({"claude", "work-a", "work-b", "work-c", "work-d", "codex"})
+HOMES = frozenset({"claude", "work-a", "codex"})
 FORWARD = {
     "register": ("link", "file", "verify"),
     "install": ("link", "file", "mark", "verify"),

@@ -175,9 +175,6 @@ fi
 alias cc='RUNOPS_ACTOR_TYPE=ai-agent claude'
 alias cc-p='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude claude'
 alias cc-a='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-a claude'
-alias cc-b='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-b claude'
-alias cc-c='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-c claude'
-alias cc-d='RUNOPS_ACTOR_TYPE=ai-agent CLAUDE_CONFIG_DIR=~/.claude-work-d claude'
 
 # Opt-in Jev routing (j-cc = Claude Code, j-pi = Pi). Pass the task before starting;
 # ordinary claude/pi stay unchanged. Without the binary (not built yet, or a

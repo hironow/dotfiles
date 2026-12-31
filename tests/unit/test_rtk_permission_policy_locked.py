@@ -81,7 +81,7 @@ def repo_copy(tmp_path: Path) -> Path:
 def test_composed_check_detects_a_profile_override(
     repo_copy: Path, tmp_path: Path
 ) -> None:
-    target = repo_copy / ".claude" / "settings.profiles" / "work-d.json"
+    target = repo_copy / ".claude" / "settings.profiles" / "work-a.json"
     data = json.loads(target.read_text(encoding="utf-8"))
     data.setdefault("env", {})[POLICY_ENV_VAR] = "keep"
     target.write_text(json.dumps(data), encoding="utf-8")
@@ -89,7 +89,7 @@ def test_composed_check_detects_a_profile_override(
     envs = _composed_envs(repo_copy, tmp_path / "home")
     offenders = [name for name, env in envs.items() if POLICY_ENV_VAR in env]
     assert offenders, "composed-env detector missed a profile-layer override"
-    assert all(name.startswith("work-d-") for name in offenders)
+    assert all(name.startswith("work-a-") for name in offenders)
 
 
 def test_composed_check_detects_a_shared_override(

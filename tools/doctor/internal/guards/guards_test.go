@@ -195,7 +195,7 @@ func TestAHookThatIsNoGuardOfAgentHookIsNotThisChecksMatter(t *testing.T) {
 			claudeHandler("/opt/other", "--hook", "files-guard"),
 		),
 		{Name: "~/.claude-work-a", Kind: homes.Claude, Registration: []byte(`{}`)},
-		{Name: "~/.claude-work-b", Kind: homes.Claude},
+		{Name: "~/.codex", Kind: homes.Codex},
 	}, posix())
 	if len(plan.Guards) != 0 || len(plan.Problems) != 0 {
 		t.Errorf("guards = %v, problems = %q; want none", plan.Guards, plan.Problems)

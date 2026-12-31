@@ -221,9 +221,6 @@ def _claude_settings(name: str, *, is_import_source: bool = False) -> AgentTarge
 _AGENT_SETTINGS: dict[str, AgentTarget] = {
     "claude": _claude_settings("Claude", is_import_source=True),
     "work-a": _claude_settings("Claude(Work-A)"),
-    "work-b": _claude_settings("Claude(Work-B)"),
-    "work-c": _claude_settings("Claude(Work-C)"),
-    "work-d": _claude_settings("Claude(Work-D)"),
     # ~/.gemini/GEMINI.md is shared: read by Gemini CLI (sunset 2026-06-18)
     # AND Antigravity CLI (`antigravity`; older builds: `agy`), so this base
     # sync already serves both.
@@ -266,15 +263,9 @@ _TARGET_ALIASES: dict[str, str] = {
     # claude (.claude)
     "p": "claude",
     "claude": "claude",
-    # claude-work-* (.claude-work-{a,b,c,d})
+    # claude-work-* (.claude-work-a)
     "a": "work-a",
     "work-a": "work-a",
-    "b": "work-b",
-    "work-b": "work-b",
-    "c": "work-c",
-    "work-c": "work-c",
-    "d": "work-d",
-    "work-d": "work-d",
     # gemini (.gemini)
     "g": "gemini",
     "gemini": "gemini",
@@ -2764,7 +2755,7 @@ def main() -> None:
         "targets",
         nargs="*",
         help=(
-            "Targets to sync. Aliases: p=claude, a/b/c/d=work-a..d, g=gemini, "
+            "Targets to sync. Aliases: p=claude, a=work-a, g=gemini, "
             "x=codex. Special: 'all'. "
             "Default: claude (only ~/.claude is touched)."
         ),

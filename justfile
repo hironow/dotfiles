@@ -628,9 +628,9 @@ headroom-dashboard: jev-build
 #     wholesale + curated top-level keys upserted; machine-local env -> settings.local.json)
 # Default scope = .claude only. Pass targets to widen:
 #   just sync-agents               -> ~/.claude only
-#   just sync-agents a b           -> + ~/.claude-work-a, ~/.claude-work-b
+#   just sync-agents a             -> + ~/.claude-work-a
 #   just sync-agents all           -> every defined agent
-# Aliases: p=claude, a/b/c/d=work-a..d, g=gemini, x=codex
+# Aliases: p=claude, a=work-a, g=gemini, x=codex
 # Skills are never synced here: the bunx skills CLI owns the store and
 # `just skills-place` / `skills-update` fill the homes (ADR 0043).
 # Prompt-free by design: non-tty prompts silently skipped CHANGED files,
@@ -679,7 +679,7 @@ check-agent-refs *homes:
 # Default scope = .claude only. Pass targets to widen (same aliases as sync-agents).
 # Every selected agent becomes an import source — is_import_source flag is ignored.
 #   just import-agents              -> from ~/.claude only
-#   just import-agents a b          -> from ~/.claude-work-a + b
+#   just import-agents a            -> from ~/.claude-work-a
 # just import-agents all          -> from every defined agent
 [doc('Import only: agent home to dotfiles, no forward sync or orphan removal')]
 [group('agents')]
@@ -877,7 +877,7 @@ wsl-compact:
     bash scripts/wsl_compact.sh
 
 # Clean work env: reset a claude-work-X directory (remove synced skills/commands/agents, empty CLAUDE.md)
-# Usage: just clean-work-env d
+# Usage: just clean-work-env a
 [doc('Clean: reset a claude-work-X directory (synced files and CLAUDE.md)')]
 [group('agents')]
 [script]
@@ -885,10 +885,7 @@ clean-work-env target:
     set -eu -o pipefail
     case "{{ target }}" in
       a) config_dir="$HOME/.claude-work-a" ;;
-      b) config_dir="$HOME/.claude-work-b" ;;
-      c) config_dir="$HOME/.claude-work-c" ;;
-      d) config_dir="$HOME/.claude-work-d" ;;
-      *) echo "ERROR: unknown target '{{ target }}'. Use: a, b, c, d"; exit 1 ;;
+      *) echo "ERROR: unknown target '{{ target }}'. Use: a"; exit 1 ;;
     esac
     if [ ! -d "$config_dir" ]; then
       echo "❌ $config_dir does not exist"
@@ -2423,10 +2420,10 @@ semgrep:
 
 # Skills: manage Claude Code skills via bunx
 # Usage: just skills ls              (default config)
-#        just env=a skills ls -g     (env: p=personal, a/b/c=work)
+#        just env=a skills ls -g     (env: p=personal, a=work)
 env := ""
 
-# Run the bunx skills CLI, for a Claude home when env=p|a|b|c|d
+# Run the bunx skills CLI, for a Claude home when env=p|a
 [group('agents')]
 [script]
 skills *args:
@@ -2435,11 +2432,8 @@ skills *args:
     case "{{ env }}" in
       p) config_dir="$HOME/.claude" ;;
       a) config_dir="$HOME/.claude-work-a" ;;
-      b) config_dir="$HOME/.claude-work-b" ;;
-      c) config_dir="$HOME/.claude-work-c" ;;
-      d) config_dir="$HOME/.claude-work-d" ;;
       "") ;;
-      *) echo "ERROR: unknown env '{{ env }}'. Use: p, a, b, c, d"; exit 1 ;;
+      *) echo "ERROR: unknown env '{{ env }}'. Use: p, a"; exit 1 ;;
     esac
     if [ -n "$config_dir" ]; then
       CLAUDE_CONFIG_DIR="$config_dir" bunx skills {{ args }}

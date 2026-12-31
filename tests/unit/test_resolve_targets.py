@@ -35,9 +35,6 @@ def test_single_short_alias_resolves() -> None:
     # given / when / then
     assert _resolve_targets(["p"]) == ["claude"]
     assert _resolve_targets(["a"]) == ["work-a"]
-    assert _resolve_targets(["b"]) == ["work-b"]
-    assert _resolve_targets(["c"]) == ["work-c"]
-    assert _resolve_targets(["d"]) == ["work-d"]
     assert _resolve_targets(["g"]) == ["gemini"]
     assert _resolve_targets(["x"]) == ["codex"]
 
@@ -54,13 +51,13 @@ def test_full_name_aliases_resolve() -> None:
 def test_multiple_args_preserves_order_and_dedupes() -> None:
     """Multiple identifiers are accepted; duplicates removed."""
     # given
-    args = ["p", "a", "claude", "b"]
+    args = ["p", "a", "claude", "g"]
 
     # when
     keys = _resolve_targets(args)
 
     # then
-    assert keys == ["claude", "work-a", "work-b"]
+    assert keys == ["claude", "work-a", "gemini"]
 
 
 def test_all_token_expands_to_every_agent() -> None:
@@ -86,10 +83,10 @@ def test_unknown_alias_raises() -> None:
 def test_comma_separated_string_is_split() -> None:
     """Convenience: a single comma-separated argument splits into items."""
     # given
-    args = ["p,a,b"]
+    args = ["p,a,g"]
 
     # when
     keys = _resolve_targets(args)
 
     # then
-    assert keys == ["claude", "work-a", "work-b"]
+    assert keys == ["claude", "work-a", "gemini"]

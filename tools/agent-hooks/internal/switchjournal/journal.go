@@ -264,7 +264,7 @@ func Parse(raw []byte, home string, at Place) (Journal, error) {
 }
 
 // homes are the keys sync knows (HOMES in scripts/agent_hook_wiring.py).
-func homes() []string { return []string{"claude", "work-a", "work-b", "work-c", "work-d", "codex"} }
+func homes() []string { return []string{"claude", "work-a", "codex"} }
 
 // reader keeps the first thing that is wrong.
 type reader struct {

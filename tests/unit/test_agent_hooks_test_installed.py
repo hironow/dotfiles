@@ -254,16 +254,16 @@ def test_the_recipe_tests_the_release_the_named_homes_link_names(
 def test_the_recipe_refuses_a_release_this_checkout_does_not_build(
     scratch_release: tuple[dict[str, str], Path],
 ) -> None:
-    # given work-b's link to a program under another release's ID
+    # given work-a's link to a program under another release's ID
     env, built = scratch_release
     other = built.parent.parent / "fedcba9876543210" / "agent-hook"
     other.parent.mkdir(parents=True, exist_ok=True)
     other.write_bytes(built.read_bytes())
     other.chmod(0o755)
-    _link(env, "work-b", other)
-    # when the recipe tests work-b, then hookrelease check refuses it, and no
+    _link(env, "work-a", other)
+    # when the recipe tests work-a, then hookrelease check refuses it, and no
     # test runs
-    out = _public_recipe("work-b", env)
+    out = _public_recipe("work-a", env)
     assert not out.startswith("exit 0"), out
     assert "differs from checkout ID" in out, out
     assert "--- FAIL" not in out and "ok  \t" not in out, out
@@ -273,6 +273,6 @@ def test_the_recipe_refuses_a_home_with_no_link(
     scratch_release: tuple[dict[str, str], Path],
 ) -> None:
     env, _ = scratch_release
-    out = _public_recipe("work-c", env)
+    out = _public_recipe("codex", env)
     assert not out.startswith("exit 0"), out
     assert "ok  \t" not in out, out

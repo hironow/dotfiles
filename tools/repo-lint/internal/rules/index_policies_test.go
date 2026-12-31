@@ -7,7 +7,7 @@ import (
 
 func TestTrackedRTKSettings(t *testing.T) {
 	const marker = "RTK_HOOK_PERMISSION_DECISION"
-	for _, source := range []string{".claude/settings.shared.json", ".claude/settings.shared.macos.json", ".claude/settings.profiles/work-d.json", ".claude/settings.hooks.json", ".claude/settings.future/nested/raw.json"} {
+	for _, source := range []string{".claude/settings.shared.json", ".claude/settings.shared.macos.json", ".claude/settings.profiles/work-a.json", ".claude/settings.hooks.json", ".claude/settings.future/nested/raw.json"} {
 		for _, tc := range []struct {
 			name  string
 			value any

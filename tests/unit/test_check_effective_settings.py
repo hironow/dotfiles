@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from check_effective_settings import generate
 
 DOTFILES = Path(__file__).resolve().parents[2]
-PROFILE_KEYS = {"claude", "work-a", "work-b", "work-c", "work-d"}
+PROFILE_KEYS = {"claude", "work-a"}
 OS_NAMES = {"macos", "linux", "windows"}
 
 
@@ -36,20 +36,20 @@ def test_effective_settings_reflect_layering(tmp_path: Path) -> None:
     """Spot-check composed output: shared + OS overlay + profile all land."""
     generated = generate(DOTFILES, tmp_path)
 
-    work_c_mac = json.loads(generated["work-c-macos"].read_text(encoding="utf-8"))
+    work_a_mac = json.loads(generated["work-a-macos"].read_text(encoding="utf-8"))
     # work profiles follow each model's default effort (/effort saves per model)
-    assert "effortLevel" not in work_c_mac
-    assert work_c_mac["permissions"]["defaultMode"] == "auto"
-    assert "Bash(npm:*)" in work_c_mac["permissions"]["deny"]
-    assert work_c_mac["preferredNotifChannel"] == "ghostty"
-    assert work_c_mac["skillOverrides"] == {}
-    assert work_c_mac["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5"
+    assert "effortLevel" not in work_a_mac
+    assert work_a_mac["permissions"]["defaultMode"] == "auto"
+    assert "Bash(npm:*)" in work_a_mac["permissions"]["deny"]
+    assert work_a_mac["preferredNotifChannel"] == "ghostty"
+    assert work_a_mac["skillOverrides"] == {}
+    assert work_a_mac["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5"
     # env is the original git-managed fragment set only -- per-home tuning
     # values were never promoted into shared (user decision on PR #281)
-    assert "MAX_THINKING_TOKENS" not in work_c_mac["env"]
+    assert "MAX_THINKING_TOKENS" not in work_a_mac["env"]
 
-    work_c_linux = json.loads(generated["work-c-linux"].read_text(encoding="utf-8"))
-    assert "preferredNotifChannel" not in work_c_linux
+    work_a_linux = json.loads(generated["work-a-linux"].read_text(encoding="utf-8"))
+    assert "preferredNotifChannel" not in work_a_linux
 
     claude_mac = json.loads(generated["claude-macos"].read_text(encoding="utf-8"))
     assert claude_mac["effortLevel"] == "medium"

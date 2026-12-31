@@ -197,7 +197,7 @@ just skills-place
 
 `just dump-skills-lock` rebuilds the declaration from the entire store on that machine, so review the diff before committing.
 For third-party skills, declare only the needed skills (for example, narrow `googleworkspace/cli` to `gws-shared` and the 9 main services, excluding `persona-*` and `recipe-*`).
-You can list each home with `just skills`, as in `just env=a skills ls -g` (`env=p` is `~/.claude`, `a` through `d` are `~/.claude-work-a` through `-d`).
+You can list each home with `just skills`, as in `just env=a skills ls -g` (`env=p` is `~/.claude`, `a` is `~/.claude-work-a`).
 Use `just skills` only for inspection, not for adding skills.
 
 ## Local development stack

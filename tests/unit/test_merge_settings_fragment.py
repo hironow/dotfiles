@@ -368,9 +368,9 @@ def test_profile_fragment_selected_by_agent_key(workspace: dict[str, Path]) -> N
         workspace["dotfiles"], {"settings": {"effortLevel": "medium"}}
     )
     _write_profile_fragment(
-        workspace["dotfiles"], "work-c", {"settings": {"effortLevel": "xhigh"}}
+        workspace["dotfiles"], "probe", {"settings": {"effortLevel": "xhigh"}}
     )
-    keyed = AgentTarget(directory=workspace["target"], name="Test", key="work-c")
+    keyed = AgentTarget(directory=workspace["target"], name="Test", key="probe")
 
     unkeyed_dir = workspace["target"].parent / "target2"
     unkeyed_dir.mkdir()
@@ -413,11 +413,11 @@ def test_env_composed_then_owned_wholesale(workspace: dict[str, Path]) -> None:
     )
     _write_profile_fragment(
         workspace["dotfiles"],
-        "work-b",
+        "probe",
         {"env": {"OVERRIDDEN": "profile", "EXTRA": "2"}},
     )
     _write_target(workspace["target"], {"env": {"TARGET_ONLY": "stale"}})
-    agent = AgentTarget(directory=workspace["target"], name="Test", key="work-b")
+    agent = AgentTarget(directory=workspace["target"], name="Test", key="probe")
 
     # when
     _merge_settings_fragment(workspace["dotfiles"], agent, system="Linux")
@@ -439,11 +439,11 @@ def test_settings_dict_values_deep_merged_one_level(workspace: dict[str, Path]) 
     )
     _write_profile_fragment(
         workspace["dotfiles"],
-        "work-d",
+        "probe",
         {"settings": {"permissions": {"defaultMode": "default"}}},
     )
     _write_target(workspace["target"], {"permissions": {"stale": True}})
-    agent = AgentTarget(directory=workspace["target"], name="Test", key="work-d")
+    agent = AgentTarget(directory=workspace["target"], name="Test", key="probe")
 
     # when
     _merge_settings_fragment(workspace["dotfiles"], agent, system="Linux")

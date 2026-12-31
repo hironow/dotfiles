@@ -74,7 +74,7 @@ Later layers win.
 - `env` is replaced in full with the composed content (keys removed from fragments are also removed from settings.json). Put machine-specific `env` in layer 4. `settings.local.json` is only read at project scope, so it cannot hold user-scope overrides.
 - Inside `settings`, later layers win per key. Only when both values are dicts is there a one-level deep merge (a profile can add other `permissions` keys while keeping shared `permissions.deny`).
 - Top-level keys in settings.json are only added or updated (keys absent from fragments, such as `enabledPlugins`, are kept).
-- List top-level keys removed from a fragment in its `retired` map (for example, `.claude/settings.profiles/work-c.json`) with each migration ID's key and every value the fragment ever wrote. sync evaluates each migration once per home, records evaluated IDs in `settings.sync-state.json` (sync-owned) before writing `settings.json`, and deletes the key if it still holds one of those values. Later re-sets survive, while pre-existing identical values cannot be distinguished, so put values to keep in layer 4.
+- List top-level keys removed from a fragment in its `retired` map (for example, `.claude/settings.profiles/work-a.json`) with each migration ID's key and every value the fragment ever wrote. sync evaluates each migration once per home, records evaluated IDs in `settings.sync-state.json` (sync-owned) before writing `settings.json`, and deletes the key if it still holds one of those values. Later re-sets survive, while pre-existing identical values cannot be distinguished, so put values to keep in layer 4.
 - `skillOverrides` is `{}` in shared, leaving every skill at Claude Code's default `"on"` (show name and description in the list). Putting `{}` instead of deleting the key prevents stale values from remaining in each home. To hide a skill on a single machine, write it under `settings.skillOverrides` in that home's `settings.sync-local.json`.
 - The fragments are the source of truth for `env`. The repo's `.claude/settings.json` has no `env` and inherits it from global.
 
@@ -113,7 +113,7 @@ echo '{"tool_input":{"file_path":"config.yml"}}' | bash ROOT_AGENTS_hooks_block-
 
 ## Wiring agent-hook (Claude)
 
-`just sync-agents` wires Claude homes (`claude`, `work-a` through `work-d`) to the agent-hook binary.
+`just sync-agents` wires Claude homes (`claude`, `work-a`) to the agent-hook binary.
 Registrations point in exec form to the per-home stable path `~/.local/share/dotfiles/agent-hooks/current/<home>/agent-hook` (a symlink to the release).
 On native Windows a Go program does this wiring, by the same rules (see "Wiring agent-hook (native Windows)" below).
 Codex (`hooks.json`) wiring is covered in the next section.
@@ -292,4 +292,4 @@ just sync-agents-preview …  # Preview diff without writing
 ```
 
 Naming homes excludes the default `~/.claude`.
-`just sync-agents a b` distributes only to `~/.claude-work-a` and `-b`, so include `p` or use `all` if `~/.claude` is also needed.
+`just sync-agents a` distributes only to `~/.claude-work-a`, so include `p` or use `all` if `~/.claude` is also needed.

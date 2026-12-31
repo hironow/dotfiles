@@ -1436,12 +1436,12 @@ def test_a_mark_beside_a_wired_registration_is_a_warning(
 
 
 def test_an_unfinished_change_is_a_warning() -> None:
-    facts = check.Facts(journals=("switch-work-b.json",))
+    facts = check.Facts(journals=("switch-work-a.json",))
     assert _lines(facts, "wiring") == [
         (
             "WARN",
             (
-                "a registration change is unfinished (switch-work-b.json); "
+                "a registration change is unfinished (switch-work-a.json); "
                 "run just sync-agents to finish or restore it"
             ),
         )
