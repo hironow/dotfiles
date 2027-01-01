@@ -293,7 +293,7 @@ func TestTheTelemetryIsOffInEveryPlace(t *testing.T) {
 		facts.Env = slices.Concat(rest, []string{name + "=other"})
 		facts.ClaudeHomes = append(facts.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work", Settings: settings("{}", "")})
 		want := "WARN telemetry - this shell lacks " + missing + " (mise env); ~/.claude-work lacks " +
-			"RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (just sync-agents)"
+			"RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (just sync-agents all)"
 		if got := shown(aitools.Report(facts)); !slices.Contains(got, want) {
 			t.Errorf("without %s it says\n%s", missing, strings.Join(got, "\n"))
 		}
@@ -328,6 +328,51 @@ func TestADoNotTrackThatThePersonSetIsNotSentToHardenEnv(t *testing.T) {
 		facts := complete()
 		facts.Host.OS, facts.UserEnv = machine.Windows, c.userEnv
 		if got := shown(aitools.Report(facts)); !slices.Contains(got, c.want) {
+			t.Errorf("%s: it does not say %q:\n%s", name, c.want, strings.Join(got, "\n"))
+		}
+	}
+}
+
+func TestADoNotTrackOfAClaudeHomeIsNotSentToTheSync(t *testing.T) {
+	const others = `"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off"`
+	const own = "~/.claude has its own DO_NOT_TRACK (to get DO_NOT_TRACK=1 back, take the key out of ~/.claude/settings.sync-local.json, then just sync-agents)"
+	const work = "~/.claude-work has its own DO_NOT_TRACK (to get DO_NOT_TRACK=1 back, take the key out of ~/.claude-work/settings.sync-local.json, then just sync-agents all)"
+	const userOwn = "Windows User env has its own DO_NOT_TRACK, which just harden-env leaves alone (delete the variable first to get DO_NOT_TRACK=1 back)"
+	for name, c := range map[string]struct {
+		env    string
+		change func(*aitools.Facts)
+		want   string
+	}{
+		"zero":          {env: `{` + others + `, "DO_NOT_TRACK": "0"}`, want: own},
+		"empty":         {env: `{` + others + `, "DO_NOT_TRACK": ""}`, want: own},
+		"not set":       {env: `{` + others + `}`, want: "~/.claude lacks DO_NOT_TRACK=1 (just sync-agents)"},
+		"no rtk switch": {env: `{"HEADROOM_BEACON": "off", "DO_NOT_TRACK": "0"}`, want: "~/.claude lacks RTK_TELEMETRY_DISABLED=1 (just sync-agents); " + own},
+		"another beacon": {
+			env:  `{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "on", "DO_NOT_TRACK": "0"}`,
+			want: "~/.claude lacks HEADROOM_BEACON=off (just sync-agents); " + own,
+		},
+		"a second home": {
+			env: `{` + others + `}`,
+			change: func(f *aitools.Facts) {
+				f.ClaudeHomes = append(f.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work", Settings: settings(`{`+others+`, "DO_NOT_TRACK": "0"}`, "")})
+			},
+			want: "~/.claude lacks DO_NOT_TRACK=1 (just sync-agents); " + work,
+		},
+		"the User of Windows too": {
+			env: `{` + others + `, "DO_NOT_TRACK": "0"}`,
+			change: func(f *aitools.Facts) {
+				f.Host.OS = machine.Windows
+				f.UserEnv = []string{"RTK_TELEMETRY_DISABLED=1", "HEADROOM_BEACON=off", "DO_NOT_TRACK=0"}
+			},
+			want: own + "; " + userOwn,
+		},
+	} {
+		facts := complete()
+		facts.ClaudeHomes[0].Settings = settings(c.env, "")
+		if c.change != nil {
+			c.change(&facts)
+		}
+		if got := shown(aitools.Report(facts)); !slices.Contains(got, "WARN telemetry - "+c.want) {
 			t.Errorf("%s: it does not say %q:\n%s", name, c.want, strings.Join(got, "\n"))
 		}
 	}
@@ -435,7 +480,7 @@ func TestEveryClaudeHomeRunsTheRtkHook(t *testing.T) {
 			f.ClaudeHomes = append(f.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work"}, aitools.ClaudeHome{Folder: ".claude-x", Settings: settings("", "{}")})
 			f.Env = nil
 		}, "WARN telemetry - this shell lacks RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (mise env); " +
-			"~/.claude-work lacks RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (just sync-agents)\n" +
+			"~/.claude-work lacks RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (just sync-agents all)\n" +
 			"WARN claude-rtk-hook - missing in ~/.claude-work, ~/.claude-x: just sync-agents"},
 		"no home": {
 			func(f *aitools.Facts) { f.ClaudeHomes = nil },

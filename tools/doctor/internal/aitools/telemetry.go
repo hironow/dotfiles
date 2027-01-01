@@ -55,6 +55,13 @@ func lackingBesidesOwn(environment []string) (missing []string, own bool) {
 	return missing, own
 }
 
+func syncFor(folders ...string) string {
+	if slices.ContainsFunc(folders, func(folder string) bool { return folder != ".claude" }) {
+		return "just sync-agents all"
+	}
+	return "just sync-agents"
+}
+
 // telemetry looks for the switches in every place a process gets its
 // environment from.
 func (f Facts) telemetry(claude []settings) []machine.Finding {
@@ -64,8 +71,13 @@ func (f Facts) telemetry(claude []settings) []machine.Finding {
 		gaps = append(gaps, "this shell lacks "+strings.Join(missing, ", ")+" (mise env)")
 	}
 	for _, home := range claude {
-		if missing := lacking(home.env); len(missing) > 0 {
-			gaps = append(gaps, "~/"+home.folder+" lacks "+strings.Join(missing, ", ")+" (just sync-agents)")
+		missing, own := lackingBesidesOwn(home.env)
+		if len(missing) > 0 {
+			gaps = append(gaps, "~/"+home.folder+" lacks "+strings.Join(missing, ", ")+" ("+syncFor(home.folder)+")")
+		}
+		if own {
+			gaps = append(gaps, "~/"+home.folder+" has its own "+doNotTrack+" (to get "+doNotTrack+"=1 back, take the key out of ~/"+
+				home.folder+"/settings.sync-local.json, then "+syncFor(home.folder)+")")
 		}
 	}
 	places := []string{"this shell"}
