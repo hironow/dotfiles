@@ -125,14 +125,27 @@ def test_a_pipe_held_from_outside_the_group_does_not_hold_doctor(
     )
     # A grace of 2 s keeps one grace shared by both pipes (2.5 s in all) far
     # from one grace per pipe (4.5 s), even on a loaded machine.
-    parent = (
-        f"import json, sys, time; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
-        "import agent_hook_release as release; release.PIPE_GRACE = 2; "
-        "started = time.monotonic(); "
-        f"result = release.run([sys.executable, '-c', {child!r}], timeout=0.5); "
-        "print(json.dumps([result.timed_out, time.monotonic() - started, "
-        "result.stdout]), end='')"
-    )
+    # Wait for readable output without consuming it. Both deadlines then start
+    # after interpreter startup, even when the machine is busy.
+    parent = f"""
+import json, select, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import agent_hook_release as release
+
+release.PIPE_GRACE = 2
+launch = release.subprocess.Popen
+
+def start_when_ready(*args, **kwargs):
+    global started
+    process = launch(*args, **kwargs)
+    select.select([process.stdout], [], [])
+    started = time.monotonic()
+    return process
+
+release.subprocess.Popen = start_when_ready
+result = release.run([sys.executable, '-c', {child!r}], timeout=0.5)
+print(json.dumps([result.timed_out, time.monotonic() - started, result.stdout]), end='')
+"""
     started = time.monotonic()
     try:
         # when doctor's call times out
@@ -149,7 +162,7 @@ def test_a_pipe_held_from_outside_the_group_does_not_hold_doctor(
     assert done.returncode == 0, done
     timed_out, took, stdout = json.loads(done.stdout)
     assert timed_out and stdout == "ready\n", (timed_out, stdout)
-    assert took < 0.5 + 2 + 1.0, took
+    assert 0.5 + 2 <= took < 0.5 + 2 + 1.0, took
     assert time.monotonic() - started < 10
 
 
