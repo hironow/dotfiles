@@ -145,6 +145,9 @@ def test_launch_gate_pairs_target_platform_and_decisions(monkeypatch, tmp_path):
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(subprocess, "run", record)
+    # Which files a build takes in is a question for the real Go; this test
+    # watches the platform and the decision list that the checker is given.
+    monkeypatch.setattr(gate, "unjudged_core_files", lambda *_: [])
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     assert gate.check_target(gate.HOOKS, binary, digest, tmp_path / "go") == []
     assert set(calls) == {

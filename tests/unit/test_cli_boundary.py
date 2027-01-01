@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -64,7 +65,12 @@ def real_gate(monkeypatch, tmp_path):
         gate.REPO_LINT,
     )
     monkeypatch.setattr(gate, "TARGETS", targets)
-    for check in ("check_python", "check_packages", "check_repo_lint"):
+    for check in (
+        "check_python",
+        "check_packages",
+        "check_repo_lint",
+        "unjudged_core_files",
+    ):
         monkeypatch.setattr(gate, check, lambda *_, **__: 0)
     monkeypatch.setattr(gate, "PYTHON_TESTS", {"core": "core"})
     monkeypatch.setattr(gate, "PYTHON_ADAPTERS", ("adapter",))
@@ -87,6 +93,33 @@ def gate(real_gate, monkeypatch):
 def _red(capsys) -> list[str]:
     lines = capsys.readouterr().out.splitlines()
     return [line for line in lines if line.startswith("RED ")]
+
+
+def test_a_core_file_needs_a_build_that_judges_it(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    gate = importlib.import_module("cli_boundary")
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    monkeypatch.setattr(gate, "check_packages", lambda *_, **__: 0)
+    go = shutil.which("go")
+    assert go
+    _write(tmp_path, "tools/alpha/go.mod", text="module example.org/alpha\n")
+    _write(
+        tmp_path,
+        f"{ALPHA[1]}/code.go",
+        f"{ALPHA[1]}/io_windows.go",
+        f"{ALPHA[1]}/io_windows_test.go",
+        f"{ALPHA[1]}/example.go/README.txt",
+        f"{ALPHA[0]}/shell_windows.go",
+        text="package rules\n",
+    )
+
+    def check(every_platform):
+        target = gate.Target(ALPHA[0], ("rules",), every_platform=every_platform)
+        return gate.check_target(target, tmp_path / "checker", "", Path(go))
+
+    (problem,) = check(False)
+    assert f"{ALPHA[1]}/io_windows.go" in problem and "linux/amd64" in problem
+    assert check(True) == []
 
 
 def test_a_green_run_judges_every_target_on_its_platforms(gate, monkeypatch, capsys):
@@ -238,6 +271,13 @@ def test_a_green_target_does_not_keep_its_lines(gate, capsys, parts, name):
         pytest.param(("scripts/new.py",), (), "scripts/new.py: ", id="a new script"),
         pytest.param(("scripts/new.py",), ("scripts/new.py",), None, id="its line"),
         pytest.param(("scripts/lib/new.py",), (), None, id="not directly in it"),
+        pytest.param(("tools/new/testdata/new.go",), (), None, id="a Go fixture"),
+        pytest.param(
+            (f"{ALPHA[1]}/testdata/deep/new.go",), (), None, id="a nested fixture"
+        ),
+        pytest.param(
+            ("tools/testdata2/new.go",), (), "tools/testdata2: ", id="similar name"
+        ),
         pytest.param(("scripts/new.go",), (), None, id="Go directly in scripts"),
         pytest.param(("scripts/lib/new.go",), (), None, id="Go below scripts"),
         pytest.param(("tools/new/new.py",), (), None, id="Python in tools"),
@@ -302,6 +342,18 @@ def test_a_link_that_leads_to_no_file_is_red(gate, capsys, path, target, found, 
     red = _red(capsys)
     assert len(red) == int(not found)
     assert found or red[0].startswith(f"RED inventory: not judged: {path}: ")
+
+    if found:
+        # A target with other Go files would still count if all links were lost.
+        only = gate.ROOT / "tools/new/only.go"
+        only.parent.mkdir()
+        only.symlink_to(Path("../alpha/code.go"))
+        if added:
+            _git(gate, "add", "tools/new/only.go")
+        assert gate.run("check-required", 1) == 1
+        assert _red(capsys)[0].startswith("RED inventory: tools/new: in no target")
+        _leave_out(gate, FAKE, LOOSE, "tools/new")
+        assert gate.run("check-required", 1) == 0
 
 
 def test_a_submodule_needs_no_line(gate, capsys):

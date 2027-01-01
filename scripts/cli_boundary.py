@@ -348,6 +348,75 @@ def check_packages(
         )
 
 
+def _platforms(target: Target) -> tuple[tuple[str, str], ...]:
+    return EVERY_PLATFORM if target.every_platform else EVERY_PLATFORM[:1]
+
+
+def _built_files(
+    target: Target, go: Path, platform: tuple[str, str]
+) -> dict[str, set[str]]:
+    """The Go files of each core that this platform's build takes in."""
+    module = ROOT / target.module
+    packages = ["./internal/" + core for core in target.cores]
+    # -e: a package whose build leaves out every file is listed, not an error.
+    listed = subprocess.check_output(
+        [
+            go,
+            "list",
+            "-e",
+            "-f",
+            '{{join .GoFiles "|"}}|{{join .CgoFiles "|"}}',
+            *packages,
+        ],
+        cwd=module,
+        env=dict(_go_env(), GOOS=platform[0], GOARCH=platform[1]),
+        encoding="utf-8",
+        errors="replace",
+    ).splitlines()
+    if len(listed) != len(packages):
+        raise ValueError(f"{target.module}: go list named {len(listed)} packages")
+    return {
+        core: set(filter(None, line.split("|")))
+        for core, line in zip(target.cores, listed)
+    }
+
+
+def unjudged_core_files(target: Target, go: Path) -> list[str]:
+    """Go files of a core that no judged build takes in, so nobody reads them.
+
+    The inspector judges one build of a package at a time, and a target names
+    the platforms it is judged on. A file that every one of them leaves out,
+    `io_windows.go` in a core that only Linux judges, is code without a gate.
+    Only cores are judged this way: a shell may hold a build of its own.
+    """
+    platforms = _platforms(target)
+    built: dict[str, set[str]] = {core: set() for core in target.cores}
+    for platform in platforms:
+        for core, names in _built_files(target, go, platform).items():
+            built[core] |= names
+    judged = ", ".join("/".join(platform) for platform in platforms)
+    problems = []
+    for core in target.cores:
+        folder = ROOT / target.module / "internal" / core
+        if not folder.is_dir():
+            continue  # The inventory says that a core has moved or gone.
+        here = {
+            entry.name
+            for entry in folder.iterdir()
+            # A folder can be called x.go; only a file holds Go code.
+            if entry.suffix == ".go"
+            and not entry.name.endswith("_test.go")
+            and entry.is_file()
+        }
+        problems += [
+            f"{target.module}/internal/{core}/{name}: no judged platform builds "
+            f"it, so the gate reads none of its code. Judged: {judged} "
+            "(docs/cli-gates.md)"
+            for name in sorted(here - built[core])
+        ]
+    return problems
+
+
 def _judge(name: str, check: Callable[[], int | list[str]]) -> list[str]:
     """Why a check is red, or nothing. What cannot be judged is red too."""
     print(name, flush=True)
@@ -362,12 +431,12 @@ def _judge(name: str, check: Callable[[], int | list[str]]) -> list[str]:
 
 def check_target(target: Target, binary: Path, digest: str, go: Path) -> list[str]:
     """Judge a target on each of its platforms, also after a red one."""
+    red = _judge(f"{target.name} core files", partial(unjudged_core_files, target, go))
     if target == REPO_LINT:
         module = ROOT / target.module
         check = partial(check_repo_lint, module, None, binary, digest, go)
-        return _judge(target.name, check)
-    red = []
-    for platform in EVERY_PLATFORM if target.every_platform else EVERY_PLATFORM[:1]:
+        return red + _judge(target.name, check)
+    for platform in _platforms(target):
         check = partial(check_packages, target, binary, digest, go, platform=platform)
         red += _judge(f"{target.name} {'/'.join(platform)}", check)
     return red
@@ -399,6 +468,8 @@ def find_code() -> set[str]:
     code = set()
     for name in filter(None, os.fsdecode(names).split("\0")):
         path = PurePosixPath(name)
+        if "testdata" in path.parent.parts:
+            continue
         try:
             mode = (ROOT / path).lstat().st_mode
         except (FileNotFoundError, NotADirectoryError):
