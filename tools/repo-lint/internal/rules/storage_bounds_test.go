@@ -134,6 +134,38 @@ func TestStorageBoundsAcceptsTheseRepositories(t *testing.T) {
 	})
 }
 
+// beside adds a condition to the delete rule of the bucket, which has an age.
+func beside(condition string) func(Inputs) {
+	return editStack("      age = 30\n", "      age = 30\n      "+condition+"\n")
+}
+
+// The bucket of the fixture declares nothing about versioning. varVersioning
+// leaves it to a variable, which says no more; versioningOff says it is off.
+const (
+	varVersioning = "  versioning {\n    enabled = var.keep\n  }\n"
+	versioningOff = "  versioning {\n    enabled = false\n  }\n"
+)
+
+// stated gives the bucket a versioning block and the delete rule a condition.
+func stated(block, condition string) func(Inputs) {
+	return func(in Inputs) {
+		editStack(deleteRule, block+deleteRule)(in)
+		beside(condition)(in)
+	}
+}
+
+// zeroAge writes an age of 0, which the provider sends only when the flag beside
+// it says so.
+func zeroAge(flag string) func(Inputs) {
+	return editStack("      age = 30\n", "      age = 0\n      send_age_if_zero = "+flag+"\n")
+}
+
+// capped writes a generation cap in a versioned bucket, with its own zero flag.
+func capped(generations, flag string) func(Inputs) {
+	rule := strings.Replace(generationRule, "= 5\n", "= "+generations+"\n      send_num_newer_versions_if_zero = "+flag+"\n", 1)
+	return editStack(deleteRule, versioning+rule)
+}
+
 func TestStorageBoundsOfABucket(t *testing.T) {
 	const (
 		access     = "  uniform_bucket_level_access = true\n"
@@ -146,6 +178,19 @@ func TestStorageBoundsOfABucket(t *testing.T) {
 		return editStack(names, fmt.Sprintf("\"google_storage_bucket\" %q {\n  name = %s", label, name))
 	}
 	runCases(t, storageBounds(), storageInputs, []ruleCase{
+		{"an age of the live objects of a versioned bucket", stated(versioning, `with_state = "LIVE"`), "is unbounded"},
+		// versioning is Optional and Computed: a bucket with no versioning block
+		// keeps the versioning it has, and an imported one can have it on.
+		{"an age of the live objects where nothing declares versioning", beside(`with_state = "LIVE"`), "is unbounded"},
+		{"an age of the live objects where versioning is a variable", stated(varVersioning, `with_state = "LIVE"`), "is unbounded"},
+		{"an age of the live objects where versioning is declared twice", stated(versioningOff+versioningOff, `with_state = "LIVE"`), "is unbounded"},
+		{"an age of the archived objects where versioning is off", stated(versioningOff, `with_state = "ARCHIVED"`), "is unbounded"},
+		{"turning off versioning leaves old noncurrent objects", stated(versioningOff, `with_state = "LIVE"`), "is unbounded"},
+		{"an age of 0 beside a flag from a variable", zeroAge("var.send"), "is unbounded"},
+		{"an age from a variable beside the flag for a 0", editStack("      age = 30\n", "      age = var.days\n      send_age_if_zero = true\n"), "is unbounded"},
+		{"an age of 0 beside a flag that is off", zeroAge("false"), "is unbounded"},
+		{"a generation cap from a variable beside its flag", capped("var.keep", "true"), "is unbounded"},
+		{"an age with a noncurrent time and its flag", beside("days_since_noncurrent_time = 5\n      send_days_since_noncurrent_time_if_zero = true"), "is unbounded"},
 		{"access is not declared", editStack(access, ""), `google_storage_bucket "ops" must declare uniform_bucket_level_access = true`},
 		{"access is off", editStack(access, "  uniform_bucket_level_access = false\n"), "uniform_bucket_level_access = true; it has false"},
 		{"access is a variable", editStack(access, "  uniform_bucket_level_access = var.ubla\n"), "uniform_bucket_level_access = true; it has var.ubla"},
@@ -170,10 +215,60 @@ func TestStorageBoundsOfABucket(t *testing.T) {
 		{"objects without the prefix stay", editStack("age = 30", `matches_prefix = ["tmp/"]`), "is unbounded"},
 		{"an age of a storage class rule beside a delete", editStack(deleteRule, generationRule+storageClassRule), "is unbounded"},
 		{"a delete from a variable is not proven", editStack(`"Delete"`, "var.action"), "is unbounded"},
+		{"any state without an age", editStack("age = 30", `with_state = "ANY"`), "is unbounded"},
+		{"an age of the archived objects only", beside(`with_state = "ARCHIVED"`), "no condition beside it that can leave an object out"},
+		{"an age of a state from a variable", beside("with_state = var.state"), "is unbounded"},
+		{"an age below a prefix", beside(`matches_prefix = ["tmp/"]`), "is unbounded"},
+		{"an age of a suffix", beside(`matches_suffix = [".log"]`), "is unbounded"},
+		{"an age of a storage class", beside(`matches_storage_class = ["NEARLINE"]`), "is unbounded"},
+		{"an age of the large objects", beside("size_above_bytes = 1024"), "is unbounded"},
+		{"an age of the small objects", beside("size_below_bytes = 1024"), "is unbounded"},
+		{"an age before a date", beside(`created_before = "2026-01-01"`), "is unbounded"},
+		{"an age with a custom time", beside("days_since_custom_time = 1"), "is unbounded"},
+		{"an age of a noncurrent object", beside("send_days_since_noncurrent_time_if_zero = true"), "is unbounded"},
+		{"an age of an object with a custom time", beside("send_days_since_custom_time_if_zero = true"), "is unbounded"},
+		{"an age with a generation cap of 0", beside("send_num_newer_versions_if_zero = true"), "is unbounded"},
+		{"an age beside a flag from a variable", beside("send_days_since_noncurrent_time_if_zero = var.send"), "is unbounded"},
+		{"an age beside a flag that nobody knows", beside("send_mood_if_zero = false"), "is unbounded"},
+		{"an age beside a condition that nobody knows", beside("matches_mood = true"), "is unbounded"},
+		{"an age beside a block that nobody knows", beside("contexts {\n        key = \"x\"\n      }"), "is unbounded"},
+		{"a generation cap below a prefix", editStack(deleteRule, versioning+strings.Replace(generationRule, "= 5\n", "= 5\n      matches_prefix = [\"tmp/\"]\n", 1)), "is unbounded"},
+		{"a generation cap limited by age", editStack(deleteRule, versioning+strings.Replace(generationRule, "= 5\n", "= 5\n      age = 30\n", 1)), "is unbounded"},
+		{"a generation cap beside an age from a variable", editStack(deleteRule, versioning+strings.Replace(generationRule, "= 5\n", "= 5\n      age = var.days\n", 1)), "is unbounded"},
 		{"snapshots by label", snapshot("exe_SNAPSHOTS", `"exe-ops"`), "is a snapshot bucket, so it must have no delete lifecycle rule"},
 		{"snapshots by name", snapshot("ops", `"${var.prefix}-Snapshot-store"`), "is a snapshot bucket"},
 		{"a snapshot bucket is also checked", func(in Inputs) { snapshot("snapshots", `"x"`)(in); editStack(access, "")(in) }, "uniform_bucket_level_access"},
 	})
+}
+
+// A rule whose condition leaves objects out is no bound of the bucket by
+// itself; one rule beside it that reaches every object is. One test says both,
+// so neither half can pass alone (#909).
+func TestStorageBoundsTakesANarrowRuleOnlyBesideAWideOne(t *testing.T) {
+	narrow := storageInputs()
+	editStack(deleteRule, prefixRule())(narrow)
+	got := findingsOf(t, storageBounds(), narrow)
+	if len(got) != 1 || !strings.Contains(got[0].Message, "is unbounded") {
+		t.Fatalf("a bucket whose only rule holds to one prefix: findings = %v, want it unbounded", got)
+	}
+	for name, rules := range map[string]string{
+		"the wide rule first": deleteRule + prefixRule(),
+		"the wide rule last":  prefixRule() + deleteRule,
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := storageInputs()
+			editStack(deleteRule, rules)(in)
+			if got := findingsOf(t, storageBounds(), in); len(got) != 0 {
+				t.Errorf("findings = %v, want none", got)
+			}
+		})
+	}
+}
+
+// prefixRule deletes under one prefix alone, so it leaves the rest of the
+// bucket behind.
+func prefixRule() string {
+	return strings.Replace(deleteRule, "age = 30\n", "age = 1\n      matches_prefix = [\"tmp/\"]\n", 1)
 }
 
 func TestStorageBoundsAcceptsTheseBuckets(t *testing.T) {
@@ -181,7 +276,18 @@ func TestStorageBoundsAcceptsTheseBuckets(t *testing.T) {
 		"a generation cap":              editStack(deleteRule, versioning+generationRule),
 		"an age in a versioned bucket":  editStack(deleteRule, versioning+deleteRule),
 		"an age before a narrower rule": editStack(deleteRule, deleteRule+generationRule),
-		"a lower-case delete":           editStack(`"Delete"`, `"delete"`),
+		"an age of any state":           beside(`with_state = "ANY"`),
+		"an age with a flag for a 0":    beside("send_age_if_zero = true"),
+		// An age of 0 is met the moment an object is written, and the flag is
+		// what makes the provider send the 0 at all.
+		"an age of 0 the provider sends":    zeroAge("true"),
+		"a generation cap beside its flag":  capped("5", "true"),
+		"a generation cap, its flag is off": capped("5", "false"),
+		"an age, its flag off":              beside("send_age_if_zero = false"),
+		"an age, noncurrent flag off":       beside("send_days_since_noncurrent_time_if_zero = false"),
+		"an age, custom time flag off":      beside("send_days_since_custom_time_if_zero = false"),
+		"an age, generation flag off":       beside("send_num_newer_versions_if_zero = false"),
+		"a lower-case delete":               editStack(`"Delete"`, `"delete"`),
 		"a snapshot bucket without a delete": func(in Inputs) {
 			editStack(`"google_storage_bucket" "ops"`, `"google_storage_bucket" "snapshots"`)(in)
 			editStack(deleteRule, "")(in)

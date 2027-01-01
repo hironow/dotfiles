@@ -160,20 +160,31 @@ func (s sink) checkBucket() {
 	case snapshots && deletes:
 		s.add("is a snapshot bucket, so it must have no delete lifecycle rule: a rule cannot tell a referenced snapshot from an abandoned one, and deleting a referenced one makes a suspended task impossible to resume")
 	case !snapshots && !bounded:
-		s.add("is unbounded: it needs a lifecycle_rule whose action is Delete, with a literal age, or with a literal num_newer_versions and versioning enabled = true")
+		s.add("is unbounded: use a Delete rule with a literal age or a literal num_newer_versions and versioning enabled = true, and no condition beside it that can leave an object out, such as matches_prefix")
 	}
 }
 
-// isMetInTime reports whether what the bucket piles up comes to meet a
-// lifecycle condition. Of all conditions of Cloud Storage only the age does so
-// for every object. num_newer_versions never matches a live object, so it needs
-// versioning, also beside an age. The provider does not send a 0.
+// The provider combines all conditions. Even after versioning is turned off,
+// noncurrent objects can remain, so LIVE alone does not cover the bucket.
 func isMetInTime(condition hclblocks.Body, versioned bool) bool {
 	positive := regexp.MustCompile(`^[1-9][0-9]*$`)
-	if generations, ok := condition.Attributes["num_newer_versions"]; ok {
-		return versioned && positive.MatchString(generations)
+	attrs := condition.Attributes
+	bounded := false
+	for name, value := range attrs {
+		switch {
+		case name == "age" && (positive.MatchString(value) || value == "0" && attrs["send_age_if_zero"] == "true"):
+			bounded = true
+		case name == "num_newer_versions" && versioned && positive.MatchString(value) && attrs["age"] == "":
+			bounded = true
+		case name == "with_state" && value == `"ANY"`:
+		case name == "send_age_if_zero":
+		case name == "send_num_newer_versions_if_zero" && (value == "false" || positive.MatchString(attrs["num_newer_versions"])):
+		case (name == "send_days_since_noncurrent_time_if_zero" || name == "send_days_since_custom_time_if_zero") && value == "false":
+		default:
+			return false
+		}
 	}
-	return positive.MatchString(condition.Attributes["age"])
+	return bounded && len(condition.Blocks) == 0
 }
 
 // holdsSnapshots reads the name as written, so "${var.prefix}-snapshots" counts.
