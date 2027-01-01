@@ -9,9 +9,11 @@ Tests that:
 """
 
 import os
+import shutil
 import sys
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 from _committed import commit_all, git
@@ -161,18 +163,121 @@ RUNS = {
 FILE, FOLDER = "agents/rule.md", "agents/rule/agent.md"
 
 
-@pytest.mark.parametrize(
-    "item",
-    [
-        FILE,
-        pytest.param(
-            FOLDER,
-            marks=pytest.mark.skipif(
-                os.name == "nt", reason="Windows deletes no read-only file: it stops"
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("mode", ["sync", "import"])
+def test_failed_import_preserves_the_whole_folder(
+    workspace: dict[str, Path], monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    dotfiles = workspace["dotfiles"]
+    agents = _newer_edit(workspace, FOLDER)
+    notes = (dotfiles / FOLDER).with_name("notes.md")
+    notes.write_bytes(b"keep me")
+    commit_all(dotfiles)
+    before = _texts(dotfiles)
+
+    def full_disk(source: Path, dest: Path, **kwargs: object) -> None:
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        (Path(dest) / "agent.md").write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copytree", full_disk)
+    expected = SystemExit if mode == "sync" else OSError
+    with pytest.raises(expected, match="^1$" if mode == "sync" else "disk full"):
+        RUNS[mode](dotfiles, agents=agents)
+
+    assert _texts(dotfiles) == before
+    assert list((dotfiles / "agents").iterdir()) == [notes.parent]
+
+
+def test_failed_folder_install_restores_the_previous_folder(
+    workspace: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dotfiles = workspace["dotfiles"]
+    agents = _newer_edit(workspace, FOLDER)
+    target = (dotfiles / FOLDER).parent
+    (dotfiles / FOLDER).chmod(0o444)
+    before = _texts(dotfiles)
+    replace_path = Path.replace
+    refused = False
+
+    def busy(path: Path, destination: Path) -> Path:
+        nonlocal refused
+        if destination == target and not refused:
+            refused = True
+            raise PermissionError("folder in use")
+        return replace_path(path, destination)
+
+    monkeypatch.setattr(Path, "replace", busy)
+    with pytest.raises(PermissionError, match="folder in use"):
+        import_only_mode(dotfiles, agents)
+
+    assert _texts(dotfiles) == before
+    assert list(target.parent.iterdir()) == [target]
+    assert not (dotfiles / FOLDER).stat().st_mode & 0o200
+
+
+def test_a_failed_restore_never_turns_into_a_deletion(
+    workspace: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dotfiles, home, _ = workspace.values()
+    agents = [AgentTarget(home, name="A", key="a", is_import_source=True)]
+    target = (dotfiles / FOLDER).parent
+    target.mkdir(parents=True)
+    (dotfiles / FOLDER).write_bytes(b"original")
+    sync_mode(dotfiles, agents=agents, auto_yes=True)
+    commit_all(dotfiles)
+    (home / FOLDER).write_bytes(b"my edit")
+    replace_path = Path.replace
+
+    def busy(path: Path, destination: Path) -> Path:
+        if destination == target:
+            raise PermissionError("folder in use")
+        return replace_path(path, destination)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "replace", busy)
+        with pytest.raises(SystemExit, match="^1$"):
+            sync_mode(dotfiles, agents=agents, auto_yes=True)
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="^1$"):
+        sync_mode(dotfiles, agents=agents, auto_yes=True, override=True)
+    [saved] = (dotfiles / "agents").glob("*/old/rule/agent.md")
+    assert saved.read_bytes() == b"original"
+    assert [path for path in saved.parents[2].rglob("*") if path.is_file()] == [saved]
+    assert str(saved.parent) in capsys.readouterr().out
+    assert (home / FOLDER).read_bytes() == b"my edit"
+
+
+def test_partial_cleanup_does_not_suggest_restoring_a_damaged_copy(
+    workspace: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dotfiles = workspace["dotfiles"]
+    agents = _newer_edit(workspace, FOLDER)
+    cleanup = TemporaryDirectory.cleanup
+
+    def interrupted(work: TemporaryDirectory[str]) -> None:
+        saved = Path(work.name) / "old/rule/agent.md"
+        if saved.exists():
+            saved.unlink()
+            raise OSError("cleanup interrupted")
+        cleanup(work)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(TemporaryDirectory, "cleanup", interrupted)
+        with pytest.raises(OSError, match="cleanup interrupted"):
+            import_only_mode(dotfiles, agents)
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="^1$"):
+        sync_mode(dotfiles, True, agents)
+    out = capsys.readouterr().out
+    assert "unfinished cleanup" in out and "restore it" not in out
+    assert (dotfiles / FOLDER).read_text(encoding="utf-8") == "edit\n"
+
+
+@pytest.mark.parametrize("item", [FILE, FOLDER])
 @pytest.mark.parametrize("mode", ["sync", "import"])
 def test_an_import_replaces_a_read_only_file(
     workspace: dict[str, Path], item: str, mode: str

@@ -482,6 +482,7 @@ def _get_additional_sources(
 
 # A file that _put still writes. A killed run leaves it, and it is no content
 UNFINISHED = re.compile(r"\.sync-[0-9a-f]{32}")
+IMPORT_WORK = ".sync-import-"
 
 
 def _children(folder: Path) -> list[Path]:
@@ -1718,7 +1719,23 @@ def _dotfiles_not_plain(dotfiles_dir: Path, agents: list[AgentTarget]) -> dict:
     if wrong := [repr(name) for name in names if not _is_child_name(name)]:
         found[manifest_file] = f"it names {', '.join(wrong)}, which no folder can hold"
     for folder in (dotfiles_dir / name for name in SYNC_DIRECTORIES):
-        found |= _way_down(dotfiles_dir, folder) or _not_plain(dotfiles_dir, folder)
+        if blocked := _way_down(dotfiles_dir, folder) or _not_plain(
+            dotfiles_dir, folder
+        ):
+            found |= blocked
+            continue
+        for work in folder.glob(f"{IMPORT_WORK}*"):
+            if work.is_dir() and (work / "old").is_dir():
+                for saved in (work / "old").iterdir():
+                    target = folder / saved.name
+                    if target.exists():
+                        found[saved] = (
+                            f"unfinished cleanup; check {target} before discarding the partial backup"
+                        )
+                    else:
+                        found[saved] = (
+                            f"unfinished import; restore it to {target} before syncing"
+                        )
     layers = [
         path
         for agent in agents
@@ -1864,11 +1881,8 @@ def _places_not_plain(
             receiving = [*manifest_names, *_destinations(targets)]
         found |= _name_conflicts(_destinations(items), receiving)
     for place in (dotfiles_dir / name for name in brought):
-        if place.exists():
-            if lost := _not_in_git(dotfiles_dir, place):
-                found[place] = f"an import replaces it, and git cannot restore: {lost}"
-            if os.name == "nt" and place.is_dir():  # it deletes no read-only file
-                found |= _not_writable(place)
+        if place.exists() and (lost := _not_in_git(dotfiles_dir, place)):
+            found[place] = f"an import replaces it, and git cannot restore: {lost}"
     for agent in [] if import_only else homes:
         found |= _items_not_plain(dotfiles_dir, agent, list(brought.values()))
     return found
@@ -2167,6 +2181,43 @@ def _print_dropped(action: _ImportAction) -> None:
         print(f"  🗑️  📄 {name} [DELETE from dotfiles: the home does not have it]")
 
 
+def _import_folder(action: _ImportAction) -> None:
+    """Prepare the entire copy beside its destination before moving the old one."""
+    target = action.dotfiles_dest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=IMPORT_WORK) as stage:
+        ready = Path(stage) / "ready"
+        shutil.copytree(
+            action.source_path,
+            ready,
+            ignore=lambda _, names: [*filter(UNFINISHED.fullmatch, names)],
+        )
+        _stop_if_changed(target.parents[1], target)
+        if not target.exists():
+            ready.replace(target)
+            return
+        _replace_folder(target, ready)
+
+
+def _replace_folder(target: Path, ready: Path) -> None:
+    work = TemporaryDirectory(dir=target.parent, prefix=IMPORT_WORK, delete=False)
+    old = Path(work.name) / "old" / target.name
+    installed = False
+    try:
+        old.parent.mkdir()
+        target.replace(old)
+        try:
+            ready.replace(target)
+            installed = True
+        except BaseException:
+            old.replace(target)
+            raise
+    finally:
+        # A second failure during recovery must leave the only old copy intact.
+        if installed or not old.exists():
+            work.cleanup()
+
+
 def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
     """Apply import plan: copy items to dotfiles, note them in the manifest, and
     say what stays out. Returns True if there were items to import."""
@@ -2182,14 +2233,7 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         _stop_if_changed(plan.agent.directory, action.source_path)
         _stop_if_changed(action.dotfiles_dest.parents[1], action.dotfiles_dest)
         if action.is_directory:
-            action.dotfiles_dest.parent.mkdir(parents=True, exist_ok=True)
-            if action.dotfiles_dest.exists():
-                shutil.rmtree(action.dotfiles_dest)
-            shutil.copytree(
-                action.source_path,
-                action.dotfiles_dest,
-                ignore=lambda _, names: [*filter(UNFINISHED.fullmatch, names)],
-            )
+            _import_folder(action)
         else:
             _sync_file(action.source_path, action.dotfiles_dest)
 
