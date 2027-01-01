@@ -139,6 +139,8 @@ and what outlived it.
 | 0112 | [Scan for forbidden tokens before a push and in the queue](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) | Accepted (2026-12-29; in force once the changes to `.tbd/` and `.github/` are on `main`) | 2026-12-28 | `.tbd/config.yaml`, `.github/workflows/forbidden-tokens.yaml`, `.github/workflows/tbd-queue.yaml`, `tools/forbidden-tokens/` |
 | 0113 | [終わった計画は、条件がそろったら消す](./0113-delete-finished-plans.md) | Accepted (2026-12-29) | 2026-12-28 | `docs/plan/`、`docs/adr/README.md` |
 | 0114 | [name が複数の image も、使われていなければ消す](./0114-delete-old-images-that-have-several-names.md) | Accepted (2026-12-29; records the owner's decision of 2026-12-24) | 2026-12-28 | `tools/disk-gc/podman.go`、`tools/disk-gc/internal/podman/podman.go` |
+| 0116 | [アカウント別の設定フォルダには、名前を指定した時だけ共通のガードを配る](./0116-give-an-account-home-the-guards-only-by-name.md) | Accepted (2027-01-02) | 2026-12-30 | `scripts/sync_agents.py` |
+| 0117 | [前回そろえた中身と比べて、同期時に利用者の編集を守る](./0117-compare-each-file-with-the-last-synced-content.md) | Accepted (2027-01-02) | 2026-12-30 | `scripts/sync_agents.py` |
 
 ## Reading order for newcomers
 
@@ -295,3 +297,5 @@ and what outlived it.
 - 2026-12-29: Accepted [ADR-0112](./0112-scan-for-forbidden-tokens-before-a-push-and-in-the-queue.md) ([ruling](https://github.com/hironow/dotfiles/issues/889#issuecomment-8180611634)). The scan for forbidden tokens runs before every push to the queue and once more on GitHub. Nothing changes until the changes to `.tbd/` and `.github/` land, each with the owner's approval; before that, every machine that pushes gets the list.
 - 2026-12-29: Accepted [ADR-0113](./0113-delete-finished-plans.md) ([ruling](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)). A finished plan may be deleted once every fact to keep has a checked new place. No plan is deleted yet; the plan of disk-gc is the first, after the core/shell gate runs in CI (issue #892).
 - 2026-12-29: Accepted [ADR-0114](./0114-delete-old-images-that-have-several-names.md) ([ruling](https://github.com/hironow/dotfiles/issues/896#issuecomment-8182143794)). It records the owner's decision of 2026-12-24, which is in the code since PR #836: the runner GC deletes an old, unused image also when it has several names. The options that were not taken and one exception were added with the acceptance.
+- 2027-01-02: Accepted [ADR-0116](./0116-give-an-account-home-the-guards-only-by-name.md) ([ruling](https://github.com/hironow/dotfiles/issues/917#issuecomment-8287764883)). アカウント別の設定フォルダには、名前を指定した時だけ共通のガードを配る。
+- 2027-01-02: Accepted [ADR-0117](./0117-compare-each-file-with-the-last-synced-content.md) ([ruling](https://github.com/hironow/dotfiles/issues/898#issuecomment-8287760583)). 前回そろえた中身と比べて、同期時に利用者の編集を守る。
