@@ -1871,6 +1871,118 @@ def test_a_new_home_without_a_release_fails_sync(
     assert not sync._read_registered(agent).scripts
 
 
+def _named(workspace: tuple) -> sync.AgentTarget:
+    dotfiles, _, _, _ = workspace
+    (dotfiles / "ROOT_CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    (dotfiles / "ROOT_AGENTS_docs_agents_example.md").write_text(
+        "guide", encoding="utf-8"
+    )
+    (dotfiles / "commands").mkdir()
+    (dotfiles / "commands/strict.md").write_text("not shared", encoding="utf-8")
+    (dotfiles / sync.SHARED_SETTINGS_FRAGMENT).write_text(
+        json.dumps(
+            {
+                "env": {"PRIVATE": "shared"},
+                "settings": {
+                    "theme": "shared",
+                    "permissions": {
+                        "deny": ["Bash(npm:*)"],
+                        "allow": ["Bash(ls:*)"],
+                        "defaultMode": "auto",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (Path.home() / ".claude-accounts/one").mkdir(parents=True)
+    return sync.account_home(sync.agent_homes.account(Path.home(), "account-one"))
+
+
+@pytest.mark.parametrize(
+    "before",
+    [None, '{"theme":"mine","permissions":{"deny":["mine"],"defaultMode":"default"}}'],
+)
+def test_only_the_named_account_gets_the_guards_and_instructions(
+    workspace: tuple,
+    before: str | None,
+) -> None:
+    dotfiles, declared, roots, source = workspace
+    account = _named(workspace)
+    home = account.directory
+    personal = home / "commands/note.md"
+    personal.parent.mkdir()
+    personal.write_bytes(b"keep")
+    settings = home / "settings.json"
+    if before is not None:
+        settings.write_bytes(before.encode())
+    original = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.preview_mode(dotfiles, [account], hook_source=source)
+    assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == original
+    source.evidence()
+    sync.preview_mode(dotfiles, [account], hook_source=source)
+    assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == original
+    for _ in range(2):
+        sync.sync_mode(dotfiles, True, [account], override=True, hook_source=source)
+        actual = json.loads(settings.read_bytes())
+        assert actual.pop("hooks")
+        assert actual == (
+            {
+                "theme": "mine",
+                "permissions": {
+                    "deny": ["mine", "Bash(npm:*)"],
+                    "defaultMode": "default",
+                },
+            }
+            if before
+            else {"permissions": {"deny": ["Bash(npm:*)"], "defaultMode": "auto"}}
+        )
+        assert roots.link(account.key).resolve(strict=True).is_file()
+        assert str(roots.link(account.key)) in settings.read_text(encoding="utf-8")
+        assert not declared.directory.exists()
+        assert (
+            personal.read_bytes() == b"keep"
+            and not (home / "commands/strict.md").exists()
+        )
+        assert (home / "docs/agents/example.md").read_bytes() == b"guide"
+        assert (home / "AGENTS.md").is_file() and (home / "CLAUDE.md").is_file()
+        backup = home / "settings.json.before-guards"
+        assert (
+            (backup.read_bytes() == before.encode()) if before else not backup.exists()
+        )
+
+
+@pytest.mark.parametrize(
+    "why", ["Windows", "unavailable", "own", "link", "bad settings"]
+)
+def test_an_unguarded_account_stops_every_home_before_sync(
+    workspace: tuple, why: str
+) -> None:
+    dotfiles, declared, _, source = workspace
+    account = _named(workspace)
+    home = account.directory
+    if why == "unavailable":
+        source.available = False
+    if why == "own":
+        (home / "AGENTS.md").write_bytes(b"my instructions")
+    if why == "link":
+        (home / "settings.json").symlink_to(dotfiles / "ROOT_AGENTS.md")
+    if why == "bad settings":
+        (home / "settings.json").write_bytes(b"{")
+    before = {p: p.read_bytes() for p in home.iterdir()}
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(
+            dotfiles,
+            True,
+            [declared, account],
+            hook_source=source,
+            system="Windows" if why == "Windows" else "Darwin",
+        )
+    assert not declared.directory.exists()
+    assert {p: p.read_bytes() for p in home.iterdir()} == before
+
+
 def test_a_new_codex_home_needs_no_script_fragment(
     codex_workspace: tuple,
 ) -> None:

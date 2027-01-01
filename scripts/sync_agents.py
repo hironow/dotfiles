@@ -53,6 +53,7 @@ import agent_hook_sync as hook_sync
 import agent_hook_windows as homesync
 import agent_hook_wiring as hook_wiring
 import codex_shells
+from account_home_policy import unguarded, with_guards
 from agent_hook_plan import settings_value
 from agent_hook_retirement import Answer, ScriptRetirement, read_answer
 from agent_hook_retirement_facts import Registered
@@ -191,6 +192,7 @@ class AgentTarget:
     receives_hooks: bool = False
     receives_codex_hooks: bool = False
     distributed_scripts: frozenset[str] = frozenset()
+    own_link: Path | None = None
 
     def get_sync_directories(self) -> list[str]:
         """Return directories to sync for this agent."""
@@ -259,6 +261,16 @@ def _targets() -> list[AgentTarget]:
 AGENTS: list[AgentTarget] = _targets()
 
 
+def account_home(home: agent_homes.Home) -> AgentTarget:
+    return replace(
+        _claude_settings(f"Claude({home.key})"),
+        directory=Path.home() / home.folder,
+        key=home.key,
+        sync_directories=[],
+        own_link=hook_wiring.Roots.from_env(os.environ).link(home.key),
+    )
+
+
 # Short and long aliases for selecting targets from the CLI.
 # Short aliases mirror the convention used by other recipes
 # (`just skills env=...`, `just clean-work-env <target>`).
@@ -303,26 +315,24 @@ def _resolve_targets(args: list[str]) -> list[str]:
     if not tokens:
         return list(_DEFAULT_TARGETS)
 
-    if any(t == "all" for t in tokens):
-        return [a.key for a in AGENTS]
-
-    resolved: list[str] = []
-    seen: set[str] = set()
+    groups = {token: [key] for token, key in _TARGET_ALIASES.items()}
+    groups["all"] = [a.key for a in AGENTS]
+    groups |= {t: [t] for t in tokens if t.startswith(agent_homes.ACCOUNT_KEY)}
+    resolved: dict[str, None] = {}
     for token in tokens:
-        if token not in _TARGET_ALIASES:
-            known = ", ".join(sorted(set(_TARGET_ALIASES.keys()) | {"all"}))
+        if token not in groups:
+            known = ", ".join([*sorted({*_TARGET_ALIASES, "all"}), "account-<name>"])
             raise ValueError(f"unknown target '{token}'. Known: {known}")
-        key = _TARGET_ALIASES[token]
-        if key not in seen:
-            resolved.append(key)
-            seen.add(key)
-    return resolved
+        resolved |= dict.fromkeys(groups[token])
+    return list(resolved)
 
 
-def _select_agents(keys: list[str]) -> list[AgentTarget]:
+def _select_agents(
+    keys: list[str], agents: Sequence[AgentTarget] | None = None
+) -> list[AgentTarget]:
     """Filter AGENTS by selected keys, preserving AGENTS order."""
     key_set = set(keys)
-    return [a for a in AGENTS if a.key in key_set]
+    return [a for a in (AGENTS if agents is None else agents) if a.key in key_set]
 
 
 MANIFEST_FILE = ".sync-manifest.json"
@@ -435,7 +445,7 @@ def _get_directory_items(
     child item (e.g. commands/strict.md, agents/reviewer) individually. This preserves unmanaged items in the target.
     """
     sources: list[_SyncItem] = []
-    for dir_name in directories or SYNC_DIRECTORIES:
+    for dir_name in SYNC_DIRECTORIES if directories is None else directories:
         dir_path = dotfiles_dir / dir_name
         if not dir_path.is_dir():
             continue
@@ -966,7 +976,7 @@ def _is_managed_hook_block(
         if _runs_agent_hook_release(hook, codex=agent.receives_codex_hooks):
             return True
         command = hook.get("command", "").replace("\\", "/")
-        if marker not in command:
+        if agent.own_link is not None or marker not in command:
             return False
         prefix, _, suffix = command.partition(marker)
         if prefix[-1:] in {'"', "'"}:
@@ -1023,6 +1033,8 @@ def merge_hook_values(
     target: dict,
     desired: dict[str, list[dict]],
     managed: dict[str, set[int]],
+    *,
+    keep_scripts: bool = False,
 ) -> tuple[dict, bool]:
     """Compute a hook merge from values, including prior ownership decisions."""
     target = deepcopy(target)
@@ -1034,7 +1046,7 @@ def merge_hook_values(
             block
             for index, block in enumerate(existing)
             if index not in managed.get(event, set())
-            and not _is_retired_hook_block(block)
+            and (keep_scripts or not _is_retired_hook_block(block))
         ]
         new_list = kept + deepcopy(desired.get(event, []))
         if new_list != existing:
@@ -1090,6 +1102,8 @@ def validate_hook_layers(
 def _third_party_hooks(agent: AgentTarget) -> frozenset[str]:
     """The hook files in the agent's hooks dir that a third-party installer
     owns (_is_third_party_hook), relative to that dir."""
+    if agent.own_link is not None:
+        return frozenset()
     hooks_dir = agent.directory / "hooks"
     return frozenset(
         path.relative_to(hooks_dir).as_posix()
@@ -1126,7 +1140,7 @@ def _with_scripts(dotfiles_dir: Path, agents: list[AgentTarget]) -> list[AgentTa
 
 def hook_scripts(agent: AgentTarget) -> list[Path]:
     folder = agent.directory / "hooks"
-    if not folder.is_dir():
+    if agent.own_link is not None or not folder.is_dir():
         return []
     return sorted(
         path
@@ -1196,11 +1210,18 @@ def hook_home(
                 event: {i for i, b in enumerate(blocks) if owned(b)}
                 for event, blocks in settings.get("hooks", {}).items()
             }
-            return merge_hook_values(settings, desired.get("hooks", {}), managed)[0]
+            return merge_hook_values(
+                settings,
+                desired.get("hooks", {}),
+                managed,
+                keep_scripts=agent.own_link is not None,
+            )[0]
 
         def shared_merge(settings: dict, state: dict) -> tuple[dict, dict]:
             if shared is None:
                 return deepcopy(settings), deepcopy(state)
+            if agent.own_link is not None:
+                return with_guards(settings, shared), state
             merged, next_state, _, _ = merge_settings_values(settings, shared, state)
             return merged, next_state
 
@@ -1213,6 +1234,8 @@ def hook_home(
             )
 
         def retired_from(settings: dict) -> bool:
+            if agent.own_link is not None:
+                return False
             return any(
                 isinstance(block, dict) and _is_retired_hook_block(block)
                 for blocks in settings.get("hooks", {}).values()
@@ -1698,7 +1721,8 @@ def _plan_agents(
             ),
         ]
         _plan_removals(plan, candidates, changes, override)
-        plan.deletions.extend(_detect_managed_dir_orphans(agent, additional))
+        if agent.own_link is None:
+            plan.deletions.extend(_detect_managed_dir_orphans(agent, additional))
         plans.append(plan)
     return plans
 
@@ -1722,7 +1746,10 @@ def _items_for(
     # Additional sources (filtered by agent's sync_directories if customized)
     for item in additional_sources:
         # Skip items outside this agent's custom sync directories
-        if agent.sync_directories is not None:
+        if agent.own_link is not None:
+            if item.is_directory or not _is_spoke(item.relative_path):
+                continue
+        elif agent.sync_directories is not None:
             item_dir = item.relative_path.split("/")[0]
             if item_dir not in agent.sync_directories:
                 continue
@@ -1976,7 +2003,7 @@ def _places_not_plain(
                 except ValueError as exc:
                     found[path] = str(exc)
         others = [] if import_only else ["docs/agents"]
-        if not import_only and _wired([agent]):
+        if not import_only and _wired([agent]) and agent.own_link is None:
             others.append("hooks")
         for folder in [*synced, *others]:
             if blocked := _way_down(home, home / folder):
@@ -2007,6 +2034,10 @@ def _places_not_plain(
         if agent.receives_hooks:  # sync reads it into the home's settings.json
             local = home / MACHINE_LOCAL_SETTINGS
             found |= _not_plain(home, local, dotfiles_dir / BASE_FILE)
+    if not found and not import_only:
+        for agent in homes:
+            if agent.own_link is not None:
+                found |= _account_conflicts(dotfiles_dir, agent, given)
     if found:
         return found
     # What the import brings is known only when all of it is plain
@@ -2074,6 +2105,73 @@ def _places_not_plain(
     for agent in [] if import_only else homes:
         found |= _items_not_plain(dotfiles_dir, agent, list(brought.values()))
     return found
+
+
+def _registered_account(agent: AgentTarget) -> bool:
+    return any(
+        handler["command"] == str(agent.own_link)
+        for groups in _read_registered(agent).groups.values()
+        for group in groups
+        for handler in group["hooks"]
+    )
+
+
+def _account_conflicts(
+    root: Path, agent: AgentTarget, given: list[_SyncItem]
+) -> dict[Path, str]:
+    home = agent.directory
+    try:
+        agent_homes.account(Path.home(), agent.key)
+        registered = _registered_account(agent)
+    except (OSError, ValueError) as error:
+        return {home: str(error)}
+    if registered:
+        return {}
+    files = [home / item.relative_path for item in _items_for(root, agent, given)]
+    files.append(home / "settings.json.before-guards")
+    return {
+        path: "already belongs to the account"
+        for path in files
+        if os.path.lexists(path)
+    }
+
+
+def _guard_accounts(
+    agents: list[AgentTarget], session: hook_sync.HookSession | None, *, preview: bool
+) -> None:
+    accounts = [agent for agent in agents if agent.own_link is not None]
+    for agent in accounts:
+        plan = session.plans.get(agent.key) if session is not None else None
+        reason = (
+            unguarded(plan.action, plan.reason) if plan else "missing registration plan"
+        )
+        if reason:
+            raise hook_sync.SyncStopped(f"{agent.key}: {reason}")
+    if preview or session is None:
+        return
+    for agent in accounts:
+        settings = _registration_path(agent)
+        if settings.exists() and not _registered_account(agent):
+            backup = settings.with_name("settings.json.before-guards")
+            with os.fdopen(
+                os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+            ) as stream:
+                stream.write(settings.read_bytes())
+        result = session.apply_home(agent.key)
+        if (
+            result.status != "committed"
+            or not _registered_account(agent)
+            or not (agent.own_link and agent.own_link.is_file())
+        ):
+            raise hook_sync.SyncStopped(
+                f"{agent.key}: registration failed. {result.message}"
+            )
+
+
+def _check_account_platform(agents: list[AgentTarget], system: str) -> None:
+    if system == "Windows" and any(a.own_link is not None for a in agents):
+        print("Account homes are not supported on native Windows.")
+        sys.exit(1)
 
 
 def _items_not_plain(
@@ -2580,6 +2678,7 @@ def preview_mode(
     """Preview existing releases and fresh settings; never take switch.lock."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
+    _check_account_platform(agents, system)
     _stop_unless_plain(dotfiles_dir, agents, override=override)
     agents = _with_scripts(dotfiles_dir, agents)
     wired = _wired(agents)
@@ -2588,6 +2687,7 @@ def preview_mode(
         return
 
     def preview(session: hook_sync.HookSession) -> None:
+        _guard_accounts(agents, session, preview=True)
         reason = session.release_reason or "verification unknown until sync"
         print(f"agent-hook preview: {reason}")
         _preview_files(
@@ -2711,6 +2811,7 @@ def sync_mode(
     """Hold the common lock from recovery through the manifest and Codex steps."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
+    _check_account_platform(agents, system)
     if not (dotfiles_dir / BASE_FILE).exists():
         print(f"❌ Error: Base file not found: {dotfiles_dir / BASE_FILE}")
         sys.exit(1)
@@ -2809,6 +2910,7 @@ def _sync_mode_files(
 
     manifest = _load_manifest(dotfiles_dir)
 
+    _guard_accounts(agents, hook_session, preview=False)
     # Phase 1: Import from selected import sources into dotfiles
     import_sources = [a for a in agents if a.is_import_source]
     has_imports = False
@@ -2880,7 +2982,11 @@ def _sync_mode_files(
 
         for path in _merged_files(plan.agent):
             _stop_if_changed(plan.agent.directory, path)
-        if hook_session is not None and plan.agent.key in hook_session.plans:
+        if (
+            plan.agent.own_link is None
+            and hook_session is not None
+            and plan.agent.key in hook_session.plans
+        ):
             # A home that stops keeps its state; the other homes go on, and
             # the run exits 1 after the manifest and the Codex steps.
             result = hook_session.apply_home(plan.agent.key)
@@ -3169,7 +3275,7 @@ def main() -> None:
         nargs="*",
         help=(
             "Targets to sync. Aliases: p=claude, a=work-a, g=gemini, "
-            "x=codex. Special: 'all'. "
+            "x=codex. Select account-<name> explicitly. 'all' excludes accounts. "
             "Default: claude (only ~/.claude is touched)."
         ),
     )
@@ -3178,11 +3284,16 @@ def main() -> None:
 
     try:
         keys = _resolve_targets(args.targets)
-    except ValueError as e:
+        accounts = [
+            account_home(agent_homes.account(Path.home(), key))
+            for key in keys
+            if key.startswith(agent_homes.ACCOUNT_KEY)
+        ]
+    except (OSError, ValueError) as e:
         print(f"❌ Error: {e}")
         sys.exit(2)
 
-    selected = _select_agents(keys)
+    selected = _select_agents(keys, [*AGENTS, *accounts])
 
     if args.import_only:
         import_only_mode(args.dotfiles, agents=selected, preview=args.preview)
