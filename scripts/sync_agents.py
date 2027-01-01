@@ -33,6 +33,7 @@ import re
 import shutil
 import stat
 import sys
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
@@ -668,13 +669,25 @@ def _detect_managed_dir_orphans(
     """
     prefix = "docs/agents/"
     expected = {
-        item.relative_path[len(prefix) :].split("/", 1)[0].casefold()
+        item.relative_path[len(prefix) :].split("/", 1)[0]
         for item in additional_sources
         if item.relative_path.startswith(prefix)
     }
     target_dir = agent.directory / prefix
     if not target_dir.is_dir():
         return []
+    children = sorted(target_dir.iterdir(), key=lambda p: p.name)
+    folded = {name.casefold() for name in expected}
+    # A name missing from the listing can still reach a guide on this disk.
+    # Once its case variant accounts for it, keep no other hard link for it.
+    aliases = []
+    for name in expected.difference(child.name for child in children):
+        path = target_dir / name
+        if path.exists() and not any(
+            child.name.casefold() == name.casefold() and child.samefile(path)
+            for child in children
+        ):
+            aliases.append(path)
     return [
         _DeleteAction(
             target=child,
@@ -682,8 +695,14 @@ def _detect_managed_dir_orphans(
             is_directory=child.is_dir() and not child.is_symlink(),
             reason="orphan",
         )
-        for child in sorted(target_dir.iterdir(), key=lambda p: p.name)
-        if not child.name.startswith(".") and child.name.casefold() not in expected
+        for child in children
+        if not child.name.startswith(".")
+        and child.name.casefold() not in folded
+        and not any(
+            _canonical_name(child.name) == _canonical_name(alias.name)
+            and child.samefile(alias)
+            for alias in aliases
+        )
     ]
 
 
@@ -1731,19 +1750,31 @@ def _destinations(items: list[_SyncItem]) -> list[tuple[str, Path]]:
     return names
 
 
+def _canonical_name(name: str) -> str:
+    """Canonical caseless matching, without changing the name used on disk."""
+    decomposed = unicodedata.normalize("NFD", name)
+    return unicodedata.normalize("NFD", decomposed.casefold())
+
+
 def _name_conflicts(
     distributed: list[tuple[str, Path]], local: list[tuple[str, Path]]
 ) -> dict[Path, str]:
     conflicts: dict[Path, str] = {}
-    seen: dict[str, tuple[str, Path]] = {}
-    for name, path in distributed:
-        previous, source = seen.setdefault(name.casefold(), (name, path))
-        if previous != name or source != path:
-            conflicts[path] = f"also distributed by {source} to {previous}"
-    for name, path in local:
-        previous, source = seen.setdefault(name.casefold(), (name, path))
-        if previous != name:
-            conflicts[path] = f"{name} differs only in case from {previous} at {source}"
+    # Decomposition can reorder combining marks before case folding.
+    # Keep the original comparison as well.
+    for key in (str.casefold, _canonical_name):
+        seen: dict[str, tuple[str, Path]] = {}
+        for name, path in distributed:
+            previous, source = seen.setdefault(key(name), (name, path))
+            if previous != name or source != path:
+                conflicts[path] = f"also distributed by {source} to {previous}"
+        for name, path in local:
+            previous, source = seen.setdefault(key(name), (name, path))
+            if previous != name:
+                conflicts[path] = (
+                    f"{name} differs only in case or Unicode normalization "
+                    f"from {previous} at {source}"
+                )
     return conflicts
 
 

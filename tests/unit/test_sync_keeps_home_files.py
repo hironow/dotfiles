@@ -73,13 +73,24 @@ def run(
     return main
 
 
-@pytest.mark.parametrize("folder", ["extra", "Extra"])
+@pytest.mark.parametrize(
+    ("source", "folder"),
+    [
+        ("extra", "extra"),
+        ("extra", "Extra"),
+        ("α\u0345\u0301", "αΙ\u0301"),
+    ],
+)
 def test_second_sync_keeps_the_parent_of_a_nested_guide(
-    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str], folder: str
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    source: str,
+    folder: str,
 ) -> None:
-    _write(dotfiles / "ROOT_AGENTS_docs_agents_extra_guide.md", "guide")
+    _write(dotfiles / f"ROOT_AGENTS_docs_agents_{source}_guide.md", "guide")
     run("--yes", "g")
-    extra = gemini.directory / "docs/agents/extra"
+    extra = gemini.directory / "docs/agents" / source
     held = extra.with_name(folder)
     if folder != extra.name:
         extra.rename(held)
@@ -89,6 +100,57 @@ def test_second_sync_keeps_the_parent_of_a_nested_guide(
 
     assert (extra / "guide.md").read_bytes() == b"guide"
     assert (held / "memo.md").read_bytes() == b"mine"
+
+
+def test_a_retired_guide_is_removed_even_when_linked_to_a_current_guide(
+    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str]
+) -> None:
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_guide.md", "new")
+    guides = gemini.directory / "docs/agents"
+    old = guides / "old.md"
+    old.hardlink_to(_write(guides / "Guide.md", "old"))
+
+    run("--yes", "g")
+
+    assert not old.exists()
+    assert (guides / "guide.md").read_bytes() == b"new"
+
+
+def test_a_guide_with_a_case_variant_keeps_no_retired_link_under_another_spelling(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+) -> None:
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_Aガ.md", "new")
+    guides = gemini.directory / "docs/agents"
+    current = _write(guides / "aガ.md", "old")
+    retired = guides / "aカ\u3099.md"
+    separate = not retired.exists()
+    if separate:
+        retired.hardlink_to(current)
+
+    run("--yes", "g")
+
+    assert (guides / "Aガ.md").read_bytes() == b"new"
+    assert retired.exists() == (not separate)
+
+
+def test_a_guide_changes_spelling_without_losing_its_parent_or_leaving_two_guides(
+    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str]
+) -> None:
+    old = _write(dotfiles / "ROOT_AGENTS_docs_agents_カ\u3099_note.md", "old")
+    run("--yes", "g")
+    old.unlink()
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_ガ_note.md", "new")
+    guides = gemini.directory / "docs/agents"
+    current = guides / "ガ"
+    memo = _write(current / "memo.md", "mine")
+
+    run("--yes", "g")
+
+    assert memo.read_bytes() == b"mine"
+    assert (current / "note.md").read_bytes() == b"new"
+    assert len(list(guides.glob("*/note.md"))) == 1
 
 
 @pytest.fixture()
@@ -855,6 +917,34 @@ def test_a_retired_name_in_another_case_stops_before_sync(
     assert stopped.value.code == 1
     out = capsys.readouterr().out
     assert str(held) in out and "agents/retired.md" in out
+    assert _snapshot(dotfiles.parent) == before
+
+
+@pytest.mark.parametrize("mode", ["--yes", "--preview", "--override"])
+@pytest.mark.parametrize(
+    ("retired", "local"),
+    [("ガ.md", "カ\u3099.md"), ("α\u0345\u0301.md", "αΙ\u0301.md")],
+)
+def test_a_retired_name_in_another_unicode_form_stops_before_sync(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    retired: str,
+    local: str,
+) -> None:
+    manifest = {"version": 1, "items": {"agents": [retired]}}
+    _write(dotfiles / sync.MANIFEST_FILE, json.dumps(manifest))
+    held = _write(gemini.directory / "agents" / local, "mine")
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit) as stopped:
+        run(mode, "g")
+
+    assert stopped.value.code == 1
+    out = capsys.readouterr().out
+    assert str(held) in out and f"agents/{retired}" in out
     assert _snapshot(dotfiles.parent) == before
 
 
