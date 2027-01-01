@@ -828,7 +828,11 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     _stop_if_changed(agent.directory, action.target, action.source)
     if action.render:
         text = action.source.read_text(encoding="utf-8")
-        _put_text(action.target, _render_for_agent(text, agent))
+        rendered = _render_for_agent(text, agent)
+        if agent.own_link is None:
+            _put_text(action.target, rendered)
+        else:
+            _give_instruction(agent.directory, action, rendered)
     elif action.files is not None:
         action.target.mkdir(parents=True, exist_ok=True)
         for name, source in action.files.items():
@@ -1065,6 +1069,8 @@ def merge_hook_values(
 def _settings_layer_paths(
     dotfiles_dir: Path, agent: AgentTarget, system: str
 ) -> list[Path]:
+    if agent.own_link is not None:
+        return [dotfiles_dir / SHARED_SETTINGS_FRAGMENT]
     os_name = OS_SETTINGS_OVERLAYS.get(system)
     return [
         dotfiles_dir / SHARED_SETTINGS_FRAGMENT,
@@ -1984,6 +1990,12 @@ def _places_not_plain(
     for agent in agents:
         home = agent.directory
         try:
+            resolved = home.resolve()
+            if agent.own_link is None and resolved.is_relative_to(
+                (Path.home() / agent_homes.ACCOUNTS).resolve()
+            ):
+                found[home] = "select the account explicitly"
+                continue
             kind = _kind(home.resolve(strict=True))
         except (OSError, RuntimeError):
             kind = _kind(home)  # nothing, or a link that leads nowhere
@@ -2031,7 +2043,7 @@ def _places_not_plain(
             found |= _not_plain(home, path, dotfiles_dir / BASE_FILE)
             if _kind(path) == FILE:
                 found |= _not_writable(path)
-        if agent.receives_hooks:  # sync reads it into the home's settings.json
+        if agent.receives_hooks and agent.own_link is None:
             local = home / MACHINE_LOCAL_SETTINGS
             found |= _not_plain(home, local, dotfiles_dir / BASE_FILE)
     if not found and not import_only:
@@ -2116,6 +2128,37 @@ def _registered_account(agent: AgentTarget) -> bool:
     )
 
 
+INSTRUCTIONS = ".sync-instructions.json"
+
+
+def _given_instructions(home: Path) -> dict[str, str]:
+    path = home / INSTRUCTIONS
+    if not os.path.lexists(path):
+        return {}
+    if _kind(path) != FILE:
+        raise ValueError(f"{path}: expected a regular file")
+    given = json.loads(path.read_bytes())
+    if not isinstance(given, dict) or not all(
+        isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+        for value in given.values()
+    ):
+        raise ValueError(f"{path}: invalid instruction history")
+    return given
+
+
+def _give_instruction(home: Path, action: _SyncAction, text: str) -> None:
+    previous = _given_instructions(home)
+    if action.target.exists() and previous.get(action.relative_path) != _digest(
+        action.target
+    ):
+        raise ValueError(f"{action.target}: edited since the last sync")
+    _put_text(action.target, text)
+    previous[action.relative_path] = hashlib.sha256(text.encode()).hexdigest()
+    _put_text(
+        home / INSTRUCTIONS, json.dumps(previous, indent=2, sort_keys=True) + "\n"
+    )
+
+
 def _account_conflicts(
     root: Path, agent: AgentTarget, given: list[_SyncItem]
 ) -> dict[Path, str]:
@@ -2123,17 +2166,18 @@ def _account_conflicts(
     try:
         agent_homes.account(Path.home(), agent.key)
         registered = _registered_account(agent)
+        previous = _given_instructions(home)
     except (OSError, ValueError) as error:
         return {home: str(error)}
-    if registered:
-        return {}
-    files = [home / item.relative_path for item in _items_for(root, agent, given)]
-    files.append(home / "settings.json.before-guards")
-    return {
-        path: "already belongs to the account"
-        for path in files
-        if os.path.lexists(path)
-    }
+    found = {}
+    for item in _items_for(root, agent, given):
+        path = home / item.relative_path
+        if path.exists() and previous.get(item.relative_path) != _digest(path):
+            found[path] = "already belongs to the account"
+    backup = home / "settings.json.before-guards"
+    if not registered and os.path.lexists(backup):
+        found[backup] = "already belongs to the account"
+    return found
 
 
 def _guard_accounts(

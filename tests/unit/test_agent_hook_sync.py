@@ -1983,6 +1983,46 @@ def test_an_unguarded_account_stops_every_home_before_sync(
     assert {p: p.read_bytes() for p in home.iterdir()} == before
 
 
+def test_a_declared_link_does_not_select_an_account(workspace: tuple) -> None:
+    dotfiles, declared, _, source = workspace
+    account = _named(workspace)
+    declared.directory.symlink_to(account.directory, target_is_directory=True)
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [declared], hook_source=source)
+    assert not list(account.directory.iterdir())
+
+
+def test_an_account_cannot_replace_shared_denials_with_local_ones(
+    workspace: tuple,
+) -> None:
+    dotfiles, _, _, source = workspace
+    account = _named(workspace)
+    local = account.directory / sync.MACHINE_LOCAL_SETTINGS
+    local.write_bytes(b'{"settings":{"permissions":{"deny":["other"]}}}')
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    actual = json.loads((account.directory / "settings.json").read_bytes())
+    assert "Bash(npm:*)" in actual["permissions"]["deny"]
+
+
+@pytest.mark.parametrize("name", ["example", "later"])
+def test_account_instructions_still_belong_to_their_author(
+    workspace: tuple, name: str
+) -> None:
+    dotfiles, declared, _, source = workspace
+    account = _named(workspace)
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    (dotfiles / "ROOT_AGENTS_docs_agents_example.md").write_bytes(b"updated")
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    folder = account.directory / "docs/agents"
+    assert (folder / "example.md").read_bytes() == b"updated"
+    (folder / f"{name}.md").write_bytes(b"personal edit")
+    (dotfiles / f"ROOT_AGENTS_docs_agents_{name}.md").write_bytes(b"new guide")
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [declared, account], hook_source=source)
+    assert not declared.directory.exists()
+    assert (folder / f"{name}.md").read_bytes() == b"personal edit"
+
+
 def test_a_new_codex_home_needs_no_script_fragment(
     codex_workspace: tuple,
 ) -> None:
