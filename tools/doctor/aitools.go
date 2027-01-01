@@ -29,7 +29,7 @@ func (d *doctor) aiTools() aitools.Facts {
 	rtk, headroom := d.copies("rtk"), d.copies("headroom")
 	store := filepath.Join(d.home, skills.Store)
 	facts := aitools.Facts{
-		Host: d.host, Env: d.environ, Rtk: rtk, Headroom: headroom,
+		Host: d.host, Home: d.home, Env: d.environ, Rtk: rtk, Headroom: headroom,
 		RtkHelp:           d.ask(rtk.First(), "--help"),
 		RtkTelemetry:      d.ask(rtk.First(), "telemetry", "status"),
 		HeadroomTelemetry: d.ask(headroom.First(), "telemetry", "--json"),

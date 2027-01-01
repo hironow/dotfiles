@@ -99,10 +99,14 @@ func TestEachPlaceThatIsReadReachesItsLine(t *testing.T) {
 		}, "is a symlink to " + filepath.FromSlash("/old/config.toml")},
 		"a copy that nobody may start": {func(r *rig) { r.environ[len(r.environ)-1] = "PATH=/usr" }, "WARN rtk - not on PATH"},
 		"another home of Pi":           {func(r *rig) { r.environ = append(r.environ, "PI_CODING_AGENT_DIR=/pi") }, "WARN pi-extensions - missing"},
+		"the default Codex home set explicitly": {func(r *rig) {
+			r.environ = append(r.environ, "CODEX_HOME=/home/x/.codex")
+			r.files.Put("/home/x/.codex/config.toml", "# --- Headroom init provider ---")
+		}, "headroom unwrap codex, then just sync-agents all"},
 		"another home of Codex": {func(r *rig) {
 			r.environ = append(r.environ, "CODEX_HOME=/codex")
 			r.files.Put("/codex/hooks.json", "headroom-init-codex")
-		}, "WARN headroom-routing - headroom init/wrap routes ~/.codex"},
+		}, "WARN headroom-routing - headroom init/wrap routes /codex"},
 		"a second Claude home":        {func(r *rig) { r.files.Put("/home/x/.claude-work/settings.json", "{}") }, "WARN claude-rtk-hook - missing in ~/.claude-work"},
 		"no declaration of the homes": {func(r *rig) { r.root = "/other" }, "WARN claude-homes - no Claude home was checked: "},
 		"a declaration nobody can read": {

@@ -2,6 +2,7 @@ package aitools
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -91,14 +92,14 @@ func rtkHook(claude []settings) []machine.Finding {
 	var unhooked []string
 	for _, home := range claude {
 		if !slices.ContainsFunc(home.hooks, hook.runsRtk) {
-			unhooked = append(unhooked, "~/"+home.folder)
+			unhooked = append(unhooked, home.folder)
 		}
 	}
 	switch {
 	case len(claude) == 0:
 		return one(report.Info, name, "this machine has no Claude home whose settings can be read")
 	case len(unhooked) > 0:
-		return one(report.Warn, name, "missing in "+strings.Join(unhooked, ", ")+": just sync-agents")
+		return one(report.Warn, name, "missing in ~/"+strings.Join(unhooked, ", ~/")+": "+syncFor(unhooked...))
 	}
 	return one(report.OK, name, fmt.Sprintf("in %d Claude home(s)", len(claude)))
 }
@@ -124,30 +125,63 @@ func routesCodex(file Text) bool {
 // (docs/runbook/jev-launchers.md).
 func (f Facts) headroomRouting(claude []settings) []machine.Finding {
 	const name = "headroom-routing"
+	codex := homes.CodexHome(f.Env, f.Home)
+	standard := path.Join(f.Home, ".codex")
+	if path.Clean(codex) == standard ||
+		f.Host.OS == machine.Windows && strings.EqualFold(windowsPath(codex), windowsPath(standard)) {
+		codex = "~/.codex"
+	}
 	var findings []machine.Finding
+	var codexHooks, codexConfig bool
 	for i, file := range f.CodexFiles {
 		if file.Problem != "" {
-			findings = append(findings, one(report.Warn, name, "cannot read ~/.codex/"+CodexFiles()[i]+": "+file.Problem)...)
+			findings = append(findings, one(report.Warn, name, "cannot read "+codex+"/"+CodexFiles()[i]+": "+file.Problem)...)
+		} else if routesCodex(file) {
+			switch CodexFiles()[i] {
+			case "hooks.json":
+				codexHooks = true
+			case "config.toml":
+				codexConfig = true
+			}
 		}
 	}
-	var where, fixes []string
+	var where, fixes, synced []string
 	for _, home := range claude {
-		if home.routesClaude() {
-			where = append(where, "~/"+home.folder)
+		if !home.routesClaude() {
+			continue
+		}
+		where = append(where, "~/"+home.folder)
+		synced = append(synced, home.folder)
+		if home.folder == ".claude" {
+			fixes = append(fixes, "headroom unwrap claude")
+		} else {
+			fixes = append(fixes, "remove only Headroom's headroom-init-claude hooks and proxy URL (env.ANTHROPIC_BASE_URL) from ~/"+
+				home.folder+"/settings.json and its proxy URL from ~/"+home.folder+
+				"/settings.sync-local.json if present (headroom unwrap claude reaches ~/.claude only)")
 		}
 	}
-	if where != nil {
-		fixes = append(fixes, "headroom unwrap claude")
+	if codexHooks || codexConfig {
+		where = append(where, codex)
+		if codex == "~/.codex" {
+			synced = append(synced, ".codex")
+		}
 	}
-	if slices.ContainsFunc(f.CodexFiles, routesCodex) {
-		where = append(where, "~/.codex")
+	if codexConfig {
 		fixes = append(fixes, "headroom unwrap codex")
+	}
+	if codexHooks {
+		fixes = append(fixes, "take the hook whose command holds headroom-init-codex out of "+codex+"/hooks.json"+
+			" (headroom unwrap codex reaches config.toml only)")
 	}
 	switch {
 	case where != nil:
+		advice := strings.Join(fixes, " and ")
+		if len(synced) > 0 {
+			advice += ", then " + syncFor(synced...)
+		}
 		return append(findings, one(report.Warn, name, "headroom init/wrap routes "+strings.Join(where, ", ")+
 			" through a local proxy, so plain claude/codex fail while it is down (and Claude loses Remote Control): "+
-			strings.Join(fixes, " and ")+", then just sync-agents")...)
+			advice)...)
 	case findings != nil:
 		return findings
 	}

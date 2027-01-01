@@ -481,7 +481,12 @@ func TestEveryClaudeHomeRunsTheRtkHook(t *testing.T) {
 			f.Env = nil
 		}, "WARN telemetry - this shell lacks RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (mise env); " +
 			"~/.claude-work lacks RTK_TELEMETRY_DISABLED=1, HEADROOM_BEACON=off, DO_NOT_TRACK=1 (just sync-agents all)\n" +
-			"WARN claude-rtk-hook - missing in ~/.claude-work, ~/.claude-x: just sync-agents"},
+			"WARN claude-rtk-hook - missing in ~/.claude-work, ~/.claude-x: just sync-agents all"},
+		"only ~/.claude without, beside a second home that has it": {func(f *aitools.Facts) {
+			f.ClaudeHomes[0].Settings = settings("", "{}")
+			f.ClaudeHomes = append(f.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work", Settings: settings("", "")})
+		}, "OK   telemetry - off switches set in this shell and 2 Claude home(s)\n" +
+			"WARN claude-rtk-hook - missing in ~/.claude: just sync-agents"},
 		"no home": {
 			func(f *aitools.Facts) { f.ClaudeHomes = nil },
 			"OK   telemetry - off switches set in this shell\nINFO claude-rtk-hook - this machine has no Claude home whose settings can be read",
@@ -514,8 +519,21 @@ func TestOnlyJccGoesThroughHeadroom(t *testing.T) {
 			f.ClaudeHomes[0].Settings = settings(`{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off", "DO_NOT_TRACK": 1, "ANTHROPIC_BASE_URL": "`+url+`"}`, "")
 		}
 	}
+	// What a Claude home that headroom unwrap does not reach is told to remove.
+	byHand := func(folder string) string {
+		return "remove only Headroom's headroom-init-claude hooks and proxy URL (env.ANTHROPIC_BASE_URL) from ~/" +
+			folder + "/settings.json and its proxy URL from ~/" + folder +
+			"/settings.sync-local.json if present (headroom unwrap claude reaches ~/.claude only)"
+	}
 	const claude = "WARN headroom-routing - headroom init/wrap routes ~/.claude" + why + "headroom unwrap claude, then just sync-agents"
-	const codex = "WARN headroom-routing - headroom init/wrap routes ~/.codex" + why + "headroom unwrap codex, then just sync-agents"
+	const codex = "WARN headroom-routing - headroom init/wrap routes ~/.codex" + why + "headroom unwrap codex, then just sync-agents all"
+	// `headroom unwrap codex` rewrites ~/.codex/config.toml and nothing else, so
+	// the hook that `headroom init codex` wrote into hooks.json stays behind and
+	// the next doctor says the same again (headroom 0.46.0, #904).
+	const codexByHand = "take the hook whose command holds headroom-init-codex out of ~/.codex/hooks.json" +
+		" (headroom unwrap codex reaches config.toml only)"
+	const codexHooks = "WARN headroom-routing - headroom init/wrap routes ~/.codex" + why +
+		codexByHand + ", then just sync-agents all"
 	wantChanges(t, map[string]change{
 		"an address of this machine": {address("http://127.0.0.1:8787"), claude},
 		"its name":                   {address("http://localhost:8787"), claude},
@@ -523,14 +541,42 @@ func TestOnlyJccGoesThroughHeadroom(t *testing.T) {
 		"the mark of headroom init": {func(f *aitools.Facts) {
 			f.ClaudeHomes[0].Settings = settings("", `{"PreToolUse": [{"hooks": [`+rtkHook+`]}], "SessionStart": [{"hooks": [{"command": "headroom init hook ensure --marker headroom-init-claude"}]}]}`)
 		}, claude},
-		"hooks of Codex": {func(f *aitools.Facts) { f.CodexFiles[0] = body(`{"hooks": {"x": "headroom-init-codex"}}`) }, codex},
+		"hooks of Codex": {func(f *aitools.Facts) { f.CodexFiles[0] = body(`{"hooks": {"x": "headroom-init-codex"}}`) }, codexHooks},
+		"a custom Codex home is outside sync": {func(f *aitools.Facts) {
+			f.Env = append(f.Env, "CODEX_HOME=/codex")
+			f.CodexFiles[0] = body("headroom-init-codex")
+		}, "WARN headroom-routing - headroom init/wrap routes /codex" + why +
+			"take the hook whose command holds headroom-init-codex out of /codex/hooks.json (headroom unwrap codex reaches config.toml only)"},
 		"the config of Codex": {func(f *aitools.Facts) {
 			f.CodexFiles[1] = body("# --- Headroom init provider ---\nopenai_base_url = 1\n")
 		}, codex},
 		"both of them": {func(f *aitools.Facts) {
 			address("http://localhost")(f)
 			f.CodexFiles[0] = body("headroom-init-codex")
-		}, "WARN headroom-routing - headroom init/wrap routes ~/.claude, ~/.codex" + why + "headroom unwrap claude and headroom unwrap codex, then just sync-agents"},
+		}, "WARN headroom-routing - headroom init/wrap routes ~/.claude, ~/.codex" + why +
+			"headroom unwrap claude and " + codexByHand + ", then just sync-agents all"},
+		"both Codex files": {func(f *aitools.Facts) {
+			f.CodexFiles[0] = body("headroom-init-codex")
+			f.CodexFiles[1] = body("# --- Headroom init provider ---")
+		}, "WARN headroom-routing - headroom init/wrap routes ~/.codex" + why +
+			"headroom unwrap codex and " + codexByHand + ", then just sync-agents all"},
+		// `headroom unwrap claude` reaches ~/.claude and no other home, so a home
+		// besides it is told what to take out of its own settings (#904).
+		"a second Claude home that routes": {func(f *aitools.Facts) {
+			routed := settings(`{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off", "DO_NOT_TRACK": "1", "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"}`, "")
+			f.ClaudeHomes = append(f.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work", Settings: routed})
+		}, "OK   telemetry - off switches set in this shell and 2 Claude home(s)\n" +
+			"OK   claude-rtk-hook - in 2 Claude home(s)\n" +
+			"WARN headroom-routing - headroom init/wrap routes ~/.claude-work" + why + byHand(".claude-work") +
+			", then just sync-agents all"},
+		"the home of headroom and a second one, both routing": {func(f *aitools.Facts) {
+			address("http://127.0.0.1:8787")(f)
+			routed := settings(`{"RTK_TELEMETRY_DISABLED": "1", "HEADROOM_BEACON": "off", "DO_NOT_TRACK": "1", "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"}`, "")
+			f.ClaudeHomes = append(f.ClaudeHomes, aitools.ClaudeHome{Folder: ".claude-work", Settings: routed})
+		}, "OK   telemetry - off switches set in this shell and 2 Claude home(s)\n" +
+			"OK   claude-rtk-hook - in 2 Claude home(s)\n" +
+			"WARN headroom-routing - headroom init/wrap routes ~/.claude, ~/.claude-work" + why +
+			"headroom unwrap claude and " + byHand(".claude-work") + ", then just sync-agents all"},
 		"a config that nobody may read": {
 			func(f *aitools.Facts) { f.CodexFiles[1] = aitools.Text{Problem: "no permission"} },
 			"WARN headroom-routing - cannot read ~/.codex/config.toml: no permission",

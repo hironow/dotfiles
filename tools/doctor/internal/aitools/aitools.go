@@ -28,6 +28,7 @@ type Text struct {
 // Facts is what the shell read for these checks.
 type Facts struct {
 	Host machine.Host
+	Home string
 	// Env is the environment of this shell, and UserEnv what Windows keeps
 	// for the User, both as NAME=value.
 	Env, UserEnv []string
