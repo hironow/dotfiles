@@ -37,19 +37,45 @@ const psProfileFixture = `ps_profile_lib.sh
 resolve_ps_profile
 ps_profile_legacy
 legacy-blocks
+deploy_ps_profile() {
 # >>> dotfiles managed block: Jev launchers >>>
-remove_managed_blocks "$file" "its name" 'starship init' 'Jev launchers'
+}
+# >>> dotfiles managed block: login PATH >>>
+remove_managed_blocks "$file" "its name" --profile 'starship init' 'Jev launchers'
+remove_managed_blocks "$other" "its label" 'login PATH'
 `
 
 func TestPSProfileFacts(t *testing.T) {
 	base := func() Inputs {
-		return Inputs{deployScriptPath: psProfileFixture, cleanScriptPath: psProfileFixture, psProfileFactsScript: psProfileFixture}
+		return Inputs{
+			deployScriptPath: psProfileFixture, cleanScriptPath: psProfileFixture, psProfileFactsScript: psProfileFixture,
+			psProfileLibPath:            "# >>> dotfiles managed block: starship init >>>\n# >>> dotfiles managed block: $2 >>>\n",
+			"scripts/managed_block.awk": "    else if (block ~ /^(starship init|Jev launchers)$/)\n",
+		}
 	}
 	cases := []ruleCase{
 		{"no legacy sweep", edit(cleanScriptPath, "ps_profile_legacy", ""), "test_clean_also_sweeps_legacy_profile"},
 		{"no legacy warning", edit(psProfileFactsScript, "legacy-blocks", ""), "the profile reader finds the legacy profile too"},
 		{"missing Jev removal", edit(cleanScriptPath, " 'Jev launchers'", ""), "test_clean_removes_every_block_deploy_writes"},
-		{"empty written set", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "test_clean_removes_every_block_deploy_writes"},
+		{"label only", edit(cleanScriptPath, `"its name" --profile 'starship init' 'Jev launchers'`, `'Jev launchers'`), "test_clean_removes_every_block_deploy_writes"},
+		{"label matches a block", edit(cleanScriptPath, `"its name" --profile 'starship init' 'Jev launchers'`, `'Jev launchers' --profile 'starship init'`), "test_clean_removes_every_block_deploy_writes"},
+		{"wrong file", func(in Inputs) {
+			edit(cleanScriptPath, " 'Jev launchers'", "")(in)
+			edit(cleanScriptPath, "'login PATH'", "'login PATH' 'Jev launchers'")(in)
+		}, "test_clean_removes_every_block_deploy_writes"},
+		{"wrong profile", edit(cleanScriptPath, `"its label" 'login PATH'`, `"its label" --profile 'login PATH'`), "test_clean_removes_every_block_deploy_writes"},
+		{"name in comment", edit(cleanScriptPath, " 'Jev launchers'", " # 'Jev launchers'"), "test_clean_removes_every_block_deploy_writes"},
+		{"label with spaces", edit(cleanScriptPath, `"its name"`, `"a long name"`), ""},
+		{"comment after a call", edit(cleanScriptPath, "'Jev launchers'", "'Jev launchers' # don't count this"), ""},
+		{"empty written set", func(in Inputs) {
+			in[deployScriptPath] = strings.ReplaceAll(psProfileFixture, "# >>> dotfiles managed block:", "# other:")
+		}, "test_clean_removes_every_block_deploy_writes"},
+		{"no profile marker", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "managed_block.awk"},
+		{"missing in library cleanup", edit(cleanScriptPath, "'starship init' ", ""), "test_clean_removes_every_block_deploy_writes"},
+		{"awk misses a profile block", edit("scripts/managed_block.awk", "|Jev launchers", ""), "managed_block.awk"},
+		{"awk misses a library block", edit("scripts/managed_block.awk", "starship init|", ""), "managed_block.awk"},
+		{"awk counts a non-profile block", edit("scripts/managed_block.awk", "Jev launchers", "Jev launchers|login PATH"), "managed_block.awk"},
+		{"commented list", edit("scripts/managed_block.awk", "else if", "# else if"), "managed_block.awk"},
 		{"untrimmed capture", edit(cleanScriptPath, "'Jev launchers'", "'Jev launchers '"), "test_clean_removes_every_block_deploy_writes"},
 		{"Unicode strip and splitlines", edit(cleanScriptPath, "remove_managed_blocks", "\u0085\u2003remove_managed_blocks"), ""},
 		{"removed by hand", edit(cleanScriptPath, "remove_managed_blocks", "sed -i"), "test_clean_removes_every_block_deploy_writes"},
