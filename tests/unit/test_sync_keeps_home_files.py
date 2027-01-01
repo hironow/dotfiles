@@ -175,6 +175,49 @@ def _left(files: dict[str, Path]) -> set[str]:
     return {name for name, path in files.items() if path.exists()}
 
 
+@pytest.mark.parametrize("history", [False, True])
+def test_preview_and_run_name_personal_files_in_a_retired_folder(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    history: bool,
+) -> None:
+    run("--yes", "g")
+    pack = gemini.directory / "agents/pack"
+    if not history:
+        (gemini.directory / ".sync-files.json").unlink(missing_ok=True)
+    _write(pack / "extra/draft.md", "personal")
+    shutil.rmtree(dotfiles / "agents/pack")
+    before = _files(gemini.directory)
+    preview = run("--preview", "--override", "g")
+    assert _files(gemini.directory) == before
+    out = run("--override", "g")
+    assert not pack.exists()
+    for message in (preview, out):
+        assert "agents/pack/extra/draft.md" in message
+        for name in ("agent.md", "shared/part.md"):
+            assert (f"agents/pack/{name}" in message) == (not history)
+
+
+@pytest.mark.parametrize(
+    "value", ["{", "[]", '{"agents/a":"bad"}', '{"agents/../x":"' + "0" * 64 + '"}']
+)
+def test_an_unreadable_history_stops_before_changing_any_home(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+) -> None:
+    first = replace(gemini, directory=tmp_path / "first")
+    path = _write(gemini.directory / ".sync-files.json", value)
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [first, gemini])
+    assert str(path) in capsys.readouterr().out
+    assert not first.directory.exists()
+    assert path.read_text(encoding="utf-8") == value
+
+
 def test_a_sync_deletes_only_what_dotfiles_once_gave(
     lived_in: dict[str, Path], run: Callable[..., str]
 ) -> None:

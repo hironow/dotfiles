@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 import platform
@@ -483,6 +484,57 @@ def _get_additional_sources(
 # A file that _put still writes. A killed run leaves it, and it is no content
 UNFINISHED = re.compile(r"\.sync-[0-9a-f]{32}")
 IMPORT_WORK = ".sync-import-"
+FILE_HISTORY = ".sync-files.json"
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _previous(home: Path) -> dict[str, str]:
+    path = home / FILE_HISTORY
+    if not path.exists():
+        return {}
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(values, dict) and all(
+            name.split("/")[0] in SYNC_DIRECTORIES
+            and "/" in name
+            and all(
+                part not in ("", ".", "..") and PureWindowsPath(part).name == part
+                for part in name.split("/")
+            )
+            and isinstance(value, str)
+            and re.fullmatch("[0-9a-f]{64}", value)
+            for name, value in values.items()
+        ):
+            return values
+    except ValueError:
+        pass
+    raise ValueError(f"{path}: invalid sync history")
+
+
+def _remember(dotfiles: Path, agents: list[AgentTarget]) -> None:
+    """Record only files that actually match, including an unchanged initial sync."""
+    for agent in agents:
+        folders = agent.get_sync_directories()
+        if not folders:
+            continue
+        home = agent.directory
+        path = home / FILE_HISTORY
+        _stop_if_changed(home, path, dotfiles / BASE_FILE)
+        previous = _previous(home)
+        matched = previous.copy()
+        for item in _get_directory_items(dotfiles, folders):
+            _stop_if_changed(home, home / item.relative_path, item.source)
+            for source in _files_in(item.source):
+                name = source.relative_to(dotfiles).as_posix()
+                target = home / name
+                if target.is_file() and _digest(target) == (content := _digest(source)):
+                    matched[name] = content
+        if matched != previous:
+            _put_text(path, json.dumps(matched, indent=2, sort_keys=True) + "\n")
 
 
 def _children(folder: Path) -> list[Path]:
@@ -1818,6 +1870,15 @@ def _places_not_plain(
             continue
         homes.append(agent)
         synced = agent.get_sync_directories()
+        if synced:
+            path = home / FILE_HISTORY
+            if blocked := _not_plain(home, path, dotfiles_dir / BASE_FILE):
+                found |= blocked
+            else:
+                try:
+                    _previous(home)
+                except ValueError as exc:
+                    found[path] = str(exc)
         others = [] if import_only else ["docs/agents"]
         if not import_only and _wired([agent]):
             others.append("hooks")
@@ -2016,8 +2077,17 @@ def _print_plan(
             print("  🗑️  📁 hooks/ [every script → will be removed]")
             has_changes = True
 
+        earlier = _previous(plan.agent.directory) if plan.deletions else {}
         for deletion in plan.deletions:
             icon = "📁" if deletion.is_directory else "📄"
+            if (
+                deletion.is_directory
+                and deletion.relative_path.split("/")[0] in SYNC_DIRECTORIES
+            ):
+                for path in _files_in(deletion.target):
+                    name = path.relative_to(plan.agent.directory).as_posix()
+                    if earlier.get(name) != _digest(path):
+                        print(f"  🗑️  📄 {name} [personal file → will be removed]")
             if deletion.reason == "orphan":
                 print(
                     f"  🗑️  {icon} {deletion.relative_path}"
@@ -2329,6 +2399,7 @@ def import_only_mode(
             current = set(manifest.items.get(dir_name, []))
             manifest.items[dir_name] = sorted(current)
         _save_manifest(dotfiles_dir, manifest)
+        _remember(dotfiles_dir, agents)
 
     if has_imports:
         if preview:
@@ -2601,6 +2672,7 @@ def _sync_mode_files(
     if not has_changes:
         print("\n✅ All files are already in sync!")
         _save_manifest(dotfiles_dir, manifest)
+        _remember(dotfiles_dir, agents)
         # Nothing to copy, but a trust or grant that failed last time retries,
         # and a home whose scripts wait for a session looks like this too
         for plan in plans:
@@ -2695,6 +2767,7 @@ def _sync_mode_files(
         del manifest.items[stale]
 
     _save_manifest(dotfiles_dir, manifest)
+    _remember(dotfiles_dir, [plan.agent for plan in finished])
 
     # Codex runs a hook only once it is trusted: trust the ones just synced
     # (exactly the fragment's, through Codex's app-server; best effort). A home
