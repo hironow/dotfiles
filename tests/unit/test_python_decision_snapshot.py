@@ -51,6 +51,7 @@ def test_python_decisions_run_without_checkout_imports(tmp_path, monkeypatch):
     snapshot = tmp_path / "snapshot"
     gate.stage_python(snapshot)
     assert gate.PYTHON_TESTS == {
+        "account_home_policy": "account_home_policy",
         "doctor_lines": "doctor_lines",
         "agent_hook_policy": "agent_hook_plan",
         "agent_hook_codex_policy": "agent_hook_codex_plan",

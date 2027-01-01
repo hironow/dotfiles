@@ -443,6 +443,7 @@ def check_target(target: Target, binary: Path, digest: str, go: Path) -> list[st
 
 
 PYTHON_TESTS = {
+    "account_home_policy": "account_home_policy",
     "doctor_lines": "doctor_lines",
     "agent_hook_policy": "agent_hook_plan",
     "agent_hook_codex_policy": "agent_hook_codex_plan",

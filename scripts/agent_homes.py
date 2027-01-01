@@ -21,11 +21,18 @@ would make sync write nothing and doctor check nothing, with no complaint.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 DECLARATION = Path(__file__).resolve().parents[1] / "dump/harness/agent-homes.json"
 KINDS = frozenset({"claude", "codex", "gemini"})
+
+# Where a person keeps one Claude home per account, for CLAUDE_CONFIG_DIR. None
+# is declared: the names of a person's accounts do not belong in a public
+# repository. The person names one on the command line instead.
+ACCOUNTS = ".claude-accounts"
+ACCOUNT_KEY = "account-"
 
 
 @dataclass(frozen=True)
@@ -33,7 +40,7 @@ class Home:
     """One declared agent home."""
 
     key: str  # how the CLI selects it (`just sync-agents a`)
-    folder: str  # directly under the user's home directory
+    folder: str  # below the user's home directory
     kind: str  # one of KINDS
     skills: bool  # carries <home>/skills
 
@@ -80,6 +87,39 @@ def declared(path: Path = DECLARATION) -> tuple[Home, ...]:
     if len(set(keys)) != len(keys):
         raise ValueError(f"{path}: a key is declared twice")
     return declared_homes
+
+
+def account(user_home: Path, key: str) -> Home:
+    """The account home that a person named: a folder that is already there.
+
+    Raises ValueError, saying why, when the name gives no such folder.
+    """
+    place = user_home / ACCOUNTS
+    folder = place / key.removeprefix(ACCOUNT_KEY)
+    if not re.fullmatch(f"{ACCOUNT_KEY}[a-z0-9-]+", key):
+        wrong = "the name of its folder may only have a-z, 0-9 and -"
+    elif any(path.is_symlink() or path.is_junction() for path in (place, folder)):
+        wrong = f"{folder} is a link, or in one"
+    elif not folder.is_dir() or folder.name not in {p.name for p in place.iterdir()}:
+        # A disk that ignores case has a folder One where it is asked for one,
+        # so what counts is the name that it lists.
+        wrong = f"no such folder: {folder}"
+    else:
+        return Home(key, f"{ACCOUNTS}/{folder.name}", "claude", skills=False)
+    raise ValueError(f"{key!r} is no account home: {wrong}")
+
+
+def account_settings(user_home: Path) -> tuple[Path, ...]:
+    """Where every account home has its settings, for a reader that changes none.
+
+    Raises OSError when they cannot be listed: to a clean-up, a home that it
+    did not see is one whose release it may delete.
+    """
+    try:
+        found = tuple((user_home / ACCOUNTS).iterdir())
+    except FileNotFoundError:
+        return ()
+    return tuple(path / "settings.json" for path in found if not path.is_file())
 
 
 def folders(kind: str) -> tuple[str, ...]:
