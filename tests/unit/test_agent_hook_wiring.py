@@ -1455,6 +1455,33 @@ def test_journal_homes_are_the_homes_sync_wires() -> None:
     assert "codex" in wiring.HOMES
 
 
+@pytest.mark.parametrize(
+    ("home", "known"),
+    [
+        ("account-one", True),
+        ("account-2-b", True),
+        ("account-", False),
+        ("account-One", False),
+        ("account-one\n", False),
+        ("account-../claude", False),
+        ("my-account-one", False),
+    ],
+)
+def test_a_journal_can_be_of_an_account_home(
+    tmp_path: Path, home: str, known: bool
+) -> None:
+    change = prepared_change(tmp_path)
+    journal = replace(change.journal, home=home)
+    path = change.roots.state / f"switch-{home}.json"
+    if known:
+        wiring.write_journal(FaultDisk(), path, journal)
+        assert wiring.read_journal(FaultDisk(), path) == journal
+        return
+    with pytest.raises(wiring.JournalUnreadable, match="unknown journal home"):
+        wiring.write_journal(FaultDisk(), path, journal)
+    assert not path.exists()
+
+
 # ---- review round 1 (PR 3d.1): the independent review's findings ----
 
 

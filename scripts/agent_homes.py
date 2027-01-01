@@ -33,6 +33,7 @@ KINDS = frozenset({"claude", "codex", "gemini"})
 # repository. The person names one on the command line instead.
 ACCOUNTS = ".claude-accounts"
 ACCOUNT_KEY = "account-"
+ACCOUNT_NAME = re.compile(f"{ACCOUNT_KEY}[a-z0-9-]+")
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,7 @@ def account(user_home: Path, key: str) -> Home:
     """
     place = user_home / ACCOUNTS
     folder = place / key.removeprefix(ACCOUNT_KEY)
-    if not re.fullmatch(f"{ACCOUNT_KEY}[a-z0-9-]+", key):
+    if not ACCOUNT_NAME.fullmatch(key):
         wrong = "the name of its folder may only have a-z, 0-9 and -"
     elif any(path.is_symlink() or path.is_junction() for path in (place, folder)):
         wrong = f"{folder} is a link, or in one"

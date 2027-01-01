@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 from uuid import uuid4
 
+from agent_homes import ACCOUNT_NAME
 from agent_hook_release import RELEASE_BINARY, Outcome, run
 
 
@@ -486,7 +487,7 @@ def _parse_journal(value: object) -> Journal:
     if type(document["version"]) is not int or document["version"] != 1:
         raise JournalUnreadable("unknown journal version")
     home, kind, stage = document["home"], document["kind"], document["stage"]
-    if not isinstance(home, str) or home not in HOMES:
+    if not isinstance(home, str) or not (home in HOMES or ACCOUNT_NAME.fullmatch(home)):
         raise JournalUnreadable("unknown journal home")
     if not isinstance(kind, str) or kind not in FORWARD:
         raise JournalUnreadable("unknown journal kind")
