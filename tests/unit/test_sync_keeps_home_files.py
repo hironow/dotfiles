@@ -73,6 +73,24 @@ def run(
     return main
 
 
+@pytest.mark.parametrize("folder", ["extra", "Extra"])
+def test_second_sync_keeps_the_parent_of_a_nested_guide(
+    dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str], folder: str
+) -> None:
+    _write(dotfiles / "ROOT_AGENTS_docs_agents_extra_guide.md", "guide")
+    run("--yes", "g")
+    extra = gemini.directory / "docs/agents/extra"
+    held = extra.with_name(folder)
+    if folder != extra.name:
+        extra.rename(held)
+    _write(held / "memo.md", "mine")
+
+    run("--yes", "g")
+
+    assert (extra / "guide.md").read_bytes() == b"guide"
+    assert (held / "memo.md").read_bytes() == b"mine"
+
+
 @pytest.fixture()
 def lived_in(
     dotfiles: Path, gemini: sync.AgentTarget, run: Callable[..., str]
@@ -787,6 +805,105 @@ def test_a_manifest_that_cannot_be_written_stops_the_run(
     finally:
         place.chmod(0o755)  # so that pytest can delete it
     assert not gemini.directory.exists()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [partial(sync.sync_mode, auto_yes=True), sync.preview_mode, sync.import_only_mode],
+)
+@pytest.mark.parametrize("folder", ["agents", "commands/team"])
+def test_case_clash_stops_before_either_home_is_imported(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    mode: Callable,
+    folder: str,
+) -> None:
+    homes = [
+        replace(gemini, directory=dotfiles.parent / name, is_import_source=True)
+        for name in ("One", "Two")
+    ]
+    first = _write(homes[0].directory / f"{folder}/Foo.md", "first")
+    second = _write(homes[1].directory / f"{folder}/foo.md", "second")
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit) as stopped:
+        mode(dotfiles, agents=homes)
+
+    assert stopped.value.code == 1
+    out = capsys.readouterr().out
+    assert str(first) in out and str(second) in out
+    assert _snapshot(dotfiles.parent) == before
+
+
+def test_two_sources_for_one_command_stop_before_import(
+    dotfiles: Path, gemini: sync.AgentTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy = _write(dotfiles / "ROOT_AGENTS_commands_strict.md", "old")
+    command = _write(gemini.directory / "commands/strict.md", "new")
+    gemini.is_import_source = True
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit) as stopped:
+        sync.sync_mode(dotfiles, auto_yes=True, agents=[gemini])
+
+    assert stopped.value.code == 1
+    out = capsys.readouterr().out
+    assert str(legacy) in out and str(command) in out
+    assert _snapshot(dotfiles.parent) == before
+
+
+@pytest.mark.parametrize(
+    ("marker", "other"),
+    [
+        ("ROOT_AGENTS_GEMINI.md", "ROOT_AGENTS.md"),
+        ("ROOT_AGENTS_commands_team_strict.md", "commands/team/strict.md"),
+    ],
+)
+def test_stop_at_two_distributions_including_the_base_or_an_imported_folder(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    marker: str,
+    other: str,
+) -> None:
+    source = _write(dotfiles / marker, "old")
+    second = dotfiles / other
+    if other.startswith("commands/"):
+        gemini.is_import_source = True
+        second = _write(gemini.directory / other, "new")
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, agents=[gemini], auto_yes=True)
+
+    out = capsys.readouterr().out
+    assert str(source) in out and str(second) in out
+    assert _snapshot(dotfiles.parent) == before
+
+
+def test_case_clash_with_a_destination_stops_before_override(
+    dotfiles: Path, gemini: sync.AgentTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = replace(gemini, directory=dotfiles.parent / "import", is_import_source=True)
+    incoming = _write(home.directory / "agents/Foo.md", "new")
+    held = _write(gemini.directory / "agents/foo.md", "mine")
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit):
+        sync.sync_mode(dotfiles, agents=[home, gemini], override=True, auto_yes=True)
+
+    out = capsys.readouterr().out
+    assert str(incoming) in out and str(held) in out
+    assert _snapshot(dotfiles.parent) == before
+
+
+def test_a_guide_does_not_clash_with_an_unrelated_repository_file(
+    dotfiles: Path, run: Callable[..., str], gemini: sync.AgentTarget
+) -> None:
+    _write(dotfiles / "docs/agents/guide.md", "repository only")
+    run("--yes", "g")
+    assert (gemini.directory / "docs/agents/guide.md").is_file()
 
 
 def test_homes_that_clash_only_after_the_import_stop_the_run_before_it(

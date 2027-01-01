@@ -65,8 +65,9 @@ def test_an_installers_hook_file_is_not_one_of_the_scripts(agent: AgentTarget) -
         (hooks / name).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
     (hooks / "__pycache__").mkdir()
 
-    # then the scripts are the rest, and no sweep takes one of them alone
-    assert _scripts(agent) == ["__pycache__", "block-secrets.sh", "old-hook.sh"]
+    # Only a distributed file can be retired, even after its source is gone.
+    assert _scripts(agent) == ["block-secrets.sh"]
+    assert (hooks / "__pycache__").is_dir() and (hooks / "old-hook.sh").is_file()
     assert _detect_managed_dir_orphans(agent, []) == []
 
 

@@ -209,7 +209,7 @@ def test_a_wired_home_loses_its_script_files_once_no_session_is_older(
     # given: a home that the scripts guard, and a session that names them
     folder = agent.directory / "hooks"
     folder.mkdir(parents=True)
-    (folder / "check.sh").write_text("x\n", encoding="utf-8")
+    (folder / "block-secrets.sh").write_text("x\n", encoding="utf-8")
     processes[41] = "claude.exe"
     # when: agent-hook takes their place
     _sync(checkout, fake)
@@ -218,14 +218,14 @@ def test_a_wired_home_loses_its_script_files_once_no_session_is_older(
     assert held in capsys.readouterr().out
     _sync(checkout, fake)
     assert held in capsys.readouterr().out
-    assert (folder / "check.sh").exists()
+    assert (folder / "block-secrets.sh").exists()
     # and: they go once it ended
     del processes[41]
     _preview(checkout, fake)
     assert "every script" in capsys.readouterr().out
-    assert (folder / "check.sh").exists()
+    assert (folder / "block-secrets.sh").exists()
     _sync(checkout, fake)
-    assert not (folder / "check.sh").exists()
+    assert not (folder / "block-secrets.sh").exists()
     assert "scripts-held" not in capsys.readouterr().out
 
 

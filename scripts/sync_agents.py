@@ -188,6 +188,7 @@ class AgentTarget:
     base_secondary: str | None = None
     receives_hooks: bool = False
     receives_codex_hooks: bool = False
+    distributed_scripts: frozenset[str] = frozenset()
 
     def get_sync_directories(self) -> list[str]:
         """Return directories to sync for this agent."""
@@ -667,7 +668,7 @@ def _detect_managed_dir_orphans(
     """
     prefix = "docs/agents/"
     expected = {
-        item.relative_path[len(prefix) :]
+        item.relative_path[len(prefix) :].split("/", 1)[0].casefold()
         for item in additional_sources
         if item.relative_path.startswith(prefix)
     }
@@ -682,7 +683,7 @@ def _detect_managed_dir_orphans(
             reason="orphan",
         )
         for child in sorted(target_dir.iterdir(), key=lambda p: p.name)
-        if not child.name.startswith(".") and child.name not in expected
+        if not child.name.startswith(".") and child.name.casefold() not in expected
     ]
 
 
@@ -1014,16 +1015,43 @@ def _third_party_hooks(agent: AgentTarget) -> frozenset[str]:
     )
 
 
+# Last distributed by 9f680cac, before the switch to agent-hook.
+RETIRED_SCRIPTS = frozenset(
+    {
+        "block-prohibited-commands.py",
+        "block-prohibited-commands.sh",
+        "block-prohibited-files.sh",
+        "block-secrets.sh",
+        "format-after-edit.sh",
+        "guard-codex.sh",
+        "rtk-hook-claude.py",
+        "rtk-hook-claude.sh",
+        "rtk-hook-codex.py",
+        "rtk-hook-codex.sh",
+    }
+)
+
+
+def _with_scripts(dotfiles_dir: Path, agents: list[AgentTarget]) -> list[AgentTarget]:
+    scripts = frozenset(
+        item.relative_path.removeprefix("hooks/")
+        for item in _get_additional_sources(dotfiles_dir)
+        if item.relative_path.startswith("hooks/") and not item.is_directory
+    )
+    return [replace(agent, distributed_scripts=scripts) for agent in agents]
+
+
 def hook_scripts(agent: AgentTarget) -> list[Path]:
-    """What is in the home's hooks folder, except hidden files and a
-    third-party installer's."""
     folder = agent.directory / "hooks"
     if not folder.is_dir():
         return []
     return sorted(
         path
         for path in folder.iterdir()
-        if not path.name.startswith(".") and not _is_third_party_hook(path)
+        if path.name in RETIRED_SCRIPTS | agent.distributed_scripts
+        and _wants_hook(agent, f"hooks/{path.name}")
+        and path.is_file()
+        and not _is_third_party_hook(path)
     )
 
 
@@ -1688,6 +1716,37 @@ def _dotfiles_not_plain(dotfiles_dir: Path, agents: list[AgentTarget]) -> dict:
     return found
 
 
+def _destinations(items: list[_SyncItem]) -> list[tuple[str, Path]]:
+    names = []
+    for item in items:
+        names.append((item.relative_path, item.source))
+        if item.is_directory:
+            names.extend(
+                (
+                    f"{item.relative_path}/{path.relative_to(item.source).as_posix()}",
+                    path,
+                )
+                for path in item.source.rglob("*")
+            )
+    return names
+
+
+def _name_conflicts(
+    distributed: list[tuple[str, Path]], local: list[tuple[str, Path]]
+) -> dict[Path, str]:
+    conflicts: dict[Path, str] = {}
+    seen: dict[str, tuple[str, Path]] = {}
+    for name, path in distributed:
+        previous, source = seen.setdefault(name.casefold(), (name, path))
+        if previous != name or source != path:
+            conflicts[path] = f"also distributed by {source} to {previous}"
+    for name, path in local:
+        previous, source = seen.setdefault(name.casefold(), (name, path))
+        if previous != name:
+            conflicts[path] = f"{name} differs only in case from {previous} at {source}"
+    return conflicts
+
+
 def _places_not_plain(
     dotfiles_dir: Path, agents: list[AgentTarget], *, override: bool, import_only: bool
 ) -> dict[Path, str]:
@@ -1744,7 +1803,34 @@ def _places_not_plain(
         return found
     # What the import brings is known only when all of it is plain
     importing = [agent for agent in homes if import_only or agent.is_import_source]
+    names = [
+        (f"{folder}/{name}", dotfiles_dir / MANIFEST_FILE)
+        for folder in SYNC_DIRECTORIES
+        for name in manifest.items.get(folder, [])
+    ]
+    for agent in importing:
+        names.extend(
+            _destinations(
+                _get_directory_items(agent.directory, agent.get_sync_directories())
+            )
+        )
+    if conflicts := _name_conflicts(_destinations(given), names):
+        return conflicts
     brought = _brought(_plan_imports(dotfiles_dir, importing, manifest))
+    after = [
+        item
+        for item in given
+        if item.source.parent == dotfiles_dir or item.relative_path not in brought
+    ] + list(brought.values())
+    for agent in homes:
+        items = _items_for(dotfiles_dir, agent, after)
+        receiving = []
+        if not import_only and not agent.is_import_source:
+            targets = _get_directory_items(
+                agent.directory, agent.get_sync_directories()
+            )
+            receiving = _destinations(targets)
+        found |= _name_conflicts(_destinations(items), receiving)
     for place in (dotfiles_dir / name for name in brought):
         if place.exists():
             if lost := _not_in_git(dotfiles_dir, place):
@@ -2191,8 +2277,9 @@ def preview_mode(
     """Preview existing releases and fresh settings; never take switch.lock."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
-    wired = _wired(agents)
     _stop_unless_plain(dotfiles_dir, agents, override=override)
+    agents = _with_scripts(dotfiles_dir, agents)
+    wired = _wired(agents)
     if not wired:
         _preview_files(dotfiles_dir, agents, override=override, system=system)
         return
@@ -2316,13 +2403,14 @@ def sync_mode(
     """Hold the common lock from recovery through the manifest and Codex steps."""
     agents = _select_agents(list(_DEFAULT_TARGETS)) if agents is None else agents
     system = system or platform.system()
-    wired = _wired(agents)
     if not (dotfiles_dir / BASE_FILE).exists():
         print(f"❌ Error: Base file not found: {dotfiles_dir / BASE_FILE}")
         sys.exit(1)
     selected_env = dict(os.environ if env is None else env)
     try:
         _stop_unless_plain(dotfiles_dir, agents, override=override)
+        agents = _with_scripts(dotfiles_dir, agents)
+        wired = _wired(agents)
         if not wired:
             _sync_mode_files(
                 dotfiles_dir, auto_yes, agents, override=override, system=system
@@ -2553,10 +2641,15 @@ def _remove(home: Path, path: Path) -> None:
 def _retire_scripts(agent: AgentTarget, auto_yes: bool) -> None:
     """Delete the home's hook scripts, all or none: one runs the others. Its
     registration names none of them any more, and it is already written."""
+    _stop_at(
+        "Sync stopped halfway: a place changed",
+        _way_down(agent.directory, agent.directory / "hooks"),
+    )
     scripts = hook_scripts(agent)
     if auto_yes or _confirm(f"  Delete all {len(scripts)} scripts in hooks/?"):
         for path in scripts:
-            _remove(agent.directory, path)
+            _stop_if_changed(agent.directory, path)
+            path.unlink()
         print(f"  🗑️  📁 hooks/: {len(scripts)} scripts deleted")
     else:
         print("  ⏭️  📁 hooks/: Skipped")

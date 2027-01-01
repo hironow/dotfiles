@@ -1711,7 +1711,7 @@ def test_gather_reads_a_homes_list_and_who_still_runs(
     retirement_list.write(roots.retirement("claude"), awaited)
     for name in ("custom-codex", ".claude"):
         (isolated / name / "hooks").mkdir(parents=True)
-        (isolated / name / "hooks/check.sh").write_text("", encoding="utf-8")
+        (isolated / name / "hooks/block-secrets.sh").write_text("", encoding="utf-8")
         registration = "hooks.json" if "codex" in name else "settings.json"
         (isolated / name / registration).write_text("{}", encoding="utf-8")
     # when doctor gathers, then it counts the harness of that one alone

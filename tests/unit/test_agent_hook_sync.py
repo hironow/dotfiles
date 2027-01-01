@@ -1884,6 +1884,30 @@ def script_files(agent: sync.AgentTarget) -> list[str]:
     return sorted(path.name for path in (agent.directory / "hooks").glob("*"))
 
 
+def test_retirement_only_removes_distributed_scripts(
+    workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    dotfiles, agent, _, _ = workspace
+    register_scripts(workspace)
+    script_checkout(dotfiles)
+    hooks = agent.directory / "hooks"
+    (hooks / "personal").mkdir()
+    memo = hooks / "personal/memo.md"
+    memo.write_bytes(b"mine")
+    (hooks / "personal.sh").write_bytes(b"mine")
+    (hooks / "block-secrets.sh").write_bytes(b"old")
+    (hooks / "guard-codex.sh").write_bytes(b"another harness")
+
+    sync_of(workspace, capsys)
+    sync_of(workspace, capsys)
+
+    assert memo.read_bytes() == b"mine"
+    assert (hooks / "personal.sh").read_bytes() == b"mine"
+    assert (hooks / "guard-codex.sh").read_bytes() == b"another harness"
+    assert not (hooks / "block-secrets.sh").exists()
+    assert not (hooks / "check.sh").exists()
+
+
 def test_a_claude_homes_script_files_go_after_the_sessions_that_name_them(
     workspace: tuple, processes: dict[int, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
