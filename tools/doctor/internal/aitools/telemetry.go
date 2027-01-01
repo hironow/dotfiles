@@ -44,6 +44,17 @@ func lacking(environment []string) []string {
 	})
 }
 
+func lackingBesidesOwn(environment []string) (missing []string, own bool) {
+	own = slices.ContainsFunc(environment, func(pair string) bool {
+		return strings.HasPrefix(pair, doNotTrack+"=") && pair != doNotTrack+"=1"
+	})
+	missing = lacking(environment)
+	if own {
+		missing = slices.DeleteFunc(missing, func(pair string) bool { return pair == doNotTrack+"=1" })
+	}
+	return missing, own
+}
+
 // telemetry looks for the switches in every place a process gets its
 // environment from.
 func (f Facts) telemetry(claude []settings) []machine.Finding {
@@ -62,14 +73,8 @@ func (f Facts) telemetry(claude []settings) []machine.Finding {
 		places = append(places, fmt.Sprintf("%d Claude home(s)", len(claude)))
 	}
 	if f.Host.OS == machine.Windows {
-		missing := lacking(f.UserEnv)
 		// harden-env writes DO_NOT_TRACK only where the User has none (ADR-0110).
-		own := slices.ContainsFunc(f.UserEnv, func(pair string) bool {
-			return strings.HasPrefix(pair, doNotTrack+"=") && pair != doNotTrack+"=1"
-		})
-		if own {
-			missing = slices.DeleteFunc(missing, func(pair string) bool { return pair == doNotTrack+"=1" })
-		}
+		missing, own := lackingBesidesOwn(f.UserEnv)
 		if len(missing) > 0 {
 			gaps = append(gaps, "Windows User env lacks "+strings.Join(missing, ", ")+" (just harden-env)")
 		}
