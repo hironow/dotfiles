@@ -27,8 +27,9 @@ file, or `.claude/settings.*.json`.
   worktree you run them in. Preview a branch with
   `just sync-agents-preview --dotfiles .` in its worktree. Run the real sync
   from the main checkout once the change is on `main`.
-- `just sync-agents` alone updates only `~/.claude`. `all` updates every home. A
-  list of homes updates only those, so it needs `p` to include `~/.claude`.
+- `just sync-agents` alone updates only `~/.claude`. `all` updates every declared
+  home. An account requires an explicit `account-<name>`. A list of homes
+  needs `p` to include `~/.claude`.
   Afterwards, find dead references with `just check-agent-refs ~/.claude ~/.codex`.
 - `templates/agent-baseline/` is the scaffold for other repositories
   (`just scaffold-agent-baseline <dir>`). It does not apply to dotfiles.

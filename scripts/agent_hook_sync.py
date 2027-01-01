@@ -449,7 +449,7 @@ class SyncSession:
         retirement: ScriptRetirement,
         *,
         system: str = "Darwin",
-        recovered: bool = False,
+        recovered: frozenset[str] = frozenset(),
     ) -> None:
         self.operation, self.roots, self.source = operation, roots, source
         self.retirement = retirement
@@ -459,7 +459,7 @@ class SyncSession:
 
     @property
     def changed(self) -> bool:
-        return self.recovered or any(
+        return bool(self.recovered) or any(
             home.plan.changed or home.plan.action == "stop"
             for home in self.plans.values()
         )
@@ -807,7 +807,7 @@ def open_session(
             steps,
             retirement,
             system=system,
-            recovered=bool(outcomes),
+            recovered=frozenset(outcome.home for outcome in outcomes),
         )
 
 

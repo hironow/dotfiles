@@ -42,7 +42,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import batched
 from pathlib import Path, PureWindowsPath
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Literal
 from uuid import uuid4
 
@@ -2246,15 +2246,20 @@ def _guard_accounts(
             if settings.exists() and not _registered_account(agent):
                 original = settings.read_bytes()
                 if backup.exists():
-                    if _kind(backup) != FILE or backup.read_bytes() != original:
+                    if (
+                        agent.key not in session.recovered
+                        or _kind(backup) != FILE
+                        or backup.read_bytes() != original
+                    ):
                         raise ValueError(f"{backup}: unrelated backup")
                 else:
-                    with os.fdopen(
-                        os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-                        "wb",
-                    ) as stream:
+                    with NamedTemporaryFile(mode="wb", dir=backup.parent) as stream:
                         stream.write(original)
-                    saved = True
+                        stream.flush()
+                        hook_wiring.flush(stream.fileno())
+                        backup.hardlink_to(stream.name)
+                    session.disk.fsync_directory(backup.parent)
+                saved = True
             undo.callback(_undo_registration, session, agent, saved)
             result = session.apply_home(agent.key)
             if (

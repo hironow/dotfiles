@@ -1951,6 +1951,9 @@ def test_only_the_named_account_gets_the_guards_and_instructions(
         assert (
             (backup.read_bytes() == before.encode()) if before else not backup.exists()
         )
+        if before:
+            assert backup.stat().st_mode & 0o777 == 0o600
+            assert backup.stat().st_nlink == 1
 
 
 @pytest.mark.parametrize(
@@ -2094,6 +2097,136 @@ def test_only_the_named_account_can_recover_its_interrupted_registration(
     assert not journal.exists()
     assert sync._registered_account(account)
     assert (account.directory / "settings.json.before-guards").read_bytes() == original
+
+
+@pytest.mark.parametrize("original", [None, b'{"theme":"mine"}'])
+def test_take_back_the_first_account_sync_without_losing_user_files(
+    workspace: tuple, original: bytes | None
+) -> None:
+    dotfiles, _, _, source = workspace
+    account = _named(workspace)
+    home = account.directory
+    settings = home / "settings.json"
+    if original:
+        settings.write_bytes(original)
+    personal = home / "docs/agents/personal.md"
+    personal.parent.mkdir(parents=True)
+    personal.write_bytes(b"my guide")
+    source.evidence()
+    sync.preview_mode(dotfiles, [account], hook_source=source)
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    settings.write_bytes(
+        json.dumps({**json.loads(settings.read_bytes()), "later": True}).encode()
+    )
+    (home / "AGENTS.md").write_bytes(b"later edit")
+
+    saved = home.parent / "saved"
+    saved.mkdir(mode=0o700)
+    history = home / ".sync-instructions.json"
+    given = json.loads(history.read_bytes())
+    assert set(given) == {"AGENTS.md", "CLAUDE.md", "docs/agents/example.md"}
+    for name in [*given, history.name, settings.name]:
+        (saved / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).rename(saved / name)
+    backup = home / "settings.json.before-guards"
+    if backup.exists():
+        backup.rename(settings)
+
+    assert (settings.read_bytes() if settings.exists() else None) == original
+    assert (saved / "AGENTS.md").read_bytes() == b"later edit"
+    assert json.loads((saved / "settings.json").read_bytes())["later"]
+    assert personal.read_bytes() == b"my guide"
+    assert not sync._registered_account(account)
+    assert not any((home / name).exists() for name in given)
+
+
+def test_an_interrupted_account_can_retry_after_a_failed_selftest(
+    workspace: tuple,
+) -> None:
+    dotfiles, _, roots, source = workspace
+    account = _named(workspace)
+    settings = account.directory / "settings.json"
+    original = b'{"theme":"mine"}'
+    settings.write_bytes(original)
+
+    class Interrupted(BaseException):
+        pass
+
+    class Kill:
+        def before(self, key: str, stage: str) -> None:
+            if stage == "link":
+                raise Interrupted
+
+    with pytest.raises(Interrupted):
+        sync.sync_mode(dotfiles, True, [account], hook_source=source, hook_steps=Kill())
+    source.selftest_ok = False
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    assert settings.read_bytes() == original and not roots.journal(account.key).exists()
+    assert not (account.directory / "settings.json.before-guards").exists()
+    source.selftest_ok = True
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    assert sync._registered_account(account)
+
+
+@pytest.mark.parametrize("append_denial", ["", "my new rule", "Bash(npm:*)"])
+@pytest.mark.parametrize("edit_first", [True, False])
+def test_account_rollback_keeps_a_concurrent_theme_edit(
+    workspace: tuple, edit_first: bool, append_denial: str
+) -> None:
+    dotfiles, _, roots, _ = workspace
+    first = _named(workspace)
+    (first.directory.parent / "two").mkdir()
+    second = sync.account_home(sync.agent_homes.account(Path.home(), "account-two"))
+    edited = first if edit_first else second
+    path = edited.directory / "settings.json"
+    path.write_bytes(
+        b'{"theme":"original","permissions":{"allow":["mine"],"deny":["previous"]}}'
+    )
+
+    class Failure(FakeSource):
+        def selftest(self, link: Path) -> release.Outcome:
+            if link == roots.link(second.key):
+                actual = json.loads(path.read_bytes())
+                actual["theme"] = "my edit"
+                actual["permissions"]["allow"].append("later")
+                if append_denial:
+                    actual["permissions"]["deny"].append(append_denial)
+                path.write_bytes(json.dumps(actual).encode())
+                return release.Outcome(1, reason="selftest failed")
+            return super().selftest(link)
+
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [first, second], hook_source=Failure(roots))
+    assert json.loads(path.read_bytes()) == {
+        "theme": "my edit",
+        "permissions": {
+            "allow": ["mine", "later"],
+            "deny": ["previous", append_denial] if append_denial else ["previous"],
+        },
+    }
+    assert not any(roots.link(a.key).is_symlink() for a in (first, second))
+
+
+def test_an_account_backup_that_arrives_during_preparation_is_left_alone(
+    workspace: tuple,
+) -> None:
+    dotfiles, _, roots, _ = workspace
+    account = _named(workspace)
+    settings = account.directory / "settings.json"
+    original = b'{"theme":"mine"}'
+    settings.write_bytes(original)
+    backup = settings.with_name("settings.json.before-guards")
+
+    class OtherCopy(FakeSource):
+        def prepare(self, roots: wiring.Roots) -> hooks.ReleaseOffer:
+            backup.write_bytes(original)
+            return super().prepare(roots)
+
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [account], hook_source=OtherCopy(roots))
+    assert settings.read_bytes() == original and backup.read_bytes() == original
+    assert not roots.link(account.key).is_symlink()
 
 
 def test_a_new_codex_home_needs_no_script_fragment(

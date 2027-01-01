@@ -63,7 +63,8 @@ User-created blocks are kept.
 Files in `<agent>/hooks/` starting with a third-party installer header (`# installed by herdr`, etc., in `THIRD_PARTY_HOOK_HEADERS`) are treated as owned by that installer.
 Those files are not deleted, and blocks calling them are not replaced.
 
-Immediately after merging hooks, settings fragments are composed from four layers into one state and merged into settings.json.
+Declared Claude homes compose four settings layers and merge them into settings.json with their hooks.
+An explicitly named account uses only the shared guards described under [Running](#running).
 Later layers win.
 
 1. `settings.shared.json`: all OSes and profiles
@@ -121,7 +122,7 @@ Codex (`hooks.json`) wiring is covered in the next section.
 Each sync run proceeds in this order (`scripts/agent_hook_sync.py`):
 
 1. Acquire `~/.local/state/dotfiles/agent-hooks/switch.lock` (waits up to 30 seconds, then names the holder and stops). `hookrelease switch`, install, uninstall, and gc take the same lock.
-2. Clean up all change records (`switch-<home>.json`) left by prior runs and print one line per record showing what was done (verify and delete if finished, roll back if in progress). If any record cannot be cleaned up, the entire run stops there.
+2. Recover change records (`switch-<home>.json`) left by prior runs. Verify finished changes and roll back unfinished ones. A record for an account stops the run until you explicitly select that account. If any record cannot be recovered, the run stops there.
 3. If any settings fragment (`settings.shared.json`, OS variant, profile, or any home's `settings.sync-local.json`) contains `hooks`, stop without writing anything.
 4. Build and verify the release (`hookrelease build` and `check`). If Go is missing or fails, continue without a release.
 5. For each home, decide whether its scripts can go (see "Retiring the scripts"), build a plan from a re-read state, and re-read once more right before writing. If a home's state cannot be read (corrupt `settings.json`, malformed `hooks` such as a non-array, or a regular file at the link path), only that home stops.
@@ -287,9 +288,24 @@ Only the instruction layer (`~/.gemini/GEMINI.md`) is shared.
 ```bash
 just sync-agents            # ~/.claude only (default)
 just sync-agents p a b      # Named homes only (p is ~/.claude)
-just sync-agents all        # All agents
+just sync-agents all        # All declared homes
 just sync-agents-preview …  # Preview diff without writing
+just sync-agents-preview account-demo
+just sync-agents account-demo
 ```
 
 Naming homes excludes the default `~/.claude`.
 `just sync-agents a` distributes only to `~/.claude-work-a`, so include `p` or use `all` if `~/.claude` is also needed.
+
+On macOS and Linux, replace `demo` with the name of an existing folder under `~/.claude-accounts/` (lowercase letters, digits and hyphens).
+Only an explicit name selects an account, even with `all`. Use the preview to check its registration.
+If the release is unavailable, prepare it before continuing. A missing home, a link in the way, or a conflicting instruction stops distribution.
+The account receives agent-hook, the shared deny list, missing permission defaults, `CLAUDE.md`, `AGENTS.md` and guides in `docs/agents/`.
+Sync keeps existing settings and saves the original `settings.json`, if present, as `settings.json.before-guards`.
+
+To undo the first sync, stop sessions using that account and work in its folder.
+
+1. Create a new private folder outside the account (mode `0700`).
+2. Move the instructions listed in `.sync-instructions.json` into it, keeping their relative paths. Leave unlisted files in place.
+3. Move `.sync-instructions.json` and the current `settings.json` into that folder too. This saves later edits.
+4. If you had settings before sync, rename `settings.json.before-guards` to `settings.json`. Otherwise leave the file absent.

@@ -746,13 +746,60 @@ def set_mark(disk: Disk, mark: MarkChange, present: bool) -> None:
         _delete_file(disk, mark.path)
 
 
+def _without_registration(file: FileChange, current: bytes) -> bytes:
+    """Retain edits made outside the keys that registration wrote."""
+    old, new, edited = _settings(file.old), _settings(file.new), _settings(current)
+    missing = object()
+    if old.get("hooks", missing) != new.get("hooks", missing) and edited.get(
+        "hooks", missing
+    ) == old.get("hooks", missing):
+        return current
+    for key in ("hooks", "skipAutoPermissionPrompt", "permissions"):
+        before, after, now = (
+            old.get(key, missing),
+            new.get(key, missing),
+            edited.get(key, missing),
+        )
+        if before == after or now == before:
+            continue
+        if now == after:
+            if before is missing:
+                edited.pop(key, None)
+            else:
+                edited[key] = before
+        elif key == "hooks":
+            raise ValueError(f"{file.path}: hooks changed during account registration")
+        elif key == "permissions" and isinstance(now, dict) and isinstance(after, dict):
+            original = old.get(key, {})
+            for field in ("deny", "defaultMode"):
+                if field in after and now.get(field, missing) == after[field]:
+                    if field in original:
+                        now[field] = original[field]
+                    else:
+                        now.pop(field, None)
+            denied = now.get("deny")
+            written = after.get("deny")
+            if (
+                isinstance(denied, list)
+                and isinstance(written, list)
+                and len(denied) > len(written)
+                and denied[: len(written)] == written
+            ):
+                now["deny"] = original.get("deny", []) + denied[len(written) :]
+    return (json.dumps(edited, ensure_ascii=False, indent=2) + "\n").encode()
+
+
 def restore_account(disk: Disk, file: FileChange, link: LinkChange | None) -> None:
     """Undo only our own writes while the batch holds the switch lock."""
     current = _read_file(disk, file.path)
     if current != file.old:
+        if current is None:
+            raise ValueError(f"{file.path}: removed during account registration")
         if current != file.new:
-            raise ValueError(f"{file.path}: changed during account registration")
-        if file.old is None:
+            adjusted = _without_registration(file, current)
+            if _settings(adjusted) != _settings(current):
+                write_if_unchanged(disk, file.path, current, adjusted)
+        elif file.old is None:
             _delete_file(disk, file.path)
         else:
             write_whole(disk, file.path, file.old)
@@ -767,7 +814,7 @@ def restore_account(disk: Disk, file: FileChange, link: LinkChange | None) -> No
 
 def _restore_file(disk: Disk, file: FileChange, *, account: bool) -> None:
     current, hooks = _file_hooks(disk, file)
-    if account and current == file.new:
+    if account and current is not None:
         restore_account(disk, file, None)
         return
     old_hooks = _hooks(file.old)

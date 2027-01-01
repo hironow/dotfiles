@@ -102,6 +102,34 @@ def _preview(
     )
 
 
+def test_windows_rejects_accounts_before_opening_any_home(
+    checkout: tuple[Path, sync.AgentTarget],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dotfiles, agent = checkout
+    for name, value in _env(dotfiles).items():
+        monkeypatch.setenv(name, value)
+    folder = dotfiles.parent / ".claude-accounts/one"
+    folder.mkdir(parents=True)
+    account = sync.account_home(
+        sync.agent_homes.account(dotfiles.parent, "account-one")
+    )
+    fake = FakeHomesync()
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.preview_mode(
+            dotfiles, [agent, account], system="Windows", hook_programs=fake
+        )
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(
+            dotfiles, True, [agent, account], system="Windows", hook_programs=fake
+        )
+    assert capsys.readouterr().out.count("not supported on native Windows") == 2
+    assert (
+        not fake.asked and not agent.directory.exists() and not list(folder.iterdir())
+    )
+
+
 class WiringHomesync(FakeHomesync):
     """It registers agent-hook in place of the scripts, as homesync does in a
     Claude home."""
