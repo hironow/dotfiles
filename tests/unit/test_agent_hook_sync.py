@@ -2023,6 +2023,79 @@ def test_account_instructions_still_belong_to_their_author(
     assert (folder / f"{name}.md").read_bytes() == b"personal edit"
 
 
+@pytest.mark.parametrize("preexisting", [False, True])
+@pytest.mark.parametrize("multiple", [False, True])
+def test_failed_account_registration_restores_all_selected_accounts(
+    workspace: tuple, preexisting: bool, multiple: bool
+) -> None:
+    dotfiles, declared, roots, _ = workspace
+    last = _named(workspace)
+    accounts = [last]
+    if multiple:
+        (last.directory.parent / "two").mkdir()
+        accounts.insert(
+            0, sync.account_home(sync.agent_homes.account(Path.home(), "account-two"))
+        )
+    original = b'{"theme": "mine"}'
+    if preexisting:
+        for account in accounts:
+            (account.directory / "settings.json").write_bytes(original)
+
+    class Failure(FakeSource):
+        def selftest(self, link: Path) -> release.Outcome:
+            if link == roots.link(last.key):
+                return release.Outcome(1, reason="selftest failed")
+            return super().selftest(link)
+
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(
+            dotfiles, True, [declared, *accounts], hook_source=Failure(roots)
+        )
+    assert not declared.directory.exists()
+    for account in accounts:
+        files = {p.name: p.read_bytes() for p in account.directory.iterdir()}
+        assert files == ({"settings.json": original} if preexisting else {})
+        assert not roots.link(account.key).is_symlink()
+    sync.sync_mode(dotfiles, True, accounts, hook_source=FakeSource(roots))
+    assert all(sync._registered_account(a) for a in accounts)
+
+
+@pytest.mark.parametrize("stage", ["link", "file", "verify"])
+def test_only_the_named_account_can_recover_its_interrupted_registration(
+    workspace: tuple, stage: str
+) -> None:
+    dotfiles, declared, roots, source = workspace
+    account = _named(workspace)
+    settings = account.directory / "settings.json"
+    original = b'{"theme": "keep"}'
+    settings.write_bytes(original)
+
+    class Interrupted(BaseException):
+        pass
+
+    stop_at = stage
+
+    class Kill:
+        def before(self, key: str, stage: str) -> None:
+            if stage == stop_at:
+                raise Interrupted
+
+    with pytest.raises(Interrupted):
+        sync.sync_mode(dotfiles, True, [account], hook_source=source, hook_steps=Kill())
+    journal = roots.journal(account.key)
+    assert journal.is_file()
+    before = settings.read_bytes()
+    source.selftest_ok = False
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [declared], hook_source=source)
+    assert journal.is_file() and settings.read_bytes() == before
+    source.selftest_ok = True
+    sync.sync_mode(dotfiles, True, [account], hook_source=source)
+    assert not journal.exists()
+    assert sync._registered_account(account)
+    assert (account.directory / "settings.json.before-guards").read_bytes() == original
+
+
 def test_a_new_codex_home_needs_no_script_fragment(
     codex_workspace: tuple,
 ) -> None:

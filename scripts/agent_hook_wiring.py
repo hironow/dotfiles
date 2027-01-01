@@ -746,8 +746,30 @@ def set_mark(disk: Disk, mark: MarkChange, present: bool) -> None:
         _delete_file(disk, mark.path)
 
 
-def _restore_file(disk: Disk, file: FileChange) -> None:
+def restore_account(disk: Disk, file: FileChange, link: LinkChange | None) -> None:
+    """Undo only our own writes while the batch holds the switch lock."""
+    current = _read_file(disk, file.path)
+    if current != file.old:
+        if current != file.new:
+            raise ValueError(f"{file.path}: changed during account registration")
+        if file.old is None:
+            _delete_file(disk, file.path)
+        else:
+            write_whole(disk, file.path, file.old)
+    if link is not None and _read_link(disk, link.path) != link.old:
+        if _read_link(disk, link.path) != link.new:
+            raise ValueError(f"{link.path}: changed during account registration")
+        if link.old is None:
+            _delete_file(disk, link.path)
+        else:
+            _replace_link(disk, link.path, link.old)
+
+
+def _restore_file(disk: Disk, file: FileChange, *, account: bool) -> None:
     current, hooks = _file_hooks(disk, file)
+    if account and current == file.new:
+        restore_account(disk, file, None)
+        return
     old_hooks = _hooks(file.old)
     if _equal_hooks(hooks, old_hooks):
         return
@@ -870,7 +892,11 @@ def _restore(change: Change, disk: Disk, steps: Steps, error: str) -> ChangeResu
             if stage == "restore-mark" and journal.mark:
                 set_mark(disk, journal.mark, journal.mark.old)
             elif stage == "restore-file":
-                _restore_file(disk, journal.file)
+                _restore_file(
+                    disk,
+                    journal.file,
+                    account=bool(ACCOUNT_NAME.fullmatch(journal.home)),
+                )
             elif stage == "restore-link" and journal.link:
                 link = journal.link
                 if link.old is not None and _read_link(disk, link.path) != link.old:
@@ -948,7 +974,12 @@ def apply_change(
 
 
 def recover(
-    roots: Roots, disk: Disk, steps: Steps, verifier: Verifier
+    roots: Roots,
+    disk: Disk,
+    steps: Steps,
+    verifier: Verifier,
+    *,
+    selected: frozenset[str] = frozenset(),
 ) -> list[ChangeResult]:
     """Resolve pending journals in name order; stop at the first ambiguity.
 
@@ -968,6 +999,15 @@ def recover(
                     "journal",
                     str(exc),
                     "readable version 1 journal",
+                )
+            )
+            break
+        if ACCOUNT_NAME.fullmatch(journal.home) and journal.home not in selected:
+            outcomes.append(
+                ChangeResult(
+                    "stopped",
+                    journal.home,
+                    f"select {journal.home} explicitly to recover",
                 )
             )
             break

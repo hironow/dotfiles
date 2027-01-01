@@ -24,6 +24,7 @@ from typing import Protocol
 
 import agent_hook_release as release_tools
 import agent_hook_wiring as wiring
+from agent_homes import ACCOUNT_NAME
 from agent_hook_codex_plan import Classes, CodexFacts, plan_codex
 from agent_hook_plan import (
     UNCHANGED,
@@ -745,7 +746,7 @@ class SyncSession:
                     release_id,
                 )
             except wiring.ChangedSinceRead as exc:
-                if attempt:
+                if attempt or ACCOUNT_NAME.fullmatch(key):
                     return HomeResult(key, plan.action, "stopped", str(exc))
                 prepared = self.plan_or_stop(home)
                 self.plans[key] = prepared
@@ -771,7 +772,9 @@ def open_session(
     disk = PosixDisk() if disk is None else disk
     steps = wiring.NoSteps() if steps is None else steps
     with wiring.switch_lock(roots, wait_limit=wait_limit):
-        outcomes = wiring.recover(roots, disk, steps, source)
+        outcomes = wiring.recover(
+            roots, disk, steps, source, selected=frozenset(home.key for home in homes)
+        )
         for outcome in outcomes:
             print(
                 f"agent-hook: {outcome.home} recovered: {outcome.status}"

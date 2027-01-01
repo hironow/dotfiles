@@ -36,7 +36,7 @@ import stat
 import sys
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -2175,9 +2175,52 @@ def _account_conflicts(
         if path.exists() and previous.get(item.relative_path) != _digest(path):
             found[path] = "already belongs to the account"
     backup = home / "settings.json.before-guards"
-    if not registered and os.path.lexists(backup):
+    if os.path.lexists(backup) and (
+        _kind(backup) != FILE
+        or not registered
+        and not _can_resume_account(agent, backup)
+    ):
         found[backup] = "already belongs to the account"
     return found
+
+
+def _can_resume_account(agent: AgentTarget, backup: Path) -> bool:
+    path = hook_wiring.Roots.from_env(os.environ).journal(agent.key)
+    if _kind(path) != FILE:
+        return False
+    journal = hook_wiring.read_journal(hook_wiring.RealDisk(), path)
+    return (
+        journal.file.path == _registration_path(agent)
+        and journal.file.old == backup.read_bytes()
+    )
+
+
+def _undo_registration(
+    session: hook_sync.SyncSession, agent: AgentTarget, saved: bool
+) -> None:
+    key = agent.key
+    if session.disk.exists(session.roots.journal(key)):
+        return
+    prepared = session.plans[key]
+    facts, plan = prepared.facts, prepared.plan
+    assert facts is not None
+    path = _registration_path(agent)
+    new = plan.settings if isinstance(plan.settings, bytes) else facts.settings
+    if new is not None:
+        link = (
+            hook_wiring.LinkChange(
+                session.roots.link(key), plan.old_target, plan.new_target
+            )
+            if plan.new_target
+            else None
+        )
+        hook_wiring.restore_account(
+            session.disk, hook_wiring.FileChange(path, facts.settings, new), link
+        )
+    if saved:
+        backup = path.with_name("settings.json.before-guards")
+        if _kind(backup) == FILE and backup.read_bytes() == facts.settings:
+            backup.unlink()
 
 
 def _guard_accounts(
@@ -2191,25 +2234,38 @@ def _guard_accounts(
         )
         if reason:
             raise hook_sync.SyncStopped(f"{agent.key}: {reason}")
-    if preview or session is None:
+    if preview or not accounts:
         return
-    for agent in accounts:
-        settings = _registration_path(agent)
-        if settings.exists() and not _registered_account(agent):
+    if not isinstance(session, hook_sync.SyncSession):
+        raise hook_sync.SyncStopped("accounts require a POSIX registration session")
+    with ExitStack() as undo:
+        for agent in accounts:
+            settings = _registration_path(agent)
             backup = settings.with_name("settings.json.before-guards")
-            with os.fdopen(
-                os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
-            ) as stream:
-                stream.write(settings.read_bytes())
-        result = session.apply_home(agent.key)
-        if (
-            result.status != "committed"
-            or not _registered_account(agent)
-            or not (agent.own_link and agent.own_link.is_file())
-        ):
-            raise hook_sync.SyncStopped(
-                f"{agent.key}: registration failed. {result.message}"
-            )
+            saved = False
+            if settings.exists() and not _registered_account(agent):
+                original = settings.read_bytes()
+                if backup.exists():
+                    if _kind(backup) != FILE or backup.read_bytes() != original:
+                        raise ValueError(f"{backup}: unrelated backup")
+                else:
+                    with os.fdopen(
+                        os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                        "wb",
+                    ) as stream:
+                        stream.write(original)
+                    saved = True
+            undo.callback(_undo_registration, session, agent, saved)
+            result = session.apply_home(agent.key)
+            if (
+                result.status != "committed"
+                or not _registered_account(agent)
+                or not (agent.own_link and agent.own_link.is_file())
+            ):
+                raise hook_sync.SyncStopped(
+                    f"{agent.key}: registration failed. {result.message}"
+                )
+        undo.pop_all()
 
 
 def _check_account_platform(agents: list[AgentTarget], system: str) -> None:
