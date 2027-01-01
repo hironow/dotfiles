@@ -516,7 +516,9 @@ def _previous(home: Path) -> dict[str, str]:
     raise ValueError(f"{path}: invalid sync history")
 
 
-def _remember(dotfiles: Path, agents: list[AgentTarget]) -> None:
+def _remember(
+    dotfiles: Path, agents: list[AgentTarget], comparison: _Comparison
+) -> None:
     """Record only files that actually match, including an unchanged initial sync."""
     for agent in agents:
         folders = agent.get_sync_directories()
@@ -531,6 +533,8 @@ def _remember(dotfiles: Path, agents: list[AgentTarget]) -> None:
             _stop_if_changed(home, home / item.relative_path, item.source)
             for source in _files_in(item.source):
                 name = source.relative_to(dotfiles).as_posix()
+                if name in comparison.blocked(home):
+                    continue
                 target = home / name
                 if target.is_file() and _digest(target) == (content := _digest(source)):
                     matched[name] = content
@@ -576,11 +580,6 @@ def _compare_directories(source: Path, target: Path) -> bool:
             return False
 
     return True
-
-
-def _get_newest_mtime(path: Path) -> float:
-    """Get the newest modification time of any file in a path (recursively)."""
-    return max((file.stat().st_mtime for file in _files_in(path)), default=0.0)
 
 
 def _has_all(item: Path, copy: Path) -> bool:
@@ -1655,15 +1654,15 @@ def _plan_agents(
     *,
     override: bool,
     imports: Mapping[str, _SyncItem],
+    changes: _Comparison,
 ) -> list[_SyncPlan]:
     """What to copy into each agent's home, and what to delete there. Only an
     override deletes what the home alone has. `imports` is what dotfiles will
     hold after an import that a preview does not make, by relative path."""
-    additional = [
-        item
-        for item in _get_additional_sources(dotfiles_dir)
-        if item.relative_path not in imports
-    ] + list(imports.values())
+    current = {
+        item.relative_path: item for item in _get_additional_sources(dotfiles_dir)
+    }
+    additional = list({**current, **imports}.values())
     plans = []
     for agent in agents:
         retirement = _retirement(hook_session, agent)
@@ -1675,18 +1674,24 @@ def _plan_agents(
             or retirement.places_scripts(agent.key)
         ]
         items = _items_for(dotfiles_dir, agent, placed)
-        plan = _SyncPlan(agent, [_plan_item(item, agent) for item in items])
-        target_only = [
-            item
-            for item in _detect_target_only_items(dotfiles_dir, agent, manifest)
-            if item.relative_path not in imports
-        ] + _home_only_in_folders(agent, items)
-        plan.kept = [] if override else target_only
-        plan.deletions = [
+        plan = _SyncPlan(
+            agent,
+            [
+                action
+                for item in items
+                if (action := _forward(item, dotfiles_dir, agent, changes))
+            ],
+        )
+        candidates = [
             *_build_deletion_plan(dotfiles_dir, agent, manifest),
-            *(target_only if override else []),
-            *_detect_managed_dir_orphans(agent, additional),
+            *_detect_target_only_items(dotfiles_dir, agent, manifest),
+            *_home_only_in_folders(
+                agent,
+                [current[i.relative_path] for i in items if i.relative_path in current],
+            ),
         ]
+        _plan_removals(plan, candidates, changes, override)
+        plan.deletions.extend(_detect_managed_dir_orphans(agent, additional))
         plans.append(plan)
     return plans
 
@@ -2026,7 +2031,8 @@ def _places_not_plain(
             )
     if found:
         return found
-    brought = _brought(_plan_imports(dotfiles_dir, importing, manifest))
+    changes = _compare_homes(dotfiles_dir, homes, manifest, import_only=import_only)
+    brought = _brought(_plan_imports(dotfiles_dir, importing, changes))
     after = [
         item
         for item in given
@@ -2343,133 +2349,52 @@ def _top(name: str) -> str:
 
 @dataclass
 class _ImportAction:
-    """Single import action: item in target to import into dotfiles."""
-
     source_path: Path
     dotfiles_dest: Path
     relative_path: str
     is_directory: bool
-    status: Literal["import", "conflict", "exists", "deleted"]
-    # Files of dotfiles that go, because the home's folder does not have them
-    dropped: list[str] = field(default_factory=list)
+    files: dict[str, Path]
+    status: Literal["import"] = "import"
 
 
 @dataclass
 class _ImportPlan:
-    """Import plan for a single agent."""
-
     agent: AgentTarget
     items: list[_ImportAction]
 
 
 def _plan_imports(
-    dotfiles_dir: Path, agents: list[AgentTarget], manifest: _SyncManifest
+    root: Path, agents: list[AgentTarget], comparison: _Comparison
 ) -> list[_ImportPlan]:
-    """What each home in turn brings to dotfiles. A home is compared with what
-    the ones before it bring, so of two versions of an item the newest wins,
-    whether the plans are then applied or only shown."""
-    brought: dict[str, Path] = {}
-    plans = []
-    for agent in agents:
-        plan = _build_import_plan(dotfiles_dir, agent, manifest, brought)
-        brought |= {
-            action.relative_path: action.source_path
-            for action in plan.items
-            if action.status == "import"
-        }
-        plans.append(plan)
-    return plans
-
-
-def _brought(plans: list[_ImportPlan]) -> dict[str, _SyncItem]:
-    """What dotfiles will hold after these imports, by relative path."""
-    return {
-        action.relative_path: _SyncItem(
-            action.source_path, action.relative_path, action.is_directory
+    groups: dict[str, dict[str, Path]] = {}
+    for name, home in comparison.imports.items():
+        groups.setdefault(_top(name), {})[name] = home
+    plans = {a.directory: _ImportPlan(a, []) for a in agents}
+    for top, files in groups.items():
+        home = next(iter(files.values()))
+        plans[home].items.append(
+            _ImportAction(home / top, root / top, top, top not in files, files)
         )
-        for plan in plans
-        for action in plan.items
-        if action.status == "import"
-    }
+    return list(plans.values())
 
 
 def _build_import_plan(
     dotfiles_dir: Path,
     agent: AgentTarget,
     manifest: _SyncManifest,
-    brought: Mapping[str, Path] | None = None,
 ) -> _ImportPlan:
-    """Build import plan: detect importable items in target's SYNC_DIRECTORIES.
-
-    Uses manifest to distinguish genuinely new items from previously deleted ones.
-    """
-    actions: list[_ImportAction] = []
-    brought = brought or {}
-
-    for dir_name in agent.get_sync_directories():
-        target_dir = agent.directory / dir_name
-        if not target_dir.is_dir():
-            continue
-
-        manifest_items = set(manifest.items.get(dir_name, []))
-        dotfiles_dir_path = dotfiles_dir / dir_name
-        dotfiles_items: set[str] = set()
-        if dotfiles_dir_path.is_dir():
-            dotfiles_items = {
-                c.name
-                for c in dotfiles_dir_path.iterdir()
-                if not c.name.startswith(".")
-            }
-
-        for child in target_dir.iterdir():
-            if child.name.startswith("."):
-                continue
-
-            rel_path = f"{dir_name}/{child.name}"
-            dotfiles_dest = dotfiles_dir / rel_path
-            status: Literal["import", "conflict", "exists", "deleted"]
-            dropped: list[str] = []
-            if child.name in dotfiles_items or rel_path in brought:
-                # Already exists in dotfiles, or will by then
-                present = brought.get(rel_path, dotfiles_dest)
-                same = _compare_directories if child.is_dir() else _compare_files
-                if same(present, child):
-                    status = "exists"
-                elif _get_newest_mtime(child) > _get_newest_mtime(present):
-                    # Import source is newer: update dotfiles
-                    status = "import"
-                    dropped = [
-                        f"{rel_path}/{path.relative_to(present).as_posix()}"
-                        for only in _only_in_copy(child, present)
-                        for path in _files_in(only)
-                    ]
-                else:
-                    # Dotfiles is newer or same age: keep dotfiles
-                    status = "conflict"
-            elif child.name in manifest_items:
-                # Was managed but removed from dotfiles: intentional deletion
-                status = "deleted"
-            else:
-                # Not in dotfiles AND not in manifest: genuinely new
-                status = "import"
-
-            actions.append(
-                _ImportAction(
-                    source_path=child,
-                    dotfiles_dest=dotfiles_dest,
-                    relative_path=rel_path,
-                    is_directory=child.is_dir(),
-                    status=status,
-                    dropped=dropped,
-                )
-            )
-
-    return _ImportPlan(agent=agent, items=actions)
+    comparison = _compare_homes(dotfiles_dir, [agent], manifest, import_only=True)
+    return _plan_imports(dotfiles_dir, [agent], comparison)[0]
 
 
-def _print_dropped(action: _ImportAction) -> None:
-    for name in action.dropped:
-        print(f"  🗑️  📄 {name} [DELETE from dotfiles: the home does not have it]")
+def _brought(plans: list[_ImportPlan]) -> dict[str, _SyncItem]:
+    return {
+        action.relative_path: _SyncItem(
+            action.source_path, action.relative_path, action.is_directory
+        )
+        for plan in plans
+        for action in plan.items
+    }
 
 
 def _import_folder(action: _ImportAction) -> None:
@@ -2478,11 +2403,17 @@ def _import_folder(action: _ImportAction) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix=IMPORT_WORK) as stage:
         ready = Path(stage) / "ready"
-        shutil.copytree(
-            action.source_path,
-            ready,
-            ignore=lambda _, names: [*filter(UNFINISHED.fullmatch, names)],
-        )
+        if target.exists():
+            shutil.copytree(
+                target,
+                ready,
+                ignore=lambda _, names: [*filter(UNFINISHED.fullmatch, names)],
+            )
+        for name, home in action.files.items():
+            _stop_if_changed(home, home / name)
+            _sync_file(
+                home / name, ready / Path(name).relative_to(action.relative_path)
+            )
         _stop_if_changed(target.parents[1], target)
         if not target.exists():
             ready.replace(target)
@@ -2520,7 +2451,6 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         icon = "📁" if action.is_directory else "📄"
         is_update = action.dotfiles_dest.exists()
 
-        _print_dropped(action)
         _stop_if_changed(plan.agent.directory, action.source_path)
         _stop_if_changed(action.dotfiles_dest.parents[1], action.dotfiles_dest)
         if action.is_directory:
@@ -2528,7 +2458,7 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
         else:
             _sync_file(action.source_path, action.dotfiles_dest)
 
-        verb = "Updated (newer)" if is_update else "Imported"
+        verb = "Updated (home edit)" if is_update else "Imported"
         print(f"  ⬅️  {icon} {action.relative_path}: {verb}")
 
         dir_name, item_name = action.relative_path.split("/", 1)
@@ -2537,37 +2467,14 @@ def _apply_import(plan: _ImportPlan, manifest: _SyncManifest) -> bool:
             manifest.items[dir_name].append(item_name)
         has_imports = True
 
-    for d in (a for a in plan.items if a.status == "deleted"):
-        print(f"  ⏭️  {d.relative_path}: Skipped (deleted from dotfiles)")
-    for c in (a for a in plan.items if a.status == "conflict"):
-        print(f"  ⚠️  {c.relative_path}: Conflict (skipped)")
     return has_imports
 
 
-def _print_import_plan(plan: _ImportPlan, verbose: bool = False) -> bool:
-    """Print import plan. Returns True if there are items to import."""
-    has_imports = False
-
+def _print_import_plan(plan: _ImportPlan) -> bool:
     for action in plan.items:
-        icon = "📁" if action.is_directory else "📄"
-
-        if action.status == "import":
-            print(
-                f"  ⬅️  {icon} {action.relative_path} [IMPORT] <- {action.source_path}"
-            )
-            _print_dropped(action)
-            has_imports = True
-        elif action.status == "deleted":
-            if verbose:
-                print(
-                    f"  ⏭️  {icon} {action.relative_path} [SKIP: deleted from dotfiles]"
-                )
-        elif action.status == "conflict":
-            print(f"  ⚠️  {icon} {action.relative_path} [CONFLICT] (skipped)")
-        elif verbose:
-            print(f"  ✅ {icon} {action.relative_path} [EXISTS]")
-
-    return has_imports
+        for name, home in action.files.items():
+            print(f"  ⬅️  📄 {name} [IMPORT] <- {home / name}")
+    return bool(plan.items)
 
 
 # --- Public API ---
@@ -2603,13 +2510,15 @@ def import_only_mode(
     manifest = _load_manifest(dotfiles_dir)
 
     has_imports = False
-    for plan in _plan_imports(dotfiles_dir, agents, manifest):
+    comparison = _compare_homes(dotfiles_dir, agents, manifest, import_only=True)
+    comparison.report()
+    for plan in _plan_imports(dotfiles_dir, agents, comparison):
         if not plan.items:
             continue
 
         print(f"\n⬅️  Import from {plan.agent.name}: {plan.agent.directory}")
         if preview:
-            if _print_import_plan(plan, verbose=True):
+            if _print_import_plan(plan):
                 has_imports = True
         elif _apply_import(plan, manifest):
             has_imports = True
@@ -2620,8 +2529,10 @@ def import_only_mode(
             current = set(manifest.items.get(dir_name, []))
             manifest.items[dir_name] = sorted(current)
         _save_manifest(dotfiles_dir, manifest)
-        _remember(dotfiles_dir, agents)
+        _remember(dotfiles_dir, agents, comparison)
 
+    if comparison.conflicts:
+        sys.exit(1)
     if has_imports:
         if preview:
             print("\n💡 Run without --preview to apply imports")
@@ -2727,13 +2638,15 @@ def _preview_files(
 
     # Phase 1: Import preview (only from selected import sources)
     import_sources = [a for a in agents if a.is_import_source]
-    import_plans = _plan_imports(dotfiles_dir, import_sources, manifest)
+    comparison = _compare_homes(dotfiles_dir, agents, manifest)
+    comparison.report()
+    import_plans = _plan_imports(dotfiles_dir, import_sources, comparison)
     imports = _brought(import_plans)
     for import_plan in import_plans:
         if import_plan.items:
             home = import_plan.agent
             print(f"\n⬅️  Import from {home.name}: {home.directory}")
-            _print_import_plan(import_plan, verbose=True)
+            _print_import_plan(import_plan)
 
     # Phase 2-3: Forward sync + deletion + orphan preview
     plans = _plan_agents(
@@ -2743,12 +2656,15 @@ def _preview_files(
         hook_session,
         override=override,
         imports=imports,
+        changes=comparison,
     )
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=True, hook_session=hook_session, system=system
     )
 
+    if comparison.conflicts:
+        sys.exit(1)
     if imports or has_changes:
         print("\n💡 Run without --preview to apply changes")
     else:
@@ -2872,7 +2788,9 @@ def _sync_mode_files(
     # Phase 1: Import from selected import sources into dotfiles
     import_sources = [a for a in agents if a.is_import_source]
     has_imports = False
-    for import_plan in _plan_imports(dotfiles_dir, import_sources, manifest):
+    comparison = _compare_homes(dotfiles_dir, agents, manifest)
+    comparison.report()
+    for import_plan in _plan_imports(dotfiles_dir, import_sources, comparison):
         if any(a.status == "import" for a in import_plan.items):
             print(f"\n⬅️  Importing from {import_plan.agent.name}...")
         if _apply_import(import_plan, manifest):
@@ -2883,17 +2801,23 @@ def _sync_mode_files(
 
     # Phase 2-3: Plan and apply forward sync + deletions + orphans
     plans = _plan_agents(
-        dotfiles_dir, agents, manifest, hook_session, override=override, imports={}
+        dotfiles_dir,
+        agents,
+        manifest,
+        hook_session,
+        override=override,
+        imports={},
+        changes=comparison,
     )
 
     has_changes = _print_plan(
         plans, dotfiles_dir, verbose=False, hook_session=hook_session, system=system
     )
 
-    if not has_changes:
+    if not has_changes and not comparison.conflicts:
         print("\n✅ All files are already in sync!")
         _save_manifest(dotfiles_dir, manifest)
-        _remember(dotfiles_dir, agents)
+        _remember(dotfiles_dir, agents, comparison)
         # Nothing to copy, but a trust or grant that failed last time retries,
         # and a home whose scripts wait for a session looks like this too
         for plan in plans:
@@ -2988,7 +2912,7 @@ def _sync_mode_files(
         del manifest.items[stale]
 
     _save_manifest(dotfiles_dir, manifest)
-    _remember(dotfiles_dir, [plan.agent for plan in finished])
+    _remember(dotfiles_dir, [plan.agent for plan in finished], comparison)
 
     # Codex runs a hook only once it is trusted: trust the ones just synced
     # (exactly the fragment's, through Codex's app-server; best effort). A home
@@ -2997,6 +2921,8 @@ def _sync_mode_files(
     if stopped:
         raise hook_sync.SyncStopped("; ".join(stopped))
 
+    if comparison.conflicts:
+        sys.exit(1)
     print("\n✨ Sync completed!")
 
 

@@ -412,19 +412,26 @@ def test_the_preview_announces_what_the_sync_does_after_its_import(
     # when
     before = items()
     capsys.readouterr()
-    sync.preview_mode(dotfiles, homes, override=override)
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.preview_mode(dotfiles, homes, override=override)
     announced = _announced(capsys.readouterr().out)
-    sync.sync_mode(dotfiles, auto_yes=True, agents=homes, override=override)
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes, override=override)
 
     # then
     assert announced == _happened(before, items())
     assert (("Gemini", "agents/mine.md") in announced) == override
+    assert not (dotfiles / "agents/new.md").exists()
+    assert (gemini.directory / "agents/new.md").read_text(
+        encoding="utf-8"
+    ) == "another new\n"
+    assert (dotfiles / "agents/reviewer.md").read_text(encoding="utf-8") == "newer\n"
 
 
 @pytest.mark.parametrize("item", ["new.md", "new/agent.md"])
 @pytest.mark.parametrize("newest", ["One", "Two", "neither"])
 @pytest.mark.parametrize("import_only", [False, True], ids=["sync", "import only"])
-def test_the_preview_takes_the_same_one_of_two_copies_as_the_import(
+def test_preview_and_import_reject_the_same_conflicting_copies(
     tmp_path: Path,
     dotfiles: Path,
     gemini: sync.AgentTarget,
@@ -454,19 +461,18 @@ def test_the_preview_takes_the_same_one_of_two_copies_as_the_import(
         ]
 
     # when
-    if import_only:
-        sync.import_only_mode(dotfiles, homes, preview=True)
-        announced = brought()
-        sync.import_only_mode(dotfiles, homes)
-    else:
-        sync.preview_mode(dotfiles, homes)
-        announced = brought()
-        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
-
-    # then: the newest wins, and the first of two of the same age
-    assert announced == brought() == ["⬅️", "⬅️" if newest == "Two" else "⚠️"]
-    winner = "Two" if newest == "Two" else "One"
-    assert _files(dotfiles / "agents")[item] == f"{winner}\n"
+    for preview in (True, False):
+        with pytest.raises(SystemExit, match="^1$"):
+            if import_only:
+                sync.import_only_mode(dotfiles, homes, preview=preview)
+            elif preview:
+                sync.preview_mode(dotfiles, homes)
+            else:
+                sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+        assert brought() == ["⚠️"]
+        assert not (dotfiles / "agents" / item).exists()
+        for home in homes:
+            assert _files(home.directory / "agents")[item] == f"{home.name}\n"
 
 
 @requires_symlinks
@@ -791,18 +797,20 @@ def test_what_a_killed_run_left_is_not_imported(
     capsys: pytest.CaptureFixture[str],
     import_only: bool,
 ) -> None:
-    # given: two homes with a newer version of a folder, the second one newest,
+    # given: two homes with the same edit and different timestamps,
     # with a file of the user's whose name is like the one of a leftover
     commit_all(dotfiles)
     homes = [
         replace(gemini, directory=tmp_path / name, is_import_source=True)
         for name in ("One", "Two")
     ]
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    capsys.readouterr()
     lefts = set()
     for number, home in enumerate(homes):
         pack, changed_at = home.directory / "agents/pack", 4_000_000_000 + number
         for name in ("agent.md", "shared/part.md", ".sync-notes"):
-            os.utime(_write(pack / name, f"{number}\n"), (changed_at, changed_at))
+            os.utime(_write(pack / name, "1\n"), (changed_at, changed_at))
     # and: leftovers in both, in dotfiles, and in a folder that the newest lacks
     _write(tmp_path / "One/agents/pack/only/one.md", "one\n")
     for place in ("One/agents/pack/only/one.md", "One/agents/pack/agent.md"):
@@ -821,10 +829,12 @@ def test_what_a_killed_run_left_is_not_imported(
 
     # then: dotfiles has what the user wrote, and no more; nothing names the rest
     names = ("agent.md", "shared/part.md", ".sync-notes")
-    assert _files(dotfiles / "agents/pack") == dict.fromkeys(names, "1\n")
+    assert _files(dotfiles / "agents/pack") == dict.fromkeys(names, "1\n") | {
+        "only/one.md": "one\n"
+    }
     out = capsys.readouterr().out
     assert len(lefts) == 4 and not [left for left in lefts if left in out]
-    assert out.count("agents/pack/only/one.md [DELETE from dotfiles") == 2
+    assert "[DELETE from dotfiles" not in out
 
 
 def test_what_a_killed_run_left_is_neither_copied_nor_named(
@@ -1182,5 +1192,10 @@ def test_every_file_of_a_home_that_is_written_over_is_named_by_preview_and_run(
     for out in outputs:
         lines = [line.split() for line in out.splitlines()]
         named = {x[2] for x in lines if x[-1:] in (["[CHANGED]"], ["[OVERWRITTEN]"])}
-        assert named == edited | {"agents/pack"}
-    assert _files(gemini.directory) == before
+        protected = {name for name in edited if name.startswith("agents/")}
+        assert named == edited - protected
+        assert all(
+            any(name in line and "kept" in line for line in out.splitlines())
+            for name in protected
+        )
+    assert _files(gemini.directory) == before | {name: "edit\n" for name in protected}

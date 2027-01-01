@@ -4,7 +4,7 @@ Tests that:
 1. import_only_mode runs Phase 1 (target -> dotfiles) and skips Phase 2-3.
 2. The is_import_source filter is dropped when running import-only:
    ALL selected agents become import candidates.
-3. In a sync, a home's copy replaces the one in dotfiles only when it is newer.
+3. A home edit replaces the last shared content regardless of timestamps.
 4. A symlink in what a home could give stops the run, and no edit is lost.
 """
 
@@ -111,11 +111,9 @@ def test_import_only_mode_does_not_create_target_files(
 
 
 @pytest.mark.parametrize("item", ["agents/rule.md", "agents/rule/agent.md"])
-@pytest.mark.parametrize(
-    ("home_is_newer_by", "winner"), [(-60, "dotfiles"), (0, "dotfiles"), (60, "home")]
-)
-def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
-    workspace: dict[str, Path], item: str, home_is_newer_by: int, winner: str
+@pytest.mark.parametrize("home_is_newer_by", [-60, 0, 60])
+def test_first_divergence_keeps_both_copies_regardless_of_time(
+    workspace: dict[str, Path], item: str, home_is_newer_by: int
 ) -> None:
     # given: the same file, or folder, with another text on each side
     copies = {
@@ -133,23 +131,27 @@ def test_only_a_newer_home_copy_replaces_the_one_in_dotfiles(
     commit_all(workspace["dotfiles"])
 
     # when
-    sync_mode(workspace["dotfiles"], auto_yes=True, agents=[agent])
+    with pytest.raises(SystemExit, match="^1$"):
+        sync_mode(workspace["dotfiles"], auto_yes=True, agents=[agent])
 
-    # then: both sides hold the same version
+    # then: each side retains its version
     texts = {side: path.read_text(encoding="utf-8") for side, path in copies.items()}
-    assert texts == {"dotfiles": f"{winner}\n", "home": f"{winner}\n"}
+    assert texts == {"dotfiles": "dotfiles\n", "home": "home\n"}
 
 
 def _newer_edit(workspace: dict[str, Path], item: str) -> list[AgentTarget]:
     """A home that is an import source and has a newer version of a file, which
     dotfiles has committed."""
     dotfiles, home, _ = workspace.values()
-    for path, text in ((dotfiles / item, "old\n"), (home / item, "edit\n")):
+    agents = [AgentTarget(home, name="A", key="a", is_import_source=True)]
+    for path in (dotfiles / item, home / item):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text("old\n", encoding="utf-8")
+    import_only_mode(dotfiles, agents)
+    (home / item).write_text("edit\n", encoding="utf-8")
     os.utime(home / item, (4_000_000_000, 4_000_000_000))
     commit_all(dotfiles)
-    return [AgentTarget(home, name="A", key="a", is_import_source=True)]
+    return agents
 
 
 RUNS = {
@@ -304,7 +306,7 @@ def test_an_import_does_not_write_into_another_name_of_the_file(
 
 
 @pytest.mark.parametrize("mode", ["sync", "import"])
-def test_a_newer_version_replaces_a_read_only_one_that_the_same_run_brought(
+def test_two_different_imports_leave_the_read_only_one_and_the_newer_one_intact(
     workspace: dict[str, Path], mode: str
 ) -> None:
     # given: a new item in two homes, read-only in the first, newer in the second
@@ -321,16 +323,19 @@ def test_a_newer_version_replaces_a_read_only_one_that_the_same_run_brought(
         AgentTarget(home, name=home.name, key=home.name, is_import_source=True)
         for home in homes
     ]
-    newest = copies[1].stat()
+    before = [
+        (path.read_bytes(), path.stat().st_mtime, path.stat().st_mode)
+        for path in copies
+    ]
 
     # when
-    RUNS[mode](dotfiles, agents=agents)
-
-    # then: the newest one is there, with its time and permissions
-    brought = dotfiles / FILE
-    assert brought.read_text(encoding="utf-8") == "1800000060\n"
-    assert brought.stat().st_mtime == newest.st_mtime
-    assert brought.stat().st_mode == newest.st_mode
+    with pytest.raises(SystemExit, match="^1$"):
+        RUNS[mode](dotfiles, agents=agents)
+    assert not (dotfiles / FILE).exists()
+    assert [
+        (path.read_bytes(), path.stat().st_mtime, path.stat().st_mode)
+        for path in copies
+    ] == before
 
 
 def _texts(root: Path) -> dict[str, str]:
@@ -342,7 +347,7 @@ def _texts(root: Path) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("mode", RUNS)
-def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
+def test_import_preserves_every_file_that_only_dotfiles_has(
     workspace: dict[str, Path],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -365,9 +370,12 @@ def test_every_file_that_an_import_takes_out_of_dotfiles_is_named(
     # then
     lines = [line.split() for line in capsys.readouterr().out.splitlines()]
     named = {words[2] for words in lines if "from dotfiles:" in " ".join(words)}
-    assert named == {"agents/rule/keep.md", "agents/rule/deep/keep.md"}
-    gone = before - _texts(dotfiles).keys()
-    assert gone == (set() if "preview" in mode else named)
+    assert not named and not before - _texts(dotfiles).keys()
+    for name in ("keep.md", "deep/keep.md"):
+        assert (dotfiles / "agents/rule" / name).read_text(encoding="utf-8") == "keep\n"
+    assert (dotfiles / FOLDER).read_text(encoding="utf-8") == (
+        "old\n" if "preview" in mode else "edit\n"
+    )
 
 
 @pytest.mark.parametrize("read_whole", [True, False])
@@ -449,6 +457,12 @@ def test_an_import_replaces_only_what_git_could_give_back(
         if "-" in what:
             git(dotfiles, "update-index", f"--{what}", item)
         old.write_text("mine\n", encoding="utf-8")
+        # The shared version itself has not been committed. A later home
+        # edit still needs the Git check, even with a matching history.
+        home_item = workspace["target_a"] / item
+        home_item.write_text("mine\n", encoding="utf-8")
+        import_only_mode(dotfiles, agents)
+        home_item.write_text("edit\n", encoding="utf-8")
     elif what == "submodule":
         link = f"160000,{'1' * 40},agents/rule/sub"
         git(dotfiles, "update-index", "--add", "--cacheinfo", link)
@@ -462,7 +476,7 @@ def test_an_import_replaces_only_what_git_could_give_back(
         git(dotfiles, "add", "-A")
     # and: an import that replaces the item, or one that leaves it alone
     if not replaces:
-        os.utime(workspace["target_a"] / item, (1, 1))
+        (workspace["target_a"] / item).write_bytes(old.read_bytes())
     before = _texts(workspace["dotfiles"].parent)
 
     # when, then
