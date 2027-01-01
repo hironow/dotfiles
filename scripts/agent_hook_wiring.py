@@ -283,6 +283,30 @@ class LockBusy(RuntimeError):
         super().__init__(f"switch.lock busy; holder: {holder}")
 
 
+def _open_lock(path: Path) -> int:
+    """Check the opened file before writing the holder, even for hard links."""
+    if sys.platform == "win32":
+        raise NotImplementedError("the switch lock is POSIX only (flock)")
+    try:
+        descriptor = open_descriptor(
+            path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600
+        )
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.EMLINK):
+            raise ValueError(f"{path} is a link") from None
+        if exc.errno == errno.EISDIR:
+            raise ValueError(f"{path} is a folder") from None
+        raise
+    try:
+        found = os.fstat(descriptor)
+        if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
+            raise ValueError(f"{path} must be a regular file with a single name")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 @contextmanager
 def switch_lock(
     roots: Roots, *, wait_limit: float = 30, argv: Sequence[str] | None = None
@@ -297,7 +321,7 @@ def switch_lock(
 
     disk = RealDisk()
     ensure_directories(disk, roots.state, mode=STATE_MODE)
-    descriptor = open_descriptor(roots.lock, os.O_RDWR | os.O_CREAT, 0o600)
+    descriptor = _open_lock(roots.lock)
     try:
         deadline = time.monotonic() + wait_limit
         while True:

@@ -295,6 +295,118 @@ def test_lock_wait_names_holder_and_sigkill_releases_it(tmp_path: Path) -> None:
         assert json.loads(roots.lock.read_bytes())["pid"] == os.getpid()
 
 
+@pytest.fixture()
+def lock_roots() -> wiring.Roots:
+    roots = wiring.Roots.from_env(os.environ)
+    roots.state.mkdir(parents=True)
+    return roots
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink"])
+def test_switch_lock_preserves_a_linked_file(
+    tmp_path: Path, lock_roots: wiring.Roots, kind: str
+) -> None:
+    memo = tmp_path / "memo.txt"
+    memo.write_text("keep me\n", encoding="utf-8")
+    if kind == "symlink":
+        lock_roots.lock.symlink_to(memo)
+    else:
+        lock_roots.lock.hardlink_to(memo)
+
+    with (
+        pytest.raises(ValueError) as stopped,
+        wiring.switch_lock(lock_roots, wait_limit=0),
+    ):
+        pytest.fail("the lock was taken on a link")
+
+    assert str(lock_roots.lock) in str(stopped.value)
+    assert memo.read_bytes() == b"keep me\n"
+    assert lock_roots.lock.samefile(memo)
+
+
+def test_switch_lock_can_be_taken_again(lock_roots: wiring.Roots) -> None:
+    roots = lock_roots
+    for _ in range(2):
+        with wiring.switch_lock(roots, wait_limit=0):
+            assert json.loads(roots.lock.read_bytes())["pid"] == os.getpid()
+    assert roots.lock.stat().st_nlink == 1
+
+
+def test_a_lock_that_is_a_link_to_nothing_makes_no_file(
+    tmp_path: Path, lock_roots: wiring.Roots
+) -> None:
+    """Opening it would have created the file the link names (#897)."""
+    roots = lock_roots
+    gone = tmp_path / "gone.txt"
+    roots.lock.symlink_to(gone)
+
+    with pytest.raises(ValueError), wiring.switch_lock(roots, wait_limit=0):
+        pytest.fail("the lock was taken through a link")
+
+    assert not gone.exists()
+    assert roots.lock.is_symlink()
+
+
+@pytest.mark.parametrize("kind", ["a pipe", "a folder"])
+def test_a_lock_of_another_kind_stops_at_once(
+    lock_roots: wiring.Roots, kind: str
+) -> None:
+    """Neither waits for a reader nor for a lock it cannot take (#897)."""
+    roots = lock_roots
+    if kind == "a pipe":
+        os.mkfifo(roots.lock)
+    else:
+        roots.lock.mkdir()
+
+    with pytest.raises(ValueError) as stopped, wiring.switch_lock(roots, wait_limit=0):
+        pytest.fail(f"the lock was taken on {kind}")
+
+    assert str(roots.lock) in str(stopped.value)
+
+
+def test_a_journal_that_is_a_link_leaves_what_it_leads_to(tmp_path: Path) -> None:
+    """The journal is replaced whole, so advancing a stage takes the link
+    away and leaves the file it led to as it was. The link leads to a
+    journal this run can read, so nothing else stops the write (#897)."""
+    change = prepared_change(tmp_path)
+    disk = FaultDisk()
+    path = change.roots.journal("claude")
+    wiring.write_journal(disk, path, change.journal)
+    memo = tmp_path / "memo.json"
+    path.replace(memo)
+    path.symlink_to(memo)
+    before = memo.read_bytes()
+
+    wiring.write_journal(disk, path, replace(change.journal, stage="verify"))
+
+    assert memo.read_bytes() == before
+    assert not path.is_symlink() and path.is_file()
+    assert wiring.read_journal(disk, path).stage == "verify"
+
+
+def test_a_mark_that_is_a_link_leaves_what_it_leads_to(tmp_path: Path) -> None:
+    """The mark is its presence alone, so a link that is there is a mark that
+    is there: nothing is written through it, and taking the mark away takes
+    the link, not the file it led to (#897)."""
+    change = prepared_change(tmp_path, "install")
+    disk = FaultDisk()
+    mark = change.journal.mark
+    assert mark is not None
+    memo = tmp_path / "memo.txt"
+    memo.write_text("keep me\n", encoding="utf-8")
+    mark.path.parent.mkdir(parents=True, exist_ok=True)
+    if mark.path.exists():
+        mark.path.unlink()
+    mark.path.symlink_to(memo)
+
+    wiring.set_mark(disk, mark, present=True)
+    assert memo.read_text(encoding="utf-8") == "keep me\n"
+
+    wiring.set_mark(disk, mark, present=False)
+    assert memo.read_text(encoding="utf-8") == "keep me\n"
+    assert not mark.path.is_symlink()
+
+
 def prepared_change(
     tmp_path: Path,
     kind: str = "register",

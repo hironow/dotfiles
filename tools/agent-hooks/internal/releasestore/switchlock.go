@@ -1,6 +1,7 @@
 package releasestore
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -17,6 +18,10 @@ type lockHolder struct {
 	PID     int      `json:"pid"`
 	Argv    []string `json:"argv"`
 	Started string   `json:"started"`
+}
+
+func notPlainLock(path, what string) error {
+	return fmt.Errorf("%s is %s; nothing was changed", path, what)
 }
 
 // writeHolder replaces the last holder's line with this run's.

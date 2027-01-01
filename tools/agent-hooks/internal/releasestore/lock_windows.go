@@ -55,7 +55,7 @@ func lockReleasesOnce(releases string) (releasesLock, error) {
 	if err := os.MkdirAll(releases, 0o755); err != nil { //nolint:gosec // G703: the user's own releases directory, or the one --into names
 		return releasesLock{}, err
 	}
-	file, err := openExclusive(filepath.Join(releases, lockFileName))
+	file, err := openExclusive(filepath.Join(releases, lockFileName), 0)
 	if err != nil {
 		return releasesLock{}, err
 	}
@@ -69,7 +69,7 @@ func (l releasesLock) release() { l.file.Close() }
 // the record. A reporter asks for read access and shares read and write,
 // so it never refuses a holder. Both locks on Windows, the releases lock
 // and the switch lock, are these two opens.
-func openExclusive(path string) (*os.File, error) {
+func openExclusive(path string, flags uint32) (*os.File, error) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func openExclusive(path string) (*os.File, error) {
 	handle, err := syscall.CreateFile(name,
 		syscall.GENERIC_READ|syscall.GENERIC_WRITE,
 		syscall.FILE_SHARE_READ,
-		nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL|flags, 0)
 	if errors.Is(err, errorSharingViolation) {
 		return nil, errLocked
 	}
@@ -96,7 +96,7 @@ func openSharedForReading(path string) (*os.File, error) {
 	handle, err := syscall.CreateFile(name,
 		syscall.GENERIC_READ,
 		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE,
-		nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "createfile", Path: path, Err: err}
 	}

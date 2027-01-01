@@ -36,3 +36,21 @@ func TestSwitchWaitsForTheLockThenNamesItsHolder(t *testing.T) {
 		t.Fatalf("exit %d, link %v: %s; want a refusal naming pid 4242 and no link", code, err, stderr)
 	}
 }
+
+func TestSwitchLockRefusesAnotherKind(t *testing.T) {
+	for _, one := range []struct {
+		name string
+		put  func(lock string) error
+	}{
+		{"a pipe", func(lock string) error { return syscall.Mkfifo(lock, 0o600) }},
+		{"a folder", func(lock string) error { return os.Mkdir(lock, 0o700) }},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			state := isolatedSwitchState(t)
+			if err := one.put(filepath.Join(state, "switch.lock")); err != nil {
+				t.Fatal(err)
+			}
+			refuseSwitchLock(t, state, one.name)
+		})
+	}
+}
