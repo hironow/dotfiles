@@ -175,6 +175,118 @@ def _left(files: dict[str, Path]) -> set[str]:
     return {name for name, path in files.items() if path.exists()}
 
 
+def test_history_outlives_the_checkout_manifest(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run("--yes", "g")
+    name = "agents/reviewer.md"
+    (dotfiles / sync.MANIFEST_FILE).unlink()
+    (dotfiles / name).unlink()
+    edit = _write(gemini.directory / name, "local")
+    with pytest.raises(SystemExit, match="^1$"):
+        run("--override", "g")
+    assert name in capsys.readouterr().out
+    assert edit.read_bytes() == b"local"
+
+
+def test_history_names_stop_case_changes_after_checkout(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+) -> None:
+    run("--yes", "g")
+    (dotfiles / sync.MANIFEST_FILE).unlink()
+    (dotfiles / "agents/reviewer.md").unlink()
+    renamed = gemini.directory / "agents/Reviewer.md"
+    (gemini.directory / "agents/reviewer.md").rename(renamed)
+    renamed.write_bytes(b"my edits")
+    with pytest.raises(SystemExit, match="^1$"):
+        run("--override", "g")
+    assert renamed.read_bytes() == b"my edits"
+
+
+@pytest.mark.parametrize("already_removed", [False, True])
+@pytest.mark.parametrize("version", ["reviewer\n", "changed"])
+def test_a_reintroduced_file_is_distributed_again(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+    version: str,
+    already_removed: bool,
+) -> None:
+    name = "agents/reviewer.md"
+    run("--yes", "g")
+    (dotfiles / name).unlink()
+    if already_removed:
+        (gemini.directory / name).unlink()
+    run("--yes", "g")
+    assert not (gemini.directory / name).exists()
+    _write(dotfiles / name, version)
+    run("--yes", "g")
+    assert (gemini.directory / name).read_text(encoding="utf-8") == version
+
+
+def test_a_merged_folder_keeps_the_repository_names_in_preflight(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+) -> None:
+    one = replace(gemini, directory=dotfiles.parent / "one", is_import_source=True)
+    _write(dotfiles / "agents/pack/Foo.md", "repo")
+    _write(one.directory / "agents/pack/new.md", "new")
+    kept = _write(gemini.directory / "agents/pack/foo.md", "mine")
+    commit_all(dotfiles)
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, [one, gemini], override=True)
+    assert kept.read_bytes() == b"mine"
+    assert not (dotfiles / "agents/pack/new.md").exists()
+
+
+def test_distribution_uses_the_installed_version_of_an_import(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = replace(gemini, directory=dotfiles.parent / "one", is_import_source=True)
+    agents = [source, gemini]
+    sync.sync_mode(dotfiles, True, agents)
+    commit_all(dotfiles)
+    name = "agents/pack/agent.md"
+    path = _write(source.directory / name, "imported")
+
+    def confirm(prompt: str) -> bool:
+        path.write_bytes(b"later edit")
+        return True
+
+    monkeypatch.setattr(sync, "_confirm", confirm)
+    sync.sync_mode(dotfiles, False, agents)
+    assert path.read_bytes() == b"later edit"
+    assert (
+        (dotfiles / name).read_bytes()
+        == (gemini.directory / name).read_bytes()
+        == b"imported"
+    )
+
+
+def test_sync_never_writes_an_unreadable_history(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+) -> None:
+    name = r"agents/pack/a\b.md"
+    _write(dotfiles / name, "contents")
+    if os.name == "nt":
+        run("--yes", "g")
+        run("--yes", "g")
+        assert (gemini.directory / name).read_bytes() == b"contents"
+    else:
+        with pytest.raises(SystemExit, match="^1$"):
+            run("--yes", "g")
+        assert not gemini.directory.exists()
+
+
 @pytest.mark.parametrize("second", ["old", "edit", "other", None])
 def test_plan_compares_two_importers_to_their_last_match(
     tmp_path: Path,
@@ -196,6 +308,166 @@ def test_plan_compares_two_importers_to_their_last_match(
         else:
             assert not plan.conflicts and list(plan.imports) == [name]
             assert plan.imports[name] == one or second == "edit"
+
+
+def test_override_merges_different_home_edits_in_one_folder(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sources = [
+        replace(gemini, directory=tmp_path / key, key=key, is_import_source=True)
+        for key in ("a", "b")
+    ]
+    homes = [*sources, gemini]
+    sync.sync_mode(dotfiles, True, homes)
+    for key, agent in enumerate(sources):
+        _write(agent.directory / f"agents/pack/{key}.md", f"new {key}")
+    _write(dotfiles / "agents/pack/notes.md", "repo only")
+    commit_all(dotfiles)
+    (sources[0].directory / "agents/pack/agent.md").unlink()
+    capsys.readouterr()
+    sync.preview_mode(dotfiles, homes, override=True)
+    preview = capsys.readouterr().out
+    sync.sync_mode(dotfiles, True, homes, override=True)
+    out = capsys.readouterr().out
+    for root in [dotfiles, *[h.directory for h in homes]]:
+        for key in (0, 1):
+            assert (
+                root / f"agents/pack/{key}.md"
+            ).read_bytes() == f"new {key}".encode()
+        assert (root / "agents/pack/notes.md").read_bytes() == b"repo only"
+        assert (root / "agents/pack/agent.md").exists() == (
+            root != sources[0].directory
+        )
+    assert "will be removed" not in preview + out
+
+
+def test_only_retired_files_go_even_inside_a_removed_subfolder(
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    run: Callable[..., str],
+) -> None:
+    run("--yes", "g")
+    shutil.rmtree(dotfiles / "agents/pack/shared")
+    run("--yes", "g")
+    assert not (gemini.directory / "agents/pack/shared/part.md").exists()
+
+
+def test_a_conflict_does_not_advance_a_third_homes_history(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+) -> None:
+    other = replace(gemini, directory=tmp_path / "other", is_import_source=True)
+    homes = [other, gemini]
+    sync.sync_mode(dotfiles, True, homes)
+    state = gemini.directory / ".sync-files.json"
+    before = state.read_bytes()
+    name = "agents/reviewer.md"
+    for root in (dotfiles, gemini.directory):
+        _write(root / name, "same")
+    _write(other.directory / name, "conflict")
+    with pytest.raises(SystemExit, match="^1$"):
+        sync.sync_mode(dotfiles, True, homes)
+    assert before == state.read_bytes()
+
+
+@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize("conflict", ["initial", "both", "home gone", "repo gone"])
+def test_conflicts_protect_just_the_file_across_all_homes(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    override: bool,
+    conflict: str,
+) -> None:
+    source = replace(
+        gemini, name="One", directory=tmp_path / "one", is_import_source=True
+    )
+    homes = [source, gemini]
+    item = "agents/pack/agent.md"
+    sibling = "agents/pack/shared/part.md"
+    if conflict != "initial":
+        sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    if conflict == "home gone":
+        (source.directory / item).unlink()
+    else:
+        _write(source.directory / item, "mine")
+    if conflict == "repo gone":
+        (dotfiles / item).unlink()
+    else:
+        _write(dotfiles / item, "theirs")
+    _write(dotfiles / sibling, "independent")
+    commit_all(dotfiles)
+    roots = [dotfiles, source.directory, gemini.directory]
+
+    def versions():
+        return [
+            (root / item).read_bytes() if (root / item).exists() else None
+            for root in roots
+        ]
+
+    before = versions()
+    original = _files(tmp_path / "one")
+    capsys.readouterr()
+    for preview in (True, False, False):
+        with pytest.raises(SystemExit, match="^1$"):
+            if preview:
+                sync.preview_mode(dotfiles, homes, override=override)
+            else:
+                sync.sync_mode(dotfiles, True, homes, override=override)
+        assert any(
+            item in line and "conflict" in line.lower()
+            for line in capsys.readouterr().out.splitlines()
+        )
+        assert versions() == before
+        if preview:
+            assert _files(tmp_path / "one") == original
+        else:
+            assert all(
+                (root / sibling).read_bytes() == b"independent" for root in roots
+            )
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_each_home_keeps_its_edits_and_deletions_across_checkouts(
+    tmp_path: Path,
+    dotfiles: Path,
+    gemini: sync.AgentTarget,
+    capsys: pytest.CaptureFixture[str],
+    override: bool,
+) -> None:
+    source = replace(gemini, directory=tmp_path / "one", is_import_source=True)
+    homes = [source, gemini]
+    item = "agents/pack/agent.md"
+    local = "commands/mine.md"
+    gone = "agents/reviewer.md"
+    _write(dotfiles / local, "base")
+    sync.sync_mode(dotfiles, auto_yes=True, agents=homes)
+    commit_all(dotfiles)
+    _write(source.directory / item, "import")
+    _write(gemini.directory / local, "personal")
+    (gemini.directory / gone).unlink()
+    os.utime(dotfiles / item, (4_000_000_000, 4_000_000_000))
+    capsys.readouterr()
+
+    for preview in (True, False, False):
+        if preview:
+            sync.preview_mode(dotfiles, homes, override=override)
+        else:
+            sync.sync_mode(dotfiles, True, homes, override=override)
+        out = capsys.readouterr().out
+        for name in (local, gone):
+            assert any(name in line and "kept" in line for line in out.splitlines())
+        assert (gemini.directory / local).read_bytes() == b"personal"
+        assert not (gemini.directory / gone).exists()
+        assert (dotfiles / local).read_bytes() == b"base"
+        expected = b"pack" if preview else b"import"
+        assert (dotfiles / item).read_bytes().strip() == expected
+        assert (gemini.directory / item).read_bytes().strip() == expected
 
 
 @pytest.mark.parametrize("history", [False, True])

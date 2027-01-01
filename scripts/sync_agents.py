@@ -528,7 +528,14 @@ def _remember(
         path = home / FILE_HISTORY
         _stop_if_changed(home, path, dotfiles / BASE_FILE)
         previous = _previous(home)
-        matched = previous.copy()
+        matched = {
+            name: digest
+            for name, digest in previous.items()
+            if name in comparison.conflicts
+            or name.split("/")[0] not in folders
+            or (home / name).exists()
+            or (dotfiles / name).exists()
+        }
         for item in _get_directory_items(dotfiles, folders):
             _stop_if_changed(home, home / item.relative_path, item.source)
             for source in _files_in(item.source):
@@ -1958,13 +1965,14 @@ def _places_not_plain(
             continue
         homes.append(agent)
         synced = agent.get_sync_directories()
+        history: dict[str, str] = {}
         if synced:
             path = home / FILE_HISTORY
             if blocked := _not_plain(home, path, dotfiles_dir / BASE_FILE):
                 found |= blocked
             else:
                 try:
-                    _previous(home)
+                    history = _previous(home)
                 except ValueError as exc:
                     found[path] = str(exc)
         others = [] if import_only else ["docs/agents"]
@@ -1976,6 +1984,9 @@ def _places_not_plain(
                 continue
             # What sync gave once, and all that it imports or deletes
             names = set(manifest.items.get(folder, [])) if folder in synced else set()
+            names.update(
+                name.split("/")[1] for name in history if name.startswith(folder + "/")
+            )
             imported = import_only or agent.is_import_source
             if (home / folder).exists() and (folder in others or imported or override):
                 names |= {child.name for child in (home / folder).iterdir()}
@@ -2005,6 +2016,12 @@ def _places_not_plain(
         for folder in SYNC_DIRECTORIES
         for name in manifest.items.get(folder, [])
     ]
+    for agent in homes:
+        if agent.get_sync_directories():
+            manifest_names.extend(
+                (name, agent.directory / FILE_HISTORY)
+                for name in _previous(agent.directory)
+            )
     names = manifest_names.copy()
     for agent in importing:
         names.extend(
@@ -2020,15 +2037,19 @@ def _places_not_plain(
         if agent.get_sync_directories()
         for item in _get_directory_items(agent.directory, agent.get_sync_directories())
     ]
+    distributed = list(dict(_destinations([*given, *possible])).items())
+    for name, source in distributed:
+        if name.split("/")[0] in SYNC_DIRECTORIES and any(
+            PureWindowsPath(part).name != part for part in name.split("/")
+        ):
+            found[source] = "the name cannot be recorded in sync history"
     for agent in homes:
         found |= _items_not_plain(dotfiles_dir, agent, possible)
         if agent not in importing and agent.get_sync_directories():
             targets = _get_directory_items(
                 agent.directory, agent.get_sync_directories()
             )
-            found |= _name_conflicts(
-                list(dict(_destinations(possible)).items()), _destinations(targets)
-            )
+            found |= _name_conflicts(distributed, _destinations(targets))
     if found:
         return found
     changes = _compare_homes(dotfiles_dir, homes, manifest, import_only=import_only)
@@ -2310,6 +2331,9 @@ def _compare_homes(
         f"{folder}/{name}"
         for folder in SYNC_DIRECTORIES
         for name in manifest.items.get(folder, [])
+    } - managed
+    retired |= {
+        _top(name) for history in previous.values() for name in history
     } - managed
     incoming = {
         item.relative_path
@@ -2807,7 +2831,7 @@ def _sync_mode_files(
         hook_session,
         override=override,
         imports={},
-        changes=comparison,
+        changes=replace(comparison, imports={}),
     )
 
     has_changes = _print_plan(
