@@ -360,6 +360,7 @@ class _SyncAction:
     is_directory: bool
     status: Literal["new", "changed", "synced"]
     render: bool = False  # as in _SyncItem
+    files: dict[str, Path] | None = None
 
 
 @dataclass
@@ -812,6 +813,10 @@ def _apply_sync_action(action: _SyncAction, agent: AgentTarget) -> None:
     if action.render:
         text = action.source.read_text(encoding="utf-8")
         _put_text(action.target, _render_for_agent(text, agent))
+    elif action.files is not None:
+        action.target.mkdir(parents=True, exist_ok=True)
+        for name, source in action.files.items():
+            _sync_file(source, agent.directory / name)
     elif action.is_directory:
         _sync_directory(action.source, action.target)
     else:
@@ -1564,6 +1569,84 @@ def _retirement(
     return hook_session.retirement
 
 
+def _forward(
+    item: _SyncItem, root: Path, agent: AgentTarget, changes: _Comparison
+) -> _SyncAction | None:
+    top = item.relative_path
+    home = agent.directory
+    blocked = changes.blocked(home)
+    if top in blocked:
+        return None
+    if (
+        not item.is_directory
+        or top.split("/")[0] not in SYNC_DIRECTORIES
+        or item.source.parent == root
+    ):
+        return _plan_item(item, agent)
+    target = home / top
+    sources = {p.relative_to(root).as_posix(): p for p in _files_in(root / top)}
+    sources.update({n: h / n for n, h in changes.imports.items() if _top(n) == top})
+    copies = {
+        name: source
+        for name, source in sources.items()
+        if name not in blocked
+        and (not (home / name).exists() or _digest(source) != _digest(home / name))
+    }
+    if not copies and not target.exists() and any(_top(n) == top for n in blocked):
+        return None
+    return _SyncAction(
+        item.source,
+        target,
+        top,
+        True,
+        "new" if not target.exists() else "changed" if copies else "synced",
+        files=copies,
+    )
+
+
+def _plan_removals(
+    plan: _SyncPlan,
+    candidates: list[_DeleteAction],
+    changes: _Comparison,
+    override: bool,
+) -> None:
+    home = plan.agent.directory
+    blocked = changes.blocked(home) | changes.imports.keys()
+    removed = changes.removed.get(home, set())
+    for item in candidates:
+        name = item.relative_path
+        if name in blocked:
+            continue
+        if item.is_directory and (
+            item.reason == "removed"
+            or any(n.startswith(name + "/") for n in blocked | removed)
+        ):
+            paths = _files_in(item.target)
+            names = {path.relative_to(home).as_posix() for path in paths}
+            if names & blocked or (not override and names - removed):
+                _plan_removals(
+                    plan,
+                    [
+                        _DeleteAction(home / n, n, False, "orphan")
+                        for n in sorted(names)
+                    ],
+                    changes,
+                    override,
+                )
+                continue
+            if names and names <= removed:
+                plan.deletions.append(item)
+                continue
+        if (
+            name in removed
+            or override
+            or (item.reason == "removed" and item.is_directory)
+        ):
+            plan.deletions.append(item)
+        else:
+            plan.kept.append(item)
+
+
 def _plan_agents(
     dotfiles_dir: Path,
     agents: list[AgentTarget],
@@ -1926,6 +2009,23 @@ def _places_not_plain(
         )
     if conflicts := _name_conflicts(_destinations(given), names):
         return conflicts
+    possible = [
+        item
+        for agent in importing
+        if agent.get_sync_directories()
+        for item in _get_directory_items(agent.directory, agent.get_sync_directories())
+    ]
+    for agent in homes:
+        found |= _items_not_plain(dotfiles_dir, agent, possible)
+        if agent not in importing and agent.get_sync_directories():
+            targets = _get_directory_items(
+                agent.directory, agent.get_sync_directories()
+            )
+            found |= _name_conflicts(
+                list(dict(_destinations(possible)).items()), _destinations(targets)
+            )
+    if found:
+        return found
     brought = _brought(_plan_imports(dotfiles_dir, importing, manifest))
     after = [
         item
@@ -2048,7 +2148,11 @@ def _print_plan(
             elif action.status == "changed":
                 print(f"  📝 {icon} {action.relative_path} [CHANGED]")
                 has_changes = True
-                if action.is_directory:
+                if action.files is not None:
+                    for name in action.files:
+                        if (plan.agent.directory / name).exists():
+                            print(f"  📝 📄 {name} [OVERWRITTEN]")
+                elif action.is_directory:
                     for path in _written_over(action.source, action.target):
                         name = path.relative_to(plan.agent.directory).as_posix()
                         print(f"  📝 📄 {name} [OVERWRITTEN]")
@@ -2118,6 +2222,123 @@ def _confirm(prompt: str) -> bool:
 
 
 # --- Import (target -> dotfiles) ---
+
+
+@dataclass
+class _Comparison:
+    imports: dict[str, Path] = field(default_factory=dict)
+    conflicts: set[str] = field(default_factory=set)
+    kept: dict[Path, set[str]] = field(default_factory=dict)
+    removed: dict[Path, set[str]] = field(default_factory=dict)
+
+    def blocked(self, home: Path) -> set[str]:
+        return self.conflicts | self.kept.get(home, set())
+
+    def report(self) -> None:
+        for home, names in self.kept.items():
+            for name in sorted(names - self.conflicts):
+                print(f"  📌 📄 {name} [home edit or deletion kept in {home}]")
+        for name in sorted(self.conflicts):
+            print(f"  ⚠️  📄 {name} [CONFLICT] (skipped in every home)")
+
+
+@dataclass(frozen=True)
+class _Copy:
+    home: Path
+    previous: str | None
+    content: str | None
+    imports: bool
+
+
+def _compare_versions(
+    result: _Comparison, name: str, repo: str | None, copies: list[_Copy], retired: bool
+) -> None:
+    """Compare each side to its own last match, before taking any change."""
+    candidates = {}
+    for copy in copies:
+        old, current = copy.previous, copy.content
+        if current == repo:
+            continue
+        if current == old:
+            if repo is None:
+                result.removed[copy.home].add(name)
+            continue
+        if repo != old:
+            result.conflicts.add(name)
+        elif current is None:
+            result.kept[copy.home].add(name)
+        elif copy.imports and not retired:
+            candidates[current] = copy.home
+        elif old is not None:
+            result.kept[copy.home].add(name)
+
+    if len(candidates) > 1:
+        result.conflicts.add(name)
+    if name in result.conflicts or not candidates:
+        return
+    [(content, home)] = candidates.items()
+    for copy in copies:
+        if copy.content not in (content, repo, copy.previous) or (
+            copy.content is None and copy.previous is not None
+        ):
+            result.conflicts.add(name)
+        elif copy.content == content:
+            result.kept[copy.home].discard(name)
+    if name not in result.conflicts:
+        result.imports[name] = home
+
+
+def _compare_homes(
+    root: Path,
+    agents: list[AgentTarget],
+    manifest: _SyncManifest,
+    *,
+    import_only: bool = False,
+) -> _Comparison:
+    result = _Comparison()
+    folders = {a.directory: a.get_sync_directories() for a in agents}
+    previous = {home: _previous(home) for home in folders if folders[home]}
+    sources = {a.directory for a in agents if a.is_import_source or import_only}
+    managed = {item.relative_path for item in _get_directory_items(root)}
+    retired = {
+        f"{folder}/{name}"
+        for folder in SYNC_DIRECTORIES
+        for name in manifest.items.get(folder, [])
+    } - managed
+    incoming = {
+        item.relative_path
+        for home in sources
+        if folders[home]
+        for item in _get_directory_items(home, folders[home])
+    }
+    for home in previous:
+        result.kept[home] = set()
+        result.removed[home] = set()
+    for top in sorted(managed | incoming | retired):
+        folder = top.split("/")[0]
+        homes = [home for home in previous if folder in folders[home]]
+        names = {
+            path.relative_to(base).as_posix()
+            for base in [root, *homes]
+            for path in _files_in(base / top)
+        }
+        for name in sorted(names):
+            repo = _digest(root / name) if (root / name).is_file() else None
+            copies = [
+                _Copy(
+                    home,
+                    previous[home].get(name),
+                    _digest(home / name) if (home / name).is_file() else None,
+                    home in sources,
+                )
+                for home in homes
+            ]
+            _compare_versions(result, name, repo, copies, top in retired)
+    return result
+
+
+def _top(name: str) -> str:
+    return "/".join(name.split("/")[:2])
 
 
 @dataclass

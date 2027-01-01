@@ -175,6 +175,29 @@ def _left(files: dict[str, Path]) -> set[str]:
     return {name for name, path in files.items() if path.exists()}
 
 
+@pytest.mark.parametrize("second", ["old", "edit", "other", None])
+def test_plan_compares_two_importers_to_their_last_match(
+    tmp_path: Path,
+    second: str | None,
+) -> None:
+    one, two = tmp_path / "one", tmp_path / "two"
+    versions = [
+        sync._Copy(one, "old", "edit", True),
+        sync._Copy(two, "old", second, True),
+    ]
+    name = "commands/review.md"
+    for copies in (versions, versions[::-1]):
+        plan = sync._Comparison(
+            kept={one: set(), two: set()}, removed={one: set(), two: set()}
+        )
+        sync._compare_versions(plan, name, "old", copies, False)
+        if second in ("other", None):
+            assert plan.conflicts == {name} and not plan.imports
+        else:
+            assert not plan.conflicts and list(plan.imports) == [name]
+            assert plan.imports[name] == one or second == "edit"
+
+
 @pytest.mark.parametrize("history", [False, True])
 def test_preview_and_run_name_personal_files_in_a_retired_folder(
     dotfiles: Path,
