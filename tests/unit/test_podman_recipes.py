@@ -227,6 +227,27 @@ def _collected_nodes(args: list[str]) -> Counter[str]:
     return Counter(json.loads(receipt.removeprefix("SELECTED=")))
 
 
+def test_podman_jobs_together_run_every_case_once(
+    sandbox: Path, test_project: Path
+) -> None:
+    def selected(*args: str) -> Counter[str]:
+        result = _run(sandbox, recipe="test", args=args, project=test_project)
+        assert result.returncode == 0, result.stdout + result.stderr
+        argv = json.loads((sandbox / "pytest.json").read_text(encoding="utf-8"))["args"]
+        return _collected_nodes(argv[argv.index("pytest") + 1 :])
+
+    all_tests = selected()
+    sync = selected("sync")
+    sandbox_tests = selected("sandbox")
+    assert sync and sandbox_tests
+    assert all(name.startswith("tests/test_sync_agents.py::") for name in sync)
+    assert not sync.keys() & sandbox_tests.keys()
+    assert sync + sandbox_tests == all_tests
+    assert _run(
+        sandbox, recipe="test", args=("unknown",), project=test_project
+    ).returncode
+
+
 def test_root_recipes_select_every_top_level_pytest_item_once(
     sandbox: Path, test_project: Path
 ) -> None:

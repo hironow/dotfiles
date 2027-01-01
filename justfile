@@ -1005,14 +1005,22 @@ set-host alias:
 [doc('Test: devcontainer up/exec in a disposable snapshot (needs Podman)')]
 [group('test')]
 [script]
-test:
+test suite="all":
     set -euo pipefail
+    sandbox=(tests/test_just_sandbox.py tests/test_devcontainer.py)
+    sync=(tests/test_sync_agents.py)
+    case {{ quote(suite) }} in
+      all) files=("${sandbox[@]}" "${sync[@]}") ;;
+      sandbox) files=("${sandbox[@]}") ;;
+      sync) files=("${sync[@]}") ;;
+      *) echo 'usage: just test [all|sandbox|sync]' >&2; exit 2 ;;
+    esac
     export PODMAN_COMPOSE_PROVIDER=podman-compose
     info="$(podman info --format json)"
     socket="$(printf '%s' "$info" | {{ UV_RUN }} python -c 'import json,sys; print(json.load(sys.stdin)["host"]["remoteSocket"]["path"].removeprefix("unix://"))')"
     export DOTFILES_PODMAN_ENGINE_SOCKET="$socket"
     bash .devcontainer/require-podman-socket.sh
-    {{ UV_RUN }} --group dev pytest -v -ra tests/test_just_sandbox.py tests/test_devcontainer.py tests/test_sync_agents.py
+    {{ UV_RUN }} --group dev pytest -v -ra "${files[@]}"
 
 # Test (unit): fast host-side unit tests — no containers. Covers sync_agents
 # and the agent-hook integration (tests/unit/). Runs as part of `ci`.
