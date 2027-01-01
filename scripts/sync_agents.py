@@ -1803,11 +1803,12 @@ def _places_not_plain(
         return found
     # What the import brings is known only when all of it is plain
     importing = [agent for agent in homes if import_only or agent.is_import_source]
-    names = [
+    manifest_names = [
         (f"{folder}/{name}", dotfiles_dir / MANIFEST_FILE)
         for folder in SYNC_DIRECTORIES
         for name in manifest.items.get(folder, [])
     ]
+    names = manifest_names.copy()
     for agent in importing:
         names.extend(
             _destinations(
@@ -1829,7 +1830,7 @@ def _places_not_plain(
             targets = _get_directory_items(
                 agent.directory, agent.get_sync_directories()
             )
-            receiving = _destinations(targets)
+            receiving = [*manifest_names, *_destinations(targets)]
         found |= _name_conflicts(_destinations(items), receiving)
     for place in (dotfiles_dir / name for name in brought):
         if place.exists():

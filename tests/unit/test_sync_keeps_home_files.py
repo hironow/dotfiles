@@ -836,6 +836,28 @@ def test_case_clash_stops_before_either_home_is_imported(
     assert _snapshot(dotfiles.parent) == before
 
 
+@pytest.mark.parametrize("mode", ["--yes", "--preview", "--override"])
+def test_a_retired_name_in_another_case_stops_before_sync(
+    dotfiles: Path,
+    lived_in: dict[str, Path],
+    run: Callable[..., str],
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    retired = lived_in["agent"]
+    retired.unlink()
+    held = _write(retired.with_name("Retired.md"), "mine")
+    before = _snapshot(dotfiles.parent)
+
+    with pytest.raises(SystemExit) as stopped:
+        run(mode, "g")
+
+    assert stopped.value.code == 1
+    out = capsys.readouterr().out
+    assert str(held) in out and "agents/retired.md" in out
+    assert _snapshot(dotfiles.parent) == before
+
+
 def test_two_sources_for_one_command_stop_before_import(
     dotfiles: Path, gemini: sync.AgentTarget, capsys: pytest.CaptureFixture[str]
 ) -> None:
