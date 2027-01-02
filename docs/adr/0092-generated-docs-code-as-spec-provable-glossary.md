@@ -2,7 +2,7 @@
 
 - **id**: ADR-0092
 - **title**: Documentation is generated for humans, code is the spec, a provable glossary proves its words, and Markdown is not tested
-- **status**: Accepted; partly superseded by [ADR-0093](0093-tests-check-code-not-file-text.md) (D6, widened from Markdown to every file)
+- **status**: Accepted; partly superseded by [ADR-0093](0093-tests-check-code-not-file-text.md) (D6, widened from Markdown to every file) and [ADR-0118](0118-keep-handwritten-records-at-the-root.md) (D4, intent and handoff paths only)
 - **date**: 2026-11-25
 - **decided-date**: 2026-11-25
 - **decision-maker**: Hiroto N.
