@@ -24,9 +24,8 @@
   //                         The host those proxies read is a shared machine
   //                         that stays logged in as its user, so no tag stands
   //                         for it: a tag would remove that identity.
-  //   tag:army              a private stack's machine that answers the owner's
-  //                         devices and calls nobody on the tailnet. So it is
-  //                         the source of no rule: default deny covers it.
+  //   tag:army              a private stack's machine that calls nobody
+  //   tag:army-member       a client of that machine
   "tagOwners": {
     "tag:owner":            ["autogroup:admin"],
     "tag:steiner":          ["autogroup:admin"],
@@ -34,6 +33,7 @@
     "tag:max-operator":     ["autogroup:admin"],
     "tag:max-egress":       ["tag:max-operator"],
     "tag:army":             ["autogroup:admin"],
+    "tag:army-member":      ["autogroup:admin"],
   },
 
   // ----- groups --------------------------------------------------------
@@ -80,6 +80,13 @@
       "action": "accept",
       "src":    ["tag:steiner"],
       "dst":    ["tag:steiner-upstream:8080"],
+    },
+
+    {
+      "action": "accept",
+      "src":    ["tag:army-member"],
+      "proto":  "tcp",
+      "dst":    ["tag:army:7100,7101"],
     },
 
     // The max stack's egress proxies reach ONLY one TCP port on their upstream

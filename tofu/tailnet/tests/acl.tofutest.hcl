@@ -182,16 +182,51 @@ run "the_policy_in_state_wins_over_the_console" {
   }
 }
 
-run "the_army_calls_nobody" {
+run "the_member_calls_only_the_army_on_its_two_tcp_ports" {
   command = plan
 
+  # Decode the planned policy without its line comments and trailing commas.
   assert {
-    condition     = strcontains(tailscale_acl.this.acl, "\"tag:army\":             [\"autogroup:admin\"]")
-    error_message = "tag:army must exist, and only an admin may give it."
+    condition = alltrue([for policy in [jsondecode(replace(
+      replace(tailscale_acl.this.acl, "/(?m)^\\s*//[^\n]*$/", ""),
+      "/,\\s*([}\\]])/", "$1"
+      ))] : (
+      policy.tagOwners["tag:army"] == ["autogroup:admin"] &&
+      policy.tagOwners["tag:army-member"] == ["autogroup:admin"] &&
+      length(try(policy.grants, [])) == 0 &&
+      [for rule in policy.acls : rule if contains(rule.src, "tag:army-member")] == [{
+        action = "accept"
+        src    = ["tag:army-member"]
+        proto  = "tcp"
+        dst    = ["tag:army:7100,7101"]
+      }] &&
+      [for rule in policy.acls : rule.src] == [
+        ["autogroup:admin"], ["group:owners"], ["tag:owner"],
+        ["tag:steiner"], ["tag:army-member"],
+      ]
+    )])
+    error_message = "Only admins assign these tags. The army calls nobody and its member reaches only the two TCP ports."
+  }
+}
+
+run "a_configured_upstream_adds_only_the_egress_source" {
+  command = plan
+
+  variables {
+    max_upstream_addresses = ["100.100.0.7"]
   }
 
   assert {
-    condition     = length(regexall("\"tag:army", tailscale_acl.this.acl)) == 1
-    error_message = "tag:army must stand in no rule: a program that runs under it must not reach another device."
+    condition = alltrue([for policy in [jsondecode(replace(
+      replace(tailscale_acl.this.acl, "/(?m)^\\s*//[^\n]*$/", ""),
+      "/,\\s*([}\\]])/", "$1"
+      ))] : (
+      length(try(policy.grants, [])) == 0 &&
+      [for rule in policy.acls : rule.src] == [
+        ["autogroup:admin"], ["group:owners"], ["tag:owner"],
+        ["tag:steiner"], ["tag:army-member"], ["tag:max-egress"],
+      ]
+    )])
+    error_message = "The egress rule must not grant access to other sources."
   }
 }
