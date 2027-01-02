@@ -2,7 +2,7 @@ amends "hk:/Config.pkl"
 
 min_hk_version = "2.16.0"
 
-local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md)"#)
+local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/)"#)
 
 steps {
   ["forbidden-tokens-staged"] {
@@ -27,7 +27,7 @@ steps {
   }
   ["check-json"] {
     depends = "forbidden-tokens-staged"
-    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
+    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
     glob = "*.json"
     shell = "sh -o errexit -c"
     check = #"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#

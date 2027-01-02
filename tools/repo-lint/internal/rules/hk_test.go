@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ const (
 
 min_hk_version = "2.16.0"
 
-local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md)"#)
+local excluded = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/)"#)
 
 steps {
   ["forbidden-tokens-staged"] {
@@ -36,7 +37,7 @@ steps {
   }
   ["check-json"] {
     depends = "forbidden-tokens-staged"
-    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
+    exclude = Regex(#"^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)"#)
     glob = "*.json"
     shell = "sh -o errexit -c"
     check = #"for f in {{files}}; do uv run --no-project python -m json.tool -- "$f" > /dev/null || exit 1; done"#
@@ -200,6 +201,36 @@ func TestHKReadOnly(t *testing.T) {
 		{"excluded folder", edit(precommitPath, "emulator/", "site/|emulator/"), "site/copy.js"},
 		{"json-only exclude", edit(precommitPath, `\.oxlintrc`, "site/|other"), "site/copy.js"},
 	})
+}
+
+// The paths that the hooks leave out are fixed, in the shared exclusion and in
+// the one of check-json: a path that goes away or comes in is a finding.
+func TestHKHoldsEveryExclusion(t *testing.T) {
+	shared := []string{`emulator/`, `gcloud/`, `protocols/`, `skills/`, `/private/`, `output/`, `node_modules/`, `\.venv/`, `tools/rttm/\.venv/`}
+	var cases []ruleCase
+	for _, exclusion := range []struct {
+		where, declaration string
+		paths              []string
+	}{
+		{"excluded", `local excluded = Regex(#"`, shared},
+		{"check-json", `exclude = Regex(#"`, slices.Concat(shared, []string{`\.devcontainer/devcontainer\.json$`, `\.oxlintrc\.json$`})},
+	} {
+		written := func(paths []string) string {
+			return exclusion.declaration + `^(` + strings.Join(paths, "|") + `)"#)`
+		}
+		change := func(name string, paths []string) {
+			cases = append(cases, ruleCase{
+				exclusion.where + " " + name,
+				edit(precommitPath, written(exclusion.paths), written(paths)),
+				"unexpected hk syntax at " + exclusion.where + " ",
+			})
+		}
+		for i, path := range exclusion.paths {
+			change("without "+path, slices.Delete(slices.Clone(exclusion.paths), i, i+1))
+		}
+		change("with one more", append(slices.Clone(exclusion.paths), `docs/changelogs\.md`))
+	}
+	runCases(t, hkCheckOnlyHooks(), hkInputs, cases)
 }
 
 func TestHKRejectsUnsupportedSyntax(t *testing.T) {

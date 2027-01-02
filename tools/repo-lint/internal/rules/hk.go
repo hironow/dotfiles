@@ -75,8 +75,8 @@ const fastRecipe = "@mise exec -- go run tools/mise-versions/main.go check"
 
 const (
 	hkVersion      = "2.16.0"
-	hkExcluded     = `^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md)`
-	hkJSONExcluded = `^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|docs/changelogs\.md|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)`
+	hkExcluded     = `^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/)`
+	hkJSONExcluded = `^(emulator/|gcloud/|protocols/|skills/|/private/|output/|node_modules/|\.venv/|tools/rttm/\.venv/|\.devcontainer/devcontainer\.json$|\.oxlintrc\.json$)`
 	hkVersionFiles = `^(config/mise/(image-tools|config)\.toml|\.devcontainer/features/dotfiles-tools/install\.sh|install\.sh|tools/mise-versions/.*)$`
 	hkStaged       = `local function staged(command: String): String = #"""
   if ! git rev-parse --verify -q HEAD >/dev/null && ! git diff --quiet --; then
