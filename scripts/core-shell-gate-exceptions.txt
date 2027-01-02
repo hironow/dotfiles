@@ -69,25 +69,7 @@ tools/crypto-doctor/internal/doctor no core yet: internal/doctor asks the host i
 tools/crypto-doctor/internal/host no core yet: internal/doctor asks the host in the functions that decide
 tools/disk-gc/fake a stand-in that only tests use
 tools/dns-records/fake a stand-in that only tests use
-tools/doctor its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/cmd/agent-plugins its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/cmd/skills-lock its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
 tools/doctor/fake a stand-in that only tests use
-tools/doctor/internal/aitools its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/codexhooks its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/diagnosis its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/guards its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/homes its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/machine its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/mcp its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/npmrogue its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/plugins its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/pythonretired its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/reconcile its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/report its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/skills its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/system its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
-tools/doctor/internal/winhost its target is red: doctor.aiTools takes a Windows User variable that it could not read for one that is not set
 tools/doctor/port the ports of the tool: interfaces and their values
 tools/gcloud-auth-check/fake a stand-in that only tests use
 tools/gcp-cost-audit/fake a stand-in that only tests use

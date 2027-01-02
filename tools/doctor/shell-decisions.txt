@@ -9,8 +9,8 @@ aitools.go	doctor.aiTools	headroom.First()	pingpong	The copy that a shell would 
 aitools.go	doctor.aiTools	homes.CodexHome(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	homes.PiAgent(d.environ, d.home)	pingpong	The core names the places and the commands; only this machine knows what is there and what they say.
 aitools.go	doctor.aiTools	rtk.First()	pingpong	The copy that a shell would run is asked about itself once the copies are known.
-aitools.go	doctor.aiTools	err != nil || !set	branch	The registry tells a variable that is not there from an empty one; the core judges the ones that are.
-aitools.go	doctor.aiTools	if err != nil || !set	nesting	The registry tells a variable that is not there from an empty one; the core judges the ones that are.
+aitools.go	doctor.aiTools	if set	nesting	The registry distinguishes a missing variable from a present but empty one. Only values actually read go into the environment.
+aitools.go	doctor.aiTools	set	branch	The registry distinguishes a missing variable from a present but empty one. Only values actually read go into the environment.
 aitools.go	doctor.everyOnPath	aitools.Distinct(d.host, files)	pingpong	The core says which names to look for, and which of the files found are one copy.
 aitools.go	doctor.everyOnPath	aitools.FileNames(tool)	pingpong	The core says which names to look for, and which of the files found are one copy.
 aitools.go	doctor.everyOnPath	err == nil && info.Executable	branch	The first file in each folder of PATH that can be started counts; what is not there or not a program is no copy.
@@ -190,6 +190,8 @@ leftovers.go	pruner.npmGlobals	rogue.Removal(installs, p.parts(installs, rogue))
 leftovers.go	pruner.pythonTools	artefact.Removal(p.exists(artefact.Path))	pingpong	A copy may have gone with the tool that brought it, so the disk is asked right before the core decides.
 leftovers.go	pruner.pythonTools	if removal.Remark != ""	nesting	The core said why this one is not removed; the person reads it.
 leftovers.go	pruner.pythonTools	removal.Remark != ""	branch	The core said why this one is not removed; the person reads it.
+leftovers.go	pruner.removeCopy	i > 0	branch	Only the shell knows which removals succeeded before the error. It reports that prefix only when nonempty.
+leftovers.go	pruner.removeCopy	if i > 0	nesting	Only the shell knows which removals succeeded before the error. It reports that prefix only when nonempty.
 leftovers.go	pruner.removeCopy	range p.names(path.Join(installs, scope))	nesting	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
 leftovers.go	pruner.removeCopy	rogue.IsLeftover(name)	pingpong	Removes the parts of the copy that are there, and beside each folder that the core names what the core calls a leftover.
 leftovers.go	pruner.stands	err != nil || !folder.IsDir	branch	Nothing stands in a folder that is not there; a disk that does not answer is passed on to the core.

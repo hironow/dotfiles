@@ -309,6 +309,20 @@ func TestTheTelemetryIsOffInEveryPlace(t *testing.T) {
 	}
 }
 
+func TestWindowsTelemetryDistinguishesUnreadableMissingAndPersonalValues(t *testing.T) {
+	facts := complete()
+	facts.Host.OS = machine.Windows
+	facts.UnreadableUserEnv = []string{"HEADROOM_BEACON"}
+	facts.UserEnv = []string{"DO_NOT_TRACK=0"}
+
+	const want = "WARN telemetry - cannot read Windows User env: HEADROOM_BEACON; " +
+		"Windows User env lacks RTK_TELEMETRY_DISABLED=1 (just harden-env); " +
+		"Windows User env has its own DO_NOT_TRACK, which just harden-env leaves alone (delete the variable first to get DO_NOT_TRACK=1 back)"
+	if lines := shown(aitools.Report(facts)); !slices.Contains(lines, want) {
+		t.Errorf("mixed Windows settings: want %q, got %v", want, lines)
+	}
+}
+
 // harden-env writes DO_NOT_TRACK only where the User has none, so doctor sends
 // nobody there to change a value.
 func TestADoNotTrackThatThePersonSetIsNotSentToHardenEnv(t *testing.T) {

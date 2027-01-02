@@ -45,10 +45,13 @@ func (d *doctor) aiTools() aitools.Facts {
 	}
 	for _, name := range aitools.TelemetryVariables() {
 		value, set, err := d.persisted.Get(port.User, name)
-		if err != nil || !set {
-			continue // The check says that the switch is not there.
+		if err != nil {
+			facts.UnreadableUserEnv = append(facts.UnreadableUserEnv, name)
+			continue
 		}
-		facts.UserEnv = append(facts.UserEnv, name+"="+value)
+		if set {
+			facts.UserEnv = append(facts.UserEnv, name+"="+value)
+		}
 	}
 	for _, name := range aitools.CodexFiles() {
 		facts.CodexFiles = append(facts.CodexFiles, d.text(filepath.Join(homes.CodexHome(d.environ, d.home), name)))

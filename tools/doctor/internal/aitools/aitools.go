@@ -31,7 +31,8 @@ type Facts struct {
 	Home string
 	// Env is the environment of this shell, and UserEnv what Windows keeps
 	// for the User, both as NAME=value.
-	Env, UserEnv []string
+	Env, UserEnv      []string
+	UnreadableUserEnv []string
 	// Rtk and Headroom are the copies on PATH.
 	Rtk, Headroom Copies
 	// RtkHelp and the next three are what the tools say about themselves.

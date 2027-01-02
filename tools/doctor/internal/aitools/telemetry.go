@@ -87,6 +87,13 @@ func (f Facts) telemetry(claude []settings) []machine.Finding {
 	if f.Host.OS == machine.Windows {
 		// harden-env writes DO_NOT_TRACK only where the User has none (ADR-0110).
 		missing, own := lackingBesidesOwn(f.UserEnv)
+		if len(f.UnreadableUserEnv) > 0 {
+			gaps = append(gaps, "cannot read Windows User env: "+strings.Join(f.UnreadableUserEnv, ", "))
+			missing = slices.DeleteFunc(missing, func(pair string) bool {
+				key, _, _ := strings.Cut(pair, "=")
+				return slices.Contains(f.UnreadableUserEnv, key)
+			})
+		}
 		if len(missing) > 0 {
 			gaps = append(gaps, "Windows User env lacks "+strings.Join(missing, ", ")+" (just harden-env)")
 		}

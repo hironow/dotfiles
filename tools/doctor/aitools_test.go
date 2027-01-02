@@ -153,6 +153,19 @@ func TestEachPlaceThatIsReadReachesItsLine(t *testing.T) {
 	}
 }
 
+func TestUnreadableWindowsTelemetryIsNotReportedAsMissing(t *testing.T) {
+	t.Parallel()
+	r := equipped()
+	r.host.OS = machine.Windows
+	r.registry.Set(port.User, "DO_NOT_TRACK", "0")
+	r.registry.Fail(port.User, errors.New("access denied"))
+
+	const want = "WARN telemetry - cannot read Windows User env: RTK_TELEMETRY_DISABLED, HEADROOM_BEACON, DO_NOT_TRACK"
+	if lines := tooling(r); !slices.ContainsFunc(lines, func(line report.Line) bool { return line.String() == want }) {
+		t.Errorf("unreadable registry: want %q, got %v", want, lines)
+	}
+}
+
 func TestOnWindowsTheRegistryAndTheGitBashAreReadToo(t *testing.T) {
 	t.Parallel()
 	const bash = `C:\Users\x\scoop\apps\git\current\bin\bash.exe`
