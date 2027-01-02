@@ -85,6 +85,35 @@ func manifest(sources ...string) []byte {
 	return []byte("[" + strings.Join(quoted, ",") + "]")
 }
 
+func TestOnlyAFullInstallRetiresPiGoalX(t *testing.T) {
+	const tag = "v0.2.0"
+	egm := piagent.EGMPackage + "@" + tag
+	all := manifest("npm:pi-web-access", piagent.EGMSource)
+	kept := []string{egm, "npm:pi-web-access", "npm:pi-goal-x-extra"}
+	for _, tc := range []struct {
+		name       string
+		configured []string
+		egmOnly    bool
+		want       [][]string
+	}{
+		{"new home", nil, false, [][]string{{"install", "npm:pi-web-access"}, {"install", egm}}},
+		{"bare", append(slices.Clone(kept), "npm:pi-goal-x"), false, [][]string{{"remove", "npm:pi-goal-x"}}},
+		{"pinned", append(slices.Clone(kept), "npm:pi-goal-x@1.2.3"), false, [][]string{{"remove", "npm:pi-goal-x"}}},
+		{"second run", kept, false, nil},
+		{"EGM alone", append(slices.Clone(kept), "npm:pi-goal-x"), true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := piagent.PlanInstall(all, tag, tc.configured, tc.egmOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := piagent.InstallSteps(plan, true); !slices.EqualFunc(got, tc.want, slices.Equal[[]string]) {
+				t.Errorf("Pi calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlanInstall(t *testing.T) {
 	const tag = "v0.2.0"
 	egm := piagent.EGMPackage + "@" + tag

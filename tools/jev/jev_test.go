@@ -452,6 +452,25 @@ func TestTheHookFailsOpenOnAPayloadItCannotRead(t *testing.T) {
 	}
 }
 
+func TestFreshPiHomeDoesNotInstallPiGoalX(t *testing.T) {
+	m := newMachine()
+	m.Files = files{}
+	m.Checkout = filepath.Join("..", "..")
+	install, err := m.readPiInstall(t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := piagent.InstallSteps(install.plan, install.bundleThere)
+	if len(steps) == 0 {
+		t.Fatal("no Pi packages planned for a fresh home")
+	}
+	for _, step := range steps {
+		if step[0] == "install" && piagent.NpmName(step[1]) == "pi-goal-x" {
+			t.Fatalf("a fresh home would run pi %v", step)
+		}
+	}
+}
+
 func TestPiInstallPlacesOurExtensionAndRefusesAPersonsFile(t *testing.T) {
 	m := piMachine(t)
 	m.files.Put(filepath.Join(checkout, "config/pi/extensions/rtk.ts"), "// dotfiles-managed: rtk\nconst b = 2\n")

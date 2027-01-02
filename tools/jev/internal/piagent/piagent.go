@@ -24,6 +24,7 @@ func RetiredPackages() []string {
 		"npm:remote-pi",
 		"npm:pi-memory",
 		"npm:pi-observational-memory",
+		"npm:pi-goal-x",
 	}
 }
 
