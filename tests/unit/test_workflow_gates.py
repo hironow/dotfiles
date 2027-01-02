@@ -156,7 +156,11 @@ def _not_needed(repo: Path) -> set[str]:
         [resolve_bash(), "--noprofile", "--norc", "-eo", "pipefail", "-c"]
         + [textwrap.dedent("\n".join(_block(lines, run)))],
         cwd=repo,
-        env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        env={
+            **os.environ,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(repo.parent / "summary"),
+        },
         check=True,
         timeout=30,
     )
@@ -197,6 +201,26 @@ def test_the_queue_leaves_out_only_the_checks_a_change_does_not_need(
 ) -> None:
     _commit(repo, path, "1\n")
     assert _not_needed(repo) == {SELECTED} - {needed}
+
+
+@pytest.mark.parametrize(
+    ("first", "expected"),
+    [
+        ("docs/adr/0123-example.md", "decision documents only"),
+        ("docs/generated/guide.md", "other or unknown"),
+        ("tests/input.md", "other or unknown"),
+        ("scripts/tool.go", "other or unknown"),
+    ],
+)
+def test_decision_timing_uses_the_whole_change_without_excusing_checks(
+    repo: Path, first: str, expected: str
+) -> None:
+    _commit(repo, first, "1\n")
+    _commit(repo, "docs/adr/README.md", "2\n")
+    _commit(repo, "docs/decision-queue.md", "3\n")
+    assert _not_needed(repo) == {SELECTED}
+    summary = (repo.parent / "summary").read_text(encoding="utf-8")
+    assert summary.strip() == f"Queue inputs: {expected}"
 
 
 def test_the_queue_looks_at_every_commit_of_a_change_and_at_removed_files(

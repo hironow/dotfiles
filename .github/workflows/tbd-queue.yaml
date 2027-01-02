@@ -62,15 +62,35 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          # This job compares trees. It needs no source or test files on disk.
+          sparse-checkout: /.github/workflows/tbd-queue.yaml
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Select the checks this change does not need
         id: select
         run: |
-          base=$(git merge-base origin/main HEAD)
+          # Classify the whole queue entry for timing reports only.
+          inputs="other or unknown"
+          summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+          if ! base=$(git merge-base origin/main HEAD) || ! paths=$(git diff --no-renames --name-only "$base" HEAD); then
+            echo "Queue inputs: $inputs" >> "$summary"
+            exit 1
+          fi
+          if [[ -n "$paths" ]]; then
+            inputs="decision documents only"
+            while IFS= read -r file; do
+              if [[ $file != docs/decision-queue.md && $file != docs/adr/README.md &&
+                    ! $file =~ ^docs/adr/[0-9]{4}-[a-z0-9-]+\.md$ ]]; then
+                inputs="other or unknown"
+                break
+              fi
+            done <<< "$paths"
+          fi
+          echo "Queue inputs: $inputs" >> "$summary"
           not_needed=()
           # Exit 0 means "no change here". A change and a git error both keep the check.
           # The emulator check also starts telemetry/compose.yaml.
-          git diff --quiet "$base" HEAD -- emulator telemetry \
+          git diff --quiet --no-renames "$base" HEAD -- emulator telemetry \
             ':(exclude)emulator/*.md' ':(exclude)emulator/*.MD' ':(exclude)telemetry/*.md' \
             .devcontainer/ci-bootstrap.sh .devcontainer/allow-podman-stop-pasta.sh \
             .github/workflows/test-emulators.yaml && not_needed+=(test-emulators)
@@ -78,7 +98,7 @@ jobs:
 
   test-emulators:
     needs: changed-paths
-    if: ${{ !contains(needs.changed-paths.outputs.not-needed, 'test-emulators') }}
+    if: ${{ !cancelled() && !github.event.deleted && !contains(needs.changed-paths.outputs.not-needed, 'test-emulators') }}
     uses: ./.github/workflows/test-emulators.yaml
 
   # Fit this job to the repository. It runs before anyone approves the commit, so its token can only read.
