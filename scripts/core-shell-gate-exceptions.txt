@@ -3,16 +3,10 @@
 # the code pass, and remove its lines. `pingpong` is the checker's word for a
 # core call that stands after I/O and another core call.
 scripts/agent_homes.py one file holds both the I/O and the decisions
-scripts/agent_hook_codex_plan.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
-scripts/agent_hook_codex_policy.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
 scripts/agent_hook_doctor.py one file holds both the I/O and the decisions
-scripts/agent_hook_plan.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
-scripts/agent_hook_policy.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
 scripts/agent_hook_release.py one file holds both the I/O and the decisions
 scripts/agent_hook_retirement.py one file holds both the I/O and the decisions
-scripts/agent_hook_retirement_facts.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
 scripts/agent_hook_retirement_list.py one file holds both the I/O and the decisions
-scripts/agent_hook_retirement_policy.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
 scripts/agent_hook_sync.py one file holds both the I/O and the decisions
 scripts/agent_hook_windows.py one file holds both the I/O and the decisions
 scripts/agent_hook_wiring.py one file holds both the I/O and the decisions
@@ -24,7 +18,6 @@ scripts/cli_boundary.py the gate itself, not split into a core and a shell
 scripts/codex_hooks_trust.py one file holds both the I/O and the decisions
 scripts/codex_sandbox_tools.py one file holds both the I/O and the decisions
 scripts/codex_shells.py one file holds both the I/O and the decisions
-scripts/doctor_lines.py its target is red: 3 pingpong in plan_home and plan_codex: the checker takes deepcopy, json and imported names for I/O
 scripts/ollama_host.py one file holds both the I/O and the decisions
 scripts/sync_agents.py one file holds both the I/O and the decisions
 templates/agent-baseline/tools/commitmarkers its target is red: 1 pingpong: it judges one commit message after the other

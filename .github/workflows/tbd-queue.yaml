@@ -20,6 +20,10 @@ jobs:
     if: ${{ !github.event.deleted }}
     uses: ./.github/workflows/check.yaml
 
+  core-shell-gate:
+    if: ${{ !github.event.deleted }}
+    uses: ./.github/workflows/core-shell-gate.yaml
+
   claude-lint:
     if: ${{ !github.event.deleted }}
     uses: ./.github/workflows/claude-lint.yaml
@@ -80,7 +84,7 @@ jobs:
   # Fit this job to the repository. It runs before anyone approves the commit, so its token can only read.
   build:
     name: build
-    needs: [check, claude-lint, frontend-ci, glossary, iac-test, small-checks, unit-test, changed-paths, test-emulators]
+    needs: [check, core-shell-gate, claude-lint, frontend-ci, glossary, iac-test, small-checks, unit-test, changed-paths, test-emulators]
     if: ${{ always() && !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -97,12 +101,13 @@ jobs:
       - name: Build
         id: build
         run: bash .tbd/bin/tbd build verify
-      - name: Called checks
+      - name: Every check passed
         id: called
         if: always()
         env:
           RESULTS: >-
             check=${{ needs.check.result }}
+            core-shell-gate=${{ needs.core-shell-gate.result }}
             claude-lint=${{ needs.claude-lint.result }}
             frontend-ci=${{ needs.frontend-ci.result }}
             glossary=${{ needs.glossary.result }}

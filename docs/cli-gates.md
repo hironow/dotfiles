@@ -1,7 +1,8 @@
 # CLI checks
 
-Run both checks locally before pushing: `just check`, GitHub Actions and the
-Podman sandbox do not invoke them yet.
+`just ci` and the commit queue run `just core-shell-gate`. Run it separately
+if you use only `just check` or the Podman sandbox. Run the mutation sweep
+locally before pushing.
 
 ```bash
 just core-shell-gate         # the targets that have to pass

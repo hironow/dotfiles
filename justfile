@@ -247,6 +247,13 @@ core-shell-gate mode="check-required":
     export CORE_SHELL_GATE_SHA256
     {{ UV_RUN }} python scripts/cli_boundary.py {{ quote(mode) }}
 
+# Windows uses the verified executable and release digest from docs/cli-gates.md.
+[doc('Check the core and shell with CORE_SHELL_GATE and CORE_SHELL_GATE_SHA256')]
+[group('gate')]
+[windows]
+core-shell-gate mode="check-required":
+    {{ UV_RUN }} python scripts/cli_boundary.py {{ quote(mode) }}
+
 # Install: setup tools via mise
 [group('setup')]
 install:
@@ -1540,7 +1547,7 @@ check-pr-body file:
 
 # Fast gate (no live container engine / no heavy uv): lint+format+semgrep, rule self-tests, IaC tests
 [group('gate')]
-ci: check lint-claude test-unit semgrep-test test-iac skills-lock-check emu-lint check-forbidden-tokens-branch check-forbidden-tokens-tree
+ci: check core-shell-gate lint-claude test-unit semgrep-test test-iac skills-lock-check emu-lint check-forbidden-tokens-branch check-forbidden-tokens-tree
     @echo "✅ ci (fast gate) passed"
 
 # Full non-emulator matrix: fast gate + fresh Podman lifecycle + install verification

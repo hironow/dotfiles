@@ -1,0 +1,60 @@
+name: Core and shell checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: Core and shell checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  core-shell-gate:
+    name: just core-shell-gate
+    runs-on: ubuntu-26.04
+    # The queue's go-test job takes 166/251 s at p50/p95 with this setup.
+    # The job expires before the step can time out and report a test failure.
+    timeout-minutes: 5
+    steps:
+      - name: Record the start of setup
+        id: start
+        run: echo "seconds=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Checkout with the history needed to compare exceptions with main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Install the frozen tool set
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .devcontainer/ci-bootstrap.sh --tools-only
+      - name: Point the Go caches at the runner's temp directory
+        run: |
+          {
+            echo "GOCACHE=$RUNNER_TEMP/go-build"
+            echo "GOMODCACHE=$RUNNER_TEMP/go-mod"
+          } >> "$GITHUB_ENV"
+      - name: Restore the cache saved by go-test on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/go-build
+            ${{ runner.temp }}/go-mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('config/mise/image-tools.toml', '**/go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run just core-shell-gate
+        timeout-minutes: 5
+        run: just core-shell-gate
+      - name: Check the time for setup and inspection
+        env:
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          elapsed=$(( $(date +%s) - START ))
+          echo "Core and shell checks took ${elapsed}s with setup"
+          if (( elapsed > 270 )); then
+            echo "::error::Core and shell checks exceeded the 270s budget"
+            exit 1
+          fi
