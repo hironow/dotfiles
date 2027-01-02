@@ -68,11 +68,14 @@ On Windows the list comes from the system itself (`CreateToolhelp32Snapshot`), w
 
 Every step deleting paths shared with runner jobs checks for running jobs right before deleting.
 "Can be regenerated" does not mean "safe to delete while in use".
-Because cargo compiles registry crates with rustc using their extracted directory as cwd, deleting `~/.cargo/registry/src` breaks an in-flight rustc build.
+On 2026-11-16 a WSL cleanup deleted `~/.cargo/registry/src` during a build.
+The Rust compiler lost its working directory while compiling `darling` and crashed.
 If detection cannot tell, `disk-gc` treats a job as running so a broken check never silently starts deleting.
 
 A job can also start between the check and the end of the deletion.
-So `disk-gc runner` deletes folders with the steps under "Development caches": lock, check, rename into `_disk_gc_trash`, check again, delete.
+After moving a folder to `_disk_gc_trash`, the sweep checks again.
+If it detects a job or cannot tell, it tries to restore the folder without overwriting new work.
+A job that starts after this last check can still lose files.
 The lock is on the folder of the runner. There is one trash in that folder and one in `_work`; what an interrupted sweep left there goes with the next one.
 Both operating systems take these steps.
 
@@ -209,22 +212,13 @@ Because this area is shared with interactive work, it is not on the hourly timer
 
 The tool is `tools/disk-gc` (Go). On Windows the recipes also build its Linux binary, and the WSL leg runs that one from the checkout.
 
-These caches are also used by runner jobs on the same leg.
-So `clean` takes these steps for each cache folder. The glossary (`glossary/`) proves why the order matters:
-
-1. Take the sweep lock (`~/.cache/dotfiles-disk-gc.lock`) once per leg. If another clean holds it, print a `SKIP:` line and exit 0.
-2. Check for a running job: `pgrep -ax Runner.Worker` on Linux and macOS (without `-a`, macOS leaves out the job that started the clean), `tasklist` for `Runner.Worker.exe` on Windows.
-3. Rename the folder into `_disk_gc_trash` next to it.
-4. Check again. If a job started in between, move the folder back whole.
-5. Delete the trash. What an interrupted run left there goes with the next one.
-
-What you see:
+Run `just disk-report` first to check each runner without deleting anything.
+If another clean holds the sweep lock, wait for it to finish.
 
 - If a job is running, it prints `SKIP: a runner job is executing` and exits 0 without deleting the rest.
 - If detection fails, it prints `SKIP: cannot tell` and exits 2.
 - One leg stopping does not stop the other leg.
-- `just disk-report` displays `runner job: busy|idle|unknown` for each leg, letting you verify live detection without deleting anything.
-- It also lists each `_disk_gc_trash` that an interrupted clean left, with its size. The next clean deletes it and prints `cleared:`.
+- The report shows `runner job: busy|idle|unknown` and lists any `_disk_gc_trash` left by an interrupted clean. Let the next idle sweep clear it.
 - There is no switch that deletes despite a running job. Wait for the job, or stop the runner.
 - A cache that is a symlink or a junction stays, and the report says `link`. The one exception is `GOCACHE`: if it is a link, the folders `00` to `ff` in its target go, as with `go clean -cache`.
 - On Linux and macOS the sizes are what `du` counts. On Windows they are the sizes of the files: a file with two names counts twice.

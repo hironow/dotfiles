@@ -163,10 +163,10 @@ and what outlived it.
 
 [ADR-0113](./0113-delete-finished-plans.md) の条件で消した計画の表。
 全文は `git show <commit>:<計画>` で読める。
-まだ 1 つも消していない。
 
 | 計画 | 全文がある最後の commit |
 | --- | --- |
+| `docs/plan/disk-gc-job-guard.md`（[移し先と確認結果](https://github.com/hironow/dotfiles/issues/896#issuecomment-8309012962)） | [`ccf7653d`](https://github.com/hironow/dotfiles/blob/ccf7653dff7b5de066f55e26556d45e0a2a10ffb/docs/plan/disk-gc-job-guard.md) |
 
 ## Related
 
