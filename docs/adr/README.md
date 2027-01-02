@@ -142,6 +142,7 @@ and what outlived it.
 | 0116 | [アカウント別の設定フォルダには、名前を指定した時だけ共通のガードを配る](./0116-give-an-account-home-the-guards-only-by-name.md) | Accepted (2027-01-02) | 2026-12-30 | `scripts/sync_agents.py` |
 | 0117 | [前回そろえた中身と比べて、同期時に利用者の編集を守る](./0117-compare-each-file-with-the-last-synced-content.md) | Accepted (2027-01-02) | 2026-12-30 | `scripts/sync_agents.py` |
 | 0118 | [手書きの判断と作業記録をルート直下の大文字のファイルにそろえる](./0118-keep-handwritten-records-at-the-root.md) | Accepted (2027-01-02) | 2027-01-02 | `ROOT_AGENTS.md`, `ROOT_AGENTS_docs_agents_docs-discipline.md` |
+| 0119 | [リポジトリの文書を生成文書・手書き記録・意思決定に分ける](./0119-route-repository-records-by-purpose.md) | Accepted (2027-01-02) | 2027-01-02 | `ROOT_AGENTS.md`, `ROOT_AGENTS_docs_agents_docs-discipline.md` |
 
 ## Reading order for newcomers
 
@@ -301,3 +302,4 @@ and what outlived it.
 - 2027-01-02: Accepted [ADR-0116](./0116-give-an-account-home-the-guards-only-by-name.md) ([ruling](https://github.com/hironow/dotfiles/issues/917#issuecomment-8287764883)). アカウント別の設定フォルダには、名前を指定した時だけ共通のガードを配る。
 - 2027-01-02: Accepted [ADR-0117](./0117-compare-each-file-with-the-last-synced-content.md) ([ruling](https://github.com/hironow/dotfiles/issues/898#issuecomment-8287760583)). 前回そろえた中身と比べて、同期時に利用者の編集を守る。
 - 2027-01-02: Accepted [ADR-0118](./0118-keep-handwritten-records-at-the-root.md) ([ruling](https://github.com/hironow/dotfiles/issues/928#issuecomment-8304541112)). ADR-0092 D4 の意図と引き継ぎの配置のみ変更。
+- 2027-01-02: Accepted [ADR-0119](./0119-route-repository-records-by-purpose.md) ([ruling](https://github.com/hironow/dotfiles/issues/929#issuecomment-8306546980)). 3種類の文書の使い分けを採択。

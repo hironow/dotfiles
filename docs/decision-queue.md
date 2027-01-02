@@ -16,6 +16,7 @@
 
 | ID | What was decided | Outcome | Author | Author contact | Decider | Approver contact | Decision date | Consultation log | Notes | Source file |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADR-0119 | リポジトリの文書を生成文書・手書き記録・意思決定に分ける | Accepted (A) | Codex (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-02 | [所有者の裁定](https://github.com/hironow/dotfiles/issues/929#issuecomment-8306546980) | #929。既存の記録と承認手順は維持。 | [0119](adr/0119-route-repository-records-by-purpose.md) |
 | ADR-0118 | 手書きの判断と作業記録をルート直下の大文字のファイルにそろえる | Accepted (A) | Codex (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-02 | [所有者の決定](https://github.com/hironow/dotfiles/issues/928#issuecomment-8304541112) | #928。ADR-0092 D4 の配置のみ変更。 | [0118](adr/0118-keep-handwritten-records-at-the-root.md) |
 | ADR-0117 | 前回そろえた中身と比べて、同期時に利用者の編集を守る | Accepted (A with changes) | Claude Code and Codex (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-02 | [所有者の決定](https://github.com/hironow/dotfiles/issues/898#issuecomment-8287760583) | #898。競合と取り込み失敗時の内容を保護する。 | [0117](adr/0117-compare-each-file-with-the-last-synced-content.md) |
 | ADR-0116 | アカウント別の設定フォルダには、名前を指定した時だけ共通のガードを配る | Accepted (A) | Claude Code and Codex (owner session) | @hironow | Hiroto N. | @hironow | 2027-01-02 | [所有者の決定](https://github.com/hironow/dotfiles/issues/917#issuecomment-8287764883) | #917。既存の設定と取り消す手段を残す。 | [0116](adr/0116-give-an-account-home-the-guards-only-by-name.md) |
