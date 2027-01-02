@@ -11,6 +11,8 @@ locks.go	lockFiles	len(f) != 3 || f[1] != "blob"	branch	Validate Git record shap
 locks.go	lockFiles	len(f) != 3 || f[1] != "blob" || (f[0] != "100644" && f[0] != "100755")	branch	Validate Git record shape and allow only regular file blobs before reading lock bytes.
 locks.go	lockFiles	path.Base(p) != "uv.lock"	branch	Discover uv.lock inputs from NUL-delimited Git tree records.
 locks.go	locks	old[p] == blob	branch	Supply Git object identity to the comparison so it can avoid a redundant baseline read.
+locks.go	locks	plan.Compare(l)	pingpong	Compare uses the baseline requested by NeedsBase for this path. When there is no old blob, readLock returns an empty lock.
+locks.go	locks	policy.PlanLock(l, old[p] == blob)	pingpong	PlanLock needs the decoded head blob and its identity relative to the base. Its NeedsBase result determines whether to load the old lock.
 locks.go	readLock	blob == ""	branch	An absent baseline blob has no data to fetch from Git.
 locks.go	readLock	l.Format != 1	branch	The yq decoder reads uv.lock version 1 fields; reject other input versions before using the projected packages.
 main.go	run	*root == ""	branch	Reject malformed options or an empty checkout path before opening Git.

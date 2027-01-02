@@ -7,6 +7,9 @@ cli.go	run	failed	branch	Return a failing CLI status after emitting any scan err
 cli.go	run	len(paths) > 0	branch	File operands select explicit inputs instead of enumerating the Git index.
 cli.go	run	range messages	nesting	Emit each policy diagnostic for each inspected file to stderr.
 cli.go	scanFile	!filepath.IsLocal(name)	branch	Reject nonlocal path operands before inspecting the filesystem.
+cli.go	scanFile	hygiene.SkipEntry(name, explicit, prefix == name, info.Mode()&os.ModeSymlink != 0, info.Mode().IsRegular())	pingpong	SkipEntry needs each Lstat result before the shell may inspect the next component or read the file.
+cli.go	scanFile	hygiene.SkipMissing(explicit, errors.Is(err, fs.ErrNotExist))	pingpong	Excluded and any earlier SkipEntry results permit this Lstat. SkipMissing needs ErrNotExist and the explicit flag to decide whether to ignore its failure.
+cli.go	scanFile	hygiene.Violations(filepath.ToSlash(name), data)	pingpong	Only after SkipEntry accepts all components may the shell read the bytes for Violations.
 cli.go	scanFile	info.Mode()&os.ModeSymlink != 0	branch	Translate the OS mode bit into the symlink fact passed to SkipEntry; the core selects skip or error.
 cli.go	scanFile	prefix == name	branch	Report whether the inspected component is the requested leaf; SkipEntry distinguishes it from ancestors.
 cli.go	trackedFiles	len(out) == 0	branch	An empty Git response contains no path records, not one empty pathname.

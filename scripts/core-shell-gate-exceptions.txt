@@ -22,8 +22,6 @@ scripts/ollama_host.py one file holds both the I/O and the decisions
 scripts/sync_agents.py one file holds both the I/O and the decisions
 templates/agent-baseline/tools/commitmarkers its target is red: 1 pingpong: it judges one commit message after the other
 templates/agent-baseline/tools/commitmarkers/internal/markers its target is red: 1 pingpong: it judges one commit message after the other
-templates/agent-baseline/tools/consumerpolicy its target is red: 2 pingpong in locks: the plan says which old lock file it reads and compares
-templates/agent-baseline/tools/consumerpolicy/internal/policy its target is red: 2 pingpong in locks: the plan says which old lock file it reads and compares
 tools/agent-bump its target is red: 7 unlisted branches on the token and the arguments, 1 old row, 10 pingpong in the update and the table
 tools/agent-bump/fake/machine a stand-in that only tests use
 tools/agent-bump/fake/registry a stand-in that only tests use
@@ -91,5 +89,3 @@ tools/skills-doctor internal/skills could be a core, but nobody has listed what 
 tools/skills-doctor/fake a stand-in that only tests use
 tools/skills-doctor/internal/host internal/skills could be a core, but nobody has listed what its shells decide
 tools/skills-doctor/internal/skills internal/skills could be a core, but nobody has listed what its shells decide
-tools/text-hygiene its target is red: 3 pingpong in scanFile: it judges each part of a path before it looks at the next
-tools/text-hygiene/internal/hygiene its target is red: 3 pingpong in scanFile: it judges each part of a path before it looks at the next
