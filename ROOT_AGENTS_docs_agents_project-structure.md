@@ -11,7 +11,7 @@ repos) are exempt.
 
 | path            | purpose                                                       |
 | --------------- | ------------------------------------------------------------- |
-| `docs/`         | generated docs for humans, plus hand-written records such as ADRs in `docs/adr/` (docs/agents/docs-discipline.md) |
+| `docs/`         | generated docs for humans, plus managed records such as existing ADRs in `docs/adr/` (docs/agents/docs-discipline.md) |
 | `experiments/`  | research, preliminary experiments, exploratory implementations|
 | `output/`       | generated artifacts and build outputs                         |
 | `examples/`     | usage examples and sample code                                |

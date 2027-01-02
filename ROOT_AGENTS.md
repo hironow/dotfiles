@@ -175,7 +175,9 @@ the `grilling:grit-grill` skill.
   source) to check its text. A policy about files is a lint rule with its own
   fixtures.
 - Keep handwritten project records at the repository root with uppercase names.
-  Follow the existing layout for managed records such as ADRs and PDRs.
+  Generate explanations, handwrite instructions and working records, and
+  record lasting technical and product choices through one decision process.
+  Keep ADR and PDR layouts and approvals. Articles and books are separate.
   `INTENT.md` says why we are doing this work now. A human writes it; never
   guess it, ask. `HANDOFF.md` says where we are and what comes next;
   update it every session.
@@ -210,7 +212,7 @@ before.
 | adding or maintaining a Semgrep rule               | docs/agents/semgrep.md            |
 | touching `tofu/`, `gcloud`, `kubectl`, or Cloud Run | docs/agents/iac-drift-policy.md  |
 | creating a GCP storage sink, a build, or unattended compute | docs/agents/gcp-cost-guardrails.md |
-| writing docs, an ADR, intent, or handoff          | docs/agents/docs-discipline.md    |
+| writing docs, a decision, intent, or handoff     | docs/agents/docs-discipline.md    |
 | writing a longer text for a person or an agent     | docs/agents/plain-language.md     |
 | translating `grep`, `find`, or `sed`, querying JSON, YAML, Markdown, or a binary format, or tracing a process | docs/agents/cli-tools.md |
 | blocked by a hook, or scanning a repo for banned patterns | docs/agents/enforcement.md |

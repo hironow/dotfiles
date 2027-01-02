@@ -47,15 +47,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "agents-md-triage",
-      "upstream_name": "agents-md-triage",
-      "lock_key": "agents-md-triage",
-      "source": "hironow/skills",
-      "skill_path": "agents-md-triage/SKILL.md",
-      "skill_folder_hash": "115797105845733a88ac7142e75a89d0614d589c",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "algorithmic-art",
       "upstream_name": "algorithmic-art",
       "lock_key": "algorithmic-art",
@@ -332,24 +323,6 @@
       "source": "hironow/skills",
       "skill_path": "core-shell-gate/SKILL.md",
       "skill_folder_hash": "1d3bcae11d5ea2d2ce48aa44bb675d3e588a2f41",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "decision-mapping",
-      "upstream_name": "decision-mapping",
-      "lock_key": "decision-mapping",
-      "source": "hironow/skills",
-      "skill_path": "decision-mapping/SKILL.md",
-      "skill_folder_hash": "04e458d476f55f42219c6d16436e96172a209832",
-      "resolved_by": "installed"
-    },
-    {
-      "installed_dir": "decision-record-governance",
-      "upstream_name": "decision-record-governance",
-      "lock_key": "decision-record-governance",
-      "source": "hironow/skills",
-      "skill_path": "decision-record-governance/SKILL.md",
-      "skill_folder_hash": "7a565a537f563e8f1b11f1cb797ca4256164dccb",
       "resolved_by": "installed"
     },
     {

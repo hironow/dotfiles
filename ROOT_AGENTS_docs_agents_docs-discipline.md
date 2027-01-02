@@ -6,6 +6,28 @@ or PDR (product decision record), or touch `INTENT.md`,
 short version. Write every document in plain language
 (docs/agents/plain-language.md).
 
+## Choose by purpose
+
+Split mixed requests by purpose. Use the matching installed skill when
+available. Articles and books follow their own editorial process.
+
+- **Generated documentation** explains what can be reproduced. Generate API tables,
+  diagrams and change histories from checked inputs. Follow the consumer
+  schema for evidence files. A rendered list cannot approve a decision.
+- **Handwritten records** cover instructions, product boundaries, intent
+  and handoffs. Audit agent instructions for reachability before proposing
+  cuts. Preserve active guards, links and local records.
+- **Decision records** cover durable technical and product choices. Map
+  open questions, dependencies and alternatives. Record the person's
+  ruling, evidence, tradeoffs, scope and conditions for review. A successful
+  experiment or a recommendation leaves a proposal undecided.
+
+Keep one source for a choice. Link to it from working records. Use the
+project's existing format first. Where there is none, agree on one
+structured register for both kinds of decision and generate its views.
+Never open a competing register alongside an established one. Keep its
+existing files, approvals and checks until the readers and checks migrate.
+
 Each kind of document answers one question. The rows from
 `docs/decision-queue.md` down are opt-in: only repos that adopted them have
 them.
@@ -70,8 +92,9 @@ records and tool instructions in their existing locations.
 
 ## `docs/adr/` — Architecture Decision Records
 
-An ADR records the *why* behind a decision that the list below covers. Docs
-and the glossary record only the *what*.
+Where the project uses ADRs, follow its established checks and template.
+The record explains why a decision was made. The same review applies to
+product decisions in projects using PDRs.
 
 Write one when you:
 
@@ -108,10 +131,10 @@ Template:
 - {An effect that is neither clearly good nor bad}
 ```
 
-Never change an ADR after it is accepted. To change a decision, write a
-**new** ADR that supersedes the old one, and set the old one's status to
-`Superseded by [NNNN]`. That status change is the only allowed edit. ADRs add
-to docs; they do not replace them.
+Keep settled text intact. Record a change in a new decision. Check related
+decisions and obtain a human ruling for conflicts. Name the exact clauses
+replaced and keep unaffected clauses in force. Update only the permitted
+status and links on the old record, then reconcile the index and queue.
 
 ## `INTENT.md` — the human's intent for the current work unit
 
@@ -154,8 +177,8 @@ session, not per commit). Do not copy `INTENT.md` into it; link to it.
 Use these only in repos that adopted them. In such a repo, its governance ADR
 decides any local changes to these rules.
 
-- **`docs/decision-queue.md` + `docs/pdr/`** — decision-record governance (see
-  the `decision-record-governance` skill). The queue is the single source of
+- **`docs/decision-queue.md` + `docs/pdr/`** — use the decision process
+  the project adopted. The queue is the single source of
   truth for unapproved (Proposed) ADRs and PDRs. The flow: file a record →
   add it to the queue → the human decides → move the row to the decided log.
   Record the adoption itself as an ADR. That ADR sets local profiles (for
