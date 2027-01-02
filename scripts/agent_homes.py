@@ -116,10 +116,16 @@ def account_settings(user_home: Path) -> tuple[Path, ...]:
     Raises OSError when they cannot be listed: to a clean-up, a home that it
     did not see is one whose release it may delete.
     """
+    place = user_home / ACCOUNTS
+    if place.is_symlink() or place.is_junction():
+        raise ValueError(f"{place} is a link")
     try:
-        found = tuple((user_home / ACCOUNTS).iterdir())
+        found = tuple(place.iterdir())
     except FileNotFoundError:
         return ()
+    for path in found:
+        if path.is_symlink() or path.is_junction():
+            raise ValueError(f"{path} is a link")
     return tuple(path / "settings.json" for path in found if not path.is_file())
 
 

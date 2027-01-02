@@ -339,7 +339,7 @@ class ReleaseDisk(wiring.Disk, Protocol):
 class HookConfiguration:
     roots: wiring.Roots
     homes: tuple[HookHome, ...]
-    registrations: tuple[Path, ...]
+    registrations: Callable[[], tuple[Path, ...]]
     source: ReleaseSource
     resolve: Callable[[list[str]], list[str]]
     validate: Callable[[list[str]], None]
@@ -883,7 +883,7 @@ def release_references(
         chunks.append(disk.read_bytes(path))
         journal = wiring.read_journal(disk, path)
         chunks.extend(raw for raw in (journal.file.old, journal.file.new) if raw)
-    mentions = b"\n".join([*chunks, *map(_decoded_json, chunks)])
+    mentions = b"\n".join([*chunks, *map(_decoded_json, chunks)]).lower()
     for entry in disk.entries(releases):
         if (
             re.fullmatch(r"[0-9a-f]{16}", entry.name)
@@ -933,7 +933,7 @@ def collect_releases(
             "hookrelease makes"
         )
     with disk.lock_releases(directory):
-        references = release_references(config.roots, disk, config.registrations)
+        references = release_references(config.roots, disk, config.registrations())
         for path in disk.entries(directory):
             if not re.fullmatch(r"[0-9a-f]{16}", path.name) or not disk.is_directory(
                 path
@@ -952,7 +952,7 @@ def collect_releases(
             print(f"agent-hook gc: unreferenced {path}")
             if delete:
                 if binary in release_references(
-                    config.roots, disk, config.registrations
+                    config.roots, disk, config.registrations()
                 ):
                     print(f"agent-hook gc: kept {path.name}; a reference changed")
                     continue

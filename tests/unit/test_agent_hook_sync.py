@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from collections.abc import Callable
 from copy import deepcopy
@@ -569,6 +570,103 @@ def test_only_an_override_deletes_what_a_wired_home_alone_has(
             override
         )
     assert own.exists() != override
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.json.before-guards"])
+def test_gc_keeps_a_release_named_only_by_an_account(
+    workspace: tuple, name: str
+) -> None:
+    _, _, _, source = workspace
+    source.id = "abcdeffedcba1111"
+    keep = source.evidence()
+    source.id = "2222222222222222"
+    unused = source.evidence()
+    config = configuration(workspace)
+    home = Path.home() / ".claude-accounts/one"
+    home.mkdir(parents=True)
+    settings = home / name
+    command = keep.path.parent.with_name(keep.path.parent.name.upper()) / keep.path.name
+    raw = json.dumps({"command": str(command)}).encode()
+    settings.write_bytes(raw)
+
+    assert hooks.run_command(config, "gc", [], delete=True) == 0
+    assert keep.path.is_file()
+    assert not unused.path.parent.exists()
+    assert settings.read_bytes() == raw
+
+
+def test_gc_keeps_a_release_during_account_restore(workspace: tuple) -> None:
+    _, _, roots, source = workspace
+    keep = source.evidence()
+    home = Path.home() / ".claude-accounts/one"
+    settings = home / "settings.json"
+    backup = home / "settings.json.before-guards"
+
+    class RestoringDisk(RecordingDisk):
+        def entries(self, path: Path) -> list[Path]:
+            if path == roots.data / "current" and not home.exists():
+                home.mkdir(parents=True)
+                settings.write_bytes(b"{}")
+                backup.write_bytes(json.dumps({"command": str(keep.path)}).encode())
+            return super().entries(path)
+
+        def read_bytes(self, path: Path) -> bytes:
+            content = super().read_bytes(path)
+            if path == settings:
+                backup.replace(settings)
+            return content
+
+    assert (
+        hooks.run_command(
+            configuration(workspace), "gc", [], delete=True, disk=RestoringDisk()
+        )
+        == 0
+    )
+    assert json.loads(settings.read_bytes())["command"] == str(keep.path)
+    assert keep.path.is_file()
+
+
+def test_gc_rechecks_for_an_account_created_after_listing(workspace: tuple) -> None:
+    _, _, roots, source = workspace
+    keep = source.evidence()
+
+    class NewAccount(RecordingDisk):
+        def entries(self, path: Path) -> list[Path]:
+            if path == roots.data / "current":
+                home = Path.home() / ".claude-accounts/one"
+                if not home.exists():
+                    home.mkdir(parents=True)
+                    (home / "settings.json").write_bytes(str(keep.path).encode())
+            return super().entries(path)
+
+    assert (
+        hooks.run_command(
+            configuration(workspace), "gc", [], delete=True, disk=NewAccount()
+        )
+        == 0
+    )
+    assert keep.path.is_file()
+
+
+@pytest.mark.parametrize("where", ["root", "home", "settings", "backup"])
+def test_gc_stops_before_deleting_when_an_account_is_linked(
+    workspace: tuple, where: str
+) -> None:
+    _, _, _, source = workspace
+    release = source.evidence()
+    root = Path.home() / ".claude-accounts"
+    home = root / "one"
+    link = {
+        "root": root,
+        "home": home,
+        "settings": home / "settings.json",
+        "backup": home / "settings.json.before-guards",
+    }[where]
+    link.parent.mkdir(parents=True)
+    link.symlink_to("missing")
+
+    assert hooks.run_command(configuration(workspace), "gc", [], delete=True) == 1
+    assert release.path.is_file()
 
 
 def test_gc_rechecks_a_link_that_moves_after_listing(workspace: tuple) -> None:
@@ -2099,9 +2197,12 @@ def test_only_the_named_account_can_recover_its_interrupted_registration(
     assert (account.directory / "settings.json.before-guards").read_bytes() == original
 
 
-@pytest.mark.parametrize("original", [None, b'{"theme":"mine"}'])
+@pytest.mark.parametrize(
+    ("original", "restore_fails"),
+    [(None, False), (b'{"theme":"mine"}', False), (b'{"theme":"mine"}', True)],
+)
 def test_take_back_the_first_account_sync_without_losing_user_files(
-    workspace: tuple, original: bytes | None
+    workspace: tuple, original: bytes | None, restore_fails: bool
 ) -> None:
     dotfiles, _, _, source = workspace
     account = _named(workspace)
@@ -2120,17 +2221,30 @@ def test_take_back_the_first_account_sync_without_losing_user_files(
     )
     (home / "AGENTS.md").write_bytes(b"later edit")
 
+    guarded = settings.read_bytes()
     saved = home.parent / "saved"
     saved.mkdir(mode=0o700)
     history = home / ".sync-instructions.json"
     given = json.loads(history.read_bytes())
     assert set(given) == {"AGENTS.md", "CLAUDE.md", "docs/agents/example.md"}
-    for name in [*given, history.name, settings.name]:
+    if original is not None:
+        shutil.copy2(settings, saved / settings.name)
+    for name in [*given, history.name]:
         (saved / name).parent.mkdir(parents=True, exist_ok=True)
         (home / name).rename(saved / name)
     backup = home / "settings.json.before-guards"
-    if backup.exists():
-        backup.rename(settings)
+    if restore_fails:
+        backup.rename(saved / "unavailable")
+        with pytest.raises(FileNotFoundError):
+            backup.replace(settings)
+        assert settings.read_bytes() == guarded
+        assert (saved / settings.name).read_bytes() == guarded
+        assert sync._registered_account(account)
+        return
+    if original is not None:
+        backup.replace(settings)
+    else:
+        settings.rename(saved / settings.name)
 
     assert (settings.read_bytes() if settings.exists() else None) == original
     assert (saved / "AGENTS.md").read_bytes() == b"later edit"

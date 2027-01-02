@@ -1417,6 +1417,20 @@ def hook_configuration(
             if agent.receives_codex_hooks:
                 _run_codex_steps(agent)
 
+    def registrations() -> tuple[Path, ...]:
+        home = Path(env.get("HOME", ""))
+        if not home.is_absolute():
+            raise ValueError("gc needs an absolute HOME to check account settings")
+        paths = [_registration_path(agent) for agent in _wired(agents)]
+        for settings in agent_homes.account_settings(home):
+            # Undo renames the backup over settings. Read the source first so
+            # a rename between the two reads cannot hide the restored release.
+            for path in (settings.with_name("settings.json.before-guards"), settings):
+                if path.is_symlink() or (path.exists() and not path.is_file()):
+                    raise ValueError(f"gc cannot check {path}: expected a regular file")
+                paths.append(path)
+        return tuple(paths)
+
     through_homesync = HomesyncCommands(
         homesync_machine(env, _wired(agents), programs),
         lambda agent: homesync_home(checkout, agent, os_name),
@@ -1428,7 +1442,7 @@ def hook_configuration(
             session_home(checkout, agent, roots, os_name, env)
             for agent in _wired(agents)
         ),
-        registrations=tuple(_registration_path(agent) for agent in _wired(agents)),
+        registrations=registrations,
         source=hook_sync.GoReleaseSource(env) if source is None else source,
         resolve=_resolve_targets,
         validate=lambda keys: validate_hook_layers(
