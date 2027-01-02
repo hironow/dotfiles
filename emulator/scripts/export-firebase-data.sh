@@ -10,7 +10,7 @@ export PODMAN_COMPOSE_PROVIDER=podman-compose
 # Usage: bash scripts/export-firebase-data.sh [service] [export_path]
 
 SERVICE="${1:-firebase-emulator}"
-EXPORT_PATH="${2:-/firebase/data}"
+EXPORT_PATH="${2:-/firebase/data/export}"
 
 # ─── Dependency checks (soft fail) ───
 command -v podman >/dev/null 2>&1 || { echo "podman not found; skipping" >&2; exit 0; }

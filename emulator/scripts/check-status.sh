@@ -46,7 +46,9 @@ container_status() {
 
 check_http() {
   local code
-  code=$(curl -s -o /dev/null -w "%{http_code}" "$1" 2>/dev/null || echo "000")
+  # A proxy can answer for a stopped local service. Discard curl's partial
+  # output on failure, including the 000 it prints for a refused connection.
+  code=$(curl -s --noproxy '*' -o /dev/null -w "%{http_code}" "$1" 2>/dev/null) || code=000
   case "$code" in
     2*|3*) echo "✅ HTTP ${code}" ;;
     000)   echo "❌ no response" ;;

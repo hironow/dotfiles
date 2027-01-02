@@ -1,3 +1,4 @@
+FROM docker.io/oven/bun:1.4.4-slim AS bun
 FROM docker.io/library/node:26-trixie-slim
 
 # Install Java and other dependencies (required for Firebase emulators).
@@ -11,8 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Firebase CLI with specific version for stability
-RUN npm install -g firebase-tools@15.22.3 && \
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+ENV BUN_INSTALL=/usr/local
+RUN bun add --global --ignore-scripts --minimum-release-age 604800 firebase-tools@15.22.3 && \
     firebase --version
 
 WORKDIR /firebase

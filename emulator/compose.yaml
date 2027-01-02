@@ -22,16 +22,22 @@ services:
       - "127.0.0.1:${FIREBASE_UI_PORT:-4000}:4000"  # UI
     environment:
       - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID:-test-project}
-    command: >
-      sh -c "
-        if [ -d /firebase/data/firestore_export ]; then
-          echo 'Importing existing data...';
-          firebase emulators:start --project=${FIREBASE_PROJECT_ID:-test-project} --import=/firebase/data --export-on-exit=/firebase/data;
-        else
-          echo 'No existing data found, starting fresh...';
-          firebase emulators:start --project=${FIREBASE_PROJECT_ID:-test-project} --export-on-exit=/firebase/data;
+    # Firebase must receive SIGTERM and be able to replace its export directory.
+    # Import older exports from the mount root, but never try to replace the mount.
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -f /firebase/data/export/firebase-export-metadata.json ]; then
+          set -- --import=/firebase/data/export
+        elif [ -e /firebase/data/export ]; then
+          echo 'Missing Firebase export metadata in /firebase/data/export' >&2
+          exit 1
+        elif [ -f /firebase/data/firebase-export-metadata.json ]; then
+          set -- --import=/firebase/data
         fi
-      "
+        exec firebase emulators:start --project=${FIREBASE_PROJECT_ID:-test-project} "$$@" --export-on-exit=/firebase/data/export
+    stop_grace_period: 120s
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4000"]
       interval: 30s

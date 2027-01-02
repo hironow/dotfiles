@@ -121,7 +121,8 @@ Logins:
 
 ## Data
 
-- Firebase imports `firebase/data/` on start and exports to it on exit.
+- Firebase exports to `firebase/data/export/` on a normal stop and imports it
+  on the next start. It can still import older exports from `firebase/data/`.
 - MLflow keeps its database and artifacts in `mlflow-data/`.
 - The other services use named Podman volumes.
 - PostgreSQL ships `pgvector` and `postgis`.
@@ -329,10 +330,13 @@ uv run --frozen pytest tests/test_podman_support.py tests/test_podman_isolation.
 ### Ordinary local tests
 
 ```bash
-just emu-test        # all tests
-just emu-test-fast   # skip e2e
-just emu-test-e2e    # e2e only
+just emu-test-fast   # non-e2e tests, with the required services running
 ```
+
+For `just emu-test-e2e` or the full `just emu-test`, follow
+[Isolated required tests](#isolated-required-tests) through the wait step.
+Run the recipe in that same shell while `DOTFILES_PODMAN_RUN_MANIFEST` still
+points to the active run. The shared stack alone cannot run the e2e tests.
 
 Firestore runs with fully open security rules
 ([`firebase/firestore.rules`](firebase/firestore.rules)) so the tests stay

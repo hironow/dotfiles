@@ -2761,11 +2761,13 @@ emu-clean:
 [group('emulator')]
 [script]
 emu-port-check:
-    set -uo pipefail
+    set -euo pipefail
     echo '🔍 Checking emulator port usage...'
-    # Includes the cross-stack collision ports (9399/4000/4400 firebase, 4317/4318
-    # OTLP) that previously went unchecked and let runops-gateway double-bind.
-    for port in 9099 8080 9399 4000 4400 8086 9010 9020 55432 7474 7687 8081 6274 6277 5252 6333 6334 5433 9200 9300 4317 4318; do
+    cd emulator
+    export PODMAN_COMPOSE_PROVIDER=podman-compose
+    ports=$(podman-compose --profile full config | yq -er '.services[].ports[] | split(":")[-2]')
+    # Include the OTLP ports of the adjacent telemetry stack.
+    for port in $ports 4317 4318; do
       result=$(witr --port "$port" --short 2>/dev/null || true)
       [ -n "$result" ] && echo "⚠️  Port $port: $result"
     done
@@ -2837,7 +2839,7 @@ emu-lint:
 
 # Start emulate API emulators (vercel-labs/emulate) via bunx on host (base 4100; Ctrl+C, or
 # `just emu-api-stop` if backgrounded)
-# Override `services=` to drop any rejected by the published CLI (see emulator/emulate/README.md)
+# Pass a comma-separated list to select services (see emulator/emulate/README.md)
 [doc('Start the emulate API emulators via bunx on the host (base 4100)')]
 [group('emulator')]
 [script]

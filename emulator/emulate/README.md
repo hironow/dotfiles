@@ -7,15 +7,15 @@ the datastore emulators in [`../README.md`](../README.md).
 
 ```sh
 just emu-api                                # all nine services, foreground
-just emu-api services=github,google,slack   # a subset
+just emu-api github,google,slack            # a subset
 just emu-api-stop                           # stop a backgrounded run
 ```
 
-The recipe runs a pinned `emulate` with `bunx` on the host, not in Docker
+The recipe runs a pinned `emulate` with `bunx` on the host
 ([ADR 0055](../../docs/adr/0055-run-emulate-with-bunx.md)). It binds to
 `127.0.0.1`. Ports start at 4100 and follow the `--service` order (base +
 index), so the default set uses 4100-4108. If the published CLI rejects a
-service, drop it from `services=`.
+service, remove it from the comma-separated argument.
 
 [`../../docs/portless-urls.md`](../../docs/portless-urls.md) lists the port
 of each service and its `https://<service>.localhost` alias. If you change the
