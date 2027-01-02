@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -613,6 +614,58 @@ def _engine_snapshot_path(snapshot: Path) -> str:
     return str(snapshot)
 
 
+def _tool_digest(archive: Path) -> str:
+    with archive.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _checked_tools(cache: Path) -> tuple[Path, str]:
+    archive = cache / "installs.tar"
+    receipt = cache / "sha256"
+    if receipt.is_symlink() or not receipt.is_file():
+        raise RuntimeError("Invalid mise tool layer receipt")
+    expected = receipt.read_text(encoding="utf-8").strip()
+    if (
+        archive.is_symlink()
+        or not archive.is_file()
+        or _tool_digest(archive) != expected
+    ):
+        raise RuntimeError("Invalid mise tool layer")
+    return archive, expected
+
+
+def _restore_tools(cache: Path, snapshot: Path) -> tuple[Path, str]:
+    archive, expected = _checked_tools(cache)
+    target = snapshot / ".devcontainer/features/dotfiles-tools/installs.tar"
+    with archive.open("rb") as source, target.open("xb") as out:
+        shutil.copyfileobj(source, out)
+    return target, expected
+
+
+def _save_tools(cache: Path, container_id: str, env: dict) -> None:
+    cache.mkdir(mode=0o700, parents=True)
+    archive = cache / "installs.tar"
+    with archive.open("xb") as out:
+        subprocess.run(
+            [
+                "podman",
+                "exec",
+                container_id,
+                "tar",
+                "-C",
+                "/opt/mise",
+                "-cf",
+                "-",
+                "installs",
+            ],
+            env=env,
+            stdout=out,
+            check=True,
+        )
+    with (cache / "sha256").open("x", encoding="utf-8") as receipt:
+        receipt.write(_tool_digest(archive))
+
+
 @contextmanager
 def devcontainer_session():
     """Required fresh build -> actual up -> exec, on a tracked-only snapshot."""
@@ -673,6 +726,15 @@ def devcontainer_session():
         config_path = snapshot / ".devcontainer/devcontainer.json"
         raw = config_path.read_text(encoding="utf-8")
         config = json.loads(re.sub(r"^\s*//.*$", "", raw, flags=re.MULTILINE))
+        layer = None
+        save = env.get("DOTFILES_MISE_SAVE")
+        restore = env.get("DOTFILES_MISE_RESTORE")
+        # The second sandbox image exercises the first one's tool archive.
+        if save and Path(save).exists():
+            restore = save
+        if restore:
+            layer, digest = _restore_tools(Path(restore), snapshot)
+            config["features"]["./features/dotfiles-tools"]["toolsDigest"] = digest
         engine_path = _engine_snapshot_path(snapshot)
         config["workspaceMount"] = (
             f"source={engine_path},target=/root/dotfiles,type=bind"
@@ -819,6 +881,10 @@ def devcontainer_session():
             raise RuntimeError(
                 "container MISE_TRUSTED_CONFIG_PATHS must trust only the two workspaces"
             )
+        if layer is not None:
+            layer.unlink()
+        elif save:
+            _save_tools(Path(save), container_id, env)
         yield {
             "image_id": image_id,
             "container_id": container_id,

@@ -18,6 +18,8 @@ jobs:
   # The one check that runs only after a change is on main (ADR-0105 D3).
   test-just:
     uses: ./.github/workflows/test-just.yaml
+    with:
+      share-mise-cache: ${{ github.ref == 'refs/heads/main' }}
 
   build:
     needs: [test-just]

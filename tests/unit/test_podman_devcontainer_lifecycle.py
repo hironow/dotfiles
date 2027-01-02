@@ -1,5 +1,6 @@
 """Hermetic process-boundary proofs of the required devcontainer lifecycle."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -38,6 +39,8 @@ def runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(module.shutil, "which", lambda executable: executable)
     monkeypatch.delenv("LOCAL_WORKSPACE_FOLDER", raising=False)
     monkeypatch.delenv("DOTFILES_DEVCONTAINER_MANIFEST", raising=False)
+    monkeypatch.delenv("DOTFILES_MISE_RESTORE", raising=False)
+    monkeypatch.delenv("DOTFILES_MISE_SAVE", raising=False)
     monkeypatch.delenv("CONTAINER_HOST", raising=False)
     monkeypatch.setenv(
         "DOTFILES_PODMAN_ENGINE_SOCKET", "/run/user/123/podman/podman.sock"
@@ -86,6 +89,8 @@ def runtime(tmp_path, monkeypatch):
                 else (0 if state.get("tag_created") else 1)
             )
         elif cmd[:2] == ["devcontainer", "build"]:
+            layer = snapshot / ".devcontainer/features/dotfiles-tools/installs.tar"
+            state["restored"] = layer.read_bytes() if layer.is_file() else None
             filename = os.environ.get("DOTFILES_DEVCONTAINER_MANIFEST")
             journal_path = (
                 Path(filename)
@@ -179,6 +184,9 @@ def runtime(tmp_path, monkeypatch):
             if state["failure"] == "interrupt":
                 raise KeyboardInterrupt
             output = f"DOTFILES_SANDBOX_EXEC_COMPLETE={state['run_id']}\n"
+        elif cmd[:4] == ["podman", "exec", CONTAINER_ID, "tar"]:
+            assert cmd[4:] == ["-C", "/opt/mise", "-cf", "-", "installs"]
+            kwargs["stdout"].write(b"image tools")
         elif cmd[:2] == ["podman", "exec"]:
             assert cmd == [
                 "podman",
@@ -460,6 +468,59 @@ def test_tracked_only_snapshot_is_a_sibling_outside_real_git_ancestry(
     assert not (snapshot / ".git").exists()
     module._assert_snapshot_has_no_git_ancestry(snapshot)
     shutil.rmtree(snapshot)
+
+
+def test_only_the_installed_tools_leave_the_owned_container(
+    runtime, monkeypatch, tmp_path
+):
+    module, snapshot, state = runtime
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("DOTFILES_MISE_SAVE", str(cache))
+    with module.devcontainer_session():
+        assert (cache / "installs.tar").read_bytes() == b"image tools"
+        assert (cache / "sha256").read_text(encoding="utf-8").strip() == (
+            hashlib.sha256(b"image tools").hexdigest()
+        )
+    feature = snapshot / ".devcontainer/features/dotfiles-tools"
+    feature.mkdir(parents=True)
+    shutil.copyfile(
+        ROOT / ".devcontainer/devcontainer.json",
+        snapshot / ".devcontainer/devcontainer.json",
+    )
+    with module.devcontainer_session():
+        assert state["restored"] == b"image tools"
+        assert not (feature / "installs.tar").exists()
+        assert (cache / "installs.tar").read_bytes() == b"image tools"
+    assert sum("tar" in cmd for cmd, _ in state["calls"]) == 1
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_tool_layer_is_checked_before_the_build(
+    runtime, monkeypatch, tmp_path, damaged
+):
+    module, snapshot, state = runtime
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "installs.tar").write_bytes(b"damaged" if damaged else b"image tools")
+    (cache / "sha256").write_text(
+        hashlib.sha256(b"image tools").hexdigest(), encoding="utf-8"
+    )
+    feature = snapshot / ".devcontainer/features/dotfiles-tools"
+    feature.mkdir(parents=True)
+    monkeypatch.setenv("DOTFILES_MISE_RESTORE", str(cache))
+    if damaged:
+        with (
+            pytest.raises(RuntimeError, match="tool layer"),
+            module.devcontainer_session(),
+        ):
+            pass
+        assert not any(
+            cmd[:2] == ["devcontainer", "build"] for cmd, _ in state["calls"]
+        )
+        return
+    with module.devcontainer_session():
+        assert state["restored"] == b"image tools"
+        assert not (feature / "installs.tar").exists()
 
 
 def test_fresh_build_actual_up_exec_and_exact_owned_cleanup(runtime):

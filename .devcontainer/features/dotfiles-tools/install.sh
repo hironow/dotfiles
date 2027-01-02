@@ -34,12 +34,8 @@ export DEBIAN_FRONTEND=noninteractive
 # falls through to system PATH. shellcheck and jq are apt packages,
 # install them up front.
 #
-# Every download in this script retries a transient upstream error (a 5xx, a
-# reset) a bounded number of times instead of failing the image build, and so
-# every PR's sandbox job: apt through Acquire::Retries, each curl through
-# --retry, git through retry_git. The checksum and signature checks after each
-# download are unchanged; a retry fetches the same pinned URL again.
-# tests/unit/test_devcontainer_download_retries.py pins it.
+# apt, curl and git retry transient errors. On a cold build mise handles
+# its own downloads. A matching tool archive lets mise work offline.
 echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-dotfiles-retries
 echo "[dotfiles-tools] installing apt prerequisites"
 apt-get update -y
@@ -376,12 +372,24 @@ go = "1.27.5"
 EOF
 echo "[dotfiles-tools] pre-installing mise tools at build time (MISE_DATA_DIR=/opt/mise, system config /etc/mise/config.toml)"
 (
+  if [[ -n "${TOOLSDIGEST:-}" ]]; then
+    [[ "$TOOLSDIGEST" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid tool layer digest" >&2; exit 1; }
+    archive="$(dirname "${BASH_SOURCE[0]}")/installs.tar"
+    printf '%s  %s\n' "$TOOLSDIGEST" "$archive" | sha256sum --check -
+    tar --no-same-owner -C /opt/mise -xf "$archive"
+    export MISE_OFFLINE=1
+  fi
   cd /etc/mise
   # bun first: the npm backend's package_manager="bun" needs the bun binary
   # on PATH at npm-tool install time, and `mise install` does not order
   # backend prerequisites ahead of the tools that need them.
   MISE_TRUSTED_CONFIG_PATHS=/etc/mise mise install bun
   MISE_TRUSTED_CONFIG_PATHS=/etc/mise mise install
+  missing="$(MISE_TRUSTED_CONFIG_PATHS=/etc/mise mise ls --missing)"
+  if [[ -n "$missing" ]]; then
+    echo "The image is missing required mise tools" >&2
+    exit 1
+  fi
 )
 MISE_TRUSTED_CONFIG_PATHS=/etc/mise mise reshim || true
 

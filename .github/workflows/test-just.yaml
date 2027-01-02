@@ -8,6 +8,10 @@ name: Just Sandbox Tests
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      share-mise-cache:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +26,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [sandbox, sync]
+        include:
+          - suite: sandbox
+            publish: ${{ inputs.share-mise-cache == true }}
+          - suite: sync
+            publish: false
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
@@ -35,6 +43,13 @@ jobs:
           # mise and the bootstrap's own API calls; the anonymous limit is low.
           GITHUB_TOKEN: ${{ github.token }}
         run: bash .devcontainer/ci-bootstrap.sh
+      - name: Restore only the tools installed by the matching main build
+        if: inputs.share-mise-cache && github.ref == 'refs/heads/main'
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mise-layer
+          key: devcontainer-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.devcontainer/**', 'config/mise/image-tools.toml', 'tests/test_just_sandbox.py', '.github/workflows/test-just.yaml') }}
       - name: Collect the full suite independently of the split
         env:
           PYTEST_ADDOPTS: --collect-only -qq
@@ -42,9 +57,15 @@ jobs:
       - name: Run required disposable devcontainer tests
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOTFILES_MISE_RESTORE: ${{ steps.tools.outputs.cache-hit == 'true' && format('{0}/mise-layer', runner.temp) || '' }}
+          # Direct dispatch exercises the round trip only within this runner.
+          DOTFILES_MISE_SAVE: ${{ matrix.suite == 'sandbox' && steps.tools.outputs.cache-hit != 'true' && format('{0}/mise-layer', runner.temp) || '' }}
         run: |
           # The tests make tracked-only snapshots, not a real repository bind.
           # DOTFILES_SANDBOX_DISPOSABLE_CHECKOUT=1 is set ONLY inside that snapshot.
+          if [[ -n "$DOTFILES_MISE_SAVE" ]]; then
+            test ! -e "$DOTFILES_MISE_SAVE"
+          fi
           export PYTEST_ADDOPTS="--junitxml=${GITHUB_WORKSPACE}/pytest-${{ matrix.suite }}.xml"
           just test "${{ matrix.suite }}"
       - name: Always clean only journal-owned devcontainer resources
@@ -63,6 +84,13 @@ jobs:
           path: |
             collected-${{ matrix.suite }}.txt
             pytest-${{ matrix.suite }}.xml
+
+      - name: Save the verified mise installs after the sandbox suite
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.publish == true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mise-layer
+          key: ${{ steps.tools.outputs.cache-primary-key }}
 
   coverage:
     needs: test
