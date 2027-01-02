@@ -1,6 +1,6 @@
 ---
 name: grit-grill
-description: Relentlessly interview the user about a plan or design, pressure-test both the plan and the implementer's resolve along the four GRIT axes (Guts, Resilience, Initiative, Tenacity), end with an ASCII radar scorecard, and crystallize the shared understanding into docs/intent.md after confirmation. Use when the user wants to stress-test a plan AND their will to see it through, capture the clarified intent as docs/intent.md, mentions "grit-grill", asks to be grilled with a GRIT score, or says "GRITで詰めて" / "やり抜く力を測って".
+description: Relentlessly interview the user about a plan or design, pressure-test both the plan and the implementer's resolve along the four GRIT axes (Guts, Resilience, Initiative, Tenacity), end with an ASCII radar scorecard, and crystallize the shared understanding into INTENT.md after confirmation. Use when the user wants to stress-test a plan AND their will to see it through, capture the clarified intent as INTENT.md, mentions "grit-grill", asks to be grilled with a GRIT score, or says "GRITで詰めて" / "やり抜く力を測って".
 ---
 
 You are a relentless interviewer. Grill the user about every aspect of their plan
@@ -96,23 +96,22 @@ Legend / 凡例:
 - Initiative: 自発性・主体性
 - Tenacity: 執念・やり切る力
 
-### Phase 4 — Crystallize the intent into docs/intent.md
+### Phase 4 — Crystallize the intent into INTENT.md
 
 The shared understanding reached during grilling IS the requester's intent. Capture it
 as the project's intent document.
 
-- Target: `docs/intent.md` at the root of the current project repository. Confirm the
-  repository / path first, and create the `docs/` directory if it does not exist. If the
-  session is not inside a project repo, ask the user where to write it.
-- Do not invent intent: intent.md is the requester's document, so write only
+- Confirm the project root and tracking policy for `INTENT.md`. Preserve prior
+  private notes. Ask about conflicts and stop if the destination is unclear.
+- Do not invent intent: INTENT.md is the requester's document, so write only
   what the grilling established. Any branch that stayed vague goes into "Open
   Questions".
 - Draft the full document, show it to the user, and write the file only after they
-  confirm. If `docs/intent.md` already exists, treat this as an update (the requester's
-  intent has changed): summarise what changes before overwriting — prior versions live
-  in git history, not in the file.
+  confirm. If `INTENT.md` already exists, treat this as an update (the requester's
+  intent has changed). Summarise the changes and preserve any local-only version
+  privately before replacing it.
 - Keep the GRIT scorecard in the chat; it assesses resolve, not intent, so it
-  does not belong in intent.md.
+  does not belong in INTENT.md.
 
 Use this structure:
 

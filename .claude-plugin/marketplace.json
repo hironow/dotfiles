@@ -57,8 +57,8 @@
     {
       "name": "grilling",
       "source": "./plugins/grilling",
-      "description": "Plan-grilling for project docs. grit-grill interviews you along the GRIT axes (Guts/Resilience/Initiative/Tenacity), ends with an ASCII radar scorecard, and crystallizes intent into docs/intent.md.",
-      "version": "0.3.0",
+      "description": "Plan-grilling for project docs. grit-grill interviews you along the GRIT axes (Guts/Resilience/Initiative/Tenacity), ends with an ASCII radar scorecard, and crystallizes intent into INTENT.md.",
+      "version": "0.3.1",
       "category": "planning",
       "tags": [
         "grilling",

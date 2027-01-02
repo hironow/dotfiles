@@ -902,15 +902,6 @@
       "resolved_by": "installed"
     },
     {
-      "installed_dir": "intent-handover-governance",
-      "upstream_name": "intent-handover-governance",
-      "lock_key": "intent-handover-governance",
-      "source": "hironow/skills",
-      "skill_path": "intent-handover-governance/SKILL.md",
-      "skill_folder_hash": "a64e13e4ca96d1de033cef2a20c9c936b3ce3335",
-      "resolved_by": "installed"
-    },
-    {
       "installed_dir": "interface-review",
       "upstream_name": "interface-review",
       "lock_key": "interface-review",

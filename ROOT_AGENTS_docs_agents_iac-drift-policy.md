@@ -41,7 +41,7 @@ either silently reverts your change or fails on state it did not expect.
 1. If a manual change shipped, open a PR **in this session** that puts it into
    IaC. Do not leave live state ahead of the repo overnight.
 2. If the IaC PR cannot land right away (it waits on review), record the drift
-   in `docs/handover.md`. Then the next actor will not run `tofu apply`
+   in `HANDOFF.md`. Then the next actor will not run `tofu apply`
    blindly and revert the fix.
 3. Before you type `gcloud ... update` or `resize` on a resource that appears
    anywhere in `tofu/`, stop and open a PR instead.

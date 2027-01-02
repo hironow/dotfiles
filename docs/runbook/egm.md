@@ -86,17 +86,17 @@ Verify with actual child/session evidence rather than relying on self-reports al
 ## Migrating overlapping skills
 
 In public install declarations, keep `to-prd` (turn conversations into issue specs) and exclude `to-spec` (same workflow).
-In `grilling` 0.3.0, expose only `grit-grill` and delegate handover creation to `intent-handover-governance`.
+In `grilling` 0.3.1, use `grit-grill` for `INTENT.md`. Keep the handoff in `HANDOFF.md` at the project root.
 Keep `review` (code diffs), `design-an-interface` (comparing API options), and `request-refactor-plan` (safe step-by-step decomposition).
 Their deliverables and workflows differ from EGM.
 
 Removing an item from the declaration does not delete it from existing machine stores.
 Follow this order when migrating:
 
-1. Verify in a new session that the 7 EGM entry points plus `to-prd` and `intent-handover-governance` are discoverable.
+1. Verify in a new session that the 7 EGM entry points plus `to-prd` are discoverable.
 2. Verify each linked consumer can read the successor. Startup checks alone do not count as verifying Goldfish execution.
 3. Retire only `to-spec` from global scope using the skills CLI (e.g., `just skills remove -g to-spec -y -a universal`). If the CLI stops, abort rather than wiping the store or all skills in bulk.
-4. From `main` after merge, run native `claude plugin update grilling@hironow-plugins` in each Claude home, and confirm 0.3.0 and `grit-grill` exist while the old handover entry point is gone.
+4. From `main` after merge, run native `claude plugin update grilling@hironow-plugins` in each Claude home, and confirm 0.3.1 and `grit-grill` exist while the old handoff entry point is gone.
 5. Check consumers for stale copies or dangling links; report user-edited copies instead of deleting them automatically.
 
 `just deploy` and `just agent-bump` do not automate this retirement.

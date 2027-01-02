@@ -110,5 +110,5 @@ independence the review is for.
 
 - Record which findings you accepted or declined, with the reason or what
   confirmed each, in the plan file itself or in the pull request description.
-- docs/handover.md holds session state; it is not a review log. Record a risk
+- HANDOFF.md holds session state; it is not a review log. Record a risk
   there only if it is still unresolved (the same line the GRIT rules draw).

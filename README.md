@@ -30,7 +30,7 @@ Related docs:
 - [`docs/adr/`](./docs/adr/): Architecture Decision Records (ADRs)
 - [`tools/README.md`](./tools/README.md): Helper tools such as RTTM conversion
 - [`glossary/README.md`](./glossary/README.md): Provable glossary of the runner and disk cleanup (terms, proofs, model checks)
-- `docs/intent.md`: Intent of current work (written only by the operator; not tracked in git)
+- `INTENT.md`: Intent of current work (written only by the operator; not tracked in git)
 
 ## Setup
 

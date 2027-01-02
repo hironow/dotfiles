@@ -128,7 +128,7 @@ file, or `.claude/settings.*.json`.
 
 ## Records
 
-- `docs/handover.md` and `docs/intent.md` are not in Git. They exist only in the
+- `HANDOFF.md` and `INTENT.md` are not in Git. They exist only in the
   main checkout, so update them there.
 - A new ADR also needs a row in `docs/adr/README.md` and one in
   `docs/decision-queue.md` (ADR-0051). While it is a proposal, the record and the

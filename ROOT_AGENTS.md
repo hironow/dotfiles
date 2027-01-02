@@ -75,7 +75,7 @@ never a one-off script.
 
 - **Do what was asked: all of it, and nothing else.** The task includes every
   step it needs and every step these instructions require for it, such as its
-  tests, the glossary check, and the handover. Leave other work you notice alone,
+  tests, the glossary check, and the handoff. Leave other work you notice alone,
   and list it at the end of your report.
 - **Settle open details yourself**, and say what you chose. Ask first only
   before an action that cannot be undone or lies outside the task, and where a
@@ -134,7 +134,7 @@ never a one-off script.
 When you delegate, state what "done" means, how to recover from a failure, and
 what proves completion. Press for a concrete commitment when the finish line is
 unclear, an unknown has not been faced, or someone is "waiting on someone else".
-Record a risk nobody has committed to in docs/handover.md. Scoring rubric (1-5):
+Record a risk nobody has committed to in HANDOFF.md. Scoring rubric (1-5):
 the `grilling:grit-grill` skill.
 
 ## Design: functional core, imperative shell, ports and adapters
@@ -174,8 +174,10 @@ the `grilling:grit-grill` skill.
   the result. No test reads a file (Markdown, a justfile, a workflow, config, or
   source) to check its text. A policy about files is a lint rule with its own
   fixtures.
-- `docs/intent.md` says why we are doing this work now. A human writes it; never
-  guess it, ask. `docs/handover.md` says where we are and what comes next;
+- Keep handwritten project records at the repository root with uppercase names.
+  Follow the existing layout for managed records such as ADRs and PDRs.
+  `INTENT.md` says why we are doing this work now. A human writes it; never
+  guess it, ask. `HANDOFF.md` says where we are and what comes next;
   update it every session.
 
 ## Guides
@@ -208,7 +210,7 @@ before.
 | adding or maintaining a Semgrep rule               | docs/agents/semgrep.md            |
 | touching `tofu/`, `gcloud`, `kubectl`, or Cloud Run | docs/agents/iac-drift-policy.md  |
 | creating a GCP storage sink, a build, or unattended compute | docs/agents/gcp-cost-guardrails.md |
-| writing docs, an ADR, intent, or handover          | docs/agents/docs-discipline.md    |
+| writing docs, an ADR, intent, or handoff          | docs/agents/docs-discipline.md    |
 | writing a longer text for a person or an agent     | docs/agents/plain-language.md     |
 | translating `grep`, `find`, or `sed`, querying JSON, YAML, Markdown, or a binary format, or tracing a process | docs/agents/cli-tools.md |
 | blocked by a hook, or scanning a repo for banned patterns | docs/agents/enforcement.md |

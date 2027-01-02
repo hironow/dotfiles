@@ -1,8 +1,8 @@
 # Documentation discipline
 
 Read this when you edit docs, write an ADR (architecture decision record)
-or PDR (product decision record), or touch `intent.md`,
-`handover.md`, `decision-queue.md`, `plan/`, or `research/`. AGENTS.md has the
+or PDR (product decision record), or touch `INTENT.md`,
+`HANDOFF.md`, `decision-queue.md`, `plan/`, or `research/`. AGENTS.md has the
 short version. Write every document in plain language
 (docs/agents/plain-language.md).
 
@@ -14,8 +14,8 @@ them.
 | ----------------- | ---------------------------------------- | ---------------------- |
 | `docs/*.md`       | What does the system do **now**? (for humans) | generated; never edited by hand |
 | `docs/adr/*.md`   | **Why** did we decide X (in the past)?   | immutable once accepted|
-| `docs/intent.md`  | **Why** are we doing this right now?     | updated when intent shifts |
-| `docs/handover.md`| **Where** are we, what's **next**?       | updated each session   |
+| `INTENT.md`  | **Why** are we doing this right now?     | updated when intent shifts |
+| `HANDOFF.md`| **Where** are we, what's **next**?       | updated each session   |
 | `docs/decision-queue.md` | What awaits a **human decision**? | updated as decisions open/close |
 | `docs/pdr/*.md`   | **Why** did we decide X (product/ops)?   | immutable once accepted|
 | `docs/plan/*.md`  | **How** will we implement X (phased)?    | mutable until done, then graduates |
@@ -43,10 +43,30 @@ them.
 - Not documentation, and still written by hand:
     - instruction files: `AGENTS.md`, `CLAUDE.md`, the guides in
       `docs/agents/`, and skills;
-    - working records: `docs/adr/`, `docs/intent.md`, `docs/handover.md`, the
+    - working records: `docs/adr/`, `INTENT.md`, `HANDOFF.md`, the
       opt-in `docs/decision-queue.md`, `docs/pdr/`, `docs/plan/`,
       `docs/research/`, and the analysis documents of the provable glossary
       (findings and limits, the comparison with industry practice).
+
+## Choose the record before writing
+
+Use uppercase names at the repository root for new handwritten project files.
+Limit them to instructions, decisions and current work. Keep the short README
+introduction described above. Generate the rest of the README. Keep managed
+records and tool instructions in their existing locations.
+
+- Record product exclusions in `PRODUCT.md` and design constraints in
+  `DESIGN.md` only when the owner has made decisions worth preserving.
+- Use `SECURITY.md` for a threat model only if it leaves vulnerability
+  reporting intact. Otherwise use `THREAT_MODEL.md`. Ask the owner before
+  treating a risk as accepted.
+- Read legacy notes when resuming work. Preserve them for reference.
+  Check for conflicting files, uncommitted work and local-only records before
+  writing. Confirm the new path follows the same tracking policy. Never copy
+  private notes into a tracked file. Ask the owner to resolve conflicts.
+- Before writing intent or a handoff, compare both with the live work,
+  check open questions, and show the draft or changes for confirmation.
+  Honor existing approval for that scope. Keep one current snapshot.
 
 ## `docs/adr/` — Architecture Decision Records
 
@@ -93,7 +113,7 @@ Never change an ADR after it is accepted. To change a decision, write a
 `Superseded by [NNNN]`. That status change is the only allowed edit. ADRs add
 to docs; they do not replace them.
 
-## `docs/intent.md` — the human's intent for the current work unit
+## `INTENT.md` — the human's intent for the current work unit
 
 **Before you create or update it, ask the human about anything unclear.
 Never guess, and never fill a gap with an assumption.** Check each of these:
@@ -110,9 +130,9 @@ issue). Then, in this order:
 - **Open questions**: what must be settled before implementation.
 
 Update it when the requester's intent changes, not for every implementation
-detail. Old versions live in git history, not in the file.
+detail. Use Git history for tracked versions. Back up local-only records privately.
 
-## `docs/handover.md` — for the next actor
+## `HANDOFF.md` — for the next actor
 
 Write it so a human or an agent can read it in under two minutes. Start it with
 the date and time (with the timezone) and who updated it: a name, or the AI
@@ -127,7 +147,7 @@ session id. Then, in this order:
 - **Relevant files and commands**: each with why it matters.
 
 Update it at the end of every work session that changed code or plans (per
-session, not per commit). Do not copy `intent.md` into it; link to it.
+session, not per commit). Do not copy `INTENT.md` into it; link to it.
 
 ## Opt-in categories (adopt per repo)
 
@@ -139,7 +159,7 @@ decides any local changes to these rules.
   truth for unapproved (Proposed) ADRs and PDRs. The flow: file a record →
   add it to the queue → the human decides → move the row to the decided log.
   Record the adoption itself as an ADR. That ADR sets local profiles (for
-  example a solo profile without Slack, or replacing `intent.md` with PDRs).
+  example a solo profile without Slack, or replacing `INTENT.md` with PDRs).
 - **`docs/plan/`** — phased execution plans (the HOW; decisions stay in
   decision records). Keep a standard status header (state / related decision
   records / blocking decisions). Never leave a pending human decision inside a
