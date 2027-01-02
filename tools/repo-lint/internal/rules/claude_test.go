@@ -25,6 +25,10 @@ func TestClaudeLintAcceptsTheValidateCommandAsTheShellRunsIt(t *testing.T) {
 		"echo \"it's the official one\"\nbunx @anthropic-ai/claude-code@2.1.226 plugin validate --strict .\n",
 		"true # it's the official one\nbunx @anthropic-ai/claude-code@2.1.226 plugin validate --strict .\n",
 		"echo a\\#'b'\nbunx @anthropic-ai/claude-code@2.1.226 plugin validate --strict .\n",
+		// A `run:` that YAML gives without a newline at its end is still a
+		// command, and the last line of a script is where it stands.
+		"bunx @anthropic-ai/claude-code@2.1.226 plugin validate --strict .",
+		"echo 'checking'\nbunx @anthropic-ai/claude-code@2.1.226 plugin validate --strict .",
 	} {
 		in := Inputs{claudeLintWorkflow: claudeLintSteps(run)}
 		if got := findingsOf(t, claudeLintRunsOfficialValidate(), in); len(got) != 0 {
@@ -33,11 +37,37 @@ func TestClaudeLintAcceptsTheValidateCommandAsTheShellRunsIt(t *testing.T) {
 	}
 }
 
+// claudeLastStepIf puts an `if:` on the step that holds the validate command.
+func claudeLastStepIf(value any) func(Inputs) {
+	return func(in Inputs) {
+		jobs := in[claudeLintWorkflow].(map[string]any)["jobs"].(map[string]any)
+		steps := jobs["validate"].(map[string]any)["steps"].([]any)
+		steps[len(steps)-1].(map[string]any)["if"] = value
+	}
+}
+
+func TestClaudeLintAcceptsEnabledAndConditionalSteps(t *testing.T) {
+	for name, value := range map[string]any{
+		"boolean true": true,
+		"push event":   "${{ github.event_name == 'push' }}",
+		"main branch":  "github.ref == 'refs/heads/main'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := claudeInputs()
+			claudeLastStepIf(value)(in)
+			if got := findingsOf(t, claudeLintRunsOfficialValidate(), in); len(got) != 0 {
+				t.Errorf("%v: %v", value, got)
+			}
+		})
+	}
+}
+
 func TestClaudeLintRunsThePinnedOfficialValidate(t *testing.T) {
 	replace := func(runs ...string) func(Inputs) {
 		return func(in Inputs) { in[claudeLintWorkflow] = claudeLintSteps(runs...) }
 	}
 	runCases(t, claudeLintRunsOfficialValidate(), claudeInputs, []ruleCase{
+		{"boolean false disables validation", claudeLastStepIf(false), "plugin validate"},
 		{"no validate step", replace(), "plugin validate"},
 		{"an unpinned CLI", replace("bunx @anthropic-ai/claude-code plugin validate --strict .\n"), "plugin validate"},
 		{"a moving tag", replace("bunx @anthropic-ai/claude-code@latest plugin validate --strict .\n"), "plugin validate"},

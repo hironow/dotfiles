@@ -31,3 +31,14 @@ func TestChangedDecisionRowsIsEmptyForUnchangedRows(t *testing.T) {
 		t.Fatalf("removed row not reported: %v", got)
 	}
 }
+
+// A row that moved to another section changed: the section decides what the
+// queue asks of the row, so the record is read again.
+func TestChangedDecisionRowsSeesASectionMove(t *testing.T) {
+	const row = "| ADR-0104 | one | [source](adr/0104-one.md) |\n"
+	before := "## Waiting\n" + row
+	after := "## Decided\n" + row
+	if got := ChangedDecisionRows(before, after, ""); !got["ADR-0104"] {
+		t.Fatalf("a row that moved between sections reported %v", got)
+	}
+}

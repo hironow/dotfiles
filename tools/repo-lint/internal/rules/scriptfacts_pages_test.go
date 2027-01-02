@@ -200,6 +200,18 @@ func TestReadPageFollowsPython314(t *testing.T) {
 	if p.text["w"] != "" {
 		t.Errorf(`text["w"] = %q, want the text left waiting`, p.text["w"])
 	}
+	// An abrupt close ends a comment at once, with no "--" before it.
+	for _, src := range []string{"<!--><p id=a>t</p>", "<!---><p id=a>t</p>"} {
+		if p = readPage(src); p.text["a"] != "t" {
+			t.Errorf("%s: text = %q, want the comment closed", src, p.text)
+		}
+	}
+	// The window for a reference cut in half begins where the text begins,
+	// however short that text is: a '&' of text already read is not pending.
+	p = readPage("<p id=v>&x<b>yz")
+	if p.text["v"] != "&xyz" {
+		t.Errorf(`text["v"] = %q, want "&xyz"`, p.text["v"])
+	}
 	// Python lowercases the dotted capital I to i + U+0307.
 	p = readPage("<p İD=x id=y>z</p>")
 	if p.text["y"] != "z" {

@@ -33,6 +33,13 @@ resource "tailscale_acl" "this" {
 }
 `
 
+// tailnetBackendBlock is the fixture's one backend declaration.
+const tailnetBackendBlock = `  backend "gcs" {
+    bucket = "gen-ai-hironow-tofu-state"
+    prefix = "tailnet"
+  }
+`
+
 // tailnetACLFile is the fixture's reading of the policy file.
 const tailnetACLFile = `file("${path.module}/acl.hujson")`
 
@@ -64,6 +71,8 @@ func TestTailnetStatePosture(t *testing.T) {
 		{"wrong prefix", tailnetEdit(`prefix = "tailnet"`, `prefix = "other"`), backend},
 		{"partial bucket", tailnetEdit(`bucket = "gen-ai-hironow-tofu-state"`, `bucket = var.bucket`), backend},
 		{"duplicate backend", tailnetEdit("terraform {", "terraform {\nbackend \"gcs\" {}"), backend},
+		// Two blocks that would each pass: only the count is wrong.
+		{"two backends that both pass", tailnetEdit(tailnetBackendBlock, tailnetBackendBlock+tailnetBackendBlock), backend},
 		{"missing backend", tailnetEdit(`backend "gcs"`, `backend "local"`), backend},
 		{"duplicate encryption", tailnetEdit("  encryption {", "  encryption {}\n  encryption {"), encryption},
 		{"no PBKDF2", tailnetEdit(`key_provider "pbkdf2"`, `key_provider "static"`), encryption},

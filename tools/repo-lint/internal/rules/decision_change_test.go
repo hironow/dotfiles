@@ -73,3 +73,12 @@ func TestCheckRecordRevisionReportsQueueFieldsForAnAdoptedRecord(t *testing.T) {
 		t.Fatalf("adopted record without a queue row: %v", got)
 	}
 }
+
+// DecisionCompanions keeps the tables among the changed files, and only them.
+func TestDecisionCompanionsKeepsTheTablesAlone(t *testing.T) {
+	changed := []string{"README.md", decisionQueue, "docs/adr/0104-one.md", adrIndex, "docs/pdr/README.md"}
+	want := []string{decisionQueue, adrIndex, "docs/pdr/README.md"}
+	if got := DecisionCompanions(changed); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

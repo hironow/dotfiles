@@ -71,6 +71,14 @@ func TestPSProfileFacts(t *testing.T) {
 			in[deployScriptPath] = strings.ReplaceAll(psProfileFixture, "# >>> dotfiles managed block:", "# other:")
 		}, "test_clean_removes_every_block_deploy_writes"},
 		{"no profile marker", edit(deployScriptPath, "# >>> dotfiles managed block:", "# other:"), "managed_block.awk"},
+		{"only library markers match the list", func(in Inputs) {
+			edit(deployScriptPath, "# >>> dotfiles managed block: Jev launchers >>>", "")(in)
+			edit(managedBlockScript, "|Jev launchers", "")(in)
+		}, "no profile markers"},
+		{"only deploy markers match the list", func(in Inputs) {
+			edit(psProfileLibPath, "# >>> dotfiles managed block: starship init >>>", "")(in)
+			edit(managedBlockScript, "starship init|", "")(in)
+		}, "no profile markers"},
 		{"missing in library cleanup", edit(cleanScriptPath, "'starship init' ", ""), "test_clean_removes_every_block_deploy_writes"},
 		{"awk misses a profile block", edit("scripts/managed_block.awk", "|Jev launchers", ""), "managed_block.awk"},
 		{"awk misses a library block", edit("scripts/managed_block.awk", "starship init|", ""), "managed_block.awk"},

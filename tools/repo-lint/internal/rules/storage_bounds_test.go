@@ -17,6 +17,13 @@ const (
     }
   }
 `
+	// A KEEP with neither a condition nor a floor: it keeps nothing in
+	// particular, so it is no reason to call the repository floor-bound.
+	keepBare = `  cleanup_policies {
+    id     = "keep-all"
+    action = "KEEP"
+  }
+`
 	keepRecent = `  cleanup_policies {
     id     = "keep-recent"
     action = "KEEP"
@@ -113,6 +120,9 @@ func TestStorageBoundsOfARepository(t *testing.T) {
 		{"nothing is kept", policies(deleteOld), `needs a cleanup policy with action = "KEEP"`},
 		{"no policies want a delete", policies(""), `action = "DELETE"`},
 		{"no policies want a keep", policies(""), `action = "KEEP"`},
+		{"no cleanup policies", policies(""), "without one it grows without bound"},
+		{"KEEP without a version floor", policies(keepBare), "without one it grows without bound"},
+		{"tagged KEEP followed by a version floor", policies(keepTagged + keepRecent), "without one it grows without bound"},
 		{"both condition shapes in one policy", policies(mixed + deleteOld), `cleanup policy "keep-inuse" has both condition and most_recent_versions`},
 		{"past the limit", policies(keeps(10) + deleteOld), "has 11 cleanup policies; Artifact Registry accepts at most 10"},
 		{"unknown action", editStack(`"DELETE"`, `"PURGE"`), `cleanup policy "delete-stale" must have action "KEEP" or "DELETE"; it has "PURGE"`},
@@ -292,12 +302,21 @@ func TestStorageBoundsAcceptsTheseBuckets(t *testing.T) {
 			editStack(`"google_storage_bucket" "ops"`, `"google_storage_bucket" "snapshots"`)(in)
 			editStack(deleteRule, "")(in)
 		},
-		"braces in a string":          editStack("  name                        = \"exe-ops\"\n", "  name = \"exe-ops\"\n  labels = { note = \"unbalanced { brace\" }\n"),
-		"braces in a comment":         editStack("  name                        = \"exe-ops\"\n", "  # a stray } lives here\n  name = \"exe-ops\"\n"),
-		"another resource type":       editStack(`"google_storage_bucket" "ops"`, `"google_storage_bucket_object" "ops"`),
-		"a data source is not a sink": editStack(`resource "google_storage_bucket" "ops"`, `data "google_storage_bucket" "ops"`),
-		"no files":                    func(in Inputs) { in[tofuFiles] = map[string]any{} },
+		"braces in a string":               editStack("  name                        = \"exe-ops\"\n", "  name = \"exe-ops\"\n  labels = { note = \"unbalanced { brace\" }\n"),
+		"braces in a comment":              editStack("  name                        = \"exe-ops\"\n", "  # a stray } lives here\n  name = \"exe-ops\"\n"),
+		"another resource type":            editStack(`"google_storage_bucket" "ops"`, `"google_storage_bucket_object" "ops"`),
+		"data source with lifecycle rules": editStack(`resource "google_storage_bucket" "ops"`, `data "google_storage_bucket" "ops"`),
+		"a data source is not a sink":      editStack(boundedBucket, "data \"google_storage_bucket\" \"ops\" {\n  name = \"exe-ops\"\n}\n"),
+		"no files":                         func(in Inputs) { in[tofuFiles] = map[string]any{} },
 	})
+}
+
+func TestHCLStringRequiresBothQuotes(t *testing.T) {
+	for _, raw := range []string{`"KEEP`, `KEEP"`} {
+		if value, ok := hclString(raw); ok || value != "" {
+			t.Errorf("hclString(%q) = (%q, %t), want no literal", raw, value, ok)
+		}
+	}
 }
 
 func acceptStacks(t *testing.T, cases map[string]func(Inputs)) {
@@ -317,6 +336,8 @@ func TestStorageBoundsReportsAFileItCannotRead(t *testing.T) {
 	for _, c := range []struct{ name, text, want string }{
 		{"not UTF-8", boundedBucket + "# \xff\xfe\n", "cannot check its storage sinks: the file is not UTF-8"},
 		{"not HCL", "resource \"google_storage_bucket\" \"b\" {\n", "cannot check its storage sinks: line 1: the block resource is not closed"},
+		{"missing closing quote", "action = \"KEEP\n", "cannot check its storage sinks: line 1: the string is not closed"},
+		{"missing opening quote", "action = KEEP\"\n", "cannot check its storage sinks: line 1: the string is not closed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := findingsOf(t, storageBounds(), Inputs{tofuFiles: map[string]any{boundedStack: c.text}})

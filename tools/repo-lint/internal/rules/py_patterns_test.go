@@ -11,9 +11,26 @@ func TestPySliceFromFirstCharacter(t *testing.T) {
 	}
 }
 
+// A negative start counts characters back from the end, and stops at the
+// first one: Python's text[-n:] never reaches behind the string.
+func TestPySliceFromCountsBackFromTheEnd(t *testing.T) {
+	if got := pySliceFrom("café", -1, -2); got != "afé" {
+		t.Errorf("the last three characters = %q, want afé", got)
+	}
+	if got := pySliceFrom("café", -1, -9); got != "café" {
+		t.Errorf("more characters than there are = %q, want café", got)
+	}
+}
+
 func TestPyHasWordRejectsSuffixOfWord(t *testing.T) {
 	if pyHasWord("écat", "cat") {
 		t.Error("cat matched inside écat")
+	}
+}
+
+func TestPyHasWordRejectsPrefixOfWord(t *testing.T) {
+	if pyHasWord("cats", "cat") {
+		t.Error("cat matched at the start of cats")
 	}
 }
 

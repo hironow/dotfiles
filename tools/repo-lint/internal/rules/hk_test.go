@@ -193,6 +193,8 @@ func TestHKReadsTheVersionCheckScript(t *testing.T) {
 
 func TestHKReadOnly(t *testing.T) {
 	runCases(t, hkCheckOnlyHooks(), hkInputs, []ruleCase{
+		{"extra hook", edit(precommitPath, rootHKFixture, rootHKFixture+"\nhooks {\n  [\"pre-push\"] {\n    fix = false\n  }\n}\n"), "no additional hooks or settings"},
+		{"extra setting", edit(precommitPath, rootHKFixture, rootHKFixture+"\nfail_fast = true\n"), "no additional hooks or settings"},
 		{"dependencies", edit(justfilePath, "mise-versions-check:", "mise-versions-check: lint"), "dependencies"},
 		{"command hidden in comment", edit(justfilePath, "@mise exec", "@true # mise exec"), "exactly"},
 		{"swallowed status", edit(justfilePath, "main.go check", "main.go check || true"), "exactly"},

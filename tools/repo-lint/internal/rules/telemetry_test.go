@@ -91,6 +91,10 @@ func TestDependabotBumpsTheLGTMTagAfterACooldown(t *testing.T) {
 		{"examples watched", func(in Inputs) {
 			addUpdate(in, map[string]any{"package-ecosystem": "docker", "directories": []any{"/telemetry/examples"}})
 		}, "/telemetry/examples"},
+		// An entry may name its one directory with the singular key.
+		{"examples watched by the singular key", func(in Inputs) {
+			addUpdate(in, map[string]any{"package-ecosystem": "docker", "directory": "/telemetry/examples"})
+		}, "/telemetry/examples"},
 	})
 }
 

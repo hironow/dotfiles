@@ -74,6 +74,7 @@ func TestInstallFacts(t *testing.T) {
 		{"an unknown OS goes on", edit(i, `  *) echo "unsupported OS" >&2; exit 1 ;;`, `  *) echo "unsupported OS" >&2 ;;`), "test_install_sh_fails_closed_on_unknown_os"},
 		{"a step is not defined", edit(i, "step_sheldon() {\n  _skip_windows \"step_sheldon\" \"no zsh on Windows\"\n}\n", ""), "test_install_sh_defines_required_step_function"},
 		{"a step is never called", edit(i, "\nstep_update_all\n", "\n"), "test_step_functions_are_called"},
+		{"longer step name", edit(i, "\nstep_update_all\n", "\nstep_update_all_extra\n"), "step_update_all is defined but never invoked"},
 		{"an override is gone", edit(i, `[ -n "${INSTALL_SKIP_GCLOUD:-}" ] && return`, `true`), "test_install_sh_honours_legacy_skip_env_vars"},
 		{"pnpm globals come back", edit(i, "\nstep_update_all\n", "\nstep_update_all\nstep_pnpm_globals\n"), "test_install_sh_enables_corepack_not_pnpm_globals"},
 		{"a Windows stub is back", edit(i, "\nstep_update_all\n", "\nstep_update_all\n_todo_windows step_x\n"), "test_install_sh_no_todo_windows_stub_remains"},

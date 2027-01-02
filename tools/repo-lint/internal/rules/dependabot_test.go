@@ -105,6 +105,11 @@ func TestDependabotHoldsEveryPythonImageOnItsMinor(t *testing.T) {
 			docker(in)["directories"] = []any{"/emulator/**"}
 			dockerfiles(in)["emulator/nested/worker/Dockerfile"] = "FROM python:3.14\n"
 		}, `"python"`},
+		// `**` also stands for no name at all, so the folder itself is watched.
+		{"an image in the folder of a recursive glob", func(in Inputs) {
+			docker(in)["directories"] = []any{"/emulator/**"}
+			dockerfiles(in)["emulator/Dockerfile"] = "FROM python:3.14\n"
+		}, `"python"`},
 		{"an image in the root directory", func(in Inputs) {
 			docker(in)["directories"] = []any{"/"}
 			dockerfiles(in)["Dockerfile"] = "FROM python:3.14\n"
